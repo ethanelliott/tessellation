@@ -1,12 +1,12 @@
-# See http://help.github.com/ignore-files/ for more about ignoring files.
+# See https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
 
 # compiled output
-/dist
-/tmp
-/out-tsc
+dist
+tmp
+out-tsc
 
 # dependencies
-/node_modules
+node_modules
 
 # IDEs and editors
 /.idea
@@ -28,20 +28,19 @@
 /.sass-cache
 /connect.lock
 /coverage
+/libpeerconnection.log
+npm-debug.log
+yarn-error.log
+testem.log
 /typings
 
 # System Files
 .DS_Store
 Thumbs.db
-.yarn/*
-!.yarn/cache
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/sdks
-!.yarn/versions
-*.log
 
-**/docs
-config/*
-!config/example
+.nx/cache
+.nx/workspace-data
+
+.nx/polygraph
+.nx/self-healing
+.nx/migrate-runs
