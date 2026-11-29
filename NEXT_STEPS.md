@@ -23,8 +23,8 @@ docker run -p 3000:3000 -p 8081:8081 -e TESSELLATION_PROFILES= example-projects
 - [ ] **Run a job on one replica only.** Jobs run on every replica unless
       `jobs.enabled: false`. Add an optional lock (Postgres advisory locks, via
       `@tessellation/postgres`) so a run happens exactly once across instances.
-- [ ] **Configurable JWKS refresh interval.** Unknown key ids refresh the JWKS
-      at most every 30 seconds; make it a `jwtAuth()` option.
+- [x] **Configurable JWKS refresh interval.** `jwtAuth()` takes `jwksCooldown`
+      (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
 - [ ] **Postgres in the example app**, replacing the in-memory store, with
       migrations and transactions (tested against PGlite).
 - [ ] **WebSocket idle timeout on `node:http`.** `http.websocket.idleTimeout`

@@ -20,7 +20,7 @@ import {
   provideMetrics,
   type Provider,
 } from '@tessellation/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   apiKeyAuth,
@@ -342,49 +342,116 @@ describe('jwtAuth', () => {
     );
   });
 
-  it('loads keys from a JWKS endpoint and follows rotation', async () => {
+  describe('with a JWKS endpoint', () => {
     const [publicA, privateA] = rsa();
     const [publicB, privateB] = rsa();
-    let published: [string, KeyObject][] = [['a', publicA]];
-    let fetches = 0;
-    const jwksServer = createServer((_request, response) => {
-      fetches += 1;
-      const keys = published.map(([kid, key]) => ({
-        ...key.export({ format: 'jwk' }),
-        kid,
-        use: 'sig',
-      }));
-      response
-        .writeHead(200, { 'content-type': 'application/json' })
-        .end(JSON.stringify({ keys }));
-    });
-    servers.push(jwksServer);
-    await new Promise<void>((resolve) =>
-      jwksServer.listen(0, '127.0.0.1', resolve),
-    );
-    const jwksUrl = `http://127.0.0.1:${(jwksServer.address() as AddressInfo).port}/jwks`;
-    const { url } = await start([provideAuth(jwtAuth({ jwksUrl }))]);
     const signed = (kid: string, key: KeyObject) =>
-      token({ alg: 'RS256', kid }, { sub: kid }, (data) =>
-        sign('sha256', data, key),
+      bearer(
+        token({ alg: 'RS256', kid }, { sub: kid }, (data) =>
+          sign('sha256', data, key),
+        ),
       );
 
-    expect(
-      (await get(`${url}/me`, bearer(signed('a', privateA)))).body.id,
-    ).toBe('a');
-    expect(
-      (await get(`${url}/me`, bearer(signed('a', privateA)))).body.id,
-    ).toBe('a');
-    expect(fetches).toBe(1);
+    /** A JWKS endpoint publishing key a, counting fetches. */
+    async function provider() {
+      const state = {
+        published: [['a', publicA]] as [string, KeyObject][],
+        fetches: 0,
+        url: '',
+      };
+      const server = createServer((_request, response) => {
+        state.fetches += 1;
+        const keys = state.published.map(([kid, key]) => ({
+          ...key.export({ format: 'jwk' }),
+          kid,
+          use: 'sig',
+        }));
+        response
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ keys }));
+      });
+      servers.push(server);
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      state.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/jwks`;
+      return state;
+    }
 
-    // The provider rotates to key b; tokens signed with it are not known yet.
-    published = [['b', publicB]];
-    const rotated = await get(`${url}/me`, bearer(signed('b', privateB)));
-    // Unknown ids refresh at most every 30 seconds, so this one is rejected.
-    expect(rotated.status).toBe(401);
-    expect(rotated.body.detail).toBe(
-      'The token was signed with an unknown key.',
-    );
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('caches keys and refreshes for a rotated key after the cooldown', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const jwks = await provider();
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url })),
+      ]);
+
+      expect((await get(`${url}/me`, signed('a', privateA))).body.id).toBe('a');
+      expect((await get(`${url}/me`, signed('a', privateA))).body.id).toBe('a');
+      expect(jwks.fetches).toBe(1);
+
+      // The provider rotates to key b. Within the default 30 second
+      // cooldown, the unknown key id does not trigger a fetch.
+      jwks.published = [['b', publicB]];
+      vi.setSystemTime(Date.now() + 29_000);
+      const early = await get(`${url}/me`, signed('b', privateB));
+      expect(early.status).toBe(401);
+      expect(early.body.detail).toBe(
+        'The token was signed with an unknown key.',
+      );
+      expect(jwks.fetches).toBe(1);
+
+      vi.setSystemTime(Date.now() + 1_000);
+      expect((await get(`${url}/me`, signed('b', privateB))).body.id).toBe('b');
+      expect(jwks.fetches).toBe(2);
+    });
+
+    it('takes the cooldown from jwksCooldown', async () => {
+      const jwks = await provider();
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url, jwksCooldown: 0 })),
+      ]);
+      await get(`${url}/me`, signed('a', privateA));
+
+      jwks.published = [['b', publicB]];
+      expect((await get(`${url}/me`, signed('b', privateB))).body.id).toBe('b');
+      // A key id the provider does not publish fetches again every time.
+      await get(`${url}/me`, signed('c', privateB));
+      await get(`${url}/me`, signed('c', privateB));
+      expect(jwks.fetches).toBe(4);
+    });
+
+    it('fetches the keys again after jwksMaxAge', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const jwks = await provider();
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url, jwksMaxAge: 60_000 })),
+      ]);
+      await get(`${url}/me`, signed('a', privateA));
+
+      vi.setSystemTime(Date.now() + 60_000);
+      await get(`${url}/me`, signed('a', privateA));
+      expect(jwks.fetches).toBe(1);
+
+      vi.setSystemTime(Date.now() + 1);
+      await get(`${url}/me`, signed('a', privateA));
+      expect(jwks.fetches).toBe(2);
+    });
+
+    it('rejects invalid timing options', () => {
+      expect(() => jwtAuth({ secret: SECRET, jwksCooldown: 0 })).toThrow(
+        'only uses jwksCooldown with jwksUrl',
+      );
+      expect(() =>
+        jwtAuth({ jwksUrl: 'https://id.example.com', jwksMaxAge: -1 }),
+      ).toThrow('jwksMaxAge to be 0 or more milliseconds');
+      expect(() =>
+        jwtAuth({ jwksUrl: 'https://id.example.com', jwksCooldown: NaN }),
+      ).toThrow('jwksCooldown to be 0 or more milliseconds');
+    });
   });
 });
 
