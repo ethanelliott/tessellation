@@ -76,11 +76,30 @@ npm. To add a new package to `release.projects` in `nx.json`:
    version the other packages are on, so the release group stays in step.
 2. On the package's page on npmjs.com, open **Settings → Trusted Publisher**,
    choose **GitHub Actions** and enter user `ethanelliott`, repository
-   `tessellation`, workflow filename `release.yml` and no environment.
+   `tessellation`, workflow filename `release.yml` and no environment. Under
+   **Allowed actions**, tick **`npm publish`**: new trusted publishers only
+   allow `npm stage publish` by default, which would leave each release
+   waiting for manual approval.
 3. Under **Publishing access**, choose "Require two-factor authentication and
-   disallow tokens".
+   disallow tokens". This does not affect trusted publishing.
+4. Release within 2 days: npm expires a new trusted publisher that has not
+   published successfully by then.
 
 Avoid npm access tokens for publishing: a granular token publishes directly
 only if it was created with "Bypass two-factor authentication" checked, a
 "stage only" token stages versions for approval instead of publishing them,
 and npm is removing direct publishing with granular tokens in January 2027.
+
+### When a release fails
+
+Fix the cause, then re-run the failed job (`gh run rerun <run-id> --failed`).
+Versioning finds nothing new, and publishing skips versions npm already has.
+
+- `403 … OIDC permission denied for this action`: the package's trusted
+  publisher does not allow `npm publish` (see **Allowed actions** above).
+- `ENEEDAUTH` or another authentication error: the trusted publisher does
+  not match the workflow. Its fields are case-sensitive, and the workflow
+  filename is `release.yml`, not a path.
+- A `0.0.0-stage` version appears instead of the release: the version was
+  staged, not published. Approve it under **Staged Packages** in your npm
+  account settings, or with `npm stage approve <stage-id>`.
