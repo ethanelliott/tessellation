@@ -1,3 +1,9 @@
+## 2.1.0 (2026-11-29)
+
+### 🚀 Features
+
+- **http:** make the JWKS cooldown and cache age jwtAuth() options ([#5](https://github.com/ethanelliott/tessellation/pull/5))
+
 # 2.0.0 (2026-11-29)
 
 A rewrite from scratch around functional providers and `inject()`-based
