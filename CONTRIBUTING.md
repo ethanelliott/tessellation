@@ -58,22 +58,29 @@ pnpm nx release --dry-run --skip-publish
 If a run fails after tagging (for example, while publishing), re-run it:
 versioning finds nothing new, and publishing skips what npm already has.
 
-### Setting up npm publishing
+### npm publishing
 
 The workflow publishes with
-[trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC), so no
-npm token is stored in GitHub. npm only lets you set that up for a package that
-already exists, so the first release of a new package needs a token:
+[trusted publishing](https://docs.npmjs.com/trusted-publishers): each package
+on npmjs.com trusts `release.yml` in this repository, and the job exchanges its
+GitHub OIDC token for a short-lived publish token. No npm token is stored in
+GitHub, and every version gets a provenance attestation. Each package's
+publishing access is "Require two-factor authentication and disallow tokens",
+so nothing else can publish it without 2FA.
 
-1. On npmjs.com, create a granular access token with read and write access to
-   the `@tessellation` scope and a short expiry, then save it as the
-   repository's `NPM_TOKEN` secret:
-   `gh secret set NPM_TOKEN --repo ethanelliott/tessellation`.
-2. Let the release run (or re-run it).
-3. For each package on npmjs.com, open **Settings → Trusted publishing**
-   and add GitHub Actions with owner `ethanelliott`, repository `tessellation`
-   and workflow `release.yml`. Then, under **Publishing access**, require
-   two-factor authentication and disallow tokens.
-4. Delete the secret (`gh secret delete NPM_TOKEN`) and revoke the token.
+Trusted publishing can only be set up for a package that already exists on
+npm. To add a new package to `release.projects` in `nx.json`:
 
-Repeat this for any new package added to `release.projects` in `nx.json`.
+1. Publish its first version yourself, with 2FA, from the package directory:
+   `pnpm publish --access public` (after `pnpm nx build <project>`). Use the
+   version the other packages are on, so the release group stays in step.
+2. On the package's page on npmjs.com, open **Settings → Trusted Publisher**,
+   choose **GitHub Actions** and enter user `ethanelliott`, repository
+   `tessellation`, workflow filename `release.yml` and no environment.
+3. Under **Publishing access**, choose "Require two-factor authentication and
+   disallow tokens".
+
+Avoid npm access tokens for publishing: a granular token publishes directly
+only if it was created with "Bypass two-factor authentication" checked, a
+"stage only" token stages versions for approval instead of publishing them,
+and npm is removing direct publishing with granular tokens in January 2027.
