@@ -26,7 +26,8 @@
     "typescript-eslint": "^8.58.0",
     "verdaccio": "^6.3.2",
     "vite": "^8.0.0",
-    "vitest": "~5.0.1"
+    "vitest": "~5.0.1",
+    "zod": "^4.6.7"
   },
   "packageManager": "pnpm@12.23.0",
   "nx": {

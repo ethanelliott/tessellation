@@ -1,23 +1,31 @@
 # @tessellation/core
 
-Dependency injection, application lifecycle and health probes for
-Tessellation. No decorators, no `reflect-metadata`, no runtime dependencies.
+Dependency injection, configuration, application lifecycle and health probes
+for Tessellation. No decorators and no `reflect-metadata`; the only runtime
+dependency is `yaml`.
 
 ```ts
-await bootstrapApplication({
-  providers: [
-    provideHealthServer(), // /livez and /readyz on port 8081
-    provideDatabase(process.env.DATABASE_URL),
-  ],
-});
+const DatabaseConfig = defineConfig(
+  'database',
+  z.object({
+    url: z.url(),
+    pool: z
+      .object({ max: z.coerce.number().int().default(10) })
+      .default({ max: 10 }),
+  }),
+);
 
-function provideDatabase(url: string): Provider[] {
+function provideDatabase(): Provider[] {
   return [
-    provide(DATABASE_URL, { useValue: url }),
+    provideConfig(DatabaseConfig),
     onStart(() => inject(Database).connect()),
     readinessCheck('database', () => inject(Database).ping()),
   ];
 }
+
+await bootstrapApplication({
+  providers: [provideHealthServer(), provideDatabase()],
+});
 ```
 
 ## Services
@@ -119,6 +127,65 @@ disposes everything the injector created, newest first: instances with
 disposed. Every cleanup runs even if some fail; failures are reported together
 in an `AggregateError`.
 
+## Configuration
+
+Configuration is read from files in `./config` (or `TESSELLATION_CONFIG_DIR`):
+`application.<ext>`, then `application-<profile>.<ext>` for each profile in
+`TESSELLATION_PROFILES` (comma-separated), each merged over the previous one.
+Mappings merge; lists and other values are replaced. YAML (`.yaml`, `.yml`)
+and JSON are built in; add other formats with `provideConfigFormat()`:
+
+```ts
+import { parse } from 'smol-toml';
+provideConfigFormat({ extensions: ['.toml'], parse });
+```
+
+String values can contain placeholders:
+
+| Placeholder       | Value                                                |
+| ----------------- | ---------------------------------------------------- |
+| `${env:NAME}`     | environment variable                                 |
+| `${file:path}`    | file contents without the trailing newline (secrets) |
+| `${a.b.c}`        | another config value (`${servers.0.host}` for lists) |
+| `${...:-default}` | fallback when missing; may contain placeholders      |
+| `$${`             | a literal `${`                                       |
+
+```yaml
+# config/application.yaml
+http:
+  port: ${env:PORT:-8080}
+database:
+  url: postgres://${env:DB_HOST:-localhost}:5432/app
+  password: ${file:/var/run/secrets/db/password}
+links:
+  self: http://localhost:${http.port}
+```
+
+Environment and file values are always strings, so convert them in the
+schema: `z.coerce.number()`, and `z.stringbool()` for booleans
+(`z.coerce.boolean()` treats `"false"` as true). A reference that is the whole
+value keeps the referenced value's type.
+
+Each module defines the top-level section it reads with any
+[Standard Schema](https://standardschema.dev) (Zod, Valibot, ArkType, ...) and
+registers it with `provideConfig()`. Injecting the section returns only that
+part of the configuration, validated and typed. Schemas must be synchronous.
+
+Before any start hook runs, every registered section is validated and
+top-level keys no section claims are rejected. All problems are reported in
+one `ConfigError`:
+
+```
+Invalid configuration (profiles: prod):
+  database.url  Invalid URL (config/application-prod.yaml)
+  http.port     Invalid input: expected number, received NaN (config/application.yaml, env PORT)
+  databse       Unknown config section. Did you mean "database"? (config/application.yaml)
+```
+
+In tests, `provideConfigValues({ ... })` supplies the whole configuration
+without files; `provideConfigOptions()` sets the directory, profiles, values
+and environment explicitly.
+
 ## Application lifecycle
 
 `bootstrapApplication()` creates the root injector, runs start hooks, and
@@ -132,11 +199,25 @@ e.g. in tests.
 - `onShutdown(fn)`: runs in reverse provider order when stopping, before the
   injector is destroyed. Use it to stop taking work and drain. It also runs
   after a failed start, so it must cope with its start hook not having run.
-- `shutdownTimeout` (default 10s) bounds `stop()`; `bootstrapApplication`
-  exits with code 1 if it is exceeded.
+- `shutdownDelay` (default 0) keeps a running application not ready for a
+  while before shutdown hooks run, so load balancers stop sending requests
+  first. Set it to a few seconds on Kubernetes.
+- `shutdownTimeout` (default 10s) bounds shutdown hooks and cleanup, not
+  counting the delay; `bootstrapApplication` exits with code 1 if it is
+  exceeded. Keep `terminationGracePeriodSeconds` above delay + timeout.
+
+Both can be set in code (`ApplicationOptions`) or in the `application` config
+section, which takes precedence. Durations are milliseconds or strings such as
+`"500ms"`, `"5s"`, `"1m"`:
+
+```yaml
+application:
+  shutdownDelay: 5s
+  shutdownTimeout: 20s
+```
 
 States: `created` → `starting` → `running` → `stopping` → `stopped`, or
-`failed` if startup threw.
+`failed` if the configuration was invalid or a start hook threw.
 
 ## Health probes
 

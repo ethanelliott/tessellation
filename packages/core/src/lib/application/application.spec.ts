@@ -1,17 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { z } from 'zod';
+
 import {
   Application,
   ApplicationStateError,
+  ConfigError,
   createApplication,
+  defineConfig,
   DestroyRef,
   inject,
   InjectionToken,
   onShutdown,
   onStart,
   provide,
+  provideConfig,
+  provideConfigValues,
   ShutdownTimeoutError,
 } from '../../index.js';
+import { parseDuration } from './application-config.js';
 
 const NAME = new InjectionToken<string>('NAME');
 
@@ -239,5 +246,126 @@ describe('Application', () => {
     }
 
     expect(hook).toHaveBeenCalledTimes(1);
+  });
+
+  describe('configuration', () => {
+    const DatabaseConfig = defineConfig(
+      'database',
+      z.object({ url: z.string() }),
+    );
+
+    it('validates configuration before any start hook runs', async () => {
+      const startHook = vi.fn();
+      const shutdownHook = vi.fn();
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ database: {}, extra: true }),
+          provideConfig(DatabaseConfig),
+          onStart(startHook),
+          onShutdown(shutdownHook),
+        ],
+      });
+
+      const error: unknown = await app.start().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).issues.map((i) => i.path)).toEqual([
+        'database.url',
+        'extra',
+      ]);
+      expect(startHook).not.toHaveBeenCalled();
+      expect(shutdownHook).not.toHaveBeenCalled();
+      expect(app.state).toBe('failed');
+    });
+
+    it('makes registered sections available to start hooks', async () => {
+      let url: string | undefined;
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ database: { url: 'postgres://db' } }),
+          provideConfig(DatabaseConfig),
+          onStart(() => {
+            url = inject(DatabaseConfig).url;
+          }),
+        ],
+      });
+
+      await app.start();
+
+      expect(url).toBe('postgres://db');
+      await app.stop();
+    });
+
+    it('reads shutdownTimeout from the application section', async () => {
+      const app = createApplication({
+        shutdownTimeout: 60_000,
+        providers: [
+          provideConfigValues({ application: { shutdownTimeout: '20ms' } }),
+          onShutdown(() => new Promise(() => undefined)),
+        ],
+      });
+      await app.start();
+
+      await expect(app.stop()).rejects.toThrow(
+        'Application did not shut down within 20ms.',
+      );
+    });
+
+    it('waits for the shutdown delay before running shutdown hooks', async () => {
+      const shutdownHook = vi.fn();
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ application: { shutdownDelay: 40 } }),
+          onShutdown(shutdownHook),
+        ],
+      });
+      await app.start();
+
+      const started = performance.now();
+      const stopped = app.stop();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(app.state).toBe('stopping');
+      expect(shutdownHook).not.toHaveBeenCalled();
+
+      await stopped;
+      expect(shutdownHook).toHaveBeenCalled();
+      expect(performance.now() - started).toBeGreaterThanOrEqual(35);
+    });
+
+    it('skips the shutdown delay when the application never started', async () => {
+      const app = createApplication({ shutdownDelay: 60_000 });
+
+      await app.stop();
+
+      expect(app.state).toBe('stopped');
+    });
+
+    it('rejects invalid application settings', async () => {
+      const app = createApplication({
+        providers: [
+          provideConfigValues({
+            application: { shutdownDelay: 'soon', other: 1 },
+          }),
+        ],
+      });
+
+      const error = (await app.start().catch((e: unknown) => e)) as ConfigError;
+
+      expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
+        'application.shutdownDelay: Expected a duration such as 5000, "500ms", "5s" or "1m".',
+        'application.other: Unknown key.',
+      ]);
+    });
+
+    it('parses durations', () => {
+      expect(parseDuration(250)).toBe(250);
+      expect(parseDuration('250')).toBe(250);
+      expect(parseDuration('250ms')).toBe(250);
+      expect(parseDuration('1.5s')).toBe(1500);
+      expect(parseDuration(' 2m ')).toBe(120_000);
+      expect(parseDuration(-1)).toBeUndefined();
+      expect(parseDuration('5h')).toBeUndefined();
+      expect(parseDuration(Infinity)).toBeUndefined();
+    });
   });
 });

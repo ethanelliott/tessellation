@@ -67,3 +67,32 @@ export {
   type HealthServerOptions,
   provideHealthServer,
 } from './lib/health/health-server.js';
+export {
+  ApplicationConfig,
+  type ApplicationSettings,
+} from './lib/application/application-config.js';
+export { ConfigError, type ConfigIssue } from './lib/config/config-error.js';
+export {
+  CONFIG_OPTIONS,
+  type ConfigOptions,
+  provideConfigOptions,
+  provideConfigValues,
+} from './lib/config/config-options.js';
+export {
+  CONFIG_SECTIONS,
+  ConfigSection,
+  defineConfig,
+  provideConfig,
+} from './lib/config/config-section.js';
+export { ConfigService } from './lib/config/config-service.js';
+export {
+  CONFIG_FORMATS,
+  type ConfigFormat,
+  JSON_FORMAT,
+  provideConfigFormat,
+  YAML_FORMAT,
+} from './lib/config/formats.js';
+export type {
+  InferSchemaOutput,
+  StandardSchemaV1,
+} from './lib/config/standard-schema.js';

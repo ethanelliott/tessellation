@@ -1,18 +1,23 @@
+import { CONFIG_SECTIONS, provideConfig } from '../config/config-section.js';
+import { ConfigService } from '../config/config-service.js';
 import { runInInjectionContext } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import type { ProvidedIn } from '../di/token.js';
 import { withTimeout } from '../util/timeout.js';
+import { ApplicationConfig } from './application-config.js';
 import { type LifecycleHook, SHUTDOWN_HOOKS, START_HOOKS } from './hooks.js';
 
 /**
  * - `created`: constructed, not started.
- * - `starting`: start hooks are running.
+ * - `starting`: configuration is validated, then start hooks run.
  * - `running`: every start hook finished. The application is ready.
- * - `stopping`: shutdown hooks and cleanup are running.
+ * - `stopping`: waiting out the shutdown delay, then running shutdown hooks
+ *   and cleanup.
  * - `stopped`: shut down after `stop()`.
- * - `failed`: a start hook threw; the application has been shut down.
+ * - `failed`: the configuration was invalid or a start hook threw; the
+ *   application has been shut down.
  */
 export type ApplicationState =
   'created' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
@@ -23,10 +28,19 @@ export interface ApplicationOptions {
   /** Used for the root injector and in error messages. */
   name?: string;
   /**
-   * Maximum time `stop()` may take, in milliseconds, before it rejects with
-   * a `ShutdownTimeoutError`. Defaults to 10 seconds; `Infinity` disables it.
+   * Maximum time shutdown hooks and cleanup may take, in milliseconds, before
+   * `stop()` rejects with a `ShutdownTimeoutError`. Does not include the
+   * shutdown delay. Defaults to 10 seconds; `Infinity` disables it.
+   * `application.shutdownTimeout` in the configuration takes precedence.
    */
   shutdownTimeout?: number;
+  /**
+   * Time to wait, in milliseconds, after a running application stops being
+   * ready and before shutdown hooks run. Gives load balancers (such as a
+   * Kubernetes Service) time to stop sending requests. Defaults to 0.
+   * `application.shutdownDelay` in the configuration takes precedence.
+   */
+  shutdownDelay?: number;
 }
 
 /** `stop()` did not finish within the shutdown timeout. */
@@ -56,14 +70,16 @@ export abstract class Application implements AsyncDisposable {
   abstract readonly state: ApplicationState;
 
   /**
-   * Runs start hooks in order. If one throws, the application shuts down
+   * Validates every registered config section, then runs start hooks in
+   * order. If either fails, the application shuts down
    * (shutdown hooks, then the injector) and `start()` rejects with that error.
    * Calling it again returns the same promise.
    */
   abstract start(): Promise<void>;
 
   /**
-   * Runs shutdown hooks in reverse order, then destroys the injector. If
+   * Stops being ready, waits for the shutdown delay if it was running, runs
+   * shutdown hooks in reverse order, then destroys the injector. If
    * called during startup, remaining start hooks are skipped and shutdown
    * begins once the current one finishes. Calling it again returns the same
    * promise.
@@ -89,14 +105,19 @@ class StandardApplication extends Application {
   private stopRequested = false;
   private startPromise?: Promise<void>;
   private stopPromise?: Promise<void>;
-  private readonly shutdownTimeout: number;
+  /** Whether any start hook has begun, so shutdown hooks should run. */
+  private hooksStarted = false;
+  private shutdownTimeout: number;
+  private shutdownDelay: number;
 
   constructor(options: ApplicationOptions) {
     super();
     this.shutdownTimeout = options.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT;
+    this.shutdownDelay = options.shutdownDelay ?? 0;
     this.injector = Injector.create({
       name: options.name ?? 'application',
       providers: [
+        provideConfig(ApplicationConfig),
         ...(options.providers ?? []),
         provide(Application, { useValue: this }),
       ],
@@ -142,6 +163,9 @@ class StandardApplication extends Application {
     this.currentState = 'starting';
 
     try {
+      this.loadConfiguration();
+      this.hooksStarted = true;
+
       for (const hook of this.hooks(START_HOOKS)) {
         if (this.stopRequested) {
           break;
@@ -173,8 +197,20 @@ class StandardApplication extends Application {
     this.currentState = 'running';
   }
 
+  /** Validates all config sections and applies the `application` section. */
+  private loadConfiguration(): void {
+    this.injector
+      .get(ConfigService)
+      .validate(this.injector.get(CONFIG_SECTIONS, { optional: true }) ?? []);
+
+    const settings = this.injector.get(ApplicationConfig);
+    this.shutdownTimeout = settings.shutdownTimeout ?? this.shutdownTimeout;
+    this.shutdownDelay = settings.shutdownDelay ?? this.shutdownDelay;
+  }
+
   private async shutDown(finalState: 'stopped' | 'failed'): Promise<void> {
-    const started = this.currentState !== 'created';
+    const wasRunning = this.currentState === 'running';
+    const started = this.hooksStarted;
     this.currentState = 'stopping';
 
     const work = async (): Promise<void> => {
@@ -210,6 +246,9 @@ class StandardApplication extends Application {
     };
 
     try {
+      if (wasRunning && this.shutdownDelay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, this.shutdownDelay));
+      }
       await withTimeout(
         work(),
         this.shutdownTimeout,
