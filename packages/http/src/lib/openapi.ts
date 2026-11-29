@@ -18,7 +18,10 @@ export interface OpenApiDocument {
   openapi: '3.1.0';
   info: OpenApiInfo;
   paths: Record<string, Record<string, unknown>>;
-  components: { schemas: Record<string, unknown> };
+  components: {
+    schemas: Record<string, unknown>;
+    securitySchemes?: Record<string, unknown>;
+  };
 }
 
 const PROBLEM_REF = '#/components/schemas/ProblemDetails';
@@ -52,7 +55,10 @@ const PROBLEM_SCHEMA: ObjectSchema = {
 export function buildOpenApi(
   routes: readonly CompiledRoute[],
   info: OpenApiInfo,
+  securitySchemes: Readonly<Record<string, unknown>> = {},
 ): OpenApiDocument {
+  // Secured routes accept any of the configured schemes.
+  const security = Object.keys(securitySchemes).map((name) => ({ [name]: [] }));
   const components = new Components();
   const paths: OpenApiDocument['paths'] = {};
 
@@ -62,15 +68,25 @@ export function buildOpenApi(
     }
     const path = openApiPath(route.path);
     paths[path] ??= {};
-    (paths[path] as Record<string, unknown>)[route.method.toLowerCase()] =
-      operation(route, components);
+    const op = operation(route, components);
+    if (route.docs.secured && security.length > 0) {
+      op['security'] = security;
+      const responses = op['responses'] as Record<string, unknown>;
+      responses['401'] ??= { description: 'Authentication is required.' };
+    }
+    (paths[path] as Record<string, unknown>)[route.method.toLowerCase()] = op;
   }
 
   return {
     openapi: '3.1.0',
     info: { ...info },
     paths,
-    components: { schemas: components.schemas },
+    components: {
+      schemas: components.schemas,
+      ...(security.length > 0
+        ? { securitySchemes: { ...securitySchemes } }
+        : {}),
+    },
   };
 }
 

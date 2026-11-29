@@ -38,7 +38,24 @@ export interface EngineOptions {
   securityHeaders?: readonly (readonly [string, string])[];
   /** Compresses responses the client accepts compressed. */
   compressor?: Compressor | undefined;
+  /**
+   * Called after every response with the route pattern (or `(unmatched)` /
+   * `(preflight)`), the status and the duration in seconds. Used for metrics.
+   */
+  observe?:
+    | ((method: string, route: string, status: number, seconds: number) => void)
+    | undefined;
 }
+
+const KNOWN_METHODS = new Set([
+  'GET',
+  'HEAD',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'OPTIONS',
+]);
 
 const REQUEST_ID = /^[\w.:-]{1,128}$/;
 
@@ -129,6 +146,7 @@ export class HttpEngine {
   private readonly trustProxy: number;
   private readonly securityHeaders: readonly (readonly [string, string])[];
   private readonly compressor: Compressor | undefined;
+  private readonly observe: EngineOptions['observe'];
   private inFlight = 0;
   private idle: PromiseWithResolvers<void> | undefined;
   /** Set while shutting down: responses ask clients to close the connection. */
@@ -147,6 +165,7 @@ export class HttpEngine {
     this.trustProxy = options.trustProxy ?? 0;
     this.securityHeaders = options.securityHeaders ?? [];
     this.compressor = options.compressor;
+    this.observe = options.observe;
 
     for (const route of routes) {
       this.router.add(route.method, route.path, route);
@@ -205,7 +224,8 @@ export class HttpEngine {
     request: HttpRequest,
     sink: ResponseSink,
   ): Promise<void> {
-    const started = this.accessLog ? performance.now() : 0;
+    const timed = this.accessLog || this.observe !== undefined;
+    const started = timed ? performance.now() : 0;
     const { cors } = this;
     let route: CompiledRoute | undefined;
     let requestInjector: Injector | undefined;
@@ -222,6 +242,12 @@ export class HttpEngine {
       if (sending !== undefined) {
         await sending;
       }
+      this.observe?.(
+        methodLabel(request.method),
+        '(preflight)',
+        response.status,
+        (performance.now() - started) / 1000,
+      );
       return;
     }
 
@@ -286,6 +312,15 @@ export class HttpEngine {
             err: error,
           });
         });
+    }
+
+    if (this.observe !== undefined) {
+      this.observe(
+        methodLabel(request.method),
+        route?.path ?? '(unmatched)',
+        response.status,
+        (performance.now() - started) / 1000,
+      );
     }
 
     if (this.accessLog) {
@@ -606,4 +641,9 @@ function decodeQueryComponent(value: string): string {
   } catch {
     throw badRequest('The query string is not correctly URL-encoded.');
   }
+}
+
+/** Bounded method values for metric labels. */
+function methodLabel(method: string): string {
+  return KNOWN_METHODS.has(method) ? method : 'OTHER';
 }

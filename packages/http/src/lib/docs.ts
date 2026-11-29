@@ -18,6 +18,8 @@ const ASSETS: Record<string, string> = {
 export interface DocsOptions extends OpenApiInfo {
   /** Where Swagger UI is served, such as `/docs`. */
   path: string;
+  /** OpenAPI security schemes by name, from the auth strategies. */
+  securitySchemes?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -29,8 +31,8 @@ export function docsRoutes(
   apiRoutes: readonly CompiledRoute[],
   options: DocsOptions,
 ): CompiledRoute[] {
-  const { path, ...info } = options;
-  const spec = JSON.stringify(buildOpenApi(apiRoutes, info));
+  const { path, securitySchemes, ...info } = options;
+  const spec = JSON.stringify(buildOpenApi(apiRoutes, info, securitySchemes));
   const specUrl = joinPaths(path, '/openapi.json');
   const page = indexPage(info.title, joinPaths(path, '/'), specUrl);
   const assets = loadAssets();

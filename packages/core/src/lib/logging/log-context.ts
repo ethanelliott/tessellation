@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { LogFields } from './format.js';
 
-const storage = new AsyncLocalStorage<LogFields>();
+const storage = new AsyncLocalStorage<Record<string, unknown>>();
 
 /**
  * Runs `fn` with `fields` added to every record logged inside it, including
@@ -14,11 +14,23 @@ const storage = new AsyncLocalStorage<LogFields>();
  * ```
  */
 export function withLogFields<R>(fields: LogFields, fn: () => R): R {
-  const outer = storage.getStore();
-  return storage.run(
-    outer === undefined ? fields : { ...outer, ...fields },
-    fn,
-  );
+  // Always a fresh object, so addLogFields() changes only this scope.
+  return storage.run({ ...storage.getStore(), ...fields }, fn);
+}
+
+/**
+ * Adds fields to the current `withLogFields` scope, so they appear on every
+ * later record in it, including ones logged by the code that started the
+ * scope (such as the HTTP access log, after authentication identified the
+ * user). Returns false when there is no scope to add to.
+ */
+export function addLogFields(fields: LogFields): boolean {
+  const current = storage.getStore();
+  if (current === undefined) {
+    return false;
+  }
+  Object.assign(current, fields);
+  return true;
 }
 
 /** The fields added by enclosing `withLogFields` calls, if any. */

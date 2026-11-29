@@ -1,3 +1,24 @@
+export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
+export {
+  type JsonWebKey,
+  type JwtAuthOptions,
+  jwtAuth,
+  type JwtClaims,
+} from './lib/auth/jwt.js';
+export {
+  authenticated,
+  authorize,
+  provideAuth,
+  requireRoles,
+} from './lib/auth/provide-auth.js';
+export {
+  AUTH_STRATEGIES,
+  type AuthStrategy,
+  CurrentPrincipal,
+  type Principal,
+  principal,
+  requirePrincipal,
+} from './lib/auth/strategy.js';
 export {
   type CompressionOptions,
   Compressor,

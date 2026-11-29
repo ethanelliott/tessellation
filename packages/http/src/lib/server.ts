@@ -1,5 +1,6 @@
 import {
   inject,
+  METRICS,
   InjectionToken,
   Injector,
   Logger,
@@ -11,6 +12,7 @@ import {
   type Provider,
 } from '@tessellation/core';
 
+import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
@@ -88,6 +90,9 @@ export class HttpServer implements AsyncDisposable {
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
   private readonly plugins = inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
+  private readonly metrics = inject(METRICS, { optional: true });
+  private readonly authStrategies =
+    inject(AUTH_STRATEGIES, { optional: true }) ?? [];
   private engine: HttpEngine | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
@@ -129,6 +134,11 @@ export class HttpServer implements AsyncDisposable {
       routes.push(
         ...docsRoutes(routes, {
           path: docsPath,
+          securitySchemes: Object.fromEntries(
+            this.authStrategies
+              .filter((strategy) => strategy.scheme !== undefined)
+              .map((strategy) => [strategy.name, strategy.scheme]),
+          ),
           title: docs.title ?? 'API',
           version: docs.version ?? '1.0.0',
           ...(docs.description === undefined
@@ -156,6 +166,7 @@ export class HttpServer implements AsyncDisposable {
         options.compression?.enabled === true
           ? new Compressor(options.compression)
           : undefined,
+      observe: this.requestMetrics(),
     });
 
     const transport = await this.selectTransport();
@@ -175,6 +186,26 @@ export class HttpServer implements AsyncDisposable {
       routes: routes.length,
       docs: docsEnabled ? docsPath : false,
     });
+  }
+
+  /** Request metrics, when `provideMetrics()` is used. */
+  private requestMetrics():
+    | ((method: string, route: string, status: number, seconds: number) => void)
+    | undefined {
+    const { metrics } = this;
+    if (metrics === null) {
+      return undefined;
+    }
+    const duration = metrics.histogram(
+      'http_request_duration_seconds',
+      'HTTP request duration in seconds, by method, route pattern and status.',
+      { labels: ['method', 'route', 'status'] },
+    );
+    metrics.gauge('http_requests_in_flight', 'HTTP requests being handled.', {
+      collect: (gauge) => gauge.set(this.engine?.pending ?? 0),
+    });
+    return (method, route, status, seconds) =>
+      duration.observe(seconds, { method, route, status });
   }
 
   /** The rate limit from config, then plugin middleware, then `provideHttp({ middleware })`. */

@@ -1,6 +1,7 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
 import { jsonSchemaOf } from './json-schema.js';
+import { SECURED } from './auth/provide-auth.js';
 import { parsePattern } from './router.js';
 import type {
   GroupDefinition,
@@ -35,7 +36,11 @@ export interface CompiledRoute {
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
-  readonly docs: RouteDocs & { readonly tags: readonly string[] };
+  readonly docs: RouteDocs & {
+    readonly tags: readonly string[];
+    /** Whether middleware on the route requires authentication. */
+    readonly secured: boolean;
+  };
   /** Compiled JSON serializers by status code. */
   readonly serializers: Map<number, Serializer>;
 }
@@ -130,6 +135,7 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       deprecated: options.deprecated,
       hidden,
       tags: [...new Set(tags)],
+      secured: middleware.some((entry) => SECURED in entry),
     },
     serializers: serializersFor(responses),
   });

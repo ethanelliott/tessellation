@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  addLogFields,
   ConfigError,
   createApplication,
   currentLogFields,
@@ -155,6 +156,20 @@ describe('Logger', () => {
       { worker: 1 },
     ]);
     expect(currentLogFields()).toBeUndefined();
+  });
+
+  it('adds fields to the current scope for later records', async () => {
+    const { logger, records } = setup();
+
+    expect(addLogFields({ ignored: true })).toBe(false);
+    await withLogFields({ requestId: 'r1' }, async () => {
+      await withLogFields({}, () => addLogFields({ inner: true }));
+      await Promise.resolve();
+      addLogFields({ user: 'ada' });
+      logger.info('after');
+    });
+
+    expect(records[0]?.fields).toEqual({ requestId: 'r1', user: 'ada' });
   });
 
   it('can be injected and named in a service', () => {
