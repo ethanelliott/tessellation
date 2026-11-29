@@ -1,0 +1,30 @@
+{
+  "name": "@tessellation/core",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@tessellation/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!**/*.tsbuildinfo"
+  ],
+  "nx": {
+    "name": "core"
+  },
+  "description": "Functional dependency injection and application lifecycle for Tessellation.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false
+}

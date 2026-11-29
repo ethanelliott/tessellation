@@ -1,0 +1,536 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  CircularDependencyError,
+  DestroyRef,
+  inject,
+  InjectionContextError,
+  InjectionToken,
+  Injector,
+  InjectorDestroyedError,
+  InvalidProviderError,
+  NoProviderError,
+  type Provider,
+  runInInjectionContext,
+} from '../../index.js';
+
+const URL_TOKEN = new InjectionToken<string>('URL');
+
+class Database {
+  readonly url = inject(URL_TOKEN);
+}
+
+class UserService {
+  readonly db = inject(Database);
+}
+
+describe('Injector', () => {
+  describe('providers', () => {
+    it('resolves a value provider', () => {
+      const injector = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'postgres://db' }],
+      });
+
+      expect(injector.get(URL_TOKEN)).toBe('postgres://db');
+    });
+
+    it('resolves a class provider and its inject() dependencies', () => {
+      const injector = Injector.create({
+        providers: [
+          { provide: URL_TOKEN, useValue: 'postgres://db' },
+          Database,
+          UserService,
+        ],
+      });
+
+      const users = injector.get(UserService);
+
+      expect(users).toBeInstanceOf(UserService);
+      expect(users.db).toBe(injector.get(Database));
+      expect(users.db.url).toBe('postgres://db');
+    });
+
+    it('resolves useClass, which lets an abstract class act as an interface', () => {
+      abstract class Clock {
+        abstract now(): number;
+      }
+      class FixedClock extends Clock {
+        now(): number {
+          return 42;
+        }
+      }
+
+      const injector = Injector.create({
+        providers: [{ provide: Clock, useClass: FixedClock }],
+      });
+
+      expect(injector.get(Clock)).toBeInstanceOf(FixedClock);
+      expect(injector.get(Clock).now()).toBe(42);
+    });
+
+    it('runs factories in an injection context', () => {
+      const GREETING = new InjectionToken<string>('GREETING');
+      const injector = Injector.create({
+        providers: [
+          { provide: URL_TOKEN, useValue: 'world' },
+          { provide: GREETING, useFactory: () => `hello ${inject(URL_TOKEN)}` },
+        ],
+      });
+
+      expect(injector.get(GREETING)).toBe('hello world');
+    });
+
+    it('aliases a token with useExisting, sharing the same instance', () => {
+      abstract class Store {}
+      class MemoryStore extends Store {}
+
+      const injector = Injector.create({
+        providers: [MemoryStore, { provide: Store, useExisting: MemoryStore }],
+      });
+
+      expect(injector.get(Store)).toBe(injector.get(MemoryStore));
+    });
+
+    it('flattens nested provider arrays', () => {
+      const provideDatabase = (url: string): Provider[] => [
+        { provide: URL_TOKEN, useValue: url },
+        [Database],
+      ];
+
+      const injector = Injector.create({
+        providers: [provideDatabase('sqlite://memory'), UserService],
+      });
+
+      expect(injector.get(UserService).db.url).toBe('sqlite://memory');
+    });
+
+    it('lets a later provider override an earlier one', () => {
+      const injector = Injector.create({
+        providers: [
+          { provide: URL_TOKEN, useValue: 'first' },
+          { provide: URL_TOKEN, useValue: 'second' },
+        ],
+      });
+
+      expect(injector.get(URL_TOKEN)).toBe('second');
+    });
+
+    it('collects multi providers into an array in registration order', () => {
+      const PLUGINS = new InjectionToken<string[]>('PLUGINS');
+      class Plugin {}
+
+      const injector = Injector.create({
+        providers: [
+          { provide: URL_TOKEN, useValue: 'b' },
+          { provide: PLUGINS, useValue: 'a', multi: true },
+          {
+            provide: PLUGINS,
+            useFactory: () => inject(URL_TOKEN),
+            multi: true,
+          },
+          { provide: PLUGINS, useClass: Plugin, multi: true },
+        ],
+      });
+
+      const plugins = injector.get(PLUGINS);
+
+      expect(plugins).toHaveLength(3);
+      expect(plugins.slice(0, 2)).toEqual(['a', 'b']);
+      expect(plugins[2]).toBeInstanceOf(Plugin);
+      expect(injector.get(PLUGINS)).toBe(plugins);
+    });
+  });
+
+  describe('instances', () => {
+    it('creates one instance per injector', () => {
+      const injector = Injector.create({
+        providers: [Database, { provide: URL_TOKEN, useValue: '' }],
+      });
+
+      expect(injector.get(Database)).toBe(injector.get(Database));
+    });
+
+    it('creates instances lazily', () => {
+      const created = vi.fn();
+      class Lazy {
+        constructor() {
+          created();
+        }
+      }
+
+      const injector = Injector.create({ providers: [Lazy] });
+      expect(created).not.toHaveBeenCalled();
+
+      injector.get(Lazy);
+      injector.get(Lazy);
+      expect(created).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries creation after a factory throws', () => {
+      let attempts = 0;
+      const FLAKY = new InjectionToken<number>('FLAKY');
+      const injector = Injector.create({
+        providers: [
+          {
+            provide: FLAKY,
+            useFactory: () => {
+              attempts += 1;
+              if (attempts === 1) {
+                throw new Error('boom');
+              }
+              return attempts;
+            },
+          },
+        ],
+      });
+
+      expect(() => injector.get(FLAKY)).toThrow('boom');
+      expect(injector.get(FLAKY)).toBe(2);
+    });
+
+    it('provides itself as Injector and DestroyRef', () => {
+      class NeedsInjector {
+        readonly injector = inject(Injector);
+        readonly destroyRef = inject(DestroyRef);
+      }
+
+      const injector = Injector.create({ providers: [NeedsInjector] });
+      const instance = injector.get(NeedsInjector);
+
+      expect(instance.injector).toBe(injector);
+      expect(instance.destroyRef).toBe(injector);
+    });
+  });
+
+  describe('errors', () => {
+    it('throws NoProviderError with the resolution path', () => {
+      const injector = Injector.create({ providers: [Database, UserService] });
+
+      expect(() => injector.get(UserService)).toThrow(NoProviderError);
+      expect(() => injector.get(UserService)).toThrow(
+        'No provider for URL (resolving UserService -> Database -> URL)',
+      );
+    });
+
+    it('returns null for a missing optional dependency', () => {
+      class MaybeDb {
+        readonly url = inject(URL_TOKEN, { optional: true });
+      }
+
+      const injector = Injector.create({ providers: [MaybeDb] });
+
+      expect(injector.get(MaybeDb).url).toBeNull();
+      expect(injector.get(URL_TOKEN, { optional: true })).toBeNull();
+    });
+
+    it('detects circular dependencies', () => {
+      class A {
+        readonly b: unknown = inject(B);
+      }
+      class B {
+        readonly a = inject(A);
+      }
+
+      const injector = Injector.create({ providers: [A, B] });
+
+      expect(() => injector.get(A)).toThrow(CircularDependencyError);
+      expect(() => injector.get(A)).toThrow('Circular dependency: A -> B -> A');
+    });
+
+    it('detects a token aliased to itself', () => {
+      const SELF = new InjectionToken<string>('SELF');
+      const injector = Injector.create({
+        providers: [{ provide: SELF, useExisting: SELF }],
+      });
+
+      expect(() => injector.get(SELF)).toThrow(
+        'Circular dependency: SELF -> SELF',
+      );
+    });
+
+    it('rejects a function passed where a class is expected', () => {
+      function provideThing(): Provider[] {
+        return [];
+      }
+
+      expect(() =>
+        Injector.create({ providers: [provideThing as unknown as Provider] }),
+      ).toThrow(
+        '"provideThing" is a function, not a class. If it returns providers, call it: provideThing().',
+      );
+    });
+
+    it('rejects malformed provider objects', () => {
+      expect(() =>
+        Injector.create({
+          providers: [{ useValue: 1 } as unknown as Provider],
+        }),
+      ).toThrow(InvalidProviderError);
+      expect(() =>
+        Injector.create({
+          providers: [{ provide: URL_TOKEN } as unknown as Provider],
+        }),
+      ).toThrow('must define useValue, useClass, useFactory or useExisting');
+    });
+
+    it('rejects mixing multi and non-multi providers for a token', () => {
+      expect(() =>
+        Injector.create({
+          providers: [
+            { provide: URL_TOKEN, useValue: 'a', multi: true },
+            { provide: URL_TOKEN, useValue: 'b' },
+          ],
+        }),
+      ).toThrow('URL mixes multi and non-multi providers.');
+    });
+  });
+
+  describe('injection context', () => {
+    it('throws when inject() is called outside a context', () => {
+      expect(() => inject(URL_TOKEN)).toThrow(InjectionContextError);
+    });
+
+    it('runs a function in an injection context', () => {
+      const injector = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'ctx' }],
+      });
+
+      expect(runInInjectionContext(injector, () => inject(URL_TOKEN))).toBe(
+        'ctx',
+      );
+      expect(() => inject(URL_TOKEN)).toThrow(InjectionContextError);
+    });
+
+    it('restores the previous context after a factory throws', () => {
+      class Broken {
+        constructor() {
+          throw new Error('broken');
+        }
+      }
+      const injector = Injector.create({
+        providers: [Broken, { provide: URL_TOKEN, useValue: 'still here' }],
+      });
+
+      runInInjectionContext(injector, () => {
+        expect(() => inject(Broken)).toThrow('broken');
+        expect(inject(URL_TOKEN)).toBe('still here');
+      });
+      expect(() => inject(URL_TOKEN)).toThrow(InjectionContextError);
+    });
+
+    it('ends the context at the first await', async () => {
+      const injector = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'x' }],
+      });
+
+      const result = runInInjectionContext(injector, async () => {
+        inject(URL_TOKEN);
+        await Promise.resolve();
+        return inject(URL_TOKEN);
+      });
+
+      await expect(result).rejects.toThrow(InjectionContextError);
+    });
+  });
+
+  describe('hierarchy', () => {
+    it('falls back to the parent for missing tokens', () => {
+      const parent = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'parent' }, Database],
+      });
+      const child = Injector.create({ parent, providers: [UserService] });
+
+      expect(child.get(UserService).db).toBe(parent.get(Database));
+    });
+
+    it('resolves a parent-provided service from the parent, ignoring child overrides', () => {
+      const parent = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'parent' }, Database],
+      });
+      const child = Injector.create({
+        parent,
+        providers: [{ provide: URL_TOKEN, useValue: 'child' }],
+      });
+
+      expect(child.get(Database).url).toBe('parent');
+      expect(child.get(URL_TOKEN)).toBe('child');
+    });
+
+    it('gives each child its own instance of a child-provided service', () => {
+      const parent = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'p' }],
+      });
+      const a = Injector.create({ parent, providers: [Database] });
+      const b = Injector.create({ parent, providers: [Database] });
+
+      expect(a.get(Database)).not.toBe(b.get(Database));
+    });
+
+    it('supports self and skipSelf', () => {
+      const parent = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'parent' }],
+      });
+      const child = Injector.create({
+        parent,
+        providers: [{ provide: URL_TOKEN, useValue: 'child' }],
+      });
+      const empty = Injector.create({ parent });
+
+      expect(child.get(URL_TOKEN, { skipSelf: true })).toBe('parent');
+      expect(child.get(URL_TOKEN, { self: true })).toBe('child');
+      expect(empty.get(URL_TOKEN, { self: true, optional: true })).toBeNull();
+      expect(() => empty.get(URL_TOKEN, { self: true })).toThrow(
+        NoProviderError,
+      );
+    });
+  });
+
+  describe('destroy', () => {
+    it('disposes owned instances and runs callbacks in reverse creation order', async () => {
+      const log: string[] = [];
+
+      class Connection implements AsyncDisposable {
+        async [Symbol.asyncDispose](): Promise<void> {
+          log.push('connection');
+        }
+      }
+      class Repository implements Disposable {
+        readonly connection = inject(Connection);
+        constructor() {
+          inject(DestroyRef).onDestroy(() => {
+            log.push('repository callback');
+          });
+        }
+        [Symbol.dispose](): void {
+          log.push('repository');
+        }
+      }
+
+      const injector = Injector.create({ providers: [Connection, Repository] });
+      injector.get(Repository);
+      await injector.destroy();
+
+      expect(log).toEqual(['repository', 'repository callback', 'connection']);
+    });
+
+    it('disposes factory results but not useValue values or aliases twice', async () => {
+      const disposed: string[] = [];
+      const disposable = (name: string): Disposable => ({
+        [Symbol.dispose]: () => disposed.push(name),
+      });
+      const VALUE = new InjectionToken<Disposable>('VALUE');
+      const FACTORY = new InjectionToken<Disposable>('FACTORY');
+      const ALIAS = new InjectionToken<Disposable>('ALIAS');
+
+      const injector = Injector.create({
+        providers: [
+          { provide: VALUE, useValue: disposable('value') },
+          { provide: FACTORY, useFactory: () => disposable('factory') },
+          { provide: ALIAS, useExisting: FACTORY },
+        ],
+      });
+      injector.get(VALUE);
+      injector.get(ALIAS);
+      await injector.destroy();
+
+      expect(disposed).toEqual(['factory']);
+    });
+
+    it('does not dispose instances that were never created', async () => {
+      const dispose = vi.fn();
+      class Unused {
+        [Symbol.dispose] = dispose;
+      }
+
+      await Injector.create({ providers: [Unused] }).destroy();
+
+      expect(dispose).not.toHaveBeenCalled();
+    });
+
+    it('destroys children before the parent', async () => {
+      const log: string[] = [];
+      const parent = Injector.create();
+      const child = Injector.create({ parent });
+      parent.get(DestroyRef).onDestroy(() => {
+        log.push('parent');
+      });
+      child.get(DestroyRef).onDestroy(() => {
+        log.push('child');
+      });
+
+      await parent.destroy();
+
+      expect(log).toEqual(['child', 'parent']);
+      expect(child.destroyed).toBe(true);
+    });
+
+    it('unregisters onDestroy callbacks', async () => {
+      const callback = vi.fn();
+      const injector = Injector.create();
+      const unregister = injector.get(DestroyRef).onDestroy(callback);
+
+      unregister();
+      await injector.destroy();
+
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it('runs every cleanup and reports all failures together', async () => {
+      const ran = vi.fn();
+      const injector = Injector.create();
+      const ref = injector.get(DestroyRef);
+      ref.onDestroy(() => {
+        throw new Error('first');
+      });
+      ref.onDestroy(ran);
+      ref.onDestroy(async () => {
+        throw new Error('second');
+      });
+
+      const error: unknown = await injector.destroy().catch((e: unknown) => e);
+
+      expect(ran).toHaveBeenCalled();
+      expect(error).toBeInstanceOf(AggregateError);
+      expect(
+        (error as AggregateError).errors.map((e: Error) => e.message),
+      ).toEqual(['second', 'first']);
+    });
+
+    it('is idempotent and rejects use afterwards', async () => {
+      const callback = vi.fn();
+      const injector = Injector.create({
+        name: 'app',
+        providers: [{ provide: URL_TOKEN, useValue: 'x' }],
+      });
+      injector.get(DestroyRef).onDestroy(callback);
+
+      const first = injector.destroy();
+      expect(injector.destroy()).toBe(first);
+      await first;
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(injector.destroyed).toBe(true);
+      expect(() => injector.get(URL_TOKEN)).toThrow(InjectorDestroyedError);
+      expect(() => injector.get(URL_TOKEN)).toThrow(
+        'Injector "app" has already been destroyed.',
+      );
+      expect(() => Injector.create({ parent: injector })).toThrow(
+        InjectorDestroyedError,
+      );
+    });
+
+    it('works with await using', async () => {
+      const dispose = vi.fn();
+      class Resource {
+        [Symbol.dispose] = dispose;
+      }
+
+      {
+        await using injector = Injector.create({ providers: [Resource] });
+        injector.get(Resource);
+      }
+
+      expect(dispose).toHaveBeenCalledTimes(1);
+    });
+  });
+});
