@@ -44,11 +44,20 @@ docker run -p 3000:3000 -p 8081:8081 -e TESSELLATION_PROFILES= example-projects
 
 ## Release
 
-- [ ] **Publish to npm.** Add a release workflow (`nx release`): versioning,
-      changelogs and publishing `@tessellation/core`, `@tessellation/http` and
-      `@tessellation/postgres`.
+- [x] **Publish to npm.** `nx release` versions, changelogs and publishes
+      `@tessellation/core`, `@tessellation/http` and `@tessellation/postgres`
+      together from `.github/workflows/release.yml` on every push to main.
+      See CONTRIBUTING.md.
+- [ ] **Finish npm setup** (one-time, needs an npmjs.com login): add an
+      `NPM_TOKEN` secret for the first publish of the two new packages, then
+      switch every package to trusted publishing and delete the token. Steps
+      in CONTRIBUTING.md.
+- [ ] **Squash-merge with the PR title.** Set the repository's squash commit
+      title to "Pull request title" (it is "commit or PR title" today), so the
+      checked PR title is always the commit releases are worked out from.
 - [ ] **Move to ESLint 10** (ESLint 9 is deprecated) and update Nx (24.0 → 24.1+).
-- [ ] **Remove `.verdaccio/`** if local registry testing is not needed.
+- [x] **Remove `.verdaccio/`.** `pnpm nx check-packages` packs, installs and
+      runs the packages instead.
 
 ## Housekeeping
 

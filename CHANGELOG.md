@@ -1,0 +1,23 @@
+# 2.0.0 (2026-11-29)
+
+A rewrite from scratch around functional providers and `inject()`-based
+dependency injection: no decorators and no `reflect-metadata`. It shares no
+code with the 0.0.x releases of `@tessellation/core`. Requires Node.js 26.
+
+### 🚀 Features
+
+- **core:** dependency injection with `inject()`, `provide()` and
+  root-provided classes; application lifecycle with graceful shutdown
+- **core:** configuration with schemas, profiles and placeholders
+- **core:** structured logging with a log context, health probes, Prometheus
+  metrics, tracing with W3C trace context and OTLP export, `AsyncContext` and
+  scheduled jobs
+- **http:** new package `@tessellation/http`: typed nested routes with
+  validation, on uWebSockets.js or `node:http`
+- **http:** OpenAPI 3.1 and Swagger UI, CORS, request ids, cancellation,
+  compression, security headers, rate limiting, ETags and in-process requests
+- **http:** authentication (JWT and API keys), authorization, request metrics
+  and WebSockets
+- **postgres:** new package `@tessellation/postgres`: a pooled client with
+  injection-safe SQL templates, ambient transactions, migrations, readiness,
+  metrics and tracing

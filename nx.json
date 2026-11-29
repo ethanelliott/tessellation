@@ -41,10 +41,32 @@
       }
     }
   ],
+  "pluginsConfig": {
+    "@nx/js": {
+      "projectsAffectedByDependencyUpdates": "auto"
+    }
+  },
   "analytics": false,
   "release": {
+    "projects": ["core", "http", "postgres"],
+    "projectsRelationship": "fixed",
+    "releaseTag": {
+      "pattern": "v{version}"
+    },
     "version": {
-      "preVersionCommand": "pnpm dlx nx run-many -t build"
+      "conventionalCommits": true,
+      "preVersionCommand": "pnpm nx run-many -t build -p core http postgres"
+    },
+    "changelog": {
+      "workspaceChangelog": {
+        "file": "{workspaceRoot}/CHANGELOG.md",
+        "createRelease": "github",
+        "renderer": "{workspaceRoot}/tools/release/changelog-renderer.ts",
+        "renderOptions": {
+          "authors": false
+        }
+      },
+      "projectChangelogs": false
     }
   },
   "targetDefaults": {
