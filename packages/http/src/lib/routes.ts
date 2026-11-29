@@ -6,6 +6,11 @@ import type {
 
 import type { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
+import {
+  captureContext,
+  UpgradeReply,
+  type WebSocketHandlers,
+} from './websocket.js';
 
 type Schema = StandardSchemaV1;
 type Output<S> = S extends Schema ? InferSchemaOutput<S> : never;
@@ -136,12 +141,39 @@ export interface GroupOptions<ParamsSchema> {
 export type HttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
 
+export interface WebSocketRouteOptions<
+  Parent,
+  Path extends string,
+  ParamsSchema,
+  QuerySchema,
+  Data,
+> extends WebSocketHandlers<Data> {
+  params?: ParamsSchema;
+  query?: QuerySchema;
+  /** Runs before the upgrade, like route middleware (authentication, rate limits). */
+  middleware?: readonly Middleware[];
+  providers?: readonly Provider[];
+  /**
+   * Accepts the connection and returns its `data`, or throws (such as
+   * `unauthorized()`) to refuse it with that response.
+   */
+  upgrade?: (
+    context: RequestContext<
+      Simplify<Parent & OwnParams<Path, ParamsSchema>>,
+      QuerySchema extends Schema ? Output<QuerySchema> : RawQuery,
+      undefined
+    >,
+  ) => Data | Promise<Data>;
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- erased route types */
 export interface RouteDefinition {
   readonly kind: 'route';
   readonly method: HttpMethod;
   readonly path: string;
-  readonly options: RouteOptions<any, string, any, any, any, any>;
+  readonly options: RouteOptions<any, string, any, any, any, any> & {
+    websocket?: WebSocketHandlers<any>;
+  };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -249,6 +281,42 @@ export class RouteBuilder<Params> {
     return route('OPTIONS', path, options);
   }
 
+  /**
+   * A WebSocket endpoint. The upgrade request goes through middleware and
+   * validation like any route; handlers then run in its async context, so
+   * `requirePrincipal()` and request log fields keep working.
+   *
+   * ```ts
+   * r.websocket('/rooms/:room', {
+   *   middleware: [authenticated()],
+   *   upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
+   *   open: (socket) => socket.subscribe(socket.data.room),
+   *   message: (socket, text) => socket.publish(socket.data.room, text),
+   * })
+   * ```
+   */
+  websocket<
+    const Path extends string,
+    P extends Schema | undefined = undefined,
+    Q extends Schema | undefined = undefined,
+    D = undefined,
+  >(
+    path: Path,
+    options: WebSocketRouteOptions<Params, Path, P, Q, D>,
+  ): RouteDefinition {
+    const { upgrade, open, message, close, ...rest } = options;
+    return route('GET', path, {
+      ...rest,
+      hidden: true,
+      websocket: { open, message, close } as WebSocketHandlers<unknown>,
+      handler: async (context: never) => {
+        const data = upgrade === undefined ? undefined : await upgrade(context);
+        // Captured here, inside middleware, so handlers see what it set up.
+        return new UpgradeReply(data, captureContext());
+      },
+    });
+  }
+
   /** A nested group: its path, params, middleware and providers apply to its children. */
   group<const Path extends string>(
     path: Path,
@@ -275,15 +343,17 @@ export class RouteBuilder<Params> {
 
 const builder = new RouteBuilder<never>();
 
+/** Builds a definition; typed options are erased here, once. */
 function route(
   method: HttpMethod,
   path: string,
-  options: RouteDefinition['options'],
+  options: object,
 ): RouteDefinition {
-  if (typeof options.handler !== 'function') {
+  const erased = options as RouteDefinition['options'];
+  if (typeof erased.handler !== 'function') {
     throw new Error(`Route ${method} ${path} needs a handler function.`);
   }
-  return { kind: 'route', method, path, options };
+  return { kind: 'route', method, path, options: erased };
 }
 
 function group(

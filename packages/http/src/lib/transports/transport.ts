@@ -8,6 +8,12 @@ export interface TransportOptions {
   host: string | undefined;
   /** Maximum request body size in bytes. */
   bodyLimit: number;
+  websocket: {
+    /** Largest accepted message, in bytes. */
+    maxPayload: number;
+    /** Close connections idle this long, in milliseconds (uws only). */
+    idleTimeout: number;
+  };
 }
 
 export interface ListeningServer {
@@ -17,6 +23,8 @@ export interface ListeningServer {
   stopAccepting(): void;
   /** Closes every remaining connection. */
   close(): Promise<void>;
+  /** Sends a message to every WebSocket subscribed to `topic`. */
+  publish(topic: string, message: string | Uint8Array): void;
 }
 
 /** Turns network traffic into `HttpRequest`s and writes `ResponseSink` replies. */

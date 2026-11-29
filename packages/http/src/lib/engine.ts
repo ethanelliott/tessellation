@@ -20,6 +20,7 @@ import { badRequest, errorReply, HttpError, problem } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { Reply } from './reply.js';
 import { HttpRequest, type ResponseSink } from './request.js';
+import { UpgradeReply, WebSocketSession } from './websocket.js';
 import { Router } from './router.js';
 import type { RawQuery } from './routes.js';
 
@@ -158,6 +159,11 @@ export class HttpEngine {
   private readonly etag: boolean;
   private readonly tracer: Tracer | undefined;
   private inFlight = 0;
+  private readonly webSockets = new Set<WebSocketSession>();
+  private readonly sessionLifecycle = {
+    opened: (session: WebSocketSession) => this.webSockets.add(session),
+    closed: (session: WebSocketSession) => this.webSockets.delete(session),
+  };
   private idle: PromiseWithResolvers<void> | undefined;
   /** Set while shutting down: responses ask clients to close the connection. */
   closing = false;
@@ -220,6 +226,18 @@ export class HttpEngine {
         }
       });
   };
+
+  /** Open WebSocket connections. */
+  get webSocketCount(): number {
+    return this.webSockets.size;
+  }
+
+  /** Closes every open WebSocket, such as when shutting down. */
+  closeWebSockets(code: number, reason: string): void {
+    for (const session of [...this.webSockets]) {
+      session.close(code, reason);
+    }
+  }
 
   /** Resolves once no request is being handled. */
   drain(): Promise<void> {
@@ -291,6 +309,18 @@ export class HttpEngine {
         span.setAttribute('http.route', route.path);
       }
       try {
+        if (
+          route.websocket !== undefined &&
+          request.headers['upgrade']?.toLowerCase() !== 'websocket'
+        ) {
+          throw new HttpError(
+            426,
+            'This endpoint only accepts WebSocket connections.',
+            {
+              headers: { upgrade: 'websocket' },
+            },
+          );
+        }
         if (route.providers.length > 0) {
           requestInjector = Injector.create({
             name: 'request',
@@ -327,6 +357,32 @@ export class HttpEngine {
       response = problem(404);
     }
 
+    let upgraded = false;
+    if (response instanceof UpgradeReply) {
+      if (route?.websocket !== undefined && sink.upgrade !== undefined) {
+        sink.upgrade(
+          new WebSocketSession(
+            route.path,
+            route.websocket,
+            response,
+            this.injector,
+            this.logger,
+            this.sessionLifecycle,
+          ),
+        );
+        upgraded = true;
+      } else {
+        response = problem(
+          426,
+          'This endpoint only accepts WebSocket connections.',
+          {},
+          {
+            upgrade: 'websocket',
+          },
+        );
+      }
+    }
+
     if (span !== undefined) {
       span.setAttribute('http.response.status_code', response.status);
       if (response.status >= 500) {
@@ -338,9 +394,11 @@ export class HttpEngine {
     if (request.id !== undefined && this.requestIdHeader !== undefined) {
       response.header(this.requestIdHeader, request.id);
     }
-    const sent = this.send(response, route, request, sink);
-    if (sent !== undefined) {
-      await sent;
+    if (!upgraded) {
+      const sent = this.send(response, route, request, sink);
+      if (sent !== undefined) {
+        await sent;
+      }
     }
 
     if (requestInjector !== undefined) {

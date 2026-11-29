@@ -1,12 +1,16 @@
 import {
   createServer,
+  STATUS_CODES,
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
+
+import { type WebSocket as WsSocket, WebSocketServer } from 'ws';
 
 import { HttpError } from '../errors.js';
 import { HttpRequest, type ResponseSink } from '../request.js';
+import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
   EMPTY_BODY,
   type ListeningServer,
@@ -149,6 +153,90 @@ class NodeSink implements ResponseSink {
   }
 }
 
+/** Answers upgrade requests that are refused, directly on the socket. */
+class UpgradeSink implements ResponseSink {
+  upgrade?: (session: WebSocketSession) => void;
+
+  constructor(private readonly socket: Socket) {}
+
+  get aborted(): boolean {
+    return this.socket.destroyed;
+  }
+
+  onAbort(handler: () => void): void {
+    this.socket.once('close', handler);
+  }
+
+  send(
+    status: number,
+    headers: Readonly<Record<string, string>>,
+    body: string | Uint8Array | undefined,
+  ): void {
+    const bytes = body === undefined ? Buffer.alloc(0) : Buffer.from(body);
+    const lines = [`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}`];
+    for (const [name, value] of Object.entries({
+      ...headers,
+      connection: 'close',
+    })) {
+      lines.push(`${name}: ${value}`);
+    }
+    lines.push(`content-length: ${bytes.byteLength}`, '', '');
+    this.socket.end(Buffer.concat([Buffer.from(lines.join('\r\n')), bytes]));
+  }
+}
+
+/** A WebSocket from the `ws` package, with in-memory topics. */
+class NodeSocket implements TransportSocket {
+  private readonly subscriptions = new Set<string>();
+
+  constructor(
+    private readonly ws: WsSocket,
+    private readonly topics: Map<string, Set<NodeSocket>>,
+    readonly remoteAddress: string,
+  ) {}
+
+  send(message: string | Uint8Array): boolean {
+    if (this.ws.readyState !== this.ws.OPEN) {
+      return false;
+    }
+    this.ws.send(message);
+    return true;
+  }
+
+  close(code?: number, reason?: string): void {
+    this.ws.close(code, reason);
+  }
+
+  subscribe(topic: string): void {
+    let members = this.topics.get(topic);
+    if (members === undefined) {
+      members = new Set();
+      this.topics.set(topic, members);
+    }
+    members.add(this);
+    this.subscriptions.add(topic);
+  }
+
+  unsubscribe(topic: string): void {
+    this.topics.get(topic)?.delete(this);
+    this.subscriptions.delete(topic);
+  }
+
+  publish(topic: string, message: string | Uint8Array): void {
+    for (const member of this.topics.get(topic) ?? []) {
+      if (member !== this) {
+        member.send(message);
+      }
+    }
+  }
+
+  dispose(): void {
+    for (const topic of [...this.subscriptions]) {
+      this.unsubscribe(topic);
+    }
+  }
+}
+
 /** A transport on Node's built-in `node:http` server. No native code. */
 export const nodeTransport: Transport = {
   name: 'node',
@@ -162,6 +250,39 @@ export const nodeTransport: Transport = {
       handler(request, new NodeSink(request, response));
     });
 
+    const sockets = new WebSocketServer({
+      noServer: true,
+      maxPayload: options.websocket.maxPayload,
+    });
+    const topics = new Map<string, Set<NodeSocket>>();
+    server.on(
+      'upgrade',
+      (raw: IncomingMessage, socket: Socket, head: Buffer) => {
+        const request = new NodeRequest(raw, options.bodyLimit);
+        const sink = new UpgradeSink(socket);
+        sink.upgrade = (session) => {
+          sockets.handleUpgrade(raw, socket, head, (ws) => {
+            const transport = new NodeSocket(
+              ws,
+              topics,
+              socket.remoteAddress ?? '',
+            );
+            ws.on('message', (data: Buffer, isBinary: boolean) => {
+              session.received(
+                isBinary ? new Uint8Array(data) : data.toString('utf8'),
+              );
+            });
+            ws.on('close', (code: number, reason: Buffer) => {
+              transport.dispose();
+              session.closed(code, reason.toString('utf8'));
+            });
+            session.opened(transport);
+          });
+        };
+        handler(request, sink);
+      },
+    );
+
     return new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(options.port, options.host, () => {
@@ -173,10 +294,19 @@ export const nodeTransport: Transport = {
             server.closeIdleConnections();
           },
           close() {
+            for (const client of sockets.clients) {
+              client.terminate();
+            }
+            sockets.close();
             return new Promise<void>((done) => {
               server.close(() => done());
               server.closeAllConnections();
             });
+          },
+          publish(topic, message) {
+            for (const member of topics.get(topic) ?? []) {
+              member.send(message);
+            }
           },
         });
       });

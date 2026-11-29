@@ -4,6 +4,7 @@ import type * as UWS from 'uWebSockets.js';
 
 import { HttpError } from '../errors.js';
 import { HttpRequest, type ResponseSink } from '../request.js';
+import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
   EMPTY_BODY,
   type ListeningServer,
@@ -110,6 +111,7 @@ function tooLarge(limit: number): HttpError {
 
 class UwsSink implements ResponseSink {
   aborted = false;
+  upgrade?: (session: WebSocketSession) => void;
   request!: UwsRequest;
   private abortHandlers: (() => void)[] | undefined;
 
@@ -184,6 +186,79 @@ export async function uwsTransport(): Promise<Transport> {
     ): Promise<ListeningServer> {
       const app = uws.App();
 
+      app.ws<{ session: WebSocketSession; closed: boolean }>('/*', {
+        maxPayloadLength: options.websocket.maxPayload,
+        // uWebSockets.js accepts 0 (off) or at least 8 seconds.
+        idleTimeout: Math.max(
+          8,
+          Math.round(options.websocket.idleTimeout / 1000),
+        ),
+        sendPingsAutomatically: true,
+        upgrade: (response, request, context) => {
+          const sink = new UwsSink(response);
+          const uwsRequest = new UwsRequest(
+            request,
+            response,
+            sink,
+            options.bodyLimit,
+          );
+          sink.request = uwsRequest;
+          const { headers } = uwsRequest;
+          sink.upgrade = (session) => {
+            if (sink.aborted) {
+              return;
+            }
+            response.cork(() =>
+              response.upgrade(
+                { session, closed: false },
+                headers['sec-websocket-key'] ?? '',
+                headers['sec-websocket-protocol'] ?? '',
+                headers['sec-websocket-extensions'] ?? '',
+                context,
+              ),
+            );
+          };
+          handler(uwsRequest, sink);
+        },
+        open: (ws) => {
+          const state = ws.getUserData();
+          const remoteAddress = textDecoder.decode(ws.getRemoteAddressAsText());
+          const socket: TransportSocket = {
+            remoteAddress,
+            send: (message) =>
+              !state.closed &&
+              ws.send(message, typeof message !== 'string') !== 2,
+            close: (code, reason) => {
+              if (!state.closed) ws.end(code, reason);
+            },
+            subscribe: (topic) => {
+              if (!state.closed) ws.subscribe(topic);
+            },
+            unsubscribe: (topic) => {
+              if (!state.closed) ws.unsubscribe(topic);
+            },
+            publish: (topic, message) => {
+              if (!state.closed)
+                ws.publish(topic, message, typeof message !== 'string');
+            },
+          };
+          state.session.opened(socket);
+        },
+        message: (ws, message, isBinary) => {
+          // The buffer is only valid during this call: copy or decode it now.
+          ws.getUserData().session.received(
+            isBinary
+              ? new Uint8Array(message.slice(0))
+              : textDecoder.decode(message),
+          );
+        },
+        close: (ws, code, message) => {
+          const state = ws.getUserData();
+          state.closed = true;
+          state.session.closed(code, textDecoder.decode(message));
+        },
+      });
+
       app.any('/*', (response, request) => {
         const sink = new UwsSink(response);
         sink.request = new UwsRequest(
@@ -217,6 +292,9 @@ export async function uwsTransport(): Promise<Transport> {
               stopAccepting();
               app.close();
               return Promise.resolve();
+            },
+            publish(topic, message) {
+              app.publish(topic, message, typeof message !== 'string');
             },
           });
         };

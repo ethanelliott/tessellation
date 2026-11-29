@@ -177,3 +177,4 @@ export {
   provideJob,
   Scheduler,
 } from './lib/jobs/jobs.js';
+export { randomHex } from './lib/tracing/ids.js';

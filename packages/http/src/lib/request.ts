@@ -1,5 +1,7 @@
 import type { ProvidedIn } from '@tessellation/core';
 
+import type { WebSocketSession } from './websocket.js';
+
 /**
  * An incoming request, independent of the transport serving it. Inject it in
  * request-scoped providers; handlers and middleware receive it in their
@@ -66,6 +68,8 @@ export interface ResponseSink {
   readonly aborted: boolean;
   /** Calls `handler` if the client disconnects before the response is sent. */
   onAbort(handler: () => void): void;
+  /** Completes a WebSocket handshake; present only for upgrade requests. */
+  upgrade?(session: WebSocketSession): void;
   /**
    * Sends the whole response. For HEAD requests (`head`), headers are sent
    * with the body's length but without the body.

@@ -24,12 +24,16 @@
   "dependencies": {
     "@tessellation/core": "workspace:*",
     "swagger-ui-dist": "^5.36.0",
-    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0",
+    "ws": "^8.23.1"
   },
   "description": "A fast HTTP layer for Tessellation: typed nested routes, validation, OpenAPI and Swagger UI.",
   "license": "MIT",
   "engines": {
     "node": ">=26"
   },
-  "sideEffects": false
+  "sideEffects": false,
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
 }

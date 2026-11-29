@@ -1,0 +1,255 @@
+import {
+  type Application,
+  createApplication,
+  inject,
+  LOG_SINK,
+  Logger,
+  type LogRecord,
+  provide,
+  provideConfigValues,
+} from '@tessellation/core';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket as Client } from 'ws';
+import { z } from 'zod';
+
+import {
+  apiKeyAuth,
+  authenticated,
+  HttpServer,
+  provideAuth,
+  provideHttp,
+  requirePrincipal,
+  routes,
+} from '../index.js';
+
+const apps: Application[] = [];
+const clients: Client[] = [];
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) {
+    client.terminate();
+  }
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+});
+
+const KEY = 'websocket-test-key';
+
+const tree = routes('/ws', (r) => [
+  r.websocket('/echo', {
+    message: (socket, message) => {
+      socket.send(message);
+    },
+  }),
+  r.websocket('/rooms/:room', {
+    params: z.object({ room: z.string().regex(/^[a-z]+$/) }),
+    middleware: [authenticated()],
+    upgrade: ({ params, request }) => ({
+      room: params.room,
+      user: requirePrincipal().id,
+      requestId: request.id,
+    }),
+    open: (socket) => {
+      socket.subscribe(socket.data.room);
+      socket.send(
+        JSON.stringify({ joined: socket.data.room, as: socket.data.user }),
+      );
+    },
+    message: (socket, message) => {
+      // The upgrade's async context is restored: principal, log fields, ...
+      inject(Logger)
+        .child('chat')
+        .info('message', { by: requirePrincipal().id });
+      socket.publish(
+        socket.data.room,
+        `${socket.data.user}: ${String(message)}`,
+      );
+    },
+  }),
+  r.websocket('/broken', {
+    message: () => {
+      throw new Error('handler bug');
+    },
+  }),
+]);
+
+describe.each(['node', 'uws'])('WebSockets over %s', (transport) => {
+  async function start(): Promise<{
+    app: Application;
+    base: string;
+    logs: LogRecord[];
+  }> {
+    const logs: LogRecord[] = [];
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          http: { port: 0, host: '127.0.0.1', transport },
+        }),
+        provide(LOG_SINK, {
+          useValue: { write: (record) => logs.push(record) },
+        }),
+        provideAuth(apiKeyAuth({ keys: { ada: KEY, grace: `${KEY}-2` } })),
+        provideHttp({ routes: [tree] }),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    return {
+      app,
+      base: `127.0.0.1:${app.injector.get(HttpServer).port}`,
+      logs,
+    };
+  }
+
+  /** Messages received per client, buffered from the start: uWebSockets.js
+   * can deliver the first message in the same packet as the handshake. */
+  const inboxes = new WeakMap<
+    Client,
+    { queue: string[]; waiting: ((m: string) => void)[] }
+  >();
+
+  function connect(
+    url: string,
+    headers: Record<string, string> = {},
+  ): Promise<Client> {
+    const client = new Client(url, { headers });
+    clients.push(client);
+    const inbox = {
+      queue: [] as string[],
+      waiting: [] as ((m: string) => void)[],
+    };
+    inboxes.set(client, inbox);
+    client.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      const message = data.toString();
+      const waiter = inbox.waiting.shift();
+      if (waiter === undefined) inbox.queue.push(message);
+      else waiter(message);
+    });
+    return new Promise((resolve, reject) => {
+      client.once('open', () => resolve(client));
+      client.once('unexpected-response', (_request, response) =>
+        reject(new Error(`HTTP ${response.statusCode}`)),
+      );
+      client.once('error', reject);
+    });
+  }
+
+  function nextMessage(client: Client): Promise<string> {
+    const inbox = inboxes.get(client);
+    if (inbox === undefined) throw new Error('Unknown client.');
+    const queued = inbox.queue.shift();
+    return queued === undefined
+      ? new Promise((resolve) => inbox.waiting.push(resolve))
+      : Promise.resolve(queued);
+  }
+
+  it('echoes text and binary messages', async () => {
+    const { base } = await start();
+    const client = await connect(`ws://${base}/ws/echo`);
+
+    const text = nextMessage(client);
+    client.send('hello');
+    expect(await text).toBe('hello');
+
+    const binary = new Promise<Buffer>((resolve) =>
+      client.once('message', (data, isBinary) => {
+        expect(isBinary).toBe(true);
+        resolve(data as Buffer);
+      }),
+    );
+    client.send(Buffer.from([1, 2, 3]));
+    expect([...(await binary)]).toEqual([1, 2, 3]);
+  });
+
+  it('authenticates and validates the upgrade like any request', async () => {
+    const { base } = await start();
+
+    await expect(connect(`ws://${base}/ws/rooms/lobby`)).rejects.toThrow(
+      'HTTP 401',
+    );
+    await expect(
+      connect(`ws://${base}/ws/rooms/BAD`, { 'x-api-key': KEY }),
+    ).rejects.toThrow('HTTP 400');
+    await expect(connect(`ws://${base}/ws/nowhere`)).rejects.toThrow(
+      'HTTP 404',
+    );
+
+    const client = await connect(`ws://${base}/ws/rooms/lobby`, {
+      'x-api-key': KEY,
+    });
+    expect(JSON.parse(await nextMessage(client))).toEqual({
+      joined: 'lobby',
+      as: 'ada',
+    });
+  });
+
+  it('answers plain requests to a WebSocket route with 426', async () => {
+    const { base } = await start();
+
+    const response = await fetch(`http://${base}/ws/echo`);
+
+    expect(response.status).toBe(426);
+    expect(response.headers.get('upgrade')).toBe('websocket');
+  });
+
+  it('publishes to topics, restoring the upgrade context in handlers', async () => {
+    const { app, base, logs } = await start();
+    const ada = await connect(`ws://${base}/ws/rooms/lobby`, {
+      'x-api-key': KEY,
+      'x-request-id': 'upgrade-1',
+    });
+    await nextMessage(ada);
+    const grace = await connect(`ws://${base}/ws/rooms/lobby`, {
+      'x-api-key': `${KEY}-2`,
+    });
+    await nextMessage(grace);
+
+    const toGrace = nextMessage(grace);
+    ada.send('hi all');
+
+    expect(await toGrace).toBe('ada: hi all');
+    const chatLog = logs.find((record) => record.message === 'message');
+    expect(chatLog?.fields).toMatchObject({
+      by: 'ada',
+      requestId: 'upgrade-1',
+      principal: 'ada',
+    });
+
+    // The server can publish to a topic too, reaching everyone. Ada did not
+    // get her own message, so the announcement is the next one she sees.
+    const both = Promise.all([nextMessage(ada), nextMessage(grace)]);
+    app.injector.get(HttpServer).publish('lobby', 'announcement');
+    expect(await both).toEqual(['announcement', 'announcement']);
+  });
+
+  it('closes the connection with 1011 when a handler fails', async () => {
+    const { base, logs } = await start();
+    const client = await connect(`ws://${base}/ws/broken`);
+
+    const closed = new Promise<number>((resolve) =>
+      client.once('close', (code) => resolve(code)),
+    );
+    client.send('boom');
+
+    expect(await closed).toBe(1011);
+    expect(
+      logs.find((record) => record.message === 'WebSocket handler failed')
+        ?.fields,
+    ).toMatchObject({
+      event: 'message',
+      route: '/ws/broken',
+    });
+  });
+
+  it('closes connections with 1001 on shutdown', async () => {
+    const { app, base } = await start();
+    const client = await connect(`ws://${base}/ws/echo`);
+    const closed = new Promise<number>((resolve) =>
+      client.once('close', (code) => resolve(code)),
+    );
+
+    await app.stop();
+
+    expect(await closed).toBe(1001);
+  });
+});

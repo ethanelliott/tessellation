@@ -66,6 +66,7 @@ export {
   type RouteOptions,
   routes,
   type RouteTree,
+  type WebSocketRouteOptions,
 } from './lib/routes.js';
 export {
   MemoryRateLimitStore,
@@ -95,3 +96,8 @@ export type {
   TransportOptions,
 } from './lib/transports/transport.js';
 export { uwsTransport } from './lib/transports/uws.js';
+export type {
+  TransportSocket,
+  WebSocket,
+  WebSocketHandlers,
+} from './lib/websocket.js';

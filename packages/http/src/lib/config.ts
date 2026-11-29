@@ -72,6 +72,12 @@ const httpShape = {
     /** How long browsers may cache preflight responses, such as 10m. */
     maxAge: settings.duration(),
   }),
+  websocket: settings.nested({
+    /** Largest accepted message. Defaults to 64kb. */
+    maxPayload: settings.size(),
+    /** Close idle connections after this long (uws). Defaults to 2m. */
+    idleTimeout: settings.duration(),
+  }),
   docs: settings.nested({
     /** Serve Swagger UI and the OpenAPI document. Defaults to true. */
     enabled: settings.boolean(),

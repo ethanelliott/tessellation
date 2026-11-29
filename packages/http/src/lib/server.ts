@@ -32,6 +32,7 @@ import {
 import type { ListeningServer, Transport } from './transports/transport.js';
 
 type NestedSettings =
+  | 'websocket'
   | 'docs'
   | 'cors'
   | 'requestId'
@@ -39,6 +40,7 @@ type NestedSettings =
   | 'securityHeaders'
   | 'rateLimit';
 const NESTED: readonly NestedSettings[] = [
+  'websocket',
   'docs',
   'cors',
   'requestId',
@@ -62,6 +64,7 @@ export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
   securityHeaders?: HttpSettings['securityHeaders'];
   /** A rate limit for every route; off unless `limit` is given. */
   rateLimit?: HttpSettings['rateLimit'];
+  websocket?: HttpSettings['websocket'];
 }
 
 /**
@@ -193,6 +196,10 @@ export class HttpServer implements AsyncDisposable {
         port: options.port ?? 8080,
         host: options.host,
         bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
+        websocket: {
+          maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
+          idleTimeout: options.websocket?.idleTimeout ?? 120_000,
+        },
       },
       this.engine.handle,
     );
@@ -220,6 +227,9 @@ export class HttpServer implements AsyncDisposable {
     );
     metrics.gauge('http_requests_in_flight', 'HTTP requests being handled.', {
       collect: (gauge) => gauge.set(this.engine?.pending ?? 0),
+    });
+    metrics.gauge('websocket_connections', 'Open WebSocket connections.', {
+      collect: (gauge) => gauge.set(this.engine?.webSocketCount ?? 0),
     });
     return (method, route, status, seconds) =>
       duration.observe(seconds, { method, route, status });
@@ -264,6 +274,11 @@ export class HttpServer implements AsyncDisposable {
     return dispatch(this.engine, init);
   }
 
+  /** Sends a message to every WebSocket subscribed to `topic`, on any route. */
+  publish(topic: string, message: string | Uint8Array): void {
+    this.server?.publish(topic, message);
+  }
+
   /** Graceful close: stop accepting, drain in-flight requests, close connections. */
   async close(): Promise<void> {
     const { server, engine } = this;
@@ -273,6 +288,7 @@ export class HttpServer implements AsyncDisposable {
 
     engine.closing = true;
     server.stopAccepting();
+    engine.closeWebSockets(1001, 'The server is shutting down.');
     if (engine.pending > 0) {
       this.log.info('Waiting for in-flight requests', {
         pending: engine.pending,

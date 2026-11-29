@@ -12,6 +12,7 @@ import type {
   RouteNode,
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
+import type { WebSocketHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
 
@@ -43,6 +44,8 @@ export interface CompiledRoute {
   };
   /** Compiled JSON serializers by status code. */
   readonly serializers: Map<number, Serializer>;
+  /** Handlers for WebSocket routes. */
+  readonly websocket: WebSocketHandlers<unknown> | undefined;
 }
 
 interface Scope {
@@ -138,6 +141,7 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       secured: middleware.some((entry) => SECURED in entry),
     },
     serializers: serializersFor(responses),
+    websocket: options.websocket,
   });
 }
 
