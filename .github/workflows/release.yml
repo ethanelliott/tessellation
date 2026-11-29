@@ -101,14 +101,10 @@ jobs:
           gh release create "v$version" --title "v$version" \
             --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
 
+      # No npm token: each package trusts this workflow on npmjs.com (trusted
+      # publishing), and pnpm exchanges the job's OIDC token (id-token: write)
+      # for a short-lived publish token. Provenance is generated automatically.
       - name: Publish to npm
-        env:
-          # Only needed until trusted publishing is set up on npmjs.com for
-          # every package (see CONTRIBUTING.md); without it, pnpm uses OIDC.
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -n "$NPM_TOKEN" ]; then
-            echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' >> ~/.npmrc
-          fi
           dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
           pnpm nx release publish $dry_run_flag
