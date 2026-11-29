@@ -311,6 +311,44 @@ expect(response.status).toBe(201);
 expect(response.json()).toMatchObject({ name: 'Launch' });
 ```
 
+## WebSockets
+
+```ts
+r.websocket('/rooms/:room', {
+  middleware: [authenticated()],
+  upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
+  open: (socket) => socket.subscribe(socket.data.room),
+  message: (socket, text) =>
+    socket.publish(socket.data.room, `${socket.data.user}: ${text}`),
+  close: (socket, code) => {},
+});
+
+inject(HttpServer).publish('lobby', 'announcement'); // to every subscriber
+```
+
+The upgrade request goes through the normal pipeline (middleware, auth, rate
+limits, validation, request ids), so it can be refused with any HTTP error;
+`upgrade()` returns the connection's `data`. Handlers then run in the
+upgrade's async context, so `requirePrincipal()`, your own `AsyncContext`s and
+the request's log fields keep working for the life of the connection. Text
+frames arrive as strings, binary frames as bytes. Plain requests get 426;
+failing handlers close the socket with 1011; shutdown closes sockets with 1001.
+Works on both transports (natively on uWebSockets.js, through `ws` on
+`node:http`).
+
+```yaml
+http:
+  websocket:
+    maxPayload: 64kb
+    idleTimeout: 2m
+```
+
+## Tracing
+
+With core's `provideTracing()`, each request runs in a server span named after
+its route pattern (`GET /orders/:id`), continuing an incoming `traceparent`,
+with OpenTelemetry HTTP attributes.
+
 ## Middleware from other modules
 
 A module can add global middleware without touching `provideHttp()`:

@@ -30,8 +30,8 @@ const tracingShape = {
   serviceName: string(/\S/, 'a service name'),
   /** Export spans to an OpenTelemetry collector over OTLP/HTTP. */
   otlp: nested({
-    /** Such as http://otel-collector:4318/v1/traces. Export is off without it. */
-    url: string(/^https?:\/\/\S+$/, 'an http(s) URL'),
+    /** Such as http://otel-collector:4318/v1/traces. Export is off when unset or empty. */
+    url: string(/^(https?:\/\/\S+)?$/, 'an http(s) URL'),
     headers: record(string()),
   }),
 };
@@ -66,7 +66,7 @@ export function provideTracing(
       multi: true,
       useFactory: (): SpanExporter => {
         const settings = inject(TracingConfig);
-        if (settings.otlp?.url === undefined) {
+        if (settings.otlp?.url === undefined || settings.otlp.url === '') {
           return { export: () => undefined };
         }
         // Created by a factory, so the injector flushes it on shutdown.

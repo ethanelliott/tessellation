@@ -294,7 +294,8 @@ under `application`.
 ## Reserved config sections
 
 Core uses the `application` and `logging` sections, `health` with
-`provideHealthServer()`, and `metrics` with `provideMetrics()`.
+`provideHealthServer()`, `metrics` with `provideMetrics()`, `tracing` with
+`provideTracing()` and `jobs` with `provideJob()`.
 
 ## Async context
 
@@ -354,3 +355,61 @@ metrics:
 
 Modules can add their own endpoints to the health server with
 `HEALTH_SERVER_ROUTES`, as metrics does.
+
+## Tracing
+
+`provideTracing()` turns on W3C Trace Context tracing. HTTP requests, jobs and
+database queries create spans, incoming `traceparent` headers are continued,
+and logs carry `traceId` and `spanId`. Create your own spans and propagate
+the trace to other services:
+
+```ts
+const total = await inject(Tracer).span('price order', async (span) => {
+  span.setAttribute('order.lines', lines.length);
+  const rates = await fetch(ratesUrl, { headers: traceHeaders() });
+  return price(lines, await rates.json());
+});
+```
+
+Spans go to `SPAN_EXPORTERS`; set `tracing.otlp.url` to send them to an
+OpenTelemetry collector (OTLP/HTTP, batched, flushed on shutdown), which can
+forward to Jaeger, Tempo, Honeycomb and others. Without `provideTracing()`,
+`Tracer.span()` just runs the function.
+
+```yaml
+tracing:
+  serviceName: orders
+  sampleRate: 0.1 # of new traces; continued traces follow the caller
+  otlp:
+    url: ${env:OTLP_TRACES_URL:-} # empty disables export
+    headers: { x-honeycomb-team: ${file:/var/run/secrets/honeycomb} }
+```
+
+## Scheduled jobs
+
+```ts
+provideJob({
+  name: 'purge-sessions',
+  schedule: '0 * * * *', // cron, or { every: '30s' }
+  timeout: '5m',
+  run: async ({ signal }) => {
+    const sessions = inject(Sessions); // before the first await
+    await sessions.purgeExpired({ signal });
+  },
+});
+```
+
+- Cron expressions support lists, ranges, steps, names and `@hourly`-style
+  macros, in UTC (or `jobs.timezone: local`).
+- A run never overlaps the previous one; it is skipped and logged instead.
+- Each run gets an `AbortSignal` (timeout or shutdown), runs in a log scope
+  (`job`, `runId`), a span with tracing, and is measured with metrics.
+- Shutdown aborts running jobs and waits for them.
+- `Scheduler.trigger(name)` runs a job now; `Scheduler.status()` reports.
+
+```yaml
+jobs:
+  enabled: ${env:RUN_JOBS:-true} # e.g. false on replicas that should not run jobs
+  disabled: [purge-sessions]
+  schedules: { report: '*/10 * * * *' }
+```

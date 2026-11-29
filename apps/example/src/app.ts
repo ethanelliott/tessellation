@@ -1,8 +1,11 @@
 import {
   inject,
   onStart,
+  Logger,
   provideConfig,
+  provideJob,
   provideMetrics,
+  provideTracing,
   type Provider,
   provideHealthServer,
   readinessCheck,
@@ -31,10 +34,30 @@ export function appProviders(): Provider[] {
     provideHealthServer(),
     // Prometheus metrics on the health port, including HTTP request durations.
     provideMetrics(),
+    // Spans for requests and jobs; exported over OTLP when tracing.otlp.url is set.
+    provideTracing(),
 
     provideConfig(AuthConfig, ProjectsConfig),
     onStart(() => inject(ProjectStore).connect()),
     readinessCheck('store', () => inject(ProjectStore).ping()),
+
+    // A scheduled job: logs, a span and metrics come with it.
+    provideJob({
+      name: 'project-report',
+      schedule: '*/5 * * * *',
+      run: () => {
+        const projects = inject(ProjectStore).list();
+        inject(Logger)
+          .child('report')
+          .info('Project report', {
+            projects: projects.length,
+            tasks: projects.reduce(
+              (sum, project) => sum + project.taskCount,
+              0,
+            ),
+          });
+      },
+    }),
 
     // Authenticates every request; routes opt in with authenticated().
     provideAuth(apiKeys),

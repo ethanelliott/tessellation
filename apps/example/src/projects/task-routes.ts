@@ -2,6 +2,7 @@ import { inject } from '@tessellation/core';
 import {
   authenticated,
   created,
+  HttpServer,
   requirePrincipal,
   routes,
 } from '@tessellation/http';
@@ -39,14 +40,15 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
       middleware: [authenticated()],
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
-      handler: ({ params, body }) =>
-        created(
-          inject(ProjectStore).addTask(
-            params.projectId,
-            body.title,
-            requirePrincipal().id,
-          ),
-        ),
+      handler: ({ params, body }) => {
+        const task = inject(ProjectStore).addTask(
+          params.projectId,
+          body.title,
+          requirePrincipal().id,
+        );
+        announce(params.projectId, 'task.created', task);
+        return created(task);
+      },
     }),
     r.patch('/:taskId', {
       summary: 'Update a task',
@@ -56,8 +58,23 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
         .object({ title: z.string().trim().min(1).max(200), done: z.boolean() })
         .partial(),
       response: Task,
-      handler: ({ params, body }) =>
-        inject(ProjectStore).updateTask(params.projectId, params.taskId, body),
+      handler: ({ params, body }) => {
+        const task = inject(ProjectStore).updateTask(
+          params.projectId,
+          params.taskId,
+          body,
+        );
+        announce(params.projectId, 'task.updated', task);
+        return task;
+      },
     }),
   ],
 );
+
+/** Tells clients watching the project (see `/live`) about a change. */
+function announce(projectId: string, type: string, task: unknown): void {
+  inject(HttpServer).publish(
+    `project:${projectId}`,
+    JSON.stringify({ type, task }),
+  );
+}

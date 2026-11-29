@@ -6,8 +6,10 @@ import {
   type LogRecord,
   provide,
   provideConfigValues,
+  Scheduler,
 } from '@tessellation/core';
 import { HttpServer } from '@tessellation/http';
+import { WebSocket as Client } from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { appProviders } from './app.ts';
@@ -288,5 +290,80 @@ describe('example app', () => {
       'Project',
       'Task',
     ]);
+  });
+
+  it('runs the project report job', async () => {
+    await createProject();
+
+    await app.injector.get(Scheduler).trigger('project-report');
+
+    expect(
+      logs.find((record) => record.message === 'Project report')?.fields,
+    ).toMatchObject({
+      job: 'project-report',
+      projects: 1,
+      tasks: 0,
+    });
+  });
+});
+
+describe('live updates', () => {
+  it('pushes task events to WebSocket clients watching a project', async () => {
+    const live = createApplication({
+      providers: [
+        ...appProviders(),
+        provideConfigValues({
+          http: { port: 0, host: '127.0.0.1', transport: 'node' },
+          health: { port: 0, host: '127.0.0.1' },
+          auth: { apiKeys: { ada: ADA } },
+        }),
+      ],
+    });
+    await live.start();
+    try {
+      const server = live.injector.get(HttpServer);
+      const created = await server.request({
+        method: 'POST',
+        path: '/api/projects',
+        headers: { 'x-api-key': ADA },
+        body: { name: 'Live' },
+      });
+      const projectId = created.json<{ id: string }>().id;
+
+      const client = new Client(
+        `ws://127.0.0.1:${server.port}/api/projects/${projectId}/live`,
+      );
+      const event = new Promise<unknown>((resolve) =>
+        client.once('message', (data) => resolve(JSON.parse(data.toString()))),
+      );
+      await new Promise((resolve) => client.once('open', resolve));
+
+      await server.request({
+        method: 'POST',
+        path: `/api/projects/${projectId}/tasks`,
+        headers: { 'x-api-key': ADA },
+        body: { title: 'Ship it' },
+      });
+
+      expect(await event).toMatchObject({
+        type: 'task.created',
+        task: { title: 'Ship it' },
+      });
+      client.terminate();
+
+      const missing = new Client(
+        `ws://127.0.0.1:${server.port}/api/projects/${crypto.randomUUID()}/live`,
+      );
+      const status = await new Promise<number>((resolve) =>
+        missing.once('unexpected-response', (_request, response) =>
+          resolve(response.statusCode ?? 0),
+        ),
+      );
+      expect(status).toBe(404);
+      missing.on('error', () => undefined); // the refused handshake reports one
+      missing.terminate();
+    } finally {
+      await live.stop();
+    }
   });
 });

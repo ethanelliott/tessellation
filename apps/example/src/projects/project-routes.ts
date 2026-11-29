@@ -67,6 +67,16 @@ export const projectRoutes = routes(
           },
         }),
         r.include(taskRoutes),
+
+        // Live updates: task events for this project, over a WebSocket.
+        r.websocket('/live', {
+          upgrade: ({ params }) => {
+            inject(ProjectStore).get(params.projectId); // 404 before upgrading
+            return { projectId: params.projectId };
+          },
+          open: (socket) =>
+            socket.subscribe(`project:${socket.data.projectId}`),
+        }),
       ],
     ),
   ],

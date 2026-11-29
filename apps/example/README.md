@@ -51,3 +51,24 @@ schemas do not declare, so it is never sent.
 `application-prod.yaml` over `application.yaml`. Locally the secret files it
 names do not exist, so the app refuses to start and says which keys are
 missing; that is the point of validating configuration up front.
+
+## Live updates
+
+```sh
+websocat ws://localhost:3000/api/projects/<id>/live   # then add or update a task
+```
+
+## Docker and Kubernetes
+
+```sh
+docker build -f apps/example/Dockerfile -t example-projects .
+kubectl apply -f apps/example/deploy/kubernetes.yaml
+```
+
+The image runs the `prod` profile as a non-root user, with only the
+uWebSockets.js binary for its platform (about 20 MB of dependencies).
+`deploy/kubernetes.yaml` wires the startup, readiness and liveness probes to
+the health server, Prometheus scraping to `/metrics`, API keys from a Secret
+mounted where `application-prod.yaml` reads them, and a termination grace
+period that covers `shutdownDelay` plus `shutdownTimeout`. Set
+`OTLP_TRACES_URL` to export traces.

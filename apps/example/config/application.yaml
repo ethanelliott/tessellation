@@ -37,3 +37,12 @@ auth:
 
 projects:
   maxTasksPerProject: 20
+
+tracing:
+  serviceName: example-projects
+  otlp:
+    url: ${env:OTLP_TRACES_URL:-}
+
+jobs:
+  # Set RUN_JOBS=false on replicas that should not run scheduled jobs.
+  enabled: ${env:RUN_JOBS:-true}

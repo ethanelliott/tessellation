@@ -1,0 +1,114 @@
+# The example app on Kubernetes. Apply with:
+#   kubectl apply -f apps/example/deploy/kubernetes.yaml
+#
+# What each part maps to in the app:
+# - probes: provideHealthServer() on port 8081 (/livez, /readyz)
+# - metrics: provideMetrics() at :8081/metrics (Prometheus annotations below)
+# - secrets: config/application-prod.yaml reads ${file:/var/run/secrets/api-keys/...}
+# - shutdown: application.shutdownDelay (5s in prod) + shutdownTimeout (10s)
+#   must fit in terminationGracePeriodSeconds
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: example-projects-api-keys
+type: Opaque
+stringData:
+  # Replace with real keys (at least 8 characters), e.g. from your secret manager.
+  ada: change-me-ada-key
+  grace: change-me-grace-key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example-projects
+  labels: { app: example-projects }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: example-projects }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: example-projects }
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '8081'
+        prometheus.io/path: /metrics
+    spec:
+      # shutdownDelay (5s) + shutdownTimeout (10s) + margin.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: example-projects:latest
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: management, containerPort: 8081 }
+          env:
+            - { name: TESSELLATION_PROFILES, value: prod }
+            - { name: PORT, value: '3000' }
+            - { name: HEALTH_PORT, value: '8081' }
+            # Restrict CORS to your frontend.
+            - { name: CORS_ORIGINS, value: 'https://app.example.com' }
+            # Send traces to an OpenTelemetry collector (leave empty to disable).
+            - { name: OTLP_TRACES_URL, value: '' }
+            # Scheduled jobs run in every replica unless disabled; the example's
+            # report job is harmless to run twice.
+            - { name: RUN_JOBS, value: 'true' }
+          volumeMounts:
+            - {
+                name: api-keys,
+                mountPath: /var/run/secrets/api-keys,
+                readOnly: true,
+              }
+            - { name: tmp, mountPath: /tmp }
+          # Slow starts get time without being restarted...
+          startupProbe:
+            httpGet: { path: /livez, port: management }
+            periodSeconds: 2
+            failureThreshold: 30
+          # ...traffic arrives only when ready, and stops as soon as shutdown begins...
+          readinessProbe:
+            httpGet: { path: /readyz, port: management }
+            periodSeconds: 5
+            failureThreshold: 2
+          # ...and the pod restarts only if the process is truly stuck.
+          livenessProbe:
+            httpGet: { path: /livez, port: management }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: api-keys
+          secret: { secretName: example-projects-api-keys }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: example-projects
+spec:
+  selector: { app: example-projects }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: example-projects
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: example-projects }
