@@ -40,8 +40,15 @@ jobs:
     permissions:
       contents: write # release commit, tag and GitHub release
       id-token: write # npm trusted publishing and provenance
+    # For the @tessellation/bullmq tests.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
     env:
       DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v5
         with:

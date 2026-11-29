@@ -11,6 +11,10 @@ pnpm nx serve example
 pnpm nx bench http-benchmarks
 ```
 
+The `bullmq` tests need a Redis server: they use `REDIS_URL` if it is set,
+and otherwise start a throwaway `redis:8-alpine` container with Docker. Set
+`BULLMQ_TEST_HASHTAGS=true` to run them as Dragonfly needs (CI does both).
+
 ## Pull requests and commit messages
 
 Pull requests are squash-merged, and the pull request title becomes the commit
@@ -29,8 +33,8 @@ enforces it):
 | `!` after the type or scope, or a `BREAKING CHANGE:` footer                                | major (2.1.0 → 3.0.0)          |
 | `refactor`, `docs`, `build`, `types`, `chore`, `examples`, `test`, `style`, `ci`, `revert` | none, and not in the changelog |
 
-Scopes are the project names: `core`, `http`, `postgres`, `example`,
-`benchmarks`. Changes only to the example app or the benchmarks never release
+Scopes are the project names: `core`, `http`, `postgres`, `bullmq`,
+`example`, `benchmarks`. Changes only to the example app or the benchmarks never release
 anything and are left out of the changelog, whatever their type.
 
 ## Releases
@@ -46,8 +50,8 @@ Releases are automatic. Every push to `main` runs the
    GitHub release.
 3. Publishes each package version that is not on npm yet, with provenance.
 
-`@tessellation/core`, `@tessellation/http` and `@tessellation/postgres` share
-one version and are always released together.
+`@tessellation/core`, `@tessellation/http`, `@tessellation/postgres` and
+`@tessellation/bullmq` share one version and are always released together.
 
 To preview the next release, run the Release workflow from the Actions tab
 with **dry-run** checked (the default). Locally:

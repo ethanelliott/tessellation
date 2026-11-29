@@ -15,9 +15,14 @@ Where the v2 rewrite stands, and what to pick up next.
 
 ## Features
 
-- [ ] **Run a job on one replica only.** Jobs run on every replica unless
-      `jobs.enabled: false`. Add an optional lock (Postgres advisory locks, via
-      `@tessellation/postgres`) so a run happens exactly once across instances.
+- [x] **Background jobs on BullMQ.** `@tessellation/bullmq`: injected
+      queues, workers with DI, logs, metrics and tracing, and
+      `provideJobScheduler()` for scheduled jobs that run once across
+      instances. Tested on Redis 8 and Dragonfly 2.1.
+- [ ] **Run core jobs on one replica only.** Add `once: true` to
+      `provideJob()`, backed by `@tessellation/bullmq` job schedulers, so
+      existing jobs keep their config, status and metrics. A job marked `once`
+      without a backend should fail at startup.
 - [x] **Configurable JWKS refresh interval.** `jwtAuth()` takes `jwksCooldown`
       (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
 - [ ] **Postgres in the example app**, replacing the in-memory store, with

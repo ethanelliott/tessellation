@@ -8,6 +8,7 @@ import {
   inject,
   provideConfigValues,
 } from '@tessellation/core';
+import { defineQueue, provideBullMQ } from '@tessellation/bullmq';
 import { HttpServer, provideHttp, routes } from '@tessellation/http';
 import { sql } from '@tessellation/postgres';
 
@@ -51,6 +52,13 @@ try {
     throw new Error(
       `Unexpected response: ${response.status} ${JSON.stringify(body)}`,
     );
+  }
+
+  // @tessellation/bullmq needs Redis to do much; check it loads, defines a
+  // typed queue and builds its providers.
+  const Emails = defineQueue<{ to: string }>('emails');
+  if (Emails.queueName !== 'emails' || provideBullMQ().length === 0) {
+    throw new Error('@tessellation/bullmq did not define a queue.');
   }
 
   // @tessellation/postgres needs a database to do much; check it loads and

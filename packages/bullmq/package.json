@@ -1,0 +1,62 @@
+{
+  "name": "@tessellation/bullmq",
+  "version": "2.1.0",
+  "description": "BullMQ for Tessellation: queues, workers and scheduled jobs on Redis, with dependency injection, logs, metrics, tracing, readiness and graceful shutdown.",
+  "keywords": [
+    "tessellation",
+    "typescript",
+    "node",
+    "framework",
+    "bullmq",
+    "queue",
+    "jobs",
+    "redis",
+    "background-jobs",
+    "cron"
+  ],
+  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/bullmq#readme",
+  "bugs": "https://github.com/ethanelliott/tessellation/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ethanelliott/tessellation.git",
+    "directory": "packages/bullmq"
+  },
+  "license": "MIT",
+  "author": "Ethan Elliott",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@tessellation/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!**/*.tsbuildinfo",
+    "!src/**/*.spec.ts",
+    "!src/**/*.test.ts"
+  ],
+  "nx": {
+    "name": "bullmq"
+  },
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "bullmq": "^6.7.10",
+    "ioredis": "^6.1.0"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

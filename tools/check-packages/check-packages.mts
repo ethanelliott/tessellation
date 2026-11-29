@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 
-const PACKAGES = ['core', 'http', 'postgres'];
+const PACKAGES = ['core', 'http', 'postgres', 'bullmq'];
 const REQUIRED_FILES = [
   'package.json',
   'README.md',

@@ -13,6 +13,14 @@ permissions:
 jobs:
   main:
     runs-on: ubuntu-latest
+    # For the @tessellation/bullmq tests.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+    env:
+      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,3 +44,36 @@ jobs:
       # Packs the packages, installs them into an empty project and runs an
       # app from them, as the release workflow does before publishing.
       - run: pnpm nx check-packages
+
+  # The @tessellation/bullmq tests again, on Dragonfly with hashtagged queue
+  # names, when the package is affected.
+  bullmq-dragonfly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: nrwl/nx-set-shas@v4
+
+      - name: Start Dragonfly
+        run: |
+          docker run --detach --name dragonfly --publish 6379:6379 \
+            docker.dragonflydb.io/dragonflydb/dragonfly:v2.1.0 \
+            --cluster_mode=emulated --lock_on_hashtags
+          until docker exec dragonfly redis-cli ping | grep -q PONG; do sleep 0.5; done
+
+      - run: pnpm nx affected -t test --projects=bullmq
+        env:
+          REDIS_URL: redis://localhost:6379
+          BULLMQ_TEST_HASHTAGS: 'true'
