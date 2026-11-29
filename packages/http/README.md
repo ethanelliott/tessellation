@@ -138,6 +138,7 @@ http:
   accessLog: false
   trustProxy: 0
   requestTimeout: 10s
+  etag: false
   docs:
     enabled: true
     path: /docs
@@ -224,6 +225,91 @@ Responses carry `ratelimit-limit`, `ratelimit-remaining` and
 `ratelimit-reset`; over the limit the answer is 429 with `retry-after`.
 Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown);
 provide `RATE_LIMIT_STORE` to share them, for example through Redis.
+
+## Authentication
+
+`provideAuth()` authenticates every request with the first strategy that
+recognizes its credentials. Routes opt in to protection:
+
+```ts
+provideAuth(
+  () => apiKeyAuth({ keys: inject(AuthConfig).apiKeys }), // factories can read config
+  jwtAuth({ jwksUrl: 'https://id.example.com/.well-known/jwks.json', audience: 'api' }),
+);
+
+r.get('/me', { middleware: [authenticated()], handler: () => requirePrincipal() });
+r.delete('/:id', { middleware: [requireRoles('admin')], handler: ... });
+r.post('/:id/publish', { middleware: [authorize((p) => p.claims['plan'] === 'pro')], handler: ... });
+```
+
+- `apiKeyAuth`: keys by user (compared in constant time) or a lookup function.
+- `jwtAuth`: HS*, RS*, PS*, ES* and EdDSA, with a secret, a public key or a
+  JWKS URL (cached, refreshed on key rotation); checks `exp`, `nbf`, `iss` and
+  `aud`. Algorithms are tied to key types, and `none` is never accepted.
+- The principal (`{ id, strategy, roles, claims }`) is available anywhere in
+  the request through `principal()` / `requirePrincipal()`, and request logs
+  carry its id.
+- Strategies' security schemes, and which routes need them, appear in OpenAPI.
+
+Your own scheme plugs into the same pipeline by implementing `AuthStrategy`:
+
+```ts
+const sessionAuth: AuthStrategy = {
+  name: 'session',
+  scheme: { type: 'apiKey', in: 'cookie', name: 'sid' },
+  async authenticate(request) {
+    const sid = readCookie(request.header('cookie'), 'sid');
+    if (sid === undefined) return undefined; // not ours: try the next strategy
+    const session = await inject(Sessions).find(sid);
+    if (session === undefined) throw unauthorized('Session expired.');
+    return {
+      id: session.userId,
+      strategy: 'session',
+      roles: session.roles,
+      claims: {},
+    };
+  },
+};
+```
+
+For other per-request state, use core's `AsyncContext` in middleware.
+
+## ETags
+
+Responses whose handlers set an `etag` header answer a matching
+`If-None-Match` with 304. `http.etag: true` generates weak ETags for
+successful GET responses (off by default, as it hashes every response).
+Swagger UI assets always have ETags.
+
+## Metrics
+
+With `provideMetrics()` from core, every request is recorded in
+`http_request_duration_seconds` by method, route pattern and status, and
+`http_requests_in_flight` is reported.
+
+## Testing
+
+`HttpServer.request()` sends a request through the whole pipeline in
+memory. With `http.transport: none`, no port is opened:
+
+```ts
+const app = createApplication({
+  providers: [
+    ...appProviders(),
+    provideConfigValues({ http: { transport: 'none' } }),
+  ],
+});
+await app.start();
+
+const response = await app.injector.get(HttpServer).request({
+  method: 'POST',
+  path: '/api/projects',
+  headers: { 'x-api-key': 'test-key' },
+  body: { name: 'Launch' },
+});
+expect(response.status).toBe(201);
+expect(response.json()).toMatchObject({ name: 'Launch' });
+```
 
 ## Middleware from other modules
 

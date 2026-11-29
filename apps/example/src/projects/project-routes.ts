@@ -1,8 +1,14 @@
 import { inject } from '@tessellation/core';
-import { created, noContent, rateLimit, routes } from '@tessellation/http';
+import {
+  authenticated,
+  created,
+  noContent,
+  rateLimit,
+  requirePrincipal,
+  routes,
+} from '@tessellation/http';
 import { z } from 'zod';
 
-import { CurrentUser, requireUser } from '../auth.ts';
 import { ProjectStore } from './project-store.ts';
 import { taskRoutes } from './task-routes.ts';
 
@@ -18,8 +24,7 @@ export const Project = z
 
 export const projectRoutes = routes(
   '/projects',
-  // CurrentUser is created once per request for every route in here.
-  { tags: ['projects'], providers: [CurrentUser] },
+  { tags: ['projects'] },
   (r) => [
     r.get('/', {
       summary: 'List projects',
@@ -30,7 +35,7 @@ export const projectRoutes = routes(
       summary: 'Create a project',
       // Stricter than the global limit: at most 10 new projects a minute.
       middleware: [
-        requireUser,
+        authenticated(),
         rateLimit({ limit: 10, window: 60_000, name: 'create-project' }),
       ],
       body: z.object({ name: z.string().trim().min(1).max(100) }),
@@ -38,7 +43,7 @@ export const projectRoutes = routes(
       handler: ({ body }) => {
         const project = inject(ProjectStore).create(
           body.name,
-          inject(CurrentUser).require(),
+          requirePrincipal().id,
         );
         return created(project, `/api/projects/${project.id}`);
       },
@@ -55,7 +60,7 @@ export const projectRoutes = routes(
         }),
         r.delete('/', {
           summary: 'Delete a project',
-          middleware: [requireUser],
+          middleware: [authenticated()],
           handler: ({ params }) => {
             inject(ProjectStore).remove(params.projectId);
             return noContent();
@@ -70,12 +75,12 @@ export const projectRoutes = routes(
 /** Who am I? Requires an API key. */
 export const meRoutes = routes(
   '/me',
-  { tags: ['auth'], providers: [CurrentUser], middleware: [requireUser] },
+  { tags: ['auth'], middleware: [authenticated()] },
   (r) => [
     r.get('/', {
       summary: 'The current user',
       response: z.object({ name: z.string() }),
-      handler: () => ({ name: inject(CurrentUser).require() }),
+      handler: () => ({ name: requirePrincipal().id }),
     }),
   ],
 );

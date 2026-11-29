@@ -8,10 +8,13 @@ const httpShape = {
   /** Interface to bind. Defaults to all interfaces. */
   host: settings.string(/\S/, 'a host name or address'),
   /**
-   * `uws` (uWebSockets.js, fastest), `node` (`node:http`, no native code) or
-   * `auto` (the default): `uws` when it can be loaded, otherwise `node`.
+   * `uws` (uWebSockets.js, fastest), `node` (`node:http`, no native code),
+   * `auto` (the default: `uws` when it can be loaded, otherwise `node`) or
+   * `none` (no socket; for tests using `HttpServer.request()`).
    */
-  transport: settings.oneOf(['auto', 'uws', 'node']),
+  transport: settings.oneOf(['auto', 'uws', 'node', 'none']),
+  /** Generate weak ETags and answer If-None-Match with 304. Defaults to false. */
+  etag: settings.boolean(),
   /** Maximum request body size. Defaults to 1mb. */
   bodyLimit: settings.size(),
   /** Log every request at info level. Defaults to false. */

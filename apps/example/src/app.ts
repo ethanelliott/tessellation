@@ -2,12 +2,14 @@ import {
   inject,
   onStart,
   provideConfig,
+  provideMetrics,
   type Provider,
   provideHealthServer,
   readinessCheck,
 } from '@tessellation/core';
-import { type Middleware, provideHttp } from '@tessellation/http';
+import { type Middleware, provideAuth, provideHttp } from '@tessellation/http';
 
+import { apiKeys } from './auth.ts';
 import { AuthConfig, ProjectsConfig } from './config.ts';
 import { meRoutes, projectRoutes } from './projects/project-routes.ts';
 import { ProjectStore } from './projects/project-store.ts';
@@ -27,10 +29,15 @@ export function appProviders(): Provider[] {
   return [
     // First, so probes answer while the rest starts up.
     provideHealthServer(),
+    // Prometheus metrics on the health port, including HTTP request durations.
+    provideMetrics(),
 
     provideConfig(AuthConfig, ProjectsConfig),
     onStart(() => inject(ProjectStore).connect()),
     readinessCheck('store', () => inject(ProjectStore).ping()),
+
+    // Authenticates every request; routes opt in with authenticated().
+    provideAuth(apiKeys),
 
     provideHttp({
       prefix: '/api',

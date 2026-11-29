@@ -14,6 +14,7 @@ import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import type { CorsPolicy } from './cors.js';
 import { badRequest, errorReply, HttpError, problem } from './errors.js';
+import { etagMatches, weakEtag } from './etag.js';
 import { Reply } from './reply.js';
 import { HttpRequest, type ResponseSink } from './request.js';
 import { Router } from './router.js';
@@ -38,6 +39,8 @@ export interface EngineOptions {
   securityHeaders?: readonly (readonly [string, string])[];
   /** Compresses responses the client accepts compressed. */
   compressor?: Compressor | undefined;
+  /** Generate weak ETags for successful GET responses. */
+  etag?: boolean;
   /**
    * Called after every response with the route pattern (or `(unmatched)` /
    * `(preflight)`), the status and the duration in seconds. Used for metrics.
@@ -147,6 +150,7 @@ export class HttpEngine {
   private readonly securityHeaders: readonly (readonly [string, string])[];
   private readonly compressor: Compressor | undefined;
   private readonly observe: EngineOptions['observe'];
+  private readonly etag: boolean;
   private inFlight = 0;
   private idle: PromiseWithResolvers<void> | undefined;
   /** Set while shutting down: responses ask clients to close the connection. */
@@ -166,6 +170,7 @@ export class HttpEngine {
     this.securityHeaders = options.securityHeaders ?? [];
     this.compressor = options.compressor;
     this.observe = options.observe;
+    this.etag = options.etag ?? false;
 
     for (const route of routes) {
       this.router.add(route.method, route.path, route);
@@ -538,6 +543,27 @@ export class HttpEngine {
     }
 
     const head = request.method === 'HEAD';
+
+    // Conditional GET: honour ETags set by handlers, or generate them.
+    if (
+      status === 200 &&
+      payload !== undefined &&
+      (head || request.method === 'GET')
+    ) {
+      let tag = headers['etag'];
+      if (tag === undefined && this.etag) {
+        tag = weakEtag(payload);
+        headers['etag'] = tag;
+      }
+      if (
+        tag !== undefined &&
+        etagMatches(request.headers['if-none-match'], tag)
+      ) {
+        delete headers['content-type'];
+        sink.send(304, headers, undefined, head);
+        return undefined;
+      }
+    }
     if (
       this.compressor !== undefined &&
       payload !== undefined &&

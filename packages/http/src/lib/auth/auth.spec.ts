@@ -459,8 +459,9 @@ describe('custom strategies and contexts', () => {
     // Both schemes are documented, and secured routes require one of them.
     const spec = (await (
       await fetch(`${url}/docs/openapi.json`)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
-    ).json()) as any;
+    )
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
+      .json()) as any;
     expect(spec.components.securitySchemes).toEqual({
       session: { type: 'apiKey', in: 'header', name: 'x-session' },
       apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },

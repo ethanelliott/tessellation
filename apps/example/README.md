@@ -11,7 +11,7 @@ pnpm nx serve example        # builds the packages, then runs src/main.ts
 
 - API: http://localhost:3000/api
 - Swagger UI: http://localhost:3000/docs
-- Probes: http://localhost:8081/livez and /readyz
+- Probes and metrics: http://localhost:8081/livez, /readyz and /metrics
 
 ## Try it
 

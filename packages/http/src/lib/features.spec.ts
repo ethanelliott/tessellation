@@ -19,6 +19,7 @@ import {
   type Provider,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   Compressor,
@@ -29,6 +30,7 @@ import {
   provideHttpMiddleware,
   RATE_LIMIT_STORE,
   rateLimit,
+  reply,
   routes,
   type RouteTree,
 } from '../index.js';
@@ -510,5 +512,116 @@ describe.each(['node', 'uws'])('HTTP features over %s', (transport) => {
 
       expect(order).toEqual(['plugin a', 'plugin b', 'app']);
     });
+  });
+});
+
+describe.each(['node', 'uws'])('ETags over %s', (transport) => {
+  it('answers 304 when If-None-Match matches a generated ETag', async () => {
+    const { url } = await start(transport, [tree], { config: { etag: true } });
+
+    const first = await fetch(`${url}/big`);
+    const tag = first.headers.get('etag');
+    expect(tag).toMatch(/^W\/"[\w-]+"$/);
+
+    const cached = await fetch(`${url}/big`, {
+      headers: { 'if-none-match': tag ?? '' },
+    });
+    expect(cached.status).toBe(304);
+    expect(await cached.text()).toBe('');
+    expect(cached.headers.get('etag')).toBe(tag);
+
+    const changed = await fetch(`${url}/big`, {
+      headers: { 'if-none-match': 'W/"other"' },
+    });
+    expect(changed.status).toBe(200);
+  });
+
+  it('honours ETags set by handlers even when generation is off', async () => {
+    const versioned = routes('/doc', (r) => [
+      r.get('/', { handler: () => reply(200, { v: 3 }, { etag: '"v3"' }) }),
+    ]);
+    const { url } = await start(transport, [tree, versioned]);
+
+    expect(
+      (await fetch(`${url}/doc`, { headers: { 'if-none-match': 'W/"v3"' } }))
+        .status,
+    ).toBe(304);
+    expect((await fetch(`${url}/hello`)).headers.get('etag')).toBeNull();
+    const asset = await fetch(`${url}/docs/swagger-ui.css`);
+    expect(
+      (
+        await fetch(`${url}/docs/swagger-ui.css`, {
+          headers: { 'if-none-match': asset.headers.get('etag') ?? '' },
+        })
+      ).status,
+    ).toBe(304);
+  });
+});
+
+describe('in-process requests', () => {
+  it('runs the full pipeline without a socket', async () => {
+    const echo = routes('/echo', (r) => [
+      r.post('/', {
+        body: z.object({ name: z.string() }),
+        middleware: [rateLimit({ limit: 1, window: 60_000, name: 'echo' })],
+        handler: ({ body, request }) => ({ hello: body.name, id: request.id }),
+      }),
+    ]);
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ http: { transport: 'none' } }),
+        provideHttp({ routes: [tree, echo] }),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const server = app.injector.get(HttpServer);
+
+    expect(server.port).toBeUndefined();
+    expect(server.transport).toBe('none');
+
+    const response = await server.request({
+      method: 'POST',
+      path: '/echo?x=1',
+      headers: { 'X-Request-Id': 'test-1' },
+      body: { name: 'Ada' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.json()).toEqual({ hello: 'Ada', id: 'test-1' });
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+
+    expect(
+      (
+        await server.request({
+          method: 'POST',
+          path: '/echo',
+          body: { name: 'x' },
+        })
+      ).status,
+    ).toBe(429);
+    expect(
+      (await server.request({ path: '/echo', method: 'POST', body: {} }))
+        .status,
+    ).toBe(429);
+    expect((await server.request({ path: '/nope' })).json()).toMatchObject({
+      status: 404,
+    });
+    expect(
+      (await server.request({ method: 'HEAD', path: '/hello' })).text(),
+    ).toBe('');
+  });
+
+  it('refuses requests before the server starts', () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ http: { transport: 'none' } }),
+        provideHttp({ routes: [tree] }),
+      ],
+    });
+    apps.push(app);
+
+    expect(() =>
+      app.injector.get(HttpServer).request({ path: '/hello' }),
+    ).toThrow('has not started');
   });
 });

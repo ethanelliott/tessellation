@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import { type CompiledRoute, compileRoutes, joinPaths } from './compile.js';
+import { weakEtag } from './etag.js';
 import { buildOpenApi, type OpenApiInfo } from './openapi.js';
 import { reply } from './reply.js';
 import { routes } from './routes.js';
@@ -33,6 +34,7 @@ export function docsRoutes(
 ): CompiledRoute[] {
   const { path, securitySchemes, ...info } = options;
   const spec = JSON.stringify(buildOpenApi(apiRoutes, info, securitySchemes));
+  const specTag = weakEtag(spec);
   const specUrl = joinPaths(path, '/openapi.json');
   const page = indexPage(info.title, joinPaths(path, '/'), specUrl);
   const assets = loadAssets();
@@ -44,14 +46,19 @@ export function docsRoutes(
         reply(200, page, { 'content-type': 'text/html; charset=utf-8' }),
     }),
     r.get('/openapi.json', {
-      handler: () => reply(200, spec, { 'content-type': 'application/json' }),
+      handler: () =>
+        reply(200, spec, { 'content-type': 'application/json', etag: specTag }),
     }),
     r.get('/:asset', {
       handler: ({ params }) => {
         const asset = assets.get(params.asset);
         return asset === undefined
           ? reply(404, 'Not Found')
-          : reply(200, asset.body, { 'content-type': asset.type, ...cache });
+          : reply(200, asset.body, {
+              'content-type': asset.type,
+              etag: weakEtag(asset.body),
+              ...cache,
+            });
       },
     }),
   ]);

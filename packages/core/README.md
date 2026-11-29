@@ -293,5 +293,64 @@ under `application`.
 
 ## Reserved config sections
 
-Core uses the `application`, `logging` and (with `provideHealthServer`)
-`health` sections.
+Core uses the `application` and `logging` sections, `health` with
+`provideHealthServer()`, and `metrics` with `provideMetrics()`.
+
+## Async context
+
+`AsyncContext<T>` holds a value for everything that runs inside `run()`,
+across awaits, without passing it around: the current tenant, user or
+transaction. It is how the HTTP layer tracks the authenticated principal, and
+how you build your own:
+
+```ts
+export const Tenant = new AsyncContext<{ id: string }>('tenant');
+
+// HTTP middleware (or a job runner) sets it...
+const resolveTenant: Middleware = (context, next) =>
+  Tenant.run({ id: context.request.header('x-tenant') ?? 'default' }, next);
+
+// ...and any code below reads it.
+const tenantId = Tenant.require().id;
+```
+
+For logging, `withLogFields(fields, fn)` adds fields to every record logged
+inside `fn`, and `addLogFields(fields)` adds to the current scope, so a value
+found mid-request (such as the user) reaches every later log line.
+
+## Metrics
+
+`provideMetrics()` serves Prometheus metrics at `/metrics` on the health
+server, with process metrics (CPU, memory, heap, event loop delay). Record
+your own through the registry, which is provided in root:
+
+```ts
+class Mailer {
+  private readonly sent = inject(MetricsRegistry).counter(
+    'mails_sent_total',
+    'Mails sent.',
+    {
+      labels: ['template'],
+    },
+  );
+
+  send(template: string) {
+    // ...
+    this.sent.inc({ template });
+  }
+}
+```
+
+Counters, gauges and histograms (with `startTimer()`) take labels; a
+`collect` hook updates a metric just before each scrape. With the HTTP
+package, request durations are recorded automatically.
+
+```yaml
+metrics:
+  path: /metrics
+  processMetrics: true
+  defaultLabels: { service: orders }
+```
+
+Modules can add their own endpoints to the health server with
+`HEALTH_SERVER_ROUTES`, as metrics does.

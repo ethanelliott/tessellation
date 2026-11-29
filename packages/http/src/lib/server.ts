@@ -23,6 +23,11 @@ import { rateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import { nodeTransport } from './transports/node.js';
+import {
+  dispatch,
+  type TestRequestInit,
+  type TestResponse,
+} from './testing.js';
 import type { ListeningServer, Transport } from './transports/transport.js';
 
 type NestedSettings =
@@ -118,7 +123,7 @@ export class HttpServer implements AsyncDisposable {
   }
 
   async listen(): Promise<void> {
-    if (this.server !== undefined) {
+    if (this.engine !== undefined) {
       return;
     }
 
@@ -167,7 +172,16 @@ export class HttpServer implements AsyncDisposable {
           ? new Compressor(options.compression)
           : undefined,
       observe: this.requestMetrics(),
+      etag: options.etag ?? false,
     });
+
+    if (options.transport === 'none') {
+      this.transportName = 'none';
+      this.log.info('HTTP server ready without a transport', {
+        routes: routes.length,
+      });
+      return;
+    }
 
     const transport = await this.selectTransport();
     this.transportName = transport.name;
@@ -229,6 +243,22 @@ export class HttpServer implements AsyncDisposable {
 
     global.push(...this.plugins, ...middleware);
     return global;
+  }
+
+  /**
+   * Sends a request through the full pipeline in memory, without a socket.
+   * Use it in tests, with `http.transport: none` to skip listening.
+   *
+   * ```ts
+   * const response = await server.request({ method: 'POST', path: '/users', body: { name: 'Ada' } });
+   * expect(response.status).toBe(201);
+   * ```
+   */
+  request(init: TestRequestInit): Promise<TestResponse> {
+    if (this.engine === undefined) {
+      throw new Error('The HTTP server has not started.');
+    }
+    return dispatch(this.engine, init);
   }
 
   /** Graceful close: stop accepting, drain in-flight requests, close connections. */

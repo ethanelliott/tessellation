@@ -48,6 +48,7 @@ export {
   reply,
 } from './lib/reply.js';
 export { HttpRequest, type ResponseSink } from './lib/request.js';
+export type { TestRequestInit, TestResponse } from './lib/testing.js';
 export {
   type GroupDefinition,
   type GroupOptions,
