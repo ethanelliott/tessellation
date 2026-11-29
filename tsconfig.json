@@ -8,6 +8,9 @@
     },
     {
       "path": "./packages/http"
+    },
+    {
+      "path": "./apps/example"
     }
   ],
   "compilerOptions": {}

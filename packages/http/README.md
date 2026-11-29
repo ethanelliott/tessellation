@@ -27,8 +27,11 @@ export const userRoutes = routes('/users', { tags: ['users'] }, (r) => [
   r.group('/:userId', { params: z.object({ userId: z.uuid() }) }, (r) => [
     r.get('/', {
       response: User,
-      handler: async ({ params }) =>
-        (await inject(UserService).find(params.userId)) ?? notFound(),
+      handler: async ({ params }) => {
+        const user = await inject(UserService).find(params.userId);
+        if (user === undefined) throw notFound();
+        return user;
+      },
     }),
     r.group('/posts', (r) => [
       r.get('/:postId', {

@@ -302,6 +302,18 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  apps/example:
+    dependencies:
+      '@tessellation/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tessellation/http':
+        specifier: workspace:*
+        version: link:../../packages/http
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   benchmarks/http:
     dependencies:
       '@hono/node-server':

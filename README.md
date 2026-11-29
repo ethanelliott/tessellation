@@ -22,9 +22,21 @@ what it provides and what it needs, and fits cleanly against the others.
 > decorators, no `reflect-metadata`. The original 2022 implementation lives on
 > the `main` branch history.
 
+# Packages
+
+| Package                               |                                                                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [`@tessellation/core`](packages/core) | Dependency injection, configuration, application lifecycle, logging, health probes              |
+| [`@tessellation/http`](packages/http) | Typed nested routes, validation, OpenAPI and Swagger UI, CORS, on uWebSockets.js or `node:http` |
+
+[`apps/example`](apps/example) is a small API using all of it, and
+[`benchmarks/http`](benchmarks/http) compares the HTTP layer with other servers.
+
 # Development
 
 ```sh
 pnpm install
 pnpm nx run-many -t build test lint typecheck
+pnpm nx serve example
+pnpm nx bench http-benchmarks
 ```

@@ -1,0 +1,32 @@
+# Settings for every environment. Placeholders: ${env:NAME:-default},
+# ${file:path} for mounted secrets, ${other.key} for references.
+application:
+  shutdownDelay: ${env:SHUTDOWN_DELAY:-0}
+
+logging:
+  level: info
+  levels:
+    projects: debug
+
+health:
+  port: ${env:HEALTH_PORT:-8081}
+
+http:
+  port: ${env:PORT:-3000}
+  accessLog: true
+  cors:
+    origins: ${env:CORS_ORIGINS:-http://localhost:5173}
+    exposedHeaders: [server-timing]
+  docs:
+    title: Example Projects API
+    version: 0.1.0
+    description: A small app showing what Tessellation does.
+
+auth:
+  # User names and their API keys. Clients send the key as x-api-key.
+  apiKeys:
+    ada: ${env:ADA_API_KEY:-dev-key-ada}
+    grace: ${env:GRACE_API_KEY:-dev-key-grace}
+
+projects:
+  maxTasksPerProject: 20

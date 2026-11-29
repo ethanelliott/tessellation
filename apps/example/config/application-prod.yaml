@@ -1,0 +1,16 @@
+# Merged over application.yaml when TESSELLATION_PROFILES includes "prod".
+application:
+  shutdownDelay: 5s
+
+logging:
+  format: json
+  levels:
+    projects: info
+
+http:
+  accessLog: false
+
+auth:
+  apiKeys:
+    ada: ${file:/var/run/secrets/api-keys/ada}
+    grace: ${file:/var/run/secrets/api-keys/grace}
