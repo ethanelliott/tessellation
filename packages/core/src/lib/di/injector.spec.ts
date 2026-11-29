@@ -10,6 +10,7 @@ import {
   InjectorDestroyedError,
   InvalidProviderError,
   NoProviderError,
+  type ProvidedIn,
   type Provider,
   runInInjectionContext,
 } from '../../index.js';
@@ -382,6 +383,153 @@ describe('Injector', () => {
       expect(() => empty.get(URL_TOKEN, { self: true })).toThrow(
         NoProviderError,
       );
+    });
+  });
+
+  describe('provided in root', () => {
+    it('creates unlisted classes in the root injector', () => {
+      class Counter {
+        count = 0;
+      }
+      class UsesCounter {
+        readonly counter = inject(Counter);
+      }
+
+      const injector = Injector.create();
+
+      expect(injector.get(UsesCounter).counter).toBe(injector.get(Counter));
+    });
+
+    it('creates root-provided classes in the root, even when requested from a child', () => {
+      class Shared {}
+      const root = Injector.create();
+      const a = Injector.create({ parent: root });
+      const b = Injector.create({ parent: root });
+
+      expect(a.get(Shared)).toBe(b.get(Shared));
+      expect(a.get(Shared)).toBe(root.get(Shared));
+    });
+
+    it('resolves dependencies of root-provided classes from the root', () => {
+      class NeedsUrl {
+        readonly url = inject(URL_TOKEN);
+      }
+      const root = Injector.create();
+      const child = Injector.create({
+        parent: root,
+        providers: [{ provide: URL_TOKEN, useValue: 'child only' }],
+      });
+
+      expect(() => child.get(NeedsUrl)).toThrow(
+        'No provider for URL (resolving NeedsUrl -> URL)',
+      );
+    });
+
+    it('prefers an explicit provider anywhere in the chain', () => {
+      class Service {}
+      class FakeService extends Service {}
+      const root = Injector.create();
+      const child = Injector.create({
+        parent: root,
+        providers: [{ provide: Service, useClass: FakeService }],
+      });
+
+      expect(child.get(Service)).toBeInstanceOf(FakeService);
+      expect(root.get(Service)).not.toBeInstanceOf(FakeService);
+    });
+
+    it('gives separate root injectors separate instances', () => {
+      class Service {}
+
+      expect(Injector.create().get(Service)).not.toBe(
+        Injector.create().get(Service),
+      );
+    });
+
+    it('does not create classes that opt out with providedIn = null', () => {
+      abstract class Clock {
+        static readonly providedIn: ProvidedIn = null;
+        abstract now(): number;
+      }
+      const injector = Injector.create();
+
+      expect(() => injector.get(Clock)).toThrow(
+        'No provider for Clock. Clock sets providedIn = null, so it must be listed in providers.',
+      );
+      expect(injector.get(Clock, { optional: true })).toBeNull();
+    });
+
+    it('allows an opted-out class to be provided explicitly', () => {
+      class Scoped {
+        static readonly providedIn: ProvidedIn = null;
+      }
+      const injector = Injector.create({ providers: [Scoped] });
+
+      expect(injector.get(Scoped)).toBeInstanceOf(Scoped);
+    });
+
+    it('does not create classes that take constructor arguments', () => {
+      class Legacy {
+        constructor(readonly value: string) {}
+      }
+      const injector = Injector.create();
+
+      expect(() => injector.get(Legacy)).toThrow(
+        'Legacy takes constructor arguments, so it cannot be created automatically.',
+      );
+    });
+
+    it('uses an InjectionToken factory as a root default', () => {
+      const GREETING = new InjectionToken('GREETING', {
+        factory: () => `hello ${inject(URL_TOKEN)}`,
+      });
+      const root = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'world' }],
+      });
+      const child = Injector.create({ parent: root });
+
+      expect(child.get(GREETING)).toBe('hello world');
+      expect(child.get(GREETING)).toBe(root.get(GREETING));
+    });
+
+    it('lets a provider override an InjectionToken factory', () => {
+      const GREETING = new InjectionToken('GREETING', {
+        factory: () => 'default',
+      });
+      const injector = Injector.create({
+        providers: [{ provide: GREETING, useValue: 'override' }],
+      });
+
+      expect(injector.get(GREETING)).toBe('override');
+    });
+
+    it('does not create root-provided tokens for skipSelf at the root', () => {
+      class Service {}
+      const root = Injector.create();
+
+      expect(root.get(Service, { skipSelf: true, optional: true })).toBeNull();
+    });
+
+    it('creates root-provided tokens for self only at the root', () => {
+      class Service {}
+      const root = Injector.create();
+      const child = Injector.create({ parent: root });
+
+      expect(root.get(Service, { self: true })).toBeInstanceOf(Service);
+      expect(child.get(Service, { self: true, optional: true })).toBeNull();
+    });
+
+    it('disposes root-provided instances when the root is destroyed', async () => {
+      const dispose = vi.fn();
+      class Resource {
+        [Symbol.dispose] = dispose;
+      }
+      const root = Injector.create();
+      Injector.create({ parent: root }).get(Resource);
+
+      await root.destroy();
+
+      expect(dispose).toHaveBeenCalledTimes(1);
     });
   });
 

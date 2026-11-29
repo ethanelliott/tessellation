@@ -6,7 +6,13 @@ import {
 } from './errors.js';
 import { type InjectOptions, setCurrentInjector } from './inject.js';
 import type { Provider } from './provider.js';
-import { type ProviderToken, tokenName, type Type } from './token.js';
+import {
+  InjectionToken,
+  type ProvidedIn,
+  type ProviderToken,
+  tokenName,
+  type Type,
+} from './token.js';
 
 export interface InjectorOptions {
   /** Providers registered in this injector. Nested arrays are flattened. */
@@ -22,6 +28,8 @@ export interface InjectorOptions {
  * `inject(DestroyRef)` returns the injector that created the caller.
  */
 export abstract class DestroyRef {
+  static readonly providedIn: ProvidedIn = null;
+
   /**
    * Registers a callback to run when the injector is destroyed. Callbacks and
    * disposable instances are cleaned up together, in reverse order of
@@ -36,8 +44,14 @@ export abstract class DestroyRef {
 /**
  * Resolves tokens to values. Values are created lazily on first request and
  * cached for the lifetime of the injector that declares their provider.
+ *
+ * Tokens that no injector in the chain provides fall back to the root (the
+ * injector without a parent): it creates classes and InjectionTokens with a
+ * `factory` on demand. See {@link ProvidedIn}.
  */
 export abstract class Injector implements AsyncDisposable {
+  static readonly providedIn: ProvidedIn = null;
+
   abstract readonly name: string;
   abstract readonly parent: Injector | null;
 
@@ -144,15 +158,33 @@ class StandardInjector extends Injector implements DestroyRef {
       }
     }
 
-    if (this.parent !== null && !options.self) {
-      return this.parent.get(token, { optional: options.optional });
+    if (this.parent !== null) {
+      if (!options.self) {
+        return this.parent.get(token, { optional: options.optional });
+      }
+    } else if (!options.skipSelf) {
+      // This is the root injector: create root-provided tokens on demand.
+      const factory = this.rootFactory(token);
+      if (factory !== undefined) {
+        const record: ProviderRecord = {
+          factories: [factory],
+          multi: false,
+          value: NOT_CREATED,
+        };
+        this.records.set(token, record);
+        return this.resolve(token, record) as T;
+      }
     }
 
     if (options.optional) {
       return null;
     }
 
-    throw new NoProviderError(token, [...resolutionPath, token]);
+    throw new NoProviderError(
+      token,
+      [...resolutionPath, token],
+      hintFor(token),
+    );
   }
 
   onDestroy(callback: () => void | Promise<void>): () => void {
@@ -326,6 +358,28 @@ class StandardInjector extends Injector implements DestroyRef {
     }
   }
 
+  /**
+   * The factory for a token that is available in the root injector without a
+   * provider: an InjectionToken with a `factory`, or a class that takes no
+   * constructor arguments and has not opted out with `providedIn = null`.
+   */
+  private rootFactory(token: unknown): (() => unknown) | undefined {
+    if (token instanceof InjectionToken) {
+      const { factory } = token;
+      return factory === undefined ? undefined : () => this.own(factory());
+    }
+
+    if (
+      isClass(token) &&
+      token.length === 0 &&
+      (token as { providedIn?: ProvidedIn }).providedIn !== null
+    ) {
+      return this.classFactory(token);
+    }
+
+    return undefined;
+  }
+
   private classFactory(cls: unknown): () => unknown {
     if (!isClass(cls)) {
       const name = typeof cls === 'function' ? cls.name : '';
@@ -391,4 +445,20 @@ function describe(value: unknown): string {
   }
 
   return typeof value;
+}
+
+function hintFor(token: unknown): string | undefined {
+  if (!isClass(token)) {
+    return undefined;
+  }
+
+  if ((token as { providedIn?: ProvidedIn }).providedIn === null) {
+    return `${token.name} sets providedIn = null, so it must be listed in providers.`;
+  }
+
+  if (token.length > 0) {
+    return `${token.name} takes constructor arguments, so it cannot be created automatically. Use inject() for its dependencies instead.`;
+  }
+
+  return undefined;
 }

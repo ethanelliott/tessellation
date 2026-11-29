@@ -11,10 +11,12 @@ export class NoProviderError extends Error {
   constructor(
     readonly token: unknown,
     readonly path: readonly unknown[],
+    hint?: string,
   ) {
     super(
       `No provider for ${tokenName(token)}` +
-        (path.length > 1 ? ` (resolving ${formatPath(path)})` : ''),
+        (path.length > 1 ? ` (resolving ${formatPath(path)})` : '') +
+        (hint === undefined ? '' : `. ${hint}`),
     );
   }
 }
