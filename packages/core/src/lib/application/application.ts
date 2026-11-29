@@ -194,6 +194,7 @@ class StandardApplication extends Application {
         try {
           await this.stopPromise;
         } catch (cleanupError) {
+          // eslint-disable-next-line preserve-caught-error -- both errors are kept in `errors`.
           throw new AggregateError(
             [startError, cleanupError],
             'Application failed to start and did not shut down cleanly.',

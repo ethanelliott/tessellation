@@ -54,7 +54,7 @@ docker run -p 3000:3000 -p 8081:8081 -e TESSELLATION_PROFILES= example-projects
 - [ ] **Deprecate the `0.0.0-stage` placeholders** that staged publishing left
       on `@tessellation/http` and `@tessellation/postgres` (optional, needs an
       npm login): `npm deprecate @tessellation/http@0.0.0-stage "Placeholder; use 2.x"`.
-- [ ] **Move to ESLint 10** (ESLint 9 is deprecated) and update Nx (24.0 → 24.1+).
+- [x] **Move to ESLint 10** and update Nx to 24.1.
 - [x] **Remove `.verdaccio/`.** `pnpm nx check-packages` packs, installs and
       runs the packages instead.
 
