@@ -20,6 +20,35 @@ export abstract class HttpRequest {
   abstract readonly remoteAddress: string;
 
   /**
+   * The request id (from the `x-request-id` header when valid, otherwise
+   * generated). Undefined when request ids are disabled.
+   */
+  id: string | undefined;
+
+  /** Proxies in front of the server whose `x-forwarded-for` entries are trusted. Set by the server. */
+  trustedProxies = 0;
+
+  /**
+   * The client's address. With `http.trustProxy` set to the number of proxies
+   * in front of the server, it is read from `x-forwarded-for`; otherwise it
+   * is the connection's address.
+   */
+  get clientIp(): string {
+    if (this.trustedProxies === 0) {
+      return this.remoteAddress;
+    }
+    const chain = (this.headers['x-forwarded-for'] ?? '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '');
+    chain.push(this.remoteAddress);
+    return (
+      chain[Math.max(0, chain.length - 1 - this.trustedProxies)] ??
+      this.remoteAddress
+    );
+  }
+
+  /**
    * The request body. Rejects with a 413 `HttpError` when it exceeds the
    * configured body limit. Can be called more than once.
    */
@@ -35,6 +64,8 @@ export abstract class HttpRequest {
 export interface ResponseSink {
   /** True once the client has disconnected; sending is then a no-op. */
   readonly aborted: boolean;
+  /** Calls `handler` if the client disconnects before the response is sent. */
+  onAbort(handler: () => void): void;
   /**
    * Sends the whole response. For HEAD requests (`head`), headers are sent
    * with the body's length but without the body.

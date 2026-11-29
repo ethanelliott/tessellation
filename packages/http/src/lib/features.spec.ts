@@ -1,0 +1,514 @@
+import { get as httpGet } from 'node:http';
+import {
+  gunzipSync,
+  brotliDecompressSync,
+  zstdDecompressSync,
+} from 'node:zlib';
+
+import {
+  type Application,
+  createApplication,
+  DestroyRef,
+  inject,
+  LOG_SINK,
+  Logger,
+  type LogRecord,
+  provide,
+  type ProvidedIn,
+  provideConfigValues,
+  type Provider,
+} from '@tessellation/core';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  Compressor,
+  HttpServer,
+  MemoryRateLimitStore,
+  type Middleware,
+  provideHttp,
+  provideHttpMiddleware,
+  RATE_LIMIT_STORE,
+  rateLimit,
+  routes,
+  type RouteTree,
+} from '../index.js';
+
+const apps: Application[] = [];
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+});
+
+async function start(
+  transport: string,
+  trees: RouteTree[],
+  options: {
+    config?: Record<string, unknown>;
+    providers?: Provider[];
+    middleware?: Middleware[];
+  } = {},
+): Promise<{ app: Application; url: string; logs: LogRecord[] }> {
+  const logs: LogRecord[] = [];
+  const app = createApplication({
+    providers: [
+      provideConfigValues({
+        http: { port: 0, host: '127.0.0.1', transport, ...options.config },
+      }),
+      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+      ...(options.providers ?? []),
+      provideHttp({ routes: trees, middleware: options.middleware }),
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  return {
+    app,
+    url: `http://127.0.0.1:${app.injector.get(HttpServer).port}`,
+    logs,
+  };
+}
+
+/** GET without automatic decompression. */
+function rawGet(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<{
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Buffer;
+}> {
+  return new Promise((resolve, reject) => {
+    httpGet(url, { headers }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () =>
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          body: Buffer.concat(chunks),
+        }),
+      );
+    }).on('error', reject);
+  });
+}
+
+const big = {
+  items: Array.from({ length: 200 }, (_, i) => ({
+    id: i,
+    name: `item number ${i}`,
+  })),
+};
+const bigJson = JSON.stringify(big);
+
+const tree = routes('/', (r) => [
+  r.get('/hello', { handler: () => ({ hello: 'world' }) }),
+  r.get('/big', { handler: () => big }),
+  r.get('/log', {
+    handler: async () => {
+      const log = inject(Logger).child('handler'); // inject before any await
+      await Promise.resolve();
+      log.info('inside the handler'); // still tagged: the context follows awaits
+      return { ok: true };
+    },
+  }),
+]);
+
+describe('Compressor.negotiate', () => {
+  const compressor = new Compressor();
+
+  it('picks the most preferred encoding the client accepts', () => {
+    expect(compressor.negotiate('gzip, deflate, br, zstd')).toBe('zstd');
+    expect(compressor.negotiate('gzip, br')).toBe('br');
+    expect(compressor.negotiate('gzip')).toBe('gzip');
+    expect(compressor.negotiate('identity')).toBeUndefined();
+    expect(compressor.negotiate(undefined)).toBeUndefined();
+  });
+
+  it('honours quality values and wildcards', () => {
+    expect(compressor.negotiate('br;q=0.5, gzip;q=1')).toBe('gzip');
+    expect(compressor.negotiate('br;q=0, gzip')).toBe('gzip');
+    expect(compressor.negotiate('*')).toBe('zstd');
+    expect(compressor.negotiate('*;q=0')).toBeUndefined();
+    expect(new Compressor({ encodings: ['gzip'] }).negotiate('br, gzip')).toBe(
+      'gzip',
+    );
+  });
+});
+
+describe('MemoryRateLimitStore', () => {
+  it('counts per key in fixed windows', async () => {
+    const store = new MemoryRateLimitStore();
+    expect(store.hit('a', 30).count).toBe(1);
+    expect(store.hit('a', 30).count).toBe(2);
+    expect(store.hit('b', 30).count).toBe(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(store.hit('a', 30).count).toBe(1);
+
+    store[Symbol.dispose]();
+    expect(store.size).toBe(0);
+  });
+
+  it('rejects invalid limits', () => {
+    expect(() => rateLimit({ limit: 0, window: 1000 })).toThrow(
+      'positive limit and window',
+    );
+  });
+});
+
+describe.each(['node', 'uws'])('HTTP features over %s', (transport) => {
+  describe('request ids', () => {
+    it('generates ids, returns them, and tags logs with them', async () => {
+      const { url, logs } = await start(transport, [tree], {
+        config: { accessLog: true },
+      });
+
+      const response = await fetch(`${url}/log`);
+      const id = response.headers.get('x-request-id');
+
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      const handlerLog = logs.find(
+        (record) => record.message === 'inside the handler',
+      );
+      const accessLog = logs.find((record) => record.message === 'Request');
+      expect(handlerLog?.fields['requestId']).toBe(id);
+      expect(accessLog?.fields['requestId']).toBe(id);
+    });
+
+    it('keeps valid incoming ids and replaces invalid ones', async () => {
+      const { url } = await start(transport, [tree]);
+
+      const kept = await fetch(`${url}/hello`, {
+        headers: { 'x-request-id': 'abc-123' },
+      });
+      const replaced = await fetch(`${url}/hello`, {
+        headers: { 'x-request-id': 'bad id!' },
+      });
+
+      expect(kept.headers.get('x-request-id')).toBe('abc-123');
+      expect(replaced.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('can use another header or be turned off', async () => {
+      const custom = await start(transport, [tree], {
+        config: { requestId: { header: 'X-Trace-Id' } },
+      });
+      expect(
+        (await fetch(`${custom.url}/hello`)).headers.get('x-trace-id'),
+      ).not.toBeNull();
+
+      const off = await start(transport, [tree], {
+        config: { requestId: { enabled: false } },
+      });
+      expect(
+        (await fetch(`${off.url}/hello`)).headers.get('x-request-id'),
+      ).toBeNull();
+    });
+  });
+
+  describe('signals and timeouts', () => {
+    it('aborts the signal when the client disconnects', async () => {
+      const aborted = Promise.withResolvers<string>();
+      const entered = Promise.withResolvers<void>();
+      const slow = routes('/slow', (r) => [
+        r.get('/', {
+          handler: async ({ signal }) => {
+            signal.addEventListener('abort', () =>
+              aborted.resolve((signal.reason as Error).name),
+            );
+            entered.resolve();
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            return null;
+          },
+        }),
+      ]);
+      const { url } = await start(transport, [slow]);
+      const client = new AbortController();
+
+      const request = fetch(`${url}/slow`, { signal: client.signal }).catch(
+        () => undefined,
+      );
+      await entered.promise;
+      client.abort();
+      await request;
+
+      expect(await aborted.promise).toBe('AbortError');
+    });
+
+    it('answers 503 after the timeout and aborts the signal', async () => {
+      const reason = Promise.withResolvers<string>();
+      let destroyed = false;
+      class Scoped {
+        static readonly providedIn: ProvidedIn = null;
+        constructor() {
+          inject(DestroyRef).onDestroy(() => {
+            destroyed = true;
+          });
+        }
+      }
+      const finish = Promise.withResolvers<void>();
+      const slow = routes('/slow', { providers: [Scoped] }, (r) => [
+        r.get('/', {
+          handler: async ({ signal }) => {
+            inject(Scoped);
+            signal.addEventListener('abort', () =>
+              reason.resolve((signal.reason as Error).name),
+            );
+            await finish.promise;
+            return null;
+          },
+        }),
+        r.get('/fast', { handler: () => 'fast' }),
+      ]);
+      const { url, logs } = await start(transport, [slow], {
+        config: { requestTimeout: 50 },
+      });
+
+      const response = await fetch(`${url}/slow`);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        detail: 'The request timed out.',
+      });
+      expect(await reason.promise).toBe('TimeoutError');
+      expect(
+        logs.some((record) => record.message === 'Request timed out'),
+      ).toBe(true);
+
+      // Request-scoped providers outlive the timeout until the handler ends.
+      expect(destroyed).toBe(false);
+      finish.resolve();
+      await expect.poll(() => destroyed).toBe(true);
+
+      expect(await (await fetch(`${url}/slow/fast`)).text()).toBe('fast');
+    });
+  });
+
+  describe('security headers', () => {
+    it('adds safe defaults without overriding the handler', async () => {
+      const custom = routes('/framed', (r) => [
+        r.get('/', {
+          handler: () => ({ ok: true }),
+          middleware: [
+            async (_context, next) =>
+              (await next()).header('x-frame-options', 'SAMEORIGIN'),
+          ],
+        }),
+      ]);
+      const { url } = await start(transport, [tree, custom]);
+
+      const response = await fetch(`${url}/hello`);
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(response.headers.get('x-frame-options')).toBe('DENY');
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(response.headers.get('strict-transport-security')).toBeNull();
+      expect(
+        (await fetch(`${url}/framed`)).headers.get('x-frame-options'),
+      ).toBe('SAMEORIGIN');
+      expect(
+        (await fetch(`${url}/nope`)).headers.get('x-content-type-options'),
+      ).toBe('nosniff');
+    });
+
+    it('is configurable', async () => {
+      const { url } = await start(transport, [tree], {
+        config: {
+          securityHeaders: {
+            hsts: '180d',
+            contentSecurityPolicy: "default-src 'none'",
+          },
+        },
+      });
+      const response = await fetch(`${url}/hello`);
+
+      expect(response.headers.get('strict-transport-security')).toBe(
+        'max-age=15552000; includeSubDomains',
+      );
+      expect(response.headers.get('content-security-policy')).toBe(
+        "default-src 'none'",
+      );
+
+      const off = await start(transport, [tree], {
+        config: { securityHeaders: { enabled: false } },
+      });
+      expect(
+        (await fetch(`${off.url}/hello`)).headers.get('x-content-type-options'),
+      ).toBeNull();
+    });
+  });
+
+  describe('compression', () => {
+    it('compresses with the negotiated encoding', async () => {
+      const { url } = await start(transport, [tree], {
+        config: { compression: { enabled: true } },
+      });
+      const decompress = {
+        gzip: gunzipSync,
+        br: brotliDecompressSync,
+        zstd: zstdDecompressSync,
+      } as const;
+
+      for (const encoding of ['gzip', 'br', 'zstd'] as const) {
+        const response = await rawGet(`${url}/big`, {
+          'accept-encoding': encoding,
+        });
+        expect(response.headers['content-encoding']).toBe(encoding);
+        expect(response.headers['vary']).toBe('Accept-Encoding');
+        expect(response.body.byteLength).toBeLessThan(bigJson.length / 3);
+        expect(decompress[encoding](response.body).toString()).toBe(bigJson);
+      }
+    });
+
+    it('leaves small, unaccepted and disabled responses alone', async () => {
+      const { url } = await start(transport, [tree], {
+        config: { compression: { enabled: true, encodings: 'gzip' } },
+      });
+
+      const small = await rawGet(`${url}/hello`, { 'accept-encoding': 'gzip' });
+      expect(small.headers['content-encoding']).toBeUndefined();
+      expect(small.headers['vary']).toBe('Accept-Encoding');
+
+      const unaccepted = await rawGet(`${url}/big`, {
+        'accept-encoding': 'br',
+      });
+      expect(unaccepted.headers['content-encoding']).toBeUndefined();
+      expect(unaccepted.body.toString()).toBe(bigJson);
+
+      const off = await start(transport, [tree]);
+      expect(
+        (await rawGet(`${off.url}/big`, { 'accept-encoding': 'gzip' })).headers[
+          'content-encoding'
+        ],
+      ).toBeUndefined();
+    });
+
+    it('compresses static assets once', async () => {
+      const { url } = await start(transport, [tree], {
+        config: { compression: { enabled: true } },
+      });
+
+      const first = await rawGet(`${url}/docs/swagger-ui-bundle.js`, {
+        'accept-encoding': 'br',
+      });
+      const started = performance.now();
+      const second = await rawGet(`${url}/docs/swagger-ui-bundle.js`, {
+        'accept-encoding': 'br',
+      });
+
+      expect(first.headers['content-encoding']).toBe('br');
+      expect(second.body.equals(first.body)).toBe(true);
+      expect(performance.now() - started).toBeLessThan(50);
+    });
+  });
+
+  describe('rate limiting', () => {
+    it('limits every route from config, with standard headers', async () => {
+      const { url } = await start(transport, [tree], {
+        config: { rateLimit: { limit: 2, window: '1m' } },
+      });
+
+      const first = await fetch(`${url}/hello`);
+      expect(first.headers.get('ratelimit-limit')).toBe('2');
+      expect(first.headers.get('ratelimit-remaining')).toBe('1');
+      expect(Number(first.headers.get('ratelimit-reset'))).toBeGreaterThan(55);
+
+      await fetch(`${url}/hello`);
+      const limited = await fetch(`${url}/hello`);
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get('retry-after')).toBe(
+        limited.headers.get('ratelimit-reset'),
+      );
+      expect(limited.headers.get('ratelimit-remaining')).toBe('0');
+      expect(await limited.json()).toMatchObject({
+        title: 'Too Many Requests',
+      });
+    });
+
+    it('counts by a header when configured', async () => {
+      const { url } = await start(transport, [tree], {
+        config: { rateLimit: { limit: 1, keyHeader: 'X-Api-Key' } },
+      });
+      const as = (key: string) =>
+        fetch(`${url}/hello`, { headers: { 'x-api-key': key } });
+
+      expect((await as('a')).status).toBe(200);
+      expect((await as('b')).status).toBe(200);
+      expect((await as('a')).status).toBe(429);
+      // Without the header there is no key, so no limit applies.
+      expect((await fetch(`${url}/hello`)).status).toBe(200);
+      expect((await fetch(`${url}/hello`)).status).toBe(200);
+    });
+
+    it('applies per-route limits, keyed by client IP behind trusted proxies', async () => {
+      const login = routes('/login', (r) => [
+        r.post('/', {
+          middleware: [rateLimit({ limit: 1, window: 60_000, name: 'login' })],
+          handler: () => ({ ok: true }),
+        }),
+      ]);
+      const { url, app } = await start(transport, [tree, login], {
+        config: { trustProxy: 1 },
+      });
+      const from = (ip: string) =>
+        fetch(`${url}/login`, {
+          method: 'POST',
+          headers: { 'x-forwarded-for': `spoofed, ${ip}` },
+        });
+
+      expect((await from('203.0.113.1')).status).toBe(200);
+      expect((await from('203.0.113.1')).status).toBe(429);
+      expect((await from('203.0.113.2')).status).toBe(200);
+      expect((await fetch(`${url}/hello`)).status).toBe(200);
+
+      const store = app.injector.get(RATE_LIMIT_STORE) as MemoryRateLimitStore;
+      expect(store.size).toBe(2);
+      await app.stop();
+      expect(store.size).toBe(0);
+    });
+  });
+
+  it('reports the most restrictive of nested limits', async () => {
+    const strict = routes('/strict', (r) => [
+      r.get('/', {
+        middleware: [rateLimit({ limit: 2, window: 60_000, name: 'strict' })],
+        handler: () => null,
+      }),
+    ]);
+    const { url } = await start(transport, [tree, strict], {
+      config: { rateLimit: { limit: 100 } },
+    });
+
+    const first = await fetch(`${url}/strict`);
+    expect(first.headers.get('ratelimit-limit')).toBe('2');
+    expect(first.headers.get('ratelimit-remaining')).toBe('1');
+
+    await fetch(`${url}/strict`);
+    const limited = await fetch(`${url}/strict`);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('ratelimit-limit')).toBe('2');
+    expect(limited.headers.get('ratelimit-remaining')).toBe('0');
+
+    expect((await fetch(`${url}/hello`)).headers.get('ratelimit-limit')).toBe(
+      '100',
+    );
+  });
+
+  describe('plugin middleware', () => {
+    it('runs module middleware before provideHttp middleware', async () => {
+      const order: string[] = [];
+      const mark =
+        (name: string): Middleware =>
+        (_context, next) => {
+          order.push(name);
+          return next();
+        };
+      const { url } = await start(transport, [tree], {
+        providers: [provideHttpMiddleware(mark('plugin a'), mark('plugin b'))],
+        middleware: [mark('app')],
+      });
+
+      await fetch(`${url}/hello`);
+
+      expect(order).toEqual(['plugin a', 'plugin b', 'app']);
+    });
+  });
+});

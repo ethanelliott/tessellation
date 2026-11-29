@@ -1,4 +1,5 @@
 import { problem } from './errors.js';
+import { appendVary as appendVaryHeader } from './headers.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 
@@ -141,15 +142,5 @@ function originPattern(pattern: string): RegExp {
 }
 
 function appendVary(response: Reply, value: string): void {
-  const existing = response.headers['vary'];
-  if (existing === undefined) {
-    response.header('vary', value);
-  } else if (
-    !existing
-      .toLowerCase()
-      .split(/\s*,\s*/)
-      .includes(value.toLowerCase())
-  ) {
-    response.header('vary', `${existing}, ${value}`);
-  }
+  appendVaryHeader(response.headers, value);
 }

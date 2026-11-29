@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   Injector,
   type Logger,
@@ -5,9 +7,11 @@ import {
   runInInjectionContext,
   type StandardSchemaIssue,
   type StandardSchemaV1,
+  withLogFields,
 } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
+import type { Compressor } from './compression.js';
 import type { CorsPolicy } from './cors.js';
 import { badRequest, errorReply, HttpError, problem } from './errors.js';
 import { Reply } from './reply.js';
@@ -24,6 +28,84 @@ export interface EngineOptions {
   accessLog: boolean;
   /** Applied to every response, and answers preflight requests. */
   cors?: CorsPolicy | undefined;
+  /** Header carrying request ids, lower-case; undefined disables request ids. */
+  requestIdHeader?: string | undefined;
+  /** Milliseconds before a request is answered with 503; 0 disables. */
+  requestTimeout?: number;
+  /** Proxies in front of the server, for `HttpRequest.clientIp`. */
+  trustProxy?: number;
+  /** Added to every response that does not set them. */
+  securityHeaders?: readonly (readonly [string, string])[];
+  /** Compresses responses the client accepts compressed. */
+  compressor?: Compressor | undefined;
+}
+
+const REQUEST_ID = /^[\w.:-]{1,128}$/;
+
+/** Classes (not object literals with getters) keep one hidden class for V8. */
+class HandlerContext {
+  constructor(
+    readonly params: unknown,
+    readonly query: unknown,
+    readonly body: unknown,
+    readonly request: HttpRequest,
+    private readonly scope: RequestScope,
+  ) {}
+
+  get signal(): AbortSignal {
+    return this.scope.signal;
+  }
+}
+
+class MiddlewareContextImpl {
+  readonly route: { readonly method: string; readonly path: string };
+
+  constructor(
+    readonly request: HttpRequest,
+    route: CompiledRoute,
+    private readonly scope: RequestScope,
+  ) {
+    this.route = { method: route.method, path: route.path };
+  }
+
+  get signal(): AbortSignal {
+    return this.scope.signal;
+  }
+}
+
+/**
+ * Per-request state: the abort signal handlers see. The controller is only
+ * created when something reads the signal, so requests that do not use it
+ * pay nothing.
+ */
+class RequestScope {
+  private controller: AbortController | undefined;
+  private reason: unknown;
+
+  constructor(private readonly sink: ResponseSink) {}
+
+  get signal(): AbortSignal {
+    if (this.controller === undefined) {
+      this.controller = new AbortController();
+      if (this.reason === undefined) {
+        this.sink.onAbort(() =>
+          this.abort(
+            new DOMException('The client disconnected.', 'AbortError'),
+          ),
+        );
+      } else {
+        this.controller.abort(this.reason);
+      }
+    }
+    return this.controller.signal;
+  }
+
+  abort(reason: unknown): void {
+    if (this.reason === undefined) {
+      this.reason = reason;
+      this.controller?.abort(reason);
+    }
+  }
 }
 
 interface ValidationIssue {
@@ -42,6 +124,11 @@ export class HttpEngine {
   private readonly logger: Logger;
   private readonly accessLog: boolean;
   private readonly cors: CorsPolicy | undefined;
+  private readonly requestIdHeader: string | undefined;
+  private readonly requestTimeout: number;
+  private readonly trustProxy: number;
+  private readonly securityHeaders: readonly (readonly [string, string])[];
+  private readonly compressor: Compressor | undefined;
   private inFlight = 0;
   private idle: PromiseWithResolvers<void> | undefined;
   /** Set while shutting down: responses ask clients to close the connection. */
@@ -55,6 +142,11 @@ export class HttpEngine {
     this.logger = options.logger;
     this.accessLog = options.accessLog;
     this.cors = options.cors?.enabled === true ? options.cors : undefined;
+    this.requestIdHeader = options.requestIdHeader;
+    this.requestTimeout = options.requestTimeout ?? 0;
+    this.trustProxy = options.trustProxy ?? 0;
+    this.securityHeaders = options.securityHeaders ?? [];
+    this.compressor = options.compressor;
 
     for (const route of routes) {
       this.router.add(route.method, route.path, route);
@@ -69,7 +161,25 @@ export class HttpEngine {
   /** The transport entry point. Never throws. */
   readonly handle = (request: HttpRequest, sink: ResponseSink): void => {
     this.inFlight += 1;
-    this.process(request, sink)
+    request.trustedProxies = this.trustProxy;
+
+    let work: Promise<void>;
+    if (this.requestIdHeader === undefined) {
+      work = this.process(request, sink);
+    } else {
+      const incoming = request.headers[this.requestIdHeader];
+      const id =
+        incoming !== undefined && REQUEST_ID.test(incoming)
+          ? incoming
+          : randomUUID();
+      request.id = id;
+      // Everything logged while handling the request carries its id.
+      work = withLogFields({ requestId: id }, () =>
+        this.process(request, sink),
+      );
+    }
+
+    work
       .catch((error: unknown) => {
         this.logger.error('Failed to send response', { err: error });
       })
@@ -108,10 +218,14 @@ export class HttpEngine {
         methods.kind === 'method-not-allowed'
           ? cors.preflight(request, methods.allowed)
           : problem(404);
-      this.send(response, undefined, request, sink);
+      const sending = this.send(response, undefined, request, sink);
+      if (sending !== undefined) {
+        await sending;
+      }
       return;
     }
 
+    let pending: Promise<Reply> | undefined;
     const match = this.router.find(request.method, request.path);
     if (match.kind === 'found') {
       route = match.value;
@@ -126,12 +240,18 @@ export class HttpEngine {
             ],
           });
         }
-        response = await this.run(
+        const scope = new RequestScope(sink);
+        pending = this.run(
           route,
           request,
           match.params,
           requestInjector ?? this.injector,
+          scope,
         );
+        response =
+          this.requestTimeout > 0
+            ? await this.withTimeout(pending, scope, request, route)
+            : await pending;
       } catch (error) {
         response = this.errorResponse(error, request, route);
       }
@@ -147,14 +267,25 @@ export class HttpEngine {
     }
 
     cors?.apply(request, response);
-    this.send(response, route, request, sink);
+    if (request.id !== undefined && this.requestIdHeader !== undefined) {
+      response.header(this.requestIdHeader, request.id);
+    }
+    const sent = this.send(response, route, request, sink);
+    if (sent !== undefined) {
+      await sent;
+    }
 
     if (requestInjector !== undefined) {
-      requestInjector.destroy().catch((error: unknown) => {
-        this.logger.error('Failed to clean up request providers', {
-          err: error,
+      const injector = requestInjector;
+      // After a timeout the handler may still be running: clean up once it ends.
+      void (pending ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() => injector.destroy())
+        .catch((error: unknown) => {
+          this.logger.error('Failed to clean up request providers', {
+            err: error,
+          });
         });
-      });
     }
 
     if (this.accessLog) {
@@ -168,26 +299,50 @@ export class HttpEngine {
     }
   }
 
+  /** Answers 503 and aborts the request's signal if it takes too long. */
+  private async withTimeout(
+    work: Promise<Reply>,
+    scope: RequestScope,
+    request: HttpRequest,
+    route: CompiledRoute,
+  ): Promise<Reply> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<Reply>((resolve) => {
+      timer = setTimeout(() => {
+        scope.abort(new DOMException('The request timed out.', 'TimeoutError'));
+        this.logger.warn('Request timed out', {
+          method: request.method,
+          route: route.path,
+          timeoutMs: this.requestTimeout,
+        });
+        resolve(problem(503, 'The request timed out.'));
+      }, this.requestTimeout);
+    });
+    try {
+      return await Promise.race([work, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Runs middleware around the endpoint. Errors from the endpoint are already replies. */
   private run(
     route: CompiledRoute,
     request: HttpRequest,
     rawParams: string[],
     injector: Injector,
+    scope: RequestScope,
   ): Promise<Reply> {
     const { middleware } = route;
     if (middleware.length === 0) {
-      return this.endpoint(route, request, rawParams, injector);
+      return this.endpoint(route, request, rawParams, injector, scope);
     }
 
-    const context = {
-      request,
-      route: { method: route.method, path: route.path },
-    };
+    const context = new MiddlewareContextImpl(request, route, scope);
     const dispatch = async (index: number): Promise<Reply> => {
       const current = middleware[index];
       if (current === undefined) {
-        return this.endpoint(route, request, rawParams, injector);
+        return this.endpoint(route, request, rawParams, injector, scope);
       }
       return runInInjectionContext(injector, () =>
         current(context, () => dispatch(index + 1)),
@@ -201,6 +356,7 @@ export class HttpEngine {
     request: HttpRequest,
     rawParams: string[],
     injector: Injector,
+    scope: RequestScope,
   ): Promise<Reply> {
     try {
       const issues: ValidationIssue[] = [];
@@ -218,7 +374,9 @@ export class HttpEngine {
       }
 
       const result = runInInjectionContext(injector, () =>
-        route.handler({ params, query, body, request }),
+        route.handler(
+          new HandlerContext(params, query, body, request, scope) as never,
+        ),
       );
       const value: unknown = result instanceof Promise ? await result : result;
 
@@ -309,14 +467,15 @@ export class HttpEngine {
     return problem(500);
   }
 
+  /** Sends a reply. Returns a promise only when compression makes it asynchronous. */
   private send(
     response: Reply,
     route: CompiledRoute | undefined,
     request: HttpRequest,
     sink: ResponseSink,
-  ): void {
+  ): Promise<void> | undefined {
     if (sink.aborted) {
-      return;
+      return undefined;
     }
 
     const { headers, body, status } = response;
@@ -336,11 +495,32 @@ export class HttpEngine {
       headers['content-type'] ??= 'application/json';
     }
 
+    for (const [name, value] of this.securityHeaders) {
+      headers[name] ??= value;
+    }
     if (this.closing) {
       headers['connection'] = 'close';
     }
 
-    sink.send(status, headers, payload, request.method === 'HEAD');
+    const head = request.method === 'HEAD';
+    if (
+      this.compressor !== undefined &&
+      payload !== undefined &&
+      !head &&
+      status !== 204 &&
+      status !== 304
+    ) {
+      return this.compressor
+        .apply(request.headers['accept-encoding'], headers, payload)
+        .then((compressed) => {
+          if (!sink.aborted) {
+            sink.send(status, headers, compressed, head);
+          }
+        });
+    }
+
+    sink.send(status, headers, payload, head);
+    return undefined;
   }
 }
 

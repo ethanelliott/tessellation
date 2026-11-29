@@ -9,6 +9,9 @@ logging:
 
 http:
   accessLog: false
+  trustProxy: 1 # behind the ingress
+  securityHeaders:
+    hsts: 180d
 
 auth:
   apiKeys:

@@ -1,5 +1,5 @@
 import { inject } from '@tessellation/core';
-import { created, noContent, routes } from '@tessellation/http';
+import { created, noContent, rateLimit, routes } from '@tessellation/http';
 import { z } from 'zod';
 
 import { CurrentUser, requireUser } from '../auth.ts';
@@ -28,7 +28,11 @@ export const projectRoutes = routes(
     }),
     r.post('/', {
       summary: 'Create a project',
-      middleware: [requireUser],
+      // Stricter than the global limit: at most 10 new projects a minute.
+      middleware: [
+        requireUser,
+        rateLimit({ limit: 10, window: 60_000, name: 'create-project' }),
+      ],
       body: z.object({ name: z.string().trim().min(1).max(100) }),
       response: { 201: Project },
       handler: ({ body }) => {

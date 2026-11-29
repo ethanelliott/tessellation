@@ -136,12 +136,114 @@ http:
   transport: auto # uws | node | auto (uws when it loads)
   bodyLimit: 1mb
   accessLog: false
+  trustProxy: 0
+  requestTimeout: 10s
   docs:
     enabled: true
     path: /docs
     title: Users API
     version: 1.0.0
 ```
+
+## Request ids and log correlation
+
+Every request gets an id: the incoming `x-request-id` when it is valid,
+otherwise a new UUID. It is returned in the same header, available as
+`request.id`, and added to **every log line written while handling the
+request**, including from services and after `await`s (via core's
+`withLogFields`). Turn it off or rename the header with
+`http.requestId: { enabled, header }`.
+
+## Cancellation and timeouts
+
+Handlers and middleware get a `signal` that is aborted when the client
+disconnects or the request times out. Pass it on so abandoned work stops:
+
+```ts
+r.get('/report', {
+  handler: ({ signal }) => inject(Reports).build({ signal }),
+});
+```
+
+`http.requestTimeout: 10s` answers 503 after that long and aborts the signal
+(`TimeoutError`); request-scoped providers are cleaned up once the handler
+actually finishes. Off by default.
+
+## Security headers
+
+On by default, for every response that does not set them itself:
+`x-content-type-options: nosniff`, `x-frame-options: DENY`,
+`referrer-policy: no-referrer`, `cross-origin-opener-policy: same-origin`.
+
+```yaml
+http:
+  securityHeaders:
+    hsts: 180d # strict-transport-security, only when served over HTTPS
+    contentSecurityPolicy: "default-src 'none'"
+    frameOptions: SAMEORIGIN
+    referrerPolicy: strict-origin-when-cross-origin
+    # enabled: false
+```
+
+## Compression
+
+Off by default, since an ingress often compresses. When enabled, JSON, text,
+JavaScript, XML and SVG responses over the threshold are compressed with the
+best encoding the client accepts. Byte bodies (such as the Swagger UI assets)
+are compressed once and cached.
+
+```yaml
+http:
+  compression:
+    enabled: true
+    threshold: 1kb
+    encodings: [zstd, br, gzip] # most preferred first
+```
+
+## Rate limiting
+
+A limit for every route from config, or per route with middleware:
+
+```yaml
+http:
+  trustProxy: 1 # proxies in front (e.g. an ingress), so client IPs come from x-forwarded-for
+  rateLimit:
+    limit: 600
+    window: 1m
+    keyHeader: x-api-key # count per API key instead of per client IP
+```
+
+```ts
+r.post('/login', {
+  middleware: [rateLimit({ limit: 5, window: 60_000, name: 'login' })],
+  handler: ...,
+});
+```
+
+Responses carry `ratelimit-limit`, `ratelimit-remaining` and
+`ratelimit-reset`; over the limit the answer is 429 with `retry-after`.
+Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown);
+provide `RATE_LIMIT_STORE` to share them, for example through Redis.
+
+## Middleware from other modules
+
+A module can add global middleware without touching `provideHttp()`:
+
+```ts
+export function provideAuditLog(): Provider[] {
+  return [provideHttpMiddleware(auditMiddleware)];
+}
+```
+
+Global middleware runs in this order: the config rate limit, then module
+middleware (in provider order), then `provideHttp({ middleware })`.
+
+## Cost of the defaults
+
+Measured with `benchmarks/http` (uWebSockets.js transport, relative to raw
+uWebSockets.js): 85% with request ids and security headers off, 74% with both
+on (the defaults). Request ids cost about 8% (mostly `AsyncLocalStorage`),
+security headers about 5%.
 
 ## CORS
 

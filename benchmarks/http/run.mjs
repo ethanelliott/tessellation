@@ -25,6 +25,25 @@ const servers = [
     file: 'tessellation.mjs',
     env: { TRANSPORT: 'uws' },
   },
+  // Variants switching single defaults off; they only run when BENCH_ONLY names them.
+  {
+    name: 'tessellation (uws, no request id)',
+    file: 'tessellation.mjs',
+    env: { TRANSPORT: 'uws', REQUEST_ID: '0' },
+    variant: true,
+  },
+  {
+    name: 'tessellation (uws, no security headers)',
+    file: 'tessellation.mjs',
+    env: { TRANSPORT: 'uws', SECURITY_HEADERS: '0' },
+    variant: true,
+  },
+  {
+    name: 'tessellation (uws, neither)',
+    file: 'tessellation.mjs',
+    env: { TRANSPORT: 'uws', REQUEST_ID: '0', SECURITY_HEADERS: '0' },
+    variant: true,
+  },
   {
     name: 'tessellation (uws, validated)',
     file: 'tessellation.mjs',
@@ -38,9 +57,10 @@ const servers = [
   },
   { name: 'fastify', file: 'fastify.mjs' },
   { name: 'hono (node-server)', file: 'hono.mjs' },
-].filter(
-  (server) =>
-    only === undefined || only.some((name) => server.name.includes(name)),
+].filter((server) =>
+  only === undefined
+    ? !server.variant
+    : only.some((name) => server.name.includes(name)),
 );
 
 async function waitUntilReady() {

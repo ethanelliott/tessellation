@@ -116,6 +116,14 @@ class NodeSink implements ResponseSink {
     return this.response.destroyed;
   }
 
+  onAbort(handler: () => void): void {
+    this.response.once('close', () => {
+      if (!this.response.writableFinished) {
+        handler();
+      }
+    });
+  }
+
   send(
     status: number,
     headers: Readonly<Record<string, string>>,

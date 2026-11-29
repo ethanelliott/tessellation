@@ -1,3 +1,8 @@
+export {
+  type CompressionOptions,
+  Compressor,
+  type Encoding,
+} from './lib/compression.js';
 export { HttpConfig, type HttpSettings } from './lib/config.js';
 export { type CorsOptions, CorsPolicy } from './lib/cors.js';
 export {
@@ -41,10 +46,24 @@ export {
   type RouteTree,
 } from './lib/routes.js';
 export {
+  MemoryRateLimitStore,
+  RATE_LIMIT_STORE,
+  rateLimit,
+  type RateLimitHit,
+  type RateLimitOptions,
+  type RateLimitStore,
+} from './lib/rate-limit.js';
+export {
+  type SecurityHeaderOptions,
+  securityHeaders,
+} from './lib/security-headers.js';
+export {
+  HTTP_MIDDLEWARE,
   HTTP_OPTIONS,
   type HttpOptions,
   HttpServer,
   provideHttp,
+  provideHttpMiddleware,
 } from './lib/server.js';
 export { nodeTransport } from './lib/transports/node.js';
 export type {

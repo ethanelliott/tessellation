@@ -14,6 +14,13 @@ health:
 http:
   port: ${env:PORT:-3000}
   accessLog: true
+  trustProxy: ${env:TRUST_PROXY:-0}
+  requestTimeout: 10s
+  compression:
+    enabled: true
+  rateLimit:
+    limit: 600
+    window: 1m
   cors:
     origins: ${env:CORS_ORIGINS:-http://localhost:5173}
     exposedHeaders: [server-timing]

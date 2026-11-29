@@ -31,6 +31,9 @@ await createApplication({
         port: PORT,
         transport: process.env.TRANSPORT ?? 'uws',
         docs: { enabled: false },
+        // REQUEST_ID=0 / SECURITY_HEADERS=0 measure what those defaults cost.
+        requestId: { enabled: process.env.REQUEST_ID !== '0' },
+        securityHeaders: { enabled: process.env.SECURITY_HEADERS !== '0' },
       },
       logging: { level: 'warn' },
     }),

@@ -53,10 +53,17 @@ export interface RequestContext<Params, Query, Body> {
   readonly query: Query;
   readonly body: Body;
   readonly request: HttpRequest;
+  /**
+   * Aborted when the client disconnects or the request times out. Pass it
+   * to database calls and `fetch` so abandoned work stops.
+   */
+  readonly signal: AbortSignal;
 }
 
 export interface MiddlewareContext {
   readonly request: HttpRequest;
+  /** Aborted when the client disconnects or the request times out. */
+  readonly signal: AbortSignal;
   /** The matched route's method and full path pattern. */
   readonly route: { readonly method: string; readonly path: string };
 }

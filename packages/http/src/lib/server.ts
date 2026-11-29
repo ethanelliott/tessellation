@@ -12,15 +12,34 @@ import {
 } from '@tessellation/core';
 
 import { compileRoutes } from './compile.js';
+import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { CorsPolicy } from './cors.js';
 import { docsRoutes } from './docs.js';
 import { HttpEngine } from './engine.js';
+import { rateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
+import { securityHeaders } from './security-headers.js';
 import { nodeTransport } from './transports/node.js';
 import type { ListeningServer, Transport } from './transports/transport.js';
 
-export interface HttpOptions extends Omit<HttpSettings, 'docs' | 'cors'> {
+type NestedSettings =
+  | 'docs'
+  | 'cors'
+  | 'requestId'
+  | 'compression'
+  | 'securityHeaders'
+  | 'rateLimit';
+const NESTED: readonly NestedSettings[] = [
+  'docs',
+  'cors',
+  'requestId',
+  'compression',
+  'securityHeaders',
+  'rateLimit',
+];
+
+export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
   /** Route trees to serve. */
   routes: readonly RouteTree[];
   /** Path prefix for every route, such as `/api`. */
@@ -30,6 +49,26 @@ export interface HttpOptions extends Omit<HttpSettings, 'docs' | 'cors'> {
   docs?: HttpSettings['docs'];
   /** Cross-origin resource sharing; off unless origins are given. */
   cors?: HttpSettings['cors'];
+  requestId?: HttpSettings['requestId'];
+  compression?: HttpSettings['compression'];
+  securityHeaders?: HttpSettings['securityHeaders'];
+  /** A rate limit for every route; off unless `limit` is given. */
+  rateLimit?: HttpSettings['rateLimit'];
+}
+
+/**
+ * Global middleware contributed by other modules, outermost first. Runs
+ * before the middleware passed to `provideHttp()`.
+ */
+export const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>(
+  'HTTP_MIDDLEWARE',
+);
+
+/** Adds global middleware from a module, such as metrics or auditing. */
+export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
+  return middleware.map((entry) =>
+    provide(HTTP_MIDDLEWARE, { useValue: entry, multi: true }),
+  );
 }
 
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
@@ -48,6 +87,7 @@ export class HttpServer implements AsyncDisposable {
   readonly options: HttpOptions;
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
+  private readonly plugins = inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
   private engine: HttpEngine | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
@@ -55,12 +95,11 @@ export class HttpServer implements AsyncDisposable {
   constructor() {
     const code = inject(HTTP_OPTIONS);
     const config = inject(HttpConfig, { optional: true }) ?? {};
-    this.options = {
-      ...code,
-      ...config,
-      docs: { ...code.docs, ...config.docs },
-      cors: { ...code.cors, ...config.cors },
-    };
+    const merged: Record<string, unknown> = { ...code, ...config };
+    for (const key of NESTED) {
+      merged[key] = { ...code[key], ...config[key] };
+    }
+    this.options = merged as unknown as HttpOptions;
   }
 
   /** The bound port, once listening. */
@@ -81,7 +120,7 @@ export class HttpServer implements AsyncDisposable {
     const { options } = this;
     const routes = compileRoutes(options.routes, {
       prefix: options.prefix,
-      middleware: options.middleware,
+      middleware: this.globalMiddleware(),
     });
     const docs = options.docs ?? {};
     const docsPath = docs.path ?? '/docs';
@@ -103,6 +142,20 @@ export class HttpServer implements AsyncDisposable {
       logger: this.log,
       accessLog: options.accessLog ?? false,
       cors: new CorsPolicy(options.cors ?? {}),
+      requestIdHeader:
+        options.requestId?.enabled === false
+          ? undefined
+          : (options.requestId?.header ?? 'x-request-id').toLowerCase(),
+      requestTimeout: options.requestTimeout ?? 0,
+      trustProxy: options.trustProxy ?? 0,
+      securityHeaders:
+        options.securityHeaders?.enabled === false
+          ? []
+          : securityHeaders(options.securityHeaders),
+      compressor:
+        options.compression?.enabled === true
+          ? new Compressor(options.compression)
+          : undefined,
     });
 
     const transport = await this.selectTransport();
@@ -122,6 +175,29 @@ export class HttpServer implements AsyncDisposable {
       routes: routes.length,
       docs: docsEnabled ? docsPath : false,
     });
+  }
+
+  /** The rate limit from config, then plugin middleware, then `provideHttp({ middleware })`. */
+  private globalMiddleware(): Middleware[] {
+    const { rateLimit: limits, middleware = [] } = this.options;
+    const global: Middleware[] = [];
+
+    if (limits?.limit !== undefined) {
+      const header = limits.keyHeader?.toLowerCase();
+      global.push(
+        rateLimit({
+          limit: limits.limit,
+          window: limits.window ?? 60_000,
+          name: 'global',
+          ...(header === undefined
+            ? {}
+            : { key: (context) => context.request.headers[header] }),
+        }),
+      );
+    }
+
+    global.push(...this.plugins, ...middleware);
+    return global;
   }
 
   /** Graceful close: stop accepting, drain in-flight requests, close connections. */

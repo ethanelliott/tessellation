@@ -65,6 +65,7 @@ beforeEach(async () => {
         health: { port: 0, host: '127.0.0.1' },
         auth: { apiKeys: { ada: ADA, grace: GRACE } },
         projects: { maxTasksPerProject: 2 },
+        logging: { levels: { projects: 'debug' } },
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
     ],
@@ -216,6 +217,35 @@ describe('example app', () => {
       (await request('DELETE', `/projects/${projectId}`, { key: ADA })).status,
     ).toBe(204);
     expect((await request('GET', `/projects/${projectId}`)).status).toBe(404);
+  });
+
+  it('limits how fast projects are created', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      statuses.push(
+        (
+          await request('POST', '/projects', {
+            body: { name: `p${i}` },
+            key: ADA,
+          })
+        ).status,
+      );
+    }
+
+    expect(statuses.slice(0, 10).every((status) => status === 201)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it('tags logs with the request id', async () => {
+    const response = await request('POST', '/projects', {
+      body: { name: 'Logged' },
+      key: ADA,
+    });
+    const created = logs.find((record) => record.message === 'Project created');
+
+    expect(created?.fields['requestId']).toBe(
+      response.headers.get('x-request-id'),
+    );
   });
 
   it('adds Server-Timing and CORS headers', async () => {

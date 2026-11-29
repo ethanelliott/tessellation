@@ -16,6 +16,44 @@ const httpShape = {
   bodyLimit: settings.size(),
   /** Log every request at info level. Defaults to false. */
   accessLog: settings.boolean(),
+  /** Proxies in front of the server (such as an ingress), for client IPs. Defaults to 0. */
+  trustProxy: settings.integer(0, 10),
+  /** Answer 503 and abort the request's signal after this long. Off by default. */
+  requestTimeout: settings.duration(),
+  requestId: settings.nested({
+    /** Tag requests and their logs with an id. Defaults to true. */
+    enabled: settings.boolean(),
+    /** Header read (when valid) and returned. Defaults to x-request-id. */
+    header: settings.string(/^[\w-]+$/, 'a header name'),
+  }),
+  compression: settings.nested({
+    /** Compress responses. Defaults to false (often done by the ingress). */
+    enabled: settings.boolean(),
+    /** Smallest body worth compressing. Defaults to 1kb. */
+    threshold: settings.size(),
+    /** Encodings offered, most preferred first. Defaults to zstd, br, gzip. */
+    encodings: settings.list(settings.oneOf(['zstd', 'br', 'gzip'])),
+  }),
+  securityHeaders: settings.nested({
+    /** Add security headers to every response. Defaults to true. */
+    enabled: settings.boolean(),
+    /** Enables strict-transport-security with this max-age, such as 180d. */
+    hsts: settings.duration(),
+    frameOptions: settings.oneOf(['DENY', 'SAMEORIGIN']),
+    referrerPolicy: settings.string(
+      /^[\w-]+(,\s*[\w-]+)*$/,
+      'a referrer policy',
+    ),
+    contentSecurityPolicy: settings.string(/\S/, 'a content security policy'),
+  }),
+  rateLimit: settings.nested({
+    /** Requests per window for every route; off unless set. */
+    limit: settings.integer(1, 1_000_000_000),
+    /** Window length. Defaults to 1m. */
+    window: settings.duration(),
+    /** Count by this header (such as x-api-key) instead of the client IP. */
+    keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
+  }),
   cors: settings.nested({
     /** Allowed origins; CORS is off when empty. Exact, `https://*.example.com` or `*`. */
     origins: settings.list(
