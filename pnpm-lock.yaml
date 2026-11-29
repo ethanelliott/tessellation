@@ -280,6 +280,9 @@ importers:
       prettier:
         specifier: ^3.8.1
         version: 3.10.1
+      tslib:
+        specifier: ^2.3.0
+        version: 2.9.1
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -304,6 +307,15 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+
+  packages/http:
+    dependencies:
+      '@tessellation/core':
+        specifier: workspace:*
+        version: link:../core
+      uWebSockets.js:
+        specifier: github:uNetworking/uWebSockets.js#v20.72.0
+        version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
 
 packages:
   '@babel/code-frame@7.29.7':
@@ -5596,6 +5608,15 @@ packages:
     engines: { node: '>=14.17' }
     hasBin: true
 
+  uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712:
+    resolution:
+      {
+        gitHosted: true,
+        integrity: sha512-o8KFtAY01PNLUvvl+LdLFIWxDUGxPCnrq0e98SsqX8YpcnkbT0MqsUkjPpnoWrtR0lmHAv0kBCZEMrpxkA2SJA==,
+        tarball: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712,
+      }
+    version: 20.72.0
+
   uglify-js@3.19.3:
     resolution:
       {
@@ -9496,6 +9517,9 @@ snapshots:
       - supports-color
 
   typescript@6.0.3: {}
+
+  uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712:
+    {}
 
   uglify-js@3.19.3:
     optional: true

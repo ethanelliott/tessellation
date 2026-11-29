@@ -159,3 +159,69 @@ export function record<T>(
     return ok ? result : undefined;
   };
 }
+
+/** Accepts `true`/`false`, including as strings from placeholders. */
+export function boolean(): FieldParser<boolean> {
+  return (value, path, issues) => {
+    if (typeof value === 'boolean') {
+      return value;
+    }
+    if (value === 'true' || value === 'false') {
+      return value === 'true';
+    }
+    return fail(issues, path, 'Expected true or false.');
+  };
+}
+
+const SIZE_UNITS: Record<string, number> = {
+  b: 1,
+  kb: 1024,
+  mb: 1024 ** 2,
+  gb: 1024 ** 3,
+};
+
+/**
+ * Parses a size in bytes: a non-negative integer, or a string such as
+ * `"512"`, `"64kb"`, `"1mb"` or `"1gb"` (binary units, case-insensitive).
+ */
+export function parseSize(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= 0 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const match = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(value);
+    if (match !== null) {
+      const unit = SIZE_UNITS[(match[2] ?? 'b').toLowerCase()] as number;
+      return Math.floor(Number(match[1]) * unit);
+    }
+  }
+  return undefined;
+}
+
+export function size(): FieldParser<number> {
+  return (value, path, issues) =>
+    parseSize(value) ??
+    fail(issues, path, 'Expected a size such as 1024, "64kb" or "1mb".');
+}
+
+/** A nested mapping with its own optional keys; unknown keys are rejected. */
+export function nested<Shape extends Record<string, FieldParser<unknown>>>(
+  shape: Shape,
+): FieldParser<Settings<Shape>> {
+  const schema = settingsSchema(shape);
+  return (value, path, issues) => {
+    const result = schema['~standard'].validate(value) as
+      | { value: Settings<Shape>; issues?: undefined }
+      | { issues: readonly StandardSchemaIssue[] };
+    if (result.issues === undefined) {
+      return result.value;
+    }
+    for (const issue of result.issues) {
+      issues.push({
+        message: issue.message,
+        path: [...path, ...(issue.path ?? [])],
+      });
+    }
+    return undefined;
+  };
+}

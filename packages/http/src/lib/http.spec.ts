@@ -1,0 +1,537 @@
+import {
+  type Application,
+  createApplication,
+  DestroyRef,
+  inject,
+  InjectionToken,
+  LOG_SINK,
+  type LogRecord,
+  provide,
+  type ProvidedIn,
+  provideConfigValues,
+  type Provider,
+} from '@tessellation/core';
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
+import { z } from 'zod';
+
+import {
+  created,
+  HttpRequest,
+  HttpServer,
+  type Middleware,
+  noContent,
+  notFound,
+  provideHttp,
+  reply,
+  routes,
+  type RouteTree,
+} from '../index.js';
+
+const apps: Application[] = [];
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+});
+
+interface Started {
+  app: Application;
+  url: string;
+  logs: LogRecord[];
+}
+
+async function start(
+  transport: string,
+  trees: RouteTree[],
+  options: {
+    config?: Record<string, unknown>;
+    providers?: Provider[];
+    prefix?: string;
+    middleware?: Middleware[];
+  } = {},
+): Promise<Started> {
+  const logs: LogRecord[] = [];
+  const app = createApplication({
+    providers: [
+      provideConfigValues({
+        http: { port: 0, host: '127.0.0.1', transport, ...options.config },
+      }),
+      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+      provideHttp({
+        routes: trees,
+        prefix: options.prefix,
+        middleware: options.middleware,
+      }),
+      ...(options.providers ?? []),
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  const port = app.injector.get(HttpServer).port;
+  return { app, url: `http://127.0.0.1:${port}`, logs };
+}
+
+const UserId = z.object({ userId: z.uuid() });
+const ID = '0b6f3a1e-4a2c-4c8e-9b1d-2f3e4a5b6c7d';
+
+const userRoutes = routes('/users', (r) => [
+  r.get('/', {
+    query: z.object({ page: z.coerce.number().int().min(1).default(1) }),
+    handler: ({ query }) => ({ page: query.page }),
+  }),
+  r.post('/', {
+    body: z.object({ name: z.string().min(1) }),
+    response: { 201: z.object({ id: z.string(), name: z.string() }) },
+    handler: ({ body }) => created({ id: ID, name: body.name }, `/users/${ID}`),
+  }),
+  r.group('/:userId', { params: UserId }, (r) => [
+    r.get('/', { handler: ({ params }) => ({ id: params.userId }) }),
+    r.delete('/', { handler: () => noContent() }),
+    r.group('/posts', (r) => [
+      r.get('/:postId', {
+        params: z.object({ postId: z.coerce.number().int() }),
+        handler: ({ params }) => ({
+          userId: params.userId,
+          postId: params.postId,
+        }),
+      }),
+    ]),
+  ]),
+]);
+
+describe.each(['node', 'uws'])('HTTP over %s', (transport) => {
+  it('serves JSON from a handler', async () => {
+    const { url } = await start(transport, [userRoutes]);
+
+    const response = await fetch(`${url}/users/${ID}`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/json');
+    expect(await response.json()).toEqual({ id: ID });
+  });
+
+  it('validates params at every level and keeps their types', async () => {
+    const { url } = await start(transport, [userRoutes]);
+
+    expect(await (await fetch(`${url}/users/${ID}/posts/7`)).json()).toEqual({
+      userId: ID,
+      postId: 7,
+    });
+
+    const invalid = await fetch(`${url}/users/not-a-uuid/posts/x`);
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.get('content-type')).toBe(
+      'application/problem+json',
+    );
+    const body = (await invalid.json()) as {
+      issues: { in: string; path: string }[];
+    };
+    expect(body).toMatchObject({ title: 'Bad Request', status: 400 });
+    expect(body.issues.map((issue) => `${issue.in}:${issue.path}`)).toEqual([
+      'params:userId',
+      'params:postId',
+    ]);
+  });
+
+  it('decodes params', async () => {
+    const tree = routes('/echo', (r) => [
+      r.get('/:value', { handler: ({ params }) => params }),
+    ]);
+    const { url } = await start(transport, [tree]);
+
+    expect(await (await fetch(`${url}/echo/a%20b%2Fc`)).json()).toEqual({
+      value: 'a b/c',
+    });
+  });
+
+  it('parses and validates the query string', async () => {
+    const raw = routes('/raw', (r) => [
+      r.get('/', { handler: ({ query }) => query }),
+    ]);
+    const { url } = await start(transport, [userRoutes, raw]);
+
+    expect(await (await fetch(`${url}/users?page=3`)).json()).toEqual({
+      page: 3,
+    });
+    expect(await (await fetch(`${url}/users`)).json()).toEqual({ page: 1 });
+    expect((await fetch(`${url}/users?page=0`)).status).toBe(400);
+    expect(
+      await (await fetch(`${url}/raw?a=1&a=2&b=x+y&c=%C3%A9&d`)).json(),
+    ).toEqual({
+      a: ['1', '2'],
+      b: 'x y',
+      c: 'é',
+      d: '',
+    });
+  });
+
+  it('validates JSON bodies', async () => {
+    const { url } = await start(transport, [userRoutes]);
+    const post = (body: string, type = 'application/json') =>
+      fetch(`${url}/users`, {
+        method: 'POST',
+        body,
+        headers: { 'content-type': type },
+      });
+
+    const ok = await post(JSON.stringify({ name: 'Ada' }));
+    expect(ok.status).toBe(201);
+    expect(ok.headers.get('location')).toBe(`/users/${ID}`);
+    expect(await ok.json()).toEqual({ id: ID, name: 'Ada' });
+
+    const invalid = await post(JSON.stringify({ name: '' }));
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({
+      issues: [{ in: 'body', path: 'name' }],
+    });
+
+    expect((await post('{ nope')).status).toBe(400);
+    expect(
+      (await post('name=Ada', 'application/x-www-form-urlencoded')).status,
+    ).toBe(415);
+    expect((await fetch(`${url}/users`, { method: 'POST' })).status).toBe(400);
+  });
+
+  it('rejects bodies over the limit', async () => {
+    const { url } = await start(transport, [userRoutes], {
+      config: { bodyLimit: '1kb' },
+    });
+
+    const response = await fetch(`${url}/users`, {
+      method: 'POST',
+      body: JSON.stringify({ name: 'x'.repeat(2000) }),
+      headers: { 'content-type': 'application/json' },
+    });
+
+    expect(response.status).toBe(413);
+  });
+
+  it('answers 404, 405 and HEAD', async () => {
+    const { url } = await start(transport, [userRoutes]);
+
+    const missing = await fetch(`${url}/nope`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      title: 'Not Found',
+      status: 404,
+    });
+
+    const wrongMethod = await fetch(`${url}/users`, { method: 'PUT' });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get('allow')).toBe('GET, HEAD, POST');
+
+    const head = await fetch(`${url}/users/${ID}`, { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-length')).toBe(
+      String(JSON.stringify({ id: ID }).length),
+    );
+    expect(await head.text()).toBe('');
+
+    expect((await fetch(`${url}/users/${ID}/`)).status).toBe(200);
+  });
+
+  it('sends replies, text and empty responses', async () => {
+    const tree = routes('/r', (r) => [
+      r.get('/text', { handler: () => 'hello' }),
+      r.get('/html', {
+        handler: () => reply(200, '<p>hi</p>', { 'Content-Type': 'text/html' }),
+      }),
+      r.get('/empty', { handler: () => undefined }),
+      r.get('/null', { handler: () => null }),
+    ]);
+    const { url } = await start(transport, [tree]);
+
+    const text = await fetch(`${url}/r/text`);
+    expect(text.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(await text.text()).toBe('hello');
+
+    expect((await fetch(`${url}/r/html`)).headers.get('content-type')).toBe(
+      'text/html',
+    );
+
+    const empty = await fetch(`${url}/r/empty`);
+    expect(empty.status).toBe(204);
+    expect(await empty.text()).toBe('');
+
+    expect(await (await fetch(`${url}/r/null`)).text()).toBe('null');
+  });
+
+  it('turns errors into problem details', async () => {
+    const tree = routes('/fail', (r) => [
+      r.get('/http', {
+        handler: () => {
+          throw notFound('No such widget', {
+            details: { widget: 7 },
+            headers: { 'x-why': 'gone' },
+          });
+        },
+      }),
+      r.get('/crash', {
+        handler: async () => {
+          await Promise.resolve();
+          throw new Error('secret internals');
+        },
+      }),
+    ]);
+    const { url, logs } = await start(transport, [tree]);
+
+    const http = await fetch(`${url}/fail/http`);
+    expect(http.status).toBe(404);
+    expect(http.headers.get('x-why')).toBe('gone');
+    expect(await http.json()).toEqual({
+      type: 'about:blank',
+      title: 'Not Found',
+      status: 404,
+      detail: 'No such widget',
+      widget: 7,
+    });
+
+    const crash = await fetch(`${url}/fail/crash`);
+    expect(crash.status).toBe(500);
+    expect(await crash.text()).not.toContain('secret');
+    const logged = logs.find((record) => record.message === 'Unhandled error');
+    expect(logged?.fields).toMatchObject({
+      method: 'GET',
+      route: '/fail/crash',
+    });
+  });
+
+  it('runs middleware in order, inherited from groups', async () => {
+    const order: string[] = [];
+    const tag =
+      (name: string): Middleware =>
+      async (_context, next) => {
+        order.push(`${name} in`);
+        const response = await next();
+        order.push(`${name} out`);
+        return response.header(`x-${name}`, 'yes');
+      };
+    const tree = routes('/m', { middleware: [tag('group')] }, (r) => [
+      r.get('/', {
+        middleware: [tag('route')],
+        handler: () => order.push('handler'),
+      }),
+    ]);
+    const { url } = await start(transport, [tree], {
+      middleware: [tag('global')],
+    });
+
+    const response = await fetch(`${url}/m`);
+
+    expect(order).toEqual([
+      'global in',
+      'group in',
+      'route in',
+      'handler',
+      'route out',
+      'group out',
+      'global out',
+    ]);
+    expect(response.headers.get('x-global')).toBe('yes');
+    expect(response.headers.get('x-route')).toBe('yes');
+  });
+
+  it('lets middleware answer early and see error replies', async () => {
+    const auth: Middleware = (context, next) =>
+      context.request.header('authorization') === 'secret'
+        ? next()
+        : reply(401, { error: 'no' });
+    const statuses: number[] = [];
+    const observe: Middleware = async (_context, next) => {
+      const response = await next();
+      statuses.push(response.status);
+      return response;
+    };
+    const tree = routes('/secure', { middleware: [observe, auth] }, (r) => [
+      r.get('/', {
+        handler: () => {
+          throw notFound();
+        },
+      }),
+    ]);
+    const { url } = await start(transport, [tree]);
+
+    expect((await fetch(`${url}/secure`)).status).toBe(401);
+    expect(
+      (await fetch(`${url}/secure`, { headers: { authorization: 'secret' } }))
+        .status,
+    ).toBe(404);
+    expect(statuses).toEqual([401, 404]);
+  });
+
+  it('creates request-scoped providers once per request', async () => {
+    let created = 0;
+    let destroyed = 0;
+    class CurrentUser {
+      static readonly providedIn: ProvidedIn = null;
+      readonly name = inject(HttpRequest).header('x-user') ?? 'anonymous';
+      constructor() {
+        created += 1;
+        inject(DestroyRef).onDestroy(() => {
+          destroyed += 1;
+        });
+      }
+    }
+    const requireUser: Middleware = (_context, next) => {
+      inject(CurrentUser);
+      return next();
+    };
+    const tree = routes(
+      '/me',
+      { providers: [CurrentUser], middleware: [requireUser] },
+      (r) => [
+        r.get('/', { handler: () => ({ name: inject(CurrentUser).name }) }),
+      ],
+    );
+    const { url } = await start(transport, [tree]);
+
+    expect(
+      await (await fetch(`${url}/me`, { headers: { 'x-user': 'ada' } })).json(),
+    ).toEqual({
+      name: 'ada',
+    });
+    expect(await (await fetch(`${url}/me`)).json()).toEqual({
+      name: 'anonymous',
+    });
+    expect(created).toBe(2);
+    await expect.poll(() => destroyed).toBe(2);
+  });
+
+  it('resolves app services from handlers', async () => {
+    const GREETING = new InjectionToken<string>('GREETING');
+    class Greeter {
+      readonly greeting = inject(GREETING);
+    }
+    const tree = routes('/greet', (r) => [
+      r.get('/:name', {
+        handler: ({ params }) => `${inject(Greeter).greeting}, ${params.name}`,
+      }),
+    ]);
+    const { url } = await start(transport, [tree], {
+      providers: [provide(GREETING, { useValue: 'Hello' })],
+    });
+
+    expect(await (await fetch(`${url}/greet/Ada`)).text()).toBe('Hello, Ada');
+  });
+
+  it('applies a prefix', async () => {
+    const { url } = await start(transport, [userRoutes], { prefix: '/api/v1' });
+
+    expect((await fetch(`${url}/api/v1/users/${ID}`)).status).toBe(200);
+    expect((await fetch(`${url}/users/${ID}`)).status).toBe(404);
+  });
+
+  it('logs requests when access logging is on', async () => {
+    const { url, logs } = await start(transport, [userRoutes], {
+      config: { accessLog: true },
+    });
+
+    await fetch(`${url}/users/${ID}?x=1`);
+
+    expect(
+      logs.find((record) => record.message === 'Request')?.fields,
+    ).toMatchObject({
+      method: 'GET',
+      path: `/users/${ID}`,
+      route: '/users/:userId',
+      status: 200,
+    });
+  });
+
+  it('lets in-flight requests finish on shutdown', async () => {
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const tree = routes('/slow', (r) => [
+      r.get('/', {
+        handler: async () => {
+          entered.resolve();
+          await gate.promise;
+          return { done: true };
+        },
+      }),
+    ]);
+    const { app, url } = await start(transport, [tree]);
+
+    const pending = fetch(`${url}/slow`);
+    await entered.promise;
+    const stopped = app.stop();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    gate.resolve();
+
+    const response = await pending;
+    expect(response.status).toBe(200);
+    expect(response.headers.get('connection')).toBe('close');
+    expect(await response.json()).toEqual({ done: true });
+    await stopped;
+    await expect(fetch(`${url}/slow`)).rejects.toThrow();
+  });
+
+  it('reports the transport in use', async () => {
+    const { app } = await start(transport, [userRoutes]);
+
+    expect(app.injector.get(HttpServer).transport).toBe(transport);
+  });
+});
+
+describe('route types', () => {
+  it('types params from paths, schemas and enclosing groups', () => {
+    routes('/a/:a', (r) => [
+      r.group('/b/:b', { params: z.object({ b: z.coerce.number() }) }, (r) => [
+        r.get('/c/:c', {
+          handler: ({ params }) => {
+            expectTypeOf(params).toEqualTypeOf<{
+              a: string;
+              b: number;
+              c: string;
+            }>();
+            return params;
+          },
+        }),
+      ]),
+      r.get('/files/*rest', {
+        handler: ({ params }) => {
+          expectTypeOf(params).toEqualTypeOf<{ a: string; rest: string }>();
+          return null;
+        },
+      }),
+    ]);
+  });
+
+  it('types query, body and response', () => {
+    routes('/x', (r) => [
+      r.post('/', {
+        query: z.object({ q: z.string().optional() }),
+        body: z.object({ n: z.number() }),
+        response: z.object({ ok: z.boolean() }),
+        handler: ({ query, body }) => {
+          expectTypeOf(query).toEqualTypeOf<{ q?: string | undefined }>();
+          expectTypeOf(body).toEqualTypeOf<{ n: number }>();
+          return { ok: true };
+        },
+      }),
+      r.get('/raw', {
+        handler: ({ query, body }) => {
+          expectTypeOf(query).toEqualTypeOf<
+            Record<string, string | string[]>
+          >();
+          expectTypeOf(body).toEqualTypeOf<undefined>();
+          return null;
+        },
+      }),
+      r.get('/wrong', {
+        response: z.object({ ok: z.boolean() }),
+        // @ts-expect-error the handler must return the response schema's type
+        handler: () => ({ ok: 'yes' }),
+      }),
+    ]);
+  });
+
+  it('checks that included routes get the params they expect', () => {
+    const posts = routes.withParams<{ userId: string }>()('/posts', (r) => [
+      r.get('/', { handler: ({ params }) => params.userId }),
+    ]);
+
+    routes('/users/:userId', (r) => [r.include(posts)]);
+    // @ts-expect-error /orgs/:orgId does not provide userId
+    routes('/orgs/:orgId', (r) => [r.include(posts)]);
+  });
+});

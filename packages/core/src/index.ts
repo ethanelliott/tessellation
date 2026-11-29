@@ -96,6 +96,7 @@ export {
 } from './lib/config/formats.js';
 export type {
   InferSchemaOutput,
+  StandardSchemaIssue,
   StandardSchemaV1,
 } from './lib/config/standard-schema.js';
 export {
@@ -112,3 +113,4 @@ export {
   type LoggingSettings,
   type LogThreshold,
 } from './lib/logging/logging-config.js';
+export * as settings from './lib/config/settings.js';
