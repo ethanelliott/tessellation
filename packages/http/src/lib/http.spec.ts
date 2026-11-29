@@ -465,6 +465,25 @@ describe.each(['node', 'uws'])('HTTP over %s', (transport) => {
     await expect(fetch(`${url}/slow`)).rejects.toThrow();
   });
 
+  it('sends only the properties declared in the response schema', async () => {
+    const tree = routes('/account', (r) => [
+      r.get('/', {
+        response: z.object({ id: z.string(), email: z.string() }),
+        handler: () =>
+          ({ id: '1', email: 'ada@example.com', passwordHash: 'secret' }) as {
+            id: string;
+            email: string;
+          },
+      }),
+    ]);
+    const { url } = await start(transport, [tree]);
+
+    expect(await (await fetch(`${url}/account`)).json()).toEqual({
+      id: '1',
+      email: 'ada@example.com',
+    });
+  });
+
   it('reports the transport in use', async () => {
     const { app } = await start(transport, [userRoutes]);
 

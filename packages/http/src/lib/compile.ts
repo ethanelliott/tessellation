@@ -1,5 +1,6 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
+import { jsonSchemaOf } from './json-schema.js';
 import { parsePattern } from './router.js';
 import type {
   GroupDefinition,
@@ -9,6 +10,7 @@ import type {
   RouteDocs,
   RouteNode,
 } from './routes.js';
+import { compileSerializer, type Serializer } from './serializer.js';
 
 type Schema = StandardSchemaV1;
 
@@ -18,8 +20,6 @@ export interface ParamLevel {
   readonly names: readonly string[];
   readonly schema: Schema;
 }
-
-export type Serializer = (value: unknown) => string;
 
 export interface CompiledRoute {
   readonly method: HttpMethod;
@@ -109,6 +109,7 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
   }
 
   const { options } = node;
+  const responses = responseSchemas(options.response);
   out.push({
     method: node.method,
     path,
@@ -116,7 +117,7 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
     paramLevels: levels,
     query: options.query as Schema | undefined,
     body: options.body as Schema | undefined,
-    responses: responseSchemas(options.response),
+    responses,
     middleware,
     providers,
     handler: options.handler,
@@ -128,8 +129,22 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       hidden,
       tags: [...new Set(tags)],
     },
-    serializers: new Map(),
+    serializers: serializersFor(responses),
   });
+}
+
+/** Serializers for response schemas that can be expressed as JSON Schema. */
+function serializersFor(
+  responses: Map<number, Schema>,
+): Map<number, Serializer> {
+  const serializers = new Map<number, Serializer>();
+  for (const [status, schema] of responses) {
+    const json = jsonSchemaOf(schema, 'output');
+    if (json !== undefined) {
+      serializers.set(status, compileSerializer(json));
+    }
+  }
+  return serializers;
 }
 
 function responseSchemas(response: unknown): Map<number, Schema> {
