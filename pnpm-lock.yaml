@@ -313,6 +313,9 @@ importers:
       '@tessellation/core':
         specifier: workspace:*
         version: link:../core
+      swagger-ui-dist:
+        specifier: ^5.36.0
+        version: 5.36.0
       uWebSockets.js:
         specifier: github:uNetworking/uWebSockets.js#v20.72.0
         version: https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
@@ -1905,6 +1908,12 @@ packages:
     resolution:
       {
         integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==,
+      }
+
+  '@scarf/scarf@1.4.0':
+    resolution:
+      {
+        integrity: sha512-xxeapPiUXdZAE3che6f3xogoJPeZgig6omHEy1rIY5WVsB3H2BHNnZH+gHG6x91SCWyQCzWGsuL2Hh3ClO5/qQ==,
       }
 
   '@sec-ant/readable-stream@0.4.1':
@@ -5392,6 +5401,12 @@ packages:
       }
     engines: { node: '>= 0.4' }
 
+  swagger-ui-dist@5.36.0:
+    resolution:
+      {
+        integrity: sha512-Lt6/Kb0gXmLdiabLhvso4VdJP9V7qJWB0zh0gzeXUV3+CMOTzMmvpJRSXN7EAjfwixwmoi9ezDbLHiexC7lA9A==,
+      }
+
   tagged-tag@1.0.0:
     resolution:
       {
@@ -7194,6 +7209,8 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@scarf/scarf@1.4.0': {}
 
   '@sec-ant/readable-stream@0.4.1': {}
 
@@ -9388,6 +9405,10 @@ snapshots:
       has-flag: 4.0.0
 
   supports-preserve-symlinks-flag@1.0.0: {}
+
+  swagger-ui-dist@5.36.0:
+    dependencies:
+      '@scarf/scarf': 1.4.0
 
   tagged-tag@1.0.0: {}
 

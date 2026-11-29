@@ -13,6 +13,7 @@ import {
 
 import { compileRoutes } from './compile.js';
 import { HttpConfig, type HttpSettings } from './config.js';
+import { docsRoutes } from './docs.js';
 import { HttpEngine } from './engine.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { nodeTransport } from './transports/node.js';
@@ -78,6 +79,21 @@ export class HttpServer implements AsyncDisposable {
       prefix: options.prefix,
       middleware: options.middleware,
     });
+    const docs = options.docs ?? {};
+    const docsPath = docs.path ?? '/docs';
+    const docsEnabled = docs.enabled ?? true;
+    if (docsEnabled) {
+      routes.push(
+        ...docsRoutes(routes, {
+          path: docsPath,
+          title: docs.title ?? 'API',
+          version: docs.version ?? '1.0.0',
+          ...(docs.description === undefined
+            ? {}
+            : { description: docs.description }),
+        }),
+      );
+    }
     this.engine = new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
@@ -99,6 +115,7 @@ export class HttpServer implements AsyncDisposable {
       port: this.server.port,
       transport: transport.name,
       routes: routes.length,
+      docs: docsEnabled ? docsPath : false,
     });
   }
 

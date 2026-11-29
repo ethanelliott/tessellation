@@ -484,6 +484,52 @@ describe.each(['node', 'uws'])('HTTP over %s', (transport) => {
     });
   });
 
+  it('serves Swagger UI and the OpenAPI document', async () => {
+    const { url } = await start(transport, [userRoutes], {
+      config: { docs: { title: 'Users <API>', version: '3.0.0' } },
+    });
+
+    const page = await fetch(`${url}/docs`);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await page.text();
+    expect(html).toContain('<title>Users &lt;API&gt;</title>');
+    expect(html).toContain('/docs/swagger-ui-bundle.js');
+
+    const spec = (await (await fetch(`${url}/docs/openapi.json`)).json()) as {
+      info: unknown;
+      paths: Record<string, unknown>;
+    };
+    expect(spec.info).toEqual({ title: 'Users <API>', version: '3.0.0' });
+    expect(Object.keys(spec.paths)).toContain('/users/{userId}/posts/{postId}');
+    expect(
+      Object.keys(spec.paths).some((path) => path.startsWith('/docs')),
+    ).toBe(false);
+
+    const asset = await fetch(`${url}/docs/swagger-ui-bundle.js`);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toBe(
+      'text/javascript; charset=utf-8',
+    );
+    expect((await asset.arrayBuffer()).byteLength).toBeGreaterThan(100_000);
+    expect((await fetch(`${url}/docs/nope.js`)).status).toBe(404);
+  });
+
+  it('moves or disables the docs through config', async () => {
+    const moved = await start(transport, [userRoutes], {
+      config: { docs: { path: '/api-docs' } },
+    });
+    expect((await fetch(`${moved.url}/api-docs`)).status).toBe(200);
+    expect((await fetch(`${moved.url}/api-docs/openapi.json`)).status).toBe(
+      200,
+    );
+    expect((await fetch(`${moved.url}/docs`)).status).toBe(404);
+
+    const off = await start(transport, [userRoutes], {
+      config: { docs: { enabled: 'false' } },
+    });
+    expect((await fetch(`${off.url}/docs`)).status).toBe(404);
+  });
+
   it('reports the transport in use', async () => {
     const { app } = await start(transport, [userRoutes]);
 

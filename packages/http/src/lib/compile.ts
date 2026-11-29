@@ -26,7 +26,7 @@ export interface CompiledRoute {
   /** Full path pattern, such as `/api/users/:userId`. */
   readonly path: string;
   /** Param names in the order the router returns their values. */
-  paramNames: readonly string[];
+  readonly paramNames: readonly string[];
   readonly paramLevels: readonly ParamLevel[];
   readonly query: Schema | undefined;
   readonly body: Schema | undefined;
@@ -113,7 +113,9 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
   out.push({
     method: node.method,
     path,
-    paramNames: [],
+    paramNames: parsePattern(path)
+      .filter((segment) => segment.kind !== 'static')
+      .map((segment) => segment.value),
     paramLevels: levels,
     query: options.query as Schema | undefined,
     body: options.body as Schema | undefined,

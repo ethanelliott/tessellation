@@ -52,7 +52,7 @@ export class HttpEngine {
     this.accessLog = options.accessLog;
 
     for (const route of routes) {
-      route.paramNames = this.router.add(route.method, route.path, route);
+      this.router.add(route.method, route.path, route);
     }
   }
 
