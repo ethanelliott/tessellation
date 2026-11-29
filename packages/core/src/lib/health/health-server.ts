@@ -60,6 +60,27 @@ export type HealthSettings = Settings<typeof healthShape>;
  */
 export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
 
+/** An extra endpoint on the health server, such as `/metrics`. */
+export interface HealthServerRoute {
+  /** Exact path, such as `/metrics`. */
+  readonly path: string;
+  handle(): Promise<HealthServerResponse> | HealthServerResponse;
+}
+
+export interface HealthServerResponse {
+  status: number;
+  contentType: string;
+  body: string;
+}
+
+/**
+ * Extra endpoints served on the health server's port next to the probes.
+ * Modules contribute them as multi providers.
+ */
+export const HEALTH_SERVER_ROUTES = new InjectionToken<HealthServerRoute[]>(
+  'HEALTH_SERVER_ROUTES',
+);
+
 /**
  * A small HTTP server for Kubernetes probes, separate from the application's
  * own HTTP server. Probes answer 200 when up and 503 when down, with the
@@ -71,6 +92,12 @@ export class HealthServer implements AsyncDisposable {
 
   private readonly health = inject(HealthService);
   private readonly log = inject(Logger).child('health');
+  private readonly routes = new Map(
+    (inject(HEALTH_SERVER_ROUTES, { optional: true }) ?? []).map((route) => [
+      route.path,
+      route,
+    ]),
+  );
   private readonly options: HealthServerOptions = {
     ...inject(HEALTH_SERVER_OPTIONS),
     ...inject(HealthConfig, { optional: true }),
@@ -111,6 +138,7 @@ export class HealthServer implements AsyncDisposable {
       port: this.address?.port,
       livenessPath,
       readinessPath,
+      extraPaths: [...this.routes.keys()],
     });
   }
 
@@ -144,6 +172,20 @@ export class HealthServer implements AsyncDisposable {
         : pathname === readinessPath
           ? 'readiness'
           : undefined;
+
+    const extra = probe === undefined ? this.routes.get(pathname) : undefined;
+    if (
+      extra !== undefined &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      const result = await extra.handle();
+      response.writeHead(result.status, {
+        'content-type': result.contentType,
+        'cache-control': 'no-store',
+      });
+      response.end(request.method === 'HEAD' ? undefined : result.body);
+      return;
+    }
 
     if (
       probe === undefined ||

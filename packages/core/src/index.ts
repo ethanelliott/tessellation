@@ -1,3 +1,4 @@
+export { AsyncContext } from './lib/context/async-context.js';
 export {
   assertInInjectionContext,
   inject,
@@ -63,8 +64,11 @@ export {
 } from './lib/health/health.js';
 export {
   HEALTH_SERVER_OPTIONS,
+  HEALTH_SERVER_ROUTES,
   HealthConfig,
   HealthServer,
+  type HealthServerResponse,
+  type HealthServerRoute,
   type HealthSettings,
   type HealthServerOptions,
   provideHealthServer,
@@ -115,3 +119,20 @@ export {
   type LogThreshold,
 } from './lib/logging/logging-config.js';
 export * as settings from './lib/config/settings.js';
+export {
+  Counter,
+  DEFAULT_BUCKETS,
+  Gauge,
+  Histogram,
+  type Labels,
+  Metric,
+  type MetricOptions,
+} from './lib/metrics/metrics.js';
+export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
+export {
+  METRICS,
+  MetricsConfig,
+  type MetricsSettings,
+  provideMetrics,
+} from './lib/metrics/provide-metrics.js';
+export { MetricsRegistry } from './lib/metrics/registry.js';
