@@ -167,3 +167,13 @@ export {
   Tracer,
   TRACING,
 } from './lib/tracing/tracing.js';
+export { CronSchedule } from './lib/jobs/cron.js';
+export {
+  type JobContext,
+  type JobDefinition,
+  JobsConfig,
+  type JobsSettings,
+  type JobStatus,
+  provideJob,
+  Scheduler,
+} from './lib/jobs/jobs.js';
