@@ -5,6 +5,12 @@ validation, per-request dependency injection, OpenAPI 3.1 and Swagger UI.
 It runs on uWebSockets.js (native, the fastest available) and falls back to
 `node:http`, with identical behaviour on both.
 
+```sh
+pnpm add @tessellation/core @tessellation/http
+```
+
+Needs Node.js 26 or later.
+
 ```ts
 import { inject } from '@tessellation/core';
 import { created, notFound, provideHttp, routes } from '@tessellation/http';
@@ -397,9 +403,10 @@ connections. Combine with `application.shutdownDelay` on Kubernetes.
 
 ## Transports
 
-- `uws`: uWebSockets.js, native networking and HTTP parsing. Installed from a
-  pinned GitHub release; it ships binaries per platform and Node version.
-  HTTP/1.1 only.
+- `uws`: uWebSockets.js, native networking and HTTP parsing. An optional
+  dependency installed from a pinned GitHub release, since it is not on the
+  npm registry; it ships binaries per platform and Node version. HTTP/1.1
+  only.
 - `node`: Node's `node:http`. No native code.
 
 `auto` (the default) uses `uws` when it can be loaded and logs a warning when

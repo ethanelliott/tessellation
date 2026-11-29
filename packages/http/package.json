@@ -1,6 +1,30 @@
 {
   "name": "@tessellation/http",
-  "version": "0.0.0",
+  "version": "2.0.0",
+  "description": "A fast HTTP layer for Tessellation: typed nested routes, validation, OpenAPI and Swagger UI.",
+  "keywords": [
+    "tessellation",
+    "typescript",
+    "node",
+    "framework",
+    "http",
+    "server",
+    "router",
+    "openapi",
+    "swagger",
+    "websocket",
+    "uwebsockets",
+    "validation"
+  ],
+  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/http#readme",
+  "bugs": "https://github.com/ethanelliott/tessellation/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ethanelliott/tessellation.git",
+    "directory": "packages/http"
+  },
+  "license": "MIT",
+  "author": "Ethan Elliott",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -16,7 +40,10 @@
   },
   "files": [
     "dist",
-    "!**/*.tsbuildinfo"
+    "src",
+    "!**/*.tsbuildinfo",
+    "!src/**/*.spec.ts",
+    "!src/**/*.test.ts"
   ],
   "nx": {
     "name": "http"
@@ -24,16 +51,20 @@
   "dependencies": {
     "@tessellation/core": "workspace:*",
     "swagger-ui-dist": "^5.36.0",
-    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0",
     "ws": "^8.23.1"
   },
-  "description": "A fast HTTP layer for Tessellation: typed nested routes, validation, OpenAPI and Swagger UI.",
-  "license": "MIT",
   "engines": {
     "node": ">=26"
   },
   "sideEffects": false,
   "devDependencies": {
     "@types/ws": "^8.18.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "optionalDependencies": {
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
   }
 }
