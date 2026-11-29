@@ -1,0 +1,258 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import {
+  type Application,
+  createApplication,
+  type FinishedSpan,
+  HealthService,
+  inject,
+  LOG_SINK,
+  type LogRecord,
+  MetricsRegistry,
+  provide,
+  provideConfigValues,
+  provideMetrics,
+  provideTracing,
+  type Provider,
+} from '@tessellation/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { Database, provideDatabase, sql } from '../index.js';
+
+// A real PostgreSQL (compiled to WebAssembly) behind the Postgres wire
+// protocol, so the tests need no database server. It takes one connection
+// at a time, hence `max: 1`.
+let pglite: PGlite;
+let server: PGLiteSocketServer;
+let port: number;
+
+beforeAll(async () => {
+  pglite = await PGlite.create();
+  server = new PGLiteSocketServer({ db: pglite, port: 0, host: '127.0.0.1' });
+  await server.start();
+  port = Number(server.getServerConn().split(':').at(-1));
+});
+
+afterAll(async () => {
+  await server.stop();
+  await pglite.close();
+});
+
+const apps: Application[] = [];
+const directories: string[] = [];
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  await pglite.exec(
+    'drop table if exists items; drop table if exists tessellation_migrations;',
+  );
+});
+
+async function start(
+  postgres: Record<string, unknown> = {},
+  extra: Provider[] = [],
+): Promise<{ app: Application; db: Database; logs: LogRecord[] }> {
+  const logs: LogRecord[] = [];
+  const app = createApplication({
+    providers: [
+      provideConfigValues({
+        postgres: {
+          url: `postgres://postgres@127.0.0.1:${port}/postgres`,
+          max: 1,
+          ...postgres,
+        },
+      }),
+      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+      provideDatabase(),
+      ...extra,
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  return { app, db: app.injector.get(Database), logs };
+}
+
+describe('sql', () => {
+  it('numbers parameters across embedded fragments', () => {
+    const filter = sql`owner = ${'ada'} and done = ${false}`;
+    const query = sql`select * from ${sql.identifier('my "table"')} where ${filter} limit ${10}`;
+
+    expect(query.text).toBe(
+      'select * from "my ""table""" where owner = $1 and done = $2 limit $3',
+    );
+    expect(query.values).toEqual(['ada', false, 10]);
+  });
+
+  it('joins fragments', () => {
+    const columns = sql.join(
+      ['id', 'name'].map((name) => sql.identifier(name)),
+    );
+    const values = sql.join([sql`${1}`, sql`${'x'}`]);
+
+    expect(sql`select ${columns} from t where (a, b) = (${values})`.text).toBe(
+      'select "id", "name" from t where (a, b) = ($1, $2)',
+    );
+  });
+});
+
+describe('Database', () => {
+  it('queries with parameters, so values cannot inject SQL', async () => {
+    const { db } = await start();
+    await db.query(
+      sql`create table items (id serial primary key, name text not null)`,
+    );
+
+    const evil = "x'); drop table items; --";
+    const inserted = await db.one<{ id: number; name: string }>(
+      sql`insert into items (name) values (${evil}) returning *`,
+    );
+
+    expect(inserted).toEqual({ id: 1, name: evil });
+    expect(await db.value<string>(sql`select count(*)::int from items`)).toBe(
+      1,
+    );
+    expect(await db.many(sql`select name from items`)).toEqual([
+      { name: evil },
+    ]);
+    await expect(db.query('select 1' as never)).rejects.toThrow(
+      'must be sql`...` templates',
+    );
+  });
+
+  it('commits and rolls back transactions, for every service inside', async () => {
+    const { app, db } = await start();
+    await db.query(sql`create table items (name text)`);
+    class ItemsRepository {
+      private readonly db = inject(Database);
+      add(name: string) {
+        return this.db.query(sql`insert into items values (${name})`);
+      }
+    }
+    const repository = app.injector.get(ItemsRepository);
+
+    await db.transaction(async () => {
+      await repository.add('kept');
+      await db.query(sql`insert into items values (${'also kept'})`);
+    });
+    await expect(
+      db.transaction(async () => {
+        await repository.add('discarded');
+        throw new Error('changed my mind');
+      }),
+    ).rejects.toThrow('changed my mind');
+
+    expect(await db.many(sql`select name from items order by name`)).toEqual([
+      { name: 'also kept' },
+      { name: 'kept' },
+    ]);
+  });
+
+  it('uses savepoints for nested transactions', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+
+    await db.transaction(
+      async () => {
+        await db.query(sql`insert into items values ('outer')`);
+        await db
+          .transaction(async () => {
+            await db.query(sql`insert into items values ('inner')`);
+            throw new Error('inner fails');
+          })
+          .catch(() => undefined);
+      },
+      { isolation: 'serializable' },
+    );
+
+    expect(await db.many(sql`select name from items`)).toEqual([
+      { name: 'outer' },
+    ]);
+  });
+
+  it('applies migrations once, in order, and reports failures', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'migrations-'));
+    directories.push(directory);
+    writeFileSync(
+      join(directory, '001_items.sql'),
+      'create table items (name text);',
+    );
+    writeFileSync(
+      join(directory, '002_seed.sql'),
+      "insert into items values ('seeded');",
+    );
+
+    const { logs, app } = await start({ migrations: directory });
+    expect(
+      logs
+        .filter((r) => r.message === 'Applied migration')
+        .map((r) => r.fields['migration']),
+    ).toEqual(['001_items.sql', '002_seed.sql']);
+    await app.stop();
+
+    // A second start applies nothing new.
+    writeFileSync(
+      join(directory, '003_broken.sql'),
+      'insert into missing_table values (1);',
+    );
+    await expect(start({ migrations: directory })).rejects.toThrow(
+      'Migration 003_broken.sql failed.',
+    );
+    const { db } = await start();
+    expect(
+      await db.many(
+        sql`select name from tessellation_migrations order by name`,
+      ),
+    ).toEqual([{ name: '001_items.sql' }, { name: '002_seed.sql' }]);
+    expect(await db.value(sql`select count(*)::int from items`)).toBe(1);
+  });
+
+  it('fails to start clearly when the database is unreachable', async () => {
+    await expect(
+      start({
+        url: 'postgres://postgres@127.0.0.1:1/postgres',
+        connectionTimeout: '500ms',
+        connectAttempts: 2,
+      }),
+    ).rejects.toThrow('Could not connect to PostgreSQL.');
+  });
+
+  it('reports readiness, metrics, spans and slow queries', async () => {
+    const spans: FinishedSpan[] = [];
+    const { app, db, logs } = await start({ slowQuery: 0 }, [
+      provideMetrics({ processMetrics: false }),
+      provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+    ]);
+
+    await db.value(sql`select ${1}::int`);
+
+    const readiness = await app.injector.get(HealthService).readiness();
+    expect(readiness.checks['postgres']?.status).toBe('up');
+    const metrics = await app.injector.get(MetricsRegistry).render();
+    expect(metrics).toContain(
+      'db_query_duration_seconds_count{operation="SELECT",outcome="success"} 1',
+    );
+    expect(metrics).toMatch(/db_pool_connections\{state="idle"\} 1/);
+    expect(spans[0]).toMatchObject({
+      name: 'db SELECT',
+      kind: 'client',
+      attributes: {
+        'db.system': 'postgresql',
+        'db.query.text': 'select $1::int',
+      },
+    });
+    expect(
+      logs.find((record) => record.message === 'Slow query')?.fields,
+    ).toMatchObject({
+      operation: 'SELECT',
+      query: 'select $1::int',
+    });
+  });
+});

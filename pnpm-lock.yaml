@@ -363,6 +363,25 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
 
+  packages/postgres:
+    dependencies:
+      '@tessellation/core':
+        specifier: workspace:*
+        version: link:../core
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.6.1
+        version: 0.6.1
+      '@electric-sql/pglite-socket':
+        specifier: 0.3.1
+        version: 0.3.1(@electric-sql/pglite-age@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_hashids@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_ivm@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_textsearch@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_uuidv7@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pgtap@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pgvector@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite@0.6.1)
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+
 packages:
   '@assemblyscript/loader@0.19.23':
     resolution:
@@ -1241,6 +1260,84 @@ packages:
         integrity: sha512-y20e+e6dFYkOUUJLVUZTsJRuTiXZaUQ32WD+R/ux/HBybbTx4ge7cNINcua0pU8+SNkKuRbOF12mBmzuzM8n5w==,
       }
     engines: { node: '>= 14.17.0' }
+
+  '@electric-sql/pglite-age@0.1.1':
+    resolution:
+      {
+        integrity: sha512-Atxqgop0vWLYw/K5rtHXKg8oKiPpNbe0PzNYD8Tk23BOyo9hVIgYRDMmeI2SJRZBO3KWS/Sx2ueW2Yvwn3yKFg==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_hashids@0.1.1':
+    resolution:
+      {
+        integrity: sha512-g5SyNkQbyYaAHuzsb4jlZJloxnTCHu+0jeb4wcPvI7zxUDkWz3vJ/S6aF4cSLl4TXESA9wh0sUVk61tBPhPuFg==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_ivm@0.1.1':
+    resolution:
+      {
+        integrity: sha512-mFFrd4dytfgdzoLEHxQojpaht3fitGUV85abPP7RExHkll8IY5MgmRcc/ZTSHnsq4BpirJblMdU/0eLO4Mhlkw==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_textsearch@0.1.1':
+    resolution:
+      {
+        integrity: sha512-fRmDvk1lOFbGfpNsbnqLUvisw+Ee9aQnRZxA4kuy0uYrGpV9nVJXlWKImW+mtnEOk9dIKm6pVi2s5YemEl8TzQ==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_uuidv7@0.1.1':
+    resolution:
+      {
+        integrity: sha512-OBHodg1yCzhw/zsC7ZbdmX/e0+vERbkTIhl/JAIme+KrKH2j40sp0tD/4weYUepQ8HQGaujee8Mg33heMnvPJA==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pgtap@0.1.1':
+    resolution:
+      {
+        integrity: sha512-RSUMvvgUP6LlsGvoja/HR2YeZbZ+HP2C3pASBMpV3wZayBonSPxCGOmHY9bx14SYswWp40Y+eJRrVdE+XZEZmQ==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pgvector@0.1.1':
+    resolution:
+      {
+        integrity: sha512-9TbcAjBrasPAR1mt80CSZPtFR4aBzfh8SHsCPOF3BHdl9DwSssn8zlZBi0ZfYpO9ExWOsGeqPKh5vjn2a6yeAg==,
+      }
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-socket@0.3.1':
+    resolution:
+      {
+        integrity: sha512-DxqHbwPHe8oxgRtOe23YfIDj9o5BtVyO4lYwwRtzyUjAdHh3K+vBmUaFZITFY+zcmrGV0mYrpoD8DbZasKoe0w==,
+      }
+    hasBin: true
+    peerDependencies:
+      '@electric-sql/pglite': 0.6.1
+      '@electric-sql/pglite-age': 0.1.1
+      '@electric-sql/pglite-pg_hashids': 0.1.1
+      '@electric-sql/pglite-pg_ivm': 0.1.1
+      '@electric-sql/pglite-pg_textsearch': 0.1.1
+      '@electric-sql/pglite-pg_uuidv7': 0.1.1
+      '@electric-sql/pglite-pgtap': 0.1.1
+      '@electric-sql/pglite-pgvector': 0.1.1
+
+  '@electric-sql/pglite@0.6.1':
+    resolution:
+      {
+        integrity: sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==,
+      }
 
   '@emnapi/core@1.11.2':
     resolution:
@@ -2249,6 +2346,12 @@ packages:
     resolution:
       {
         integrity: sha512-dISoDXWWQwUquiKsyZ4Ng+HX2KsPL7LyHKHQwgGFEA3IaKac4Obd+h2a/a6waisAoepJlBcx9paWqjA8/HVjCw==,
+      }
+
+  '@types/pg@8.23.1':
+    resolution:
+      {
+        integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==,
       }
 
   '@types/ws@8.18.2':
@@ -5118,6 +5221,64 @@ packages:
         integrity: sha512-7EAHlyLHI56VEIdK57uwHdHKIaAGbnXPiw0yWbarQZOKaKpvUIgW0jWRVLiatnM+XXlSwsanIBH/hzGMJulMow==,
       }
 
+  pg-cloudflare@1.4.1:
+    resolution:
+      {
+        integrity: sha512-6PQbsFWZcp9EmJEwy5cGQ2La+AMWpP46lgbb8X+U/XsHIUweYDNCpeuKck5RxL2MdVFi7krbbEi5nX4Zh7JhrQ==,
+      }
+
+  pg-connection-string@2.14.1:
+    resolution:
+      {
+        integrity: sha512-qR3kGNPBLpCNtz0evbKA0Y/MRFXwSSdT+pTJvYp/bXTcReZbvX1kzF0IyTc1QnxqF7AZbOeBhNL8R5mYQZV/MA==,
+      }
+
+  pg-int8@1.0.1:
+    resolution:
+      {
+        integrity: sha512-WCtabS6t3c8SkpDBUlb1kjOs7l66xsGdKpIPZsg4wR+B3+u9UAum2odSsF9tnvxg80h4ZxLWMy4pRjOsFIqQpw==,
+      }
+    engines: { node: '>=4.0.0' }
+
+  pg-pool@3.14.0:
+    resolution:
+      {
+        integrity: sha512-gKtPkFdQPU3DksooVLi9LsjZxrsBUZIpa+7aVx+LV5pNh0KzP4Zleud2po+ConrxbuXGBJ6Hfer6hdgpIBpBaw==,
+      }
+    peerDependencies:
+      pg: '>=8.0'
+
+  pg-protocol@1.16.1:
+    resolution:
+      {
+        integrity: sha512-p9VOFMiHB/ZbJATetbg+99PxssTVSQRnyuPSQ67mN1+1KBOjZaZ83ZQzltnxPhJwSsC3nwVjJ10DVJlerbFzLg==,
+      }
+
+  pg-types@2.2.0:
+    resolution:
+      {
+        integrity: sha512-qTAAlrEsl8s4OiEQY69wDvcMIdQN6wdz5ojQiOy6YRMuynxenON0O5oCpJI6lshc6scgAY8qvJ2On/p+CXY0GA==,
+      }
+    engines: { node: '>=4' }
+
+  pg@8.23.1:
+    resolution:
+      {
+        integrity: sha512-aL96AHANtWjPLDOLqnhx+ngp9+UK7ETEU8VJrDCGvsSSi/mGLcWYsS6Herg7lmaBJe4uwrfqsa7gTEFaSizDoQ==,
+      }
+    engines: { node: '>= 16.0.0' }
+    peerDependencies:
+      pg-native: '>=3.0.1'
+    peerDependenciesMeta:
+      pg-native:
+        optional: true
+
+  pgpass@1.0.5:
+    resolution:
+      {
+        integrity: sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==,
+      }
+
   picocolors@1.1.1:
     resolution:
       {
@@ -5190,6 +5351,34 @@ packages:
         integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==,
       }
     engines: { node: ^10 || ^12 || >=14 }
+
+  postgres-array@2.0.0:
+    resolution:
+      {
+        integrity: sha512-VpZrUqU5A69eQyW2c5CA1jtLecCsN2U/bD6VilrFDWq5+5UIEVO7nazS3TEcHf1zuPYO/sqGvUvW62g86RXZuA==,
+      }
+    engines: { node: '>=4' }
+
+  postgres-bytea@1.0.1:
+    resolution:
+      {
+        integrity: sha512-5+5HqXnsZPE65IJZSMkZtURARZelel2oXUEO8rH83VS/hxH5vv1uHquPg5wZs8yMAfdv971IU+kcPUczi7NVBQ==,
+      }
+    engines: { node: '>=0.10.0' }
+
+  postgres-date@1.0.7:
+    resolution:
+      {
+        integrity: sha512-suDmjLVQg78nMK2UZ454hAG+OAW+HQPZ6n++TNDUX+L0+uUlLywnoxJKDou51Zm+zTCjrCl0Nq6J9C5hP9vK/Q==,
+      }
+    engines: { node: '>=0.10.0' }
+
+  postgres-interval@1.2.0:
+    resolution:
+      {
+        integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==,
+      }
+    engines: { node: '>=0.10.0' }
 
   prelude-ls@1.2.1:
     resolution:
@@ -7174,6 +7363,47 @@ snapshots:
       tough-cookie: 5.1.2
       tunnel-agent: 0.6.0
 
+  '@electric-sql/pglite-age@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_hashids@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_ivm@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_textsearch@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pg_uuidv7@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pgtap@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-pgvector@0.1.1(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+
+  '@electric-sql/pglite-socket@0.3.1(@electric-sql/pglite-age@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_hashids@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_ivm@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_textsearch@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pg_uuidv7@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pgtap@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite-pgvector@0.1.1(@electric-sql/pglite@0.6.1))(@electric-sql/pglite@0.6.1)':
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+      '@electric-sql/pglite-age': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-pg_hashids': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-pg_ivm': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-pg_textsearch': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-pg_uuidv7': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-pgtap': 0.1.1(@electric-sql/pglite@0.6.1)
+      '@electric-sql/pglite-pgvector': 0.1.1(@electric-sql/pglite@0.6.1)
+
+  '@electric-sql/pglite@0.6.1': {}
+
   '@emnapi/core@1.11.2':
     dependencies:
       '@emnapi/wasi-threads': 1.2.2
@@ -7774,6 +8004,12 @@ snapshots:
       undici-types: 8.9.0
 
   '@types/parse-json@4.0.2': {}
+
+  '@types/pg@8.23.1':
+    dependencies:
+      '@types/node': 26.6.11
+      pg-protocol: 1.16.1
+      pg-types: 2.2.0
 
   '@types/ws@8.18.2':
     dependencies:
@@ -9621,6 +9857,41 @@ snapshots:
 
   performance-now@2.1.0: {}
 
+  pg-cloudflare@1.4.1:
+    optional: true
+
+  pg-connection-string@2.14.1: {}
+
+  pg-int8@1.0.1: {}
+
+  pg-pool@3.14.0(pg@8.23.1):
+    dependencies:
+      pg: 8.23.1
+
+  pg-protocol@1.16.1: {}
+
+  pg-types@2.2.0:
+    dependencies:
+      pg-int8: 1.0.1
+      postgres-array: 2.0.0
+      postgres-bytea: 1.0.1
+      postgres-date: 1.0.7
+      postgres-interval: 1.2.0
+
+  pg@8.23.1:
+    dependencies:
+      pg-connection-string: 2.14.1
+      pg-pool: 3.14.0(pg@8.23.1)
+      pg-protocol: 1.16.1
+      pg-types: 2.2.0
+      pgpass: 1.0.5
+    optionalDependencies:
+      pg-cloudflare: 1.4.1
+
+  pgpass@1.0.5:
+    dependencies:
+      split2: 4.2.0
+
   picocolors@1.1.1: {}
 
   picomatch@2.3.2: {}
@@ -9663,6 +9934,16 @@ snapshots:
       nanoid: 3.3.20
       picocolors: 1.1.1
       source-map-js: 1.2.4
+
+  postgres-array@2.0.0: {}
+
+  postgres-bytea@1.0.1: {}
+
+  postgres-date@1.0.7: {}
+
+  postgres-interval@1.2.0:
+    dependencies:
+      xtend: 4.0.2
 
   prelude-ls@1.2.1: {}
 

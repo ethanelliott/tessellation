@@ -1,0 +1,39 @@
+{
+  "name": "@tessellation/postgres",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@tessellation/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!**/*.tsbuildinfo"
+  ],
+  "nx": {
+    "name": "postgres"
+  },
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "pg": "^8.23.1"
+  },
+  "description": "PostgreSQL for Tessellation: a pooled client with safe SQL templates, transactions, readiness, metrics and tracing.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false,
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite-socket": "0.3.1",
+    "@types/pg": "^8.23.1"
+  }
+}
