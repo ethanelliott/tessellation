@@ -62,6 +62,7 @@ websocat ws://localhost:3000/api/projects/<id>/live   # then add or update a tas
 
 ```sh
 docker build -f apps/example/Dockerfile -t example-projects .
+apps/example/deploy/smoke-test.sh   # optional: run it as Kubernetes would
 kubectl apply -f apps/example/deploy/kubernetes.yaml
 ```
 
@@ -72,3 +73,8 @@ the health server, Prometheus scraping to `/metrics`, API keys from a Secret
 mounted where `application-prod.yaml` reads them, and a termination grace
 period that covers `shutdownDelay` plus `shutdownTimeout`. Set
 `OTLP_TRACES_URL` to export traces.
+
+`deploy/smoke-test.sh` runs the image with the manifest's restrictions (a
+read-only root filesystem, no capabilities, API keys from mounted files),
+checks the probes and a few API calls, and checks that SIGTERM shuts it down
+cleanly. CI runs it whenever something that goes into the image changes.
