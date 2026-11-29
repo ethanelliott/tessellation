@@ -7,10 +7,18 @@ import {
 import type { AddressInfo } from 'node:net';
 
 import { onStart } from '../application/hooks.js';
+import { defineConfig, provideConfig } from '../config/config-section.js';
+import {
+  integer,
+  type Settings,
+  settingsSchema,
+  string,
+} from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken, type ProvidedIn } from '../di/token.js';
+import { Logger } from '../logging/logger.js';
 import { HealthService } from './health.js';
 
 export interface HealthServerOptions {
@@ -29,6 +37,29 @@ export const HEALTH_SERVER_OPTIONS = new InjectionToken<HealthServerOptions>(
   { factory: () => ({}) },
 );
 
+const probePath = string(/^\/\S*$/, 'a path starting with "/"');
+const healthShape = {
+  port: integer(0, 65_535),
+  host: string(/\S/, 'a host name or address'),
+  livenessPath: probePath,
+  readinessPath: probePath,
+};
+
+/** Settings under the `health` config section. */
+export type HealthSettings = Settings<typeof healthShape>;
+
+/**
+ * The `health` config section, registered by `provideHealthServer()`. Its
+ * values take precedence over the options passed in code.
+ *
+ * ```yaml
+ * health:
+ *   port: 9000
+ *   readinessPath: /health/ready
+ * ```
+ */
+export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
+
 /**
  * A small HTTP server for Kubernetes probes, separate from the application's
  * own HTTP server. Probes answer 200 when up and 503 when down, with the
@@ -39,7 +70,11 @@ export class HealthServer implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
 
   private readonly health = inject(HealthService);
-  private readonly options = inject(HEALTH_SERVER_OPTIONS);
+  private readonly log = inject(Logger).child('health');
+  private readonly options: HealthServerOptions = {
+    ...inject(HEALTH_SERVER_OPTIONS),
+    ...inject(HealthConfig, { optional: true }),
+  };
   private server?: Server;
 
   /** The bound address, once listening. */
@@ -69,6 +104,13 @@ export class HealthServer implements AsyncDisposable {
         server.off('error', reject);
         resolve();
       });
+    });
+
+    const { livenessPath = '/livez', readinessPath = '/readyz' } = this.options;
+    this.log.info('Health server listening', {
+      port: this.address?.port,
+      livenessPath,
+      readinessPath,
     });
   }
 
@@ -125,6 +167,7 @@ export class HealthServer implements AsyncDisposable {
 /**
  * Serves liveness and readiness probes on their own port. List it first in
  * `providers` so probes answer while later start hooks are still running.
+ * The `health` config section overrides `options`.
  *
  * ```yaml
  * livenessProbe:
@@ -138,6 +181,7 @@ export function provideHealthServer(
 ): Provider[] {
   return [
     provide(HEALTH_SERVER_OPTIONS, { useValue: options }),
+    provideConfig(HealthConfig),
     HealthServer,
     onStart(() => inject(HealthServer).listen()),
   ];

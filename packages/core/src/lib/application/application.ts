@@ -5,6 +5,8 @@ import { Injector } from '../di/injector.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import type { ProvidedIn } from '../di/token.js';
+import { Logger } from '../logging/logger.js';
+import { LoggingConfig } from '../logging/logging-config.js';
 import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
 import { type LifecycleHook, SHUTDOWN_HOOKS, START_HOOKS } from './hooks.js';
@@ -109,6 +111,8 @@ class StandardApplication extends Application {
   private hooksStarted = false;
   private shutdownTimeout: number;
   private shutdownDelay: number;
+  /** Set once the configuration is valid, so logging is configured. */
+  private log?: Logger;
 
   constructor(options: ApplicationOptions) {
     super();
@@ -117,7 +121,7 @@ class StandardApplication extends Application {
     this.injector = Injector.create({
       name: options.name ?? 'application',
       providers: [
-        provideConfig(ApplicationConfig),
+        provideConfig(ApplicationConfig, LoggingConfig),
         ...(options.providers ?? []),
         provide(Application, { useValue: this }),
       ],
@@ -162,8 +166,13 @@ class StandardApplication extends Application {
 
     this.currentState = 'starting';
 
+    const startedAt = performance.now();
+
     try {
       this.loadConfiguration();
+      this.log?.info('Starting', {
+        profiles: this.injector.get(ConfigService).profiles,
+      });
       this.hooksStarted = true;
 
       for (const hook of this.hooks(START_HOOKS)) {
@@ -195,6 +204,7 @@ class StandardApplication extends Application {
     }
 
     this.currentState = 'running';
+    this.log?.info('Started', { durationMs: elapsed(startedAt) });
   }
 
   /** Validates all config sections and applies the `application` section. */
@@ -206,13 +216,18 @@ class StandardApplication extends Application {
     const settings = this.injector.get(ApplicationConfig);
     this.shutdownTimeout = settings.shutdownTimeout ?? this.shutdownTimeout;
     this.shutdownDelay = settings.shutdownDelay ?? this.shutdownDelay;
+    this.log = this.injector.get(Logger).child('application');
   }
 
   private async shutDown(finalState: 'stopped' | 'failed'): Promise<void> {
     const wasRunning = this.currentState === 'running';
     const started = this.hooksStarted;
+    const stoppingAt = performance.now();
     this.currentState = 'stopping';
-
+    this.log?.info(
+      'Stopping',
+      wasRunning ? { delayMs: this.shutdownDelay } : {},
+    );
     const work = async (): Promise<void> => {
       const errors: unknown[] = [];
 
@@ -254,6 +269,7 @@ class StandardApplication extends Application {
         this.shutdownTimeout,
         () => new ShutdownTimeoutError(this.shutdownTimeout),
       );
+      this.log?.info('Stopped', { durationMs: elapsed(stoppingAt) });
     } finally {
       this.currentState = finalState;
     }
@@ -262,4 +278,8 @@ class StandardApplication extends Application {
   private hooks(token: typeof START_HOOKS): LifecycleHook[] {
     return [...(this.injector.get(token, { optional: true }) ?? [])];
   }
+}
+
+function elapsed(since: number): number {
+  return Math.round(performance.now() - since);
 }

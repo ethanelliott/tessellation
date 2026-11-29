@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   type Application,
+  ConfigError,
   createApplication,
   HealthServer,
   HealthService,
@@ -11,6 +12,7 @@ import {
   onShutdown,
   onStart,
   provide,
+  provideConfigValues,
   provideHealthServer,
   type Provider,
   readinessCheck,
@@ -239,5 +241,49 @@ describe('provideHealthServer', () => {
     finishDrain.resolve();
     await stopped;
     await expect(fetch(`http://127.0.0.1:${port}/livez`)).rejects.toThrow();
+  });
+
+  it('takes settings from the health config section over code options', async () => {
+    const application = app(
+      provideConfigValues({
+        health: { port: '0', livenessPath: '/alive' },
+      }),
+      provideHealthServer({ port: 1, host: '127.0.0.1' }),
+    );
+    await application.start();
+
+    expect(application.injector.get(HealthServer).address?.port).not.toBe(1);
+    expect((await probe(application, '/alive')).status).toBe(200);
+    expect((await probe(application, '/livez')).status).toBe(404);
+    expect((await probe(application, '/readyz')).status).toBe(200);
+  });
+
+  it('rejects invalid health settings', async () => {
+    const application = app(
+      provideConfigValues({
+        health: { port: 70_000, readinessPath: 'ready', extra: 1 },
+      }),
+      provideHealthServer(),
+    );
+
+    const error = (await application
+      .start()
+      .catch((e: unknown) => e)) as ConfigError;
+
+    expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
+      'health.port: Expected an integer from 0 to 65535.',
+      'health.readinessPath: Expected a path starting with "/".',
+      'health.extra: Unknown key.',
+    ]);
+  });
+
+  it('treats the health section as unknown without the health server', async () => {
+    const application = app(provideConfigValues({ health: { port: 1 } }));
+
+    const error = (await application
+      .start()
+      .catch((e: unknown) => e)) as ConfigError;
+
+    expect(error.issues[0]?.message).toBe('Unknown config section.');
   });
 });

@@ -63,7 +63,9 @@ export {
 } from './lib/health/health.js';
 export {
   HEALTH_SERVER_OPTIONS,
+  HealthConfig,
   HealthServer,
+  type HealthSettings,
   type HealthServerOptions,
   provideHealthServer,
 } from './lib/health/health-server.js';
@@ -96,3 +98,17 @@ export type {
   InferSchemaOutput,
   StandardSchemaV1,
 } from './lib/config/standard-schema.js';
+export {
+  formatJson,
+  formatPretty,
+  type LogFields,
+  type LogRecord,
+} from './lib/logging/format.js';
+export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
+export {
+  LOG_LEVELS,
+  type LogLevel,
+  LoggingConfig,
+  type LoggingSettings,
+  type LogThreshold,
+} from './lib/logging/logging-config.js';

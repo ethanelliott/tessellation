@@ -232,9 +232,17 @@ interrupted. Checks pass unless they return `false`, throw, or exceed their
 timeout (default 1s), and run in the injection context.
 
 `provideHealthServer({ port, host, livenessPath, readinessPath })` serves the
-probes (200 up / 503 down, JSON report) on a separate port. List it first so
-probes answer during startup; it closes after shutdown hooks finish.
-`HealthService` exposes the same reports for other servers to mount.
+probes (200 up / 503 down, JSON report) on a separate port (default 8081). The
+`health` config section overrides those options. List it first so probes
+answer during startup; it closes after shutdown hooks finish. `HealthService`
+exposes the same reports for other servers to mount.
+
+```yaml
+health:
+  port: 9000
+  livenessPath: /health/live
+  readinessPath: /health/ready
+```
 
 ```yaml
 livenessProbe:
@@ -242,3 +250,48 @@ livenessProbe:
 readinessProbe:
   httpGet: { path: /readyz, port: 8081 }
 ```
+
+## Logging
+
+`inject(Logger)` gives structured logging. Name loggers after the part of the
+application doing the logging, and pass data as fields:
+
+```ts
+class Database {
+  private readonly log = inject(Logger).child('database');
+
+  async connect() {
+    this.log.info('Connected', { host, poolSize });
+    this.log.error('Query failed', error); // an Error is logged under `err`
+  }
+}
+```
+
+`child(name, bindings?)` appends to the name (`database.pool`) and adds
+fields to every record; `child(bindings)` adds fields only. Levels are
+`trace`, `debug`, `info`, `warn`, `error` and `fatal`.
+
+```yaml
+logging:
+  level: info # default for every logger; `silent` disables
+  format: auto # json | pretty | auto (pretty on a terminal, else json)
+  levels:
+    database: debug # also applies to database.pool, ...
+```
+
+Output goes to a `LogSink`. The default writes one line per record through
+`console.log` (so test runners can attribute and silence it). Provide
+`LOG_SINK` to send records elsewhere or to capture them in tests:
+
+```ts
+provide(LOG_SINK, { useValue: { write: (record) => records.push(record) } });
+```
+
+`formatJson` and `formatPretty` are exported for custom sinks. The
+application logs its lifecycle (`Starting`, `Started`, `Stopping`, `Stopped`)
+under `application`.
+
+## Reserved config sections
+
+Core uses the `application`, `logging` and (with `provideHealthServer`)
+`health` sections.

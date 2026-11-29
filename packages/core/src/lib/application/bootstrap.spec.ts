@@ -1,21 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { bootstrapApplication, onShutdown, onStart } from '../../index.js';
+import {
+  bootstrapApplication,
+  LOG_SINK,
+  type LogRecord,
+  onShutdown,
+  onStart,
+  provide,
+  type Provider,
+} from '../../index.js';
+
+function captureLogs(): { records: LogRecord[]; provider: Provider } {
+  const records: LogRecord[] = [];
+  return {
+    records,
+    provider: provide(LOG_SINK, {
+      useValue: { write: (record) => records.push(record) },
+    }),
+  };
+}
 
 const SIGNAL = 'SIGUSR2';
 
 describe('bootstrapApplication', () => {
   let exit: ReturnType<typeof vi.spyOn>;
-  let consoleError: ReturnType<typeof vi.spyOn>;
   const listenersBefore = process.listenerCount(SIGNAL);
 
   beforeEach(() => {
     exit = vi
       .spyOn(process, 'exit')
       .mockImplementation(() => undefined as never);
-    consoleError = vi
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -26,9 +40,10 @@ describe('bootstrapApplication', () => {
 
   it('starts the application and stops it on a signal', async () => {
     const shutdown = vi.fn();
+    const logs = captureLogs();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
-      providers: [onShutdown(shutdown)],
+      providers: [logs.provider, onShutdown(shutdown)],
     });
     expect(app.state).toBe('running');
 
@@ -37,6 +52,14 @@ describe('bootstrapApplication', () => {
 
     expect(shutdown).toHaveBeenCalledTimes(1);
     expect(app.state).toBe('stopped');
+    expect(logs.records.map((r) => r.message)).toEqual([
+      'Starting',
+      'Started',
+      'Received signal; shutting down',
+      'Stopping',
+      'Stopped',
+    ]);
+    expect(logs.records[2]?.fields).toEqual({ signal: SIGNAL });
     expect(process.exitCode).toBeUndefined();
     expect(exit).not.toHaveBeenCalled();
   });
@@ -79,10 +102,14 @@ describe('bootstrapApplication', () => {
   });
 
   it('exits when shutdown times out', async () => {
+    const logs = captureLogs();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
       shutdownTimeout: 10,
-      providers: [onShutdown(() => new Promise(() => undefined))],
+      providers: [
+        logs.provider,
+        onShutdown(() => new Promise(() => undefined)),
+      ],
     });
 
     process.emit(SIGNAL, SIGNAL);
@@ -90,7 +117,9 @@ describe('bootstrapApplication', () => {
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
 
     expect(process.exitCode).toBe(1);
-    expect(consoleError).toHaveBeenCalled();
+    const failure = logs.records.find((r) => r.level === 'error');
+    expect(failure?.message).toBe('Application did not shut down cleanly');
+    expect(failure?.fields['err']).toBeInstanceOf(Error);
     // The timed-out shutdown never reaches the injector, so clean up here.
     process.removeAllListeners(SIGNAL);
   });

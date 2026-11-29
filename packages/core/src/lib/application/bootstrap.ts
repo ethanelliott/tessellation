@@ -1,4 +1,5 @@
 import { DestroyRef } from '../di/injector.js';
+import { Logger } from '../logging/logger.js';
 import {
   type Application,
   type ApplicationOptions,
@@ -36,14 +37,16 @@ export async function bootstrapApplication(
   let signalled = false;
 
   const onSignal = (signal: NodeJS.Signals): void => {
+    const log = logger(app);
     if (signalled) {
-      console.error(`Received ${signal} again; exiting immediately.`);
+      log.fatal('Received signal again; exiting immediately', { signal });
       process.exit(1);
     }
     signalled = true;
+    log.info('Received signal; shutting down', { signal });
 
     app.stop().catch((error: unknown) => {
-      console.error('Application did not shut down cleanly.', error);
+      log.error('Application did not shut down cleanly', { err: error });
       process.exitCode = 1;
       if (error instanceof ShutdownTimeoutError) {
         process.exit(1);
@@ -72,4 +75,15 @@ export async function bootstrapApplication(
   }
 
   return app;
+}
+
+/** The application logger, or a stand-in if logging cannot be set up. */
+function logger(app: Application): Pick<Logger, 'info' | 'error' | 'fatal'> {
+  try {
+    return app.injector.get(Logger).child('application');
+  } catch {
+    const write = (message: string, fields?: object | Error): void =>
+      console.error(message, fields);
+    return { info: write, error: write, fatal: write };
+  }
 }
