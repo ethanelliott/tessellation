@@ -1,11 +1,157 @@
-# http
+# @tessellation/http
 
-This library was generated with [Nx](https://nx.dev).
+A fast HTTP layer for Tessellation: typed nested routes, Standard Schema
+validation, per-request dependency injection, OpenAPI 3.1 and Swagger UI.
+It runs on uWebSockets.js (native, the fastest available) and falls back to
+`node:http`, with identical behaviour on both.
 
-## Building
+```ts
+import { inject } from '@tessellation/core';
+import { created, notFound, provideHttp, routes } from '@tessellation/http';
+import { z } from 'zod';
 
-Run `nx build http` to build the library.
+const User = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'User' });
 
-## Running unit tests
+export const userRoutes = routes('/users', { tags: ['users'] }, (r) => [
+  r.get('/', {
+    query: z.object({ page: z.coerce.number().int().default(1) }),
+    response: z.array(User),
+    handler: ({ query }) => inject(UserService).list(query.page),
+  }),
+  r.post('/', {
+    body: z.object({ name: z.string().min(1) }),
+    response: { 201: User },
+    handler: async ({ body }) =>
+      created(await inject(UserService).create(body)),
+  }),
+  r.group('/:userId', { params: z.object({ userId: z.uuid() }) }, (r) => [
+    r.get('/', {
+      response: User,
+      handler: async ({ params }) =>
+        (await inject(UserService).find(params.userId)) ?? notFound(),
+    }),
+    r.group('/posts', (r) => [
+      r.get('/:postId', {
+        params: z.object({ postId: z.coerce.number().int() }),
+        // params.userId and params.postId are both typed
+        handler: ({ params }) =>
+          inject(PostService).get(params.userId, params.postId),
+      }),
+    ]),
+  ]),
+]);
 
-Run `nx test http` to execute the unit tests via [Vitest](https://vitest.dev/).
+await bootstrapApplication({
+  providers: [
+    provideHealthServer(),
+    provideHttp({ prefix: '/api', routes: [userRoutes] }),
+  ],
+});
+```
+
+## Routes
+
+- `routes(path, [options], (r) => [...])` defines a tree. `r.get/post/put/patch/delete/options`
+  add routes; `r.group(path, [options], (r) => [...])` nests; `r.include(tree)` adds
+  a tree from another file.
+- Path params are typed from the path (`/:id`, `/*rest`), or from a `params` schema,
+  which validates (and can convert) them. A group's params, middleware,
+  request-scoped providers and tags apply to everything inside it.
+- `routes.withParams<{ userId: string }>()('/posts', ...)` defines a tree that needs
+  params from where it is included; `include()` checks they are there.
+- `query` and `body` (JSON) schemas validate the request; every problem is
+  reported in one 400 response. Any Standard Schema works.
+- Handlers run in the injection context, so they can `inject()` services before
+  their first `await`. Return a value (200 JSON), `undefined` (204), a string
+  (text), bytes, or a `Reply` from `created()`, `noContent()`, `redirect()`,
+  `reply(status, body, headers)`.
+- Throw `HttpError` (or `notFound()`, `badRequest()`, `unauthorized()`, ...) for
+  error responses. Errors are RFC 9457 problem details
+  (`application/problem+json`); unexpected errors are logged and answered with a
+  bare 500.
+
+## Responses
+
+With a `response` schema, only the properties it declares are sent, so fields a
+handler returns by accident (a password hash, internal ids) never leak. V8's
+`JSON.stringify` does the serializing: on Node 26 it beats any serializer
+generated in JavaScript, and the projection costs about 5%.
+
+## Middleware
+
+```ts
+const timing: Middleware = async (context, next) => {
+  const started = performance.now();
+  const response = await next();
+  return response.header(
+    'server-timing',
+    `app;dur=${performance.now() - started}`,
+  );
+};
+```
+
+Middleware runs outermost first: `provideHttp({ middleware })`, then groups,
+then the route. `next()` always resolves to a reply, including for errors
+thrown further in. Return a reply without calling `next()` to answer early.
+
+## Request-scoped providers
+
+Providers listed on a route or group are created once per request, in a child
+of the application injector, and disposed after the response. They can inject
+`HttpRequest`. Routes without them pay nothing for the feature.
+
+```ts
+class CurrentUser {
+  static readonly providedIn: ProvidedIn = null;
+  readonly id = verifyToken(inject(HttpRequest).header('authorization'));
+}
+
+routes('/me', { providers: [CurrentUser] }, (r) => [
+  r.get('/', {
+    handler: () => inject(UserService).find(inject(CurrentUser).id),
+  }),
+]);
+```
+
+## OpenAPI and Swagger UI
+
+Swagger UI is served at `/docs` and the OpenAPI 3.1 document at
+`/docs/openapi.json`, generated from the route schemas and their `summary`,
+`description`, `tags`, `operationId`, `deprecated` and `hidden` options. Named
+schemas (Zod `.meta({ id })`) become `components.schemas`. The UI is bundled,
+not loaded from a CDN.
+
+## Configuration
+
+`provideHttp()` registers the `http` config section, which overrides the
+options passed in code:
+
+```yaml
+http:
+  port: ${env:PORT:-8080}
+  host: 0.0.0.0
+  transport: auto # uws | node | auto (uws when it loads)
+  bodyLimit: 1mb
+  accessLog: false
+  docs:
+    enabled: true
+    path: /docs
+    title: Users API
+    version: 1.0.0
+```
+
+## Shutdown
+
+On shutdown the server stops accepting connections, lets in-flight requests
+finish (answering with `connection: close`), then closes the remaining
+connections. Combine with `application.shutdownDelay` on Kubernetes.
+
+## Transports
+
+- `uws`: uWebSockets.js, native networking and HTTP parsing. Installed from a
+  pinned GitHub release; it ships binaries per platform and Node version.
+  HTTP/1.1 only.
+- `node`: Node's `node:http`. No native code.
+
+`auto` (the default) uses `uws` when it can be loaded and logs a warning when
+it falls back to `node`. Benchmarks are in `benchmarks/http`.

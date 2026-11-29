@@ -1,5 +1,6 @@
 packages:
   - 'packages/*'
+  - 'benchmarks/*'
 allowBuilds:
   '@scarf/scarf': false
   '@swc/core': true
