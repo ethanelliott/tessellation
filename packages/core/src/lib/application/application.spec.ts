@@ -364,7 +364,9 @@ describe('Application', () => {
       expect(parseDuration('1.5s')).toBe(1500);
       expect(parseDuration(' 2m ')).toBe(120_000);
       expect(parseDuration(-1)).toBeUndefined();
-      expect(parseDuration('5h')).toBeUndefined();
+      expect(parseDuration('2h')).toBe(7_200_000);
+      expect(parseDuration('180d')).toBe(15_552_000_000);
+      expect(parseDuration('5y')).toBeUndefined();
       expect(parseDuration(Infinity)).toBeUndefined();
     });
   });

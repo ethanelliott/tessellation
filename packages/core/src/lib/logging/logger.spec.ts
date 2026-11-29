@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ConfigError,
   createApplication,
+  currentLogFields,
   formatJson,
   formatPretty,
   inject,
@@ -14,6 +15,7 @@ import {
   provide,
   provideConfig,
   provideConfigValues,
+  withLogFields,
 } from '../../index.js';
 
 function setup(logging?: Record<string, unknown>): {
@@ -134,6 +136,25 @@ describe('Logger', () => {
       'query debug',
       'pool error',
     ]);
+  });
+
+  it('adds fields from the log context, across awaits', async () => {
+    const { logger, records } = setup();
+    const child = logger.child('jobs', { worker: 1 });
+
+    await withLogFields({ requestId: 'r1', worker: 0 }, async () => {
+      await Promise.resolve();
+      child.info('inside', { step: 2 });
+      await withLogFields({ step: 1 }, () => child.info('nested'));
+    });
+    child.info('outside');
+
+    expect(records.map((r) => r.fields)).toEqual([
+      { requestId: 'r1', worker: 1, step: 2 },
+      { requestId: 'r1', worker: 1, step: 1 },
+      { worker: 1 },
+    ]);
+    expect(currentLogFields()).toBeUndefined();
   });
 
   it('can be injected and named in a service', () => {

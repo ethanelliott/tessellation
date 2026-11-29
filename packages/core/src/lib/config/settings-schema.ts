@@ -73,11 +73,17 @@ function fail(
   return undefined;
 }
 
-const UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000 };
+const UNITS: Record<string, number> = {
+  ms: 1,
+  s: 1000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+};
 
 /**
  * Parses a duration in milliseconds: a non-negative number, or a string such
- * as `"5000"`, `"500ms"`, `"5s"` or `"1m"`.
+ * as `"5000"`, `"500ms"`, `"5s"`, `"1m"`, `"2h"` or `"180d"`.
  */
 export function parseDuration(value: unknown): number | undefined {
   if (typeof value === 'number') {
@@ -85,7 +91,7 @@ export function parseDuration(value: unknown): number | undefined {
   }
 
   if (typeof value === 'string') {
-    const match = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m)?\s*$/.exec(value);
+    const match = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$/.exec(value);
     if (match !== null) {
       return Number(match[1]) * (UNITS[match[2] ?? 'ms'] as number);
     }

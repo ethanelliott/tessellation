@@ -105,6 +105,7 @@ export {
   type LogFields,
   type LogRecord,
 } from './lib/logging/format.js';
+export { currentLogFields, withLogFields } from './lib/logging/log-context.js';
 export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
 export {
   LOG_LEVELS,

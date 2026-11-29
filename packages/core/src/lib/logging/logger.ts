@@ -6,6 +6,7 @@ import {
   type LogFields,
   type LogRecord,
 } from './format.js';
+import { currentLogFields } from './log-context.js';
 import {
   type LoggingSettings,
   LoggingConfig,
@@ -161,6 +162,11 @@ export class Logger {
     }
 
     const { state } = this;
+    const context = currentLogFields();
+    const base =
+      context === undefined
+        ? state.bindings
+        : { ...context, ...state.bindings };
     state.sink.write({
       time: new Date(),
       level,
@@ -168,9 +174,9 @@ export class Logger {
       message,
       fields:
         fields === undefined
-          ? state.bindings
+          ? base
           : {
-              ...state.bindings,
+              ...base,
               ...(fields instanceof Error ? { err: fields } : fields),
             },
     });
