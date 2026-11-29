@@ -3,10 +3,13 @@ import { randomUUID } from 'node:crypto';
 import {
   Injector,
   type Logger,
+  parseTraceparent,
   provide,
   runInInjectionContext,
+  type Span,
   type StandardSchemaIssue,
   type StandardSchemaV1,
+  type Tracer,
   withLogFields,
 } from '@tessellation/core';
 
@@ -41,6 +44,8 @@ export interface EngineOptions {
   compressor?: Compressor | undefined;
   /** Generate weak ETags for successful GET responses. */
   etag?: boolean;
+  /** Creates a server span per request; pass only when tracing is on. */
+  tracer?: Tracer | undefined;
   /**
    * Called after every response with the route pattern (or `(unmatched)` /
    * `(preflight)`), the status and the duration in seconds. Used for metrics.
@@ -151,6 +156,7 @@ export class HttpEngine {
   private readonly compressor: Compressor | undefined;
   private readonly observe: EngineOptions['observe'];
   private readonly etag: boolean;
+  private readonly tracer: Tracer | undefined;
   private inFlight = 0;
   private idle: PromiseWithResolvers<void> | undefined;
   /** Set while shutting down: responses ask clients to close the connection. */
@@ -171,6 +177,7 @@ export class HttpEngine {
     this.compressor = options.compressor;
     this.observe = options.observe;
     this.etag = options.etag ?? false;
+    this.tracer = options.tracer;
 
     for (const route of routes) {
       this.router.add(route.method, route.path, route);
@@ -189,7 +196,7 @@ export class HttpEngine {
 
     let work: Promise<void>;
     if (this.requestIdHeader === undefined) {
-      work = this.process(request, sink);
+      work = this.traced(request, sink);
     } else {
       const incoming = request.headers[this.requestIdHeader];
       const id =
@@ -198,9 +205,7 @@ export class HttpEngine {
           : randomUUID();
       request.id = id;
       // Everything logged while handling the request carries its id.
-      work = withLogFields({ requestId: id }, () =>
-        this.process(request, sink),
-      );
+      work = withLogFields({ requestId: id }, () => this.traced(request, sink));
     }
 
     work
@@ -225,9 +230,30 @@ export class HttpEngine {
     return this.idle.promise;
   }
 
+  /** Handles the request in a server span when tracing is on. */
+  private traced(request: HttpRequest, sink: ResponseSink): Promise<void> {
+    const { tracer } = this;
+    if (tracer === undefined) {
+      return this.process(request, sink, undefined);
+    }
+    return tracer.span(
+      request.method,
+      (span) => this.process(request, sink, span),
+      {
+        kind: 'server',
+        parent: parseTraceparent(request.headers['traceparent']),
+        attributes: {
+          'http.request.method': request.method,
+          'url.path': request.path,
+        },
+      },
+    );
+  }
+
   private async process(
     request: HttpRequest,
     sink: ResponseSink,
+    span: Span | undefined,
   ): Promise<void> {
     const timed = this.accessLog || this.observe !== undefined;
     const started = timed ? performance.now() : 0;
@@ -260,6 +286,10 @@ export class HttpEngine {
     const match = this.router.find(request.method, request.path);
     if (match.kind === 'found') {
       route = match.value;
+      if (span !== undefined) {
+        span.name = `${request.method} ${route.path}`;
+        span.setAttribute('http.route', route.path);
+      }
       try {
         if (route.providers.length > 0) {
           requestInjector = Injector.create({
@@ -295,6 +325,13 @@ export class HttpEngine {
       );
     } else {
       response = problem(404);
+    }
+
+    if (span !== undefined) {
+      span.setAttribute('http.response.status_code', response.status);
+      if (response.status >= 500) {
+        span.status = 'error';
+      }
     }
 
     cors?.apply(request, response);

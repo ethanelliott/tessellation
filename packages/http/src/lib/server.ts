@@ -8,6 +8,7 @@ import {
   onStart,
   provide,
   provideConfig,
+  Tracer,
   type ProvidedIn,
   type Provider,
 } from '@tessellation/core';
@@ -96,6 +97,7 @@ export class HttpServer implements AsyncDisposable {
   private readonly log = inject(Logger).child('http');
   private readonly plugins = inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
   private readonly metrics = inject(METRICS, { optional: true });
+  private readonly tracer = inject(Tracer);
   private readonly authStrategies =
     inject(AUTH_STRATEGIES, { optional: true }) ?? [];
   private engine: HttpEngine | undefined;
@@ -173,6 +175,7 @@ export class HttpServer implements AsyncDisposable {
           : undefined,
       observe: this.requestMetrics(),
       etag: options.etag ?? false,
+      tracer: this.tracer.enabled ? this.tracer : undefined,
     });
 
     if (options.transport === 'none') {

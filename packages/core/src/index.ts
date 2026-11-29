@@ -140,3 +140,30 @@ export {
   provideMetrics,
 } from './lib/metrics/provide-metrics.js';
 export { MetricsRegistry } from './lib/metrics/registry.js';
+export {
+  OtlpExporter,
+  type OtlpExporterOptions,
+} from './lib/tracing/otlp-exporter.js';
+export {
+  logSpanExporter,
+  provideTracing,
+  TracingConfig,
+  type TracingSettings,
+} from './lib/tracing/provide-tracing.js';
+export {
+  ActiveSpan,
+  type AttributeValue,
+  currentSpan,
+  type FinishedSpan,
+  formatTraceparent,
+  parseTraceparent,
+  type Span,
+  type SpanContext,
+  SPAN_EXPORTERS,
+  type SpanExporter,
+  type SpanKind,
+  type SpanOptions,
+  traceHeaders,
+  Tracer,
+  TRACING,
+} from './lib/tracing/tracing.js';
