@@ -140,6 +140,29 @@ describe('buildOpenApi', () => {
     expect(json).not.toContain('$schema');
   });
 
+  it('shares identical named schemas and keeps different ones apart', () => {
+    const Item = z.object({ id: z.string() }).meta({ id: 'Item' });
+    const OtherItem = z.object({ code: z.number() }).meta({ id: 'Item' });
+    const shared = buildOpenApi(
+      compileRoutes([
+        routes('/a', (r) => [
+          r.get('/', { response: Item, handler: () => undefined }),
+          r.get('/list', { response: z.array(Item), handler: () => undefined }),
+          r.get('/other', { response: OtherItem, handler: () => undefined }),
+        ]),
+      ]),
+      { title: 't', version: '1' },
+    );
+
+    expect(Object.keys(shared.components.schemas)).toEqual(['Item', 'Item_2']);
+    expect(JSON.stringify(shared.paths['/a/list'])).toContain(
+      '#/components/schemas/Item"',
+    );
+    expect(JSON.stringify(shared.paths['/a/other'])).toContain(
+      '#/components/schemas/Item_2"',
+    );
+  });
+
   it('leaves out hidden routes', () => {
     expect(doc.paths['/api/users/internal']).toBeUndefined();
   });

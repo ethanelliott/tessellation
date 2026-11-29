@@ -9,8 +9,10 @@
  * returns by accident (such as a password hash) never leak. Projection plus
  * `JSON.stringify` measured within ~5% of `JSON.stringify` alone.
  *
- * Parts of a schema without a fixed set of properties (records, open
- * objects, unions other than `T | null`, `$ref`) are passed through as-is.
+ * Local references (`#/$defs/...`, which Zod emits for schemas named with
+ * `.meta({ id })`) are followed, including recursive ones. Parts of a schema
+ * without a fixed set of properties (records, open objects, unions other
+ * than `T | null`, other references) are passed through as-is.
  */
 
 export type JsonSchema =
@@ -30,8 +32,14 @@ export type JsonSchema =
 export type Serializer = (value: unknown) => string;
 type Projection = (value: unknown) => unknown;
 
+const LOCAL_REF = /^#\/\$defs\/(.+)$/;
+
 class Compiler {
   private readonly functions: string[] = [];
+  /** Function names for `$defs` entries, so each is compiled once (and recursion terminates). */
+  private readonly definitions = new Map<string, string | undefined>();
+
+  constructor(private readonly defs: Record<string, JsonSchema>) {}
 
   /**
    * Returns the name of a generated function projecting values of `schema`,
@@ -40,6 +48,10 @@ class Compiler {
   compile(schema: JsonSchema): string | undefined {
     if (typeof schema !== 'object') {
       return undefined;
+    }
+
+    if (typeof schema['$ref'] === 'string') {
+      return this.reference(schema['$ref']);
     }
 
     const nullable = nullableInner(schema);
@@ -99,6 +111,30 @@ class Compiler {
     return undefined;
   }
 
+  private reference(ref: string): string | undefined {
+    const name = LOCAL_REF.exec(ref)?.[1];
+    const definition = name === undefined ? undefined : this.defs[name];
+    if (name === undefined || definition === undefined) {
+      return undefined;
+    }
+    if (this.definitions.has(name)) {
+      return this.definitions.get(name);
+    }
+
+    // Reserve a name first, so a definition referring to itself calls it.
+    const fn = `d${this.definitions.size}`;
+    this.definitions.set(name, fn);
+    const body = this.compile(definition);
+    if (body === undefined) {
+      this.definitions.set(name, undefined);
+      // Earlier references (in recursive schemas) need the function to exist.
+      this.functions.push(`function ${fn}(v) { return v; }`);
+      return undefined;
+    }
+    this.functions.push(`function ${fn}(v) { return ${body}(v); }`);
+    return fn;
+  }
+
   source(entry: string): string {
     return `${this.functions.join('\n')}\nreturn ${entry};`;
   }
@@ -143,7 +179,13 @@ function nullableInner(
 
 /** Compiles a projection keeping only declared properties, or undefined if none applies. */
 export function compileProjection(schema: JsonSchema): Projection | undefined {
-  const compiler = new Compiler();
+  const defs =
+    typeof schema === 'object' &&
+    typeof schema['$defs'] === 'object' &&
+    schema['$defs'] !== null
+      ? (schema['$defs'] as Record<string, JsonSchema>)
+      : {};
+  const compiler = new Compiler(defs);
   const entry = compiler.compile(schema);
   if (entry === undefined) {
     return undefined;

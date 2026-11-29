@@ -51,6 +51,49 @@ describe('compileSerializer', () => {
     });
   });
 
+  it('follows references to named schemas', () => {
+    const User = z.object({ id: z.string() }).meta({ id: 'User' });
+    const serialize = serializerFor(
+      z.object({ owner: User, members: z.array(User) }).meta({ id: 'Team' }),
+    );
+
+    expect(
+      JSON.parse(
+        serialize({
+          owner: { id: '1', secret: 'x' },
+          members: [{ id: '2', secret: 'y' }],
+          extra: 1,
+        }),
+      ),
+    ).toEqual({ owner: { id: '1' }, members: [{ id: '2' }] });
+  });
+
+  it('projects recursive schemas', () => {
+    interface Node {
+      name: string;
+      children: Node[];
+    }
+    const Node: z.ZodType<Node> = z
+      .object({
+        name: z.string(),
+        get children() {
+          return z.array(Node);
+        },
+      })
+      .meta({ id: 'Node' });
+    const serialize = serializerFor(Node);
+
+    expect(
+      JSON.parse(
+        serialize({
+          name: 'a',
+          hidden: 1,
+          children: [{ name: 'b', hidden: 2, children: [] }],
+        }),
+      ),
+    ).toEqual({ name: 'a', children: [{ name: 'b', children: [] }] });
+  });
+
   it('omits undefined optional properties like JSON.stringify', () => {
     const serialize = serializerFor(
       z.object({ a: z.string(), b: z.string().optional() }),

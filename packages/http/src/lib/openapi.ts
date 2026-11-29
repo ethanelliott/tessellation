@@ -227,10 +227,12 @@ class Components {
       return rest;
     }
 
-    const renames = new Map<string, string>();
-    for (const name of Object.keys($defs)) {
-      renames.set(name, this.uniqueName(name));
-    }
+    // Start by keeping each definition's own name. A name already used by an
+    // identical component is shared; a different schema with the same name
+    // gets a suffix. Renaming changes references, so repeat until stable.
+    const renames = new Map(
+      Object.keys($defs).map((name) => [name, sanitize(name)]),
+    );
     const rewrite = (value: unknown): unknown =>
       JSON.parse(
         JSON.stringify(value).replace(
@@ -240,19 +242,42 @@ class Components {
         ),
       );
 
-    for (const [name, definition] of Object.entries($defs)) {
-      this.schemas[renames.get(name) as string] = rewrite(definition);
+    let rewritten = new Map<string, unknown>();
+    for (let changed = true; changed;) {
+      changed = false;
+      rewritten = new Map(
+        Object.entries($defs).map(([name, def]) => [name, rewrite(def)]),
+      );
+      for (const [name, definition] of rewritten) {
+        const target = renames.get(name) as string;
+        const existing = this.schemas[target];
+        if (
+          existing !== undefined &&
+          JSON.stringify(existing) !== JSON.stringify(definition)
+        ) {
+          renames.set(name, this.freeName(target, renames));
+          changed = true;
+        }
+      }
+    }
+
+    for (const [name, definition] of rewritten) {
+      this.schemas[renames.get(name) as string] = definition;
     }
     return rewrite(rest) as ObjectSchema;
   }
 
-  private uniqueName(name: string): string {
-    const base = name.replace(/[^\w.-]/g, '_');
-    let candidate = base;
-    for (let suffix = 2; candidate in this.schemas; suffix += 1) {
-      candidate = `${base}_${suffix}`;
+  /** `base_2`, `base_3`, ...: the first not used by a component or another rename. */
+  private freeName(base: string, renames: Map<string, string>): string {
+    const taken = new Set([...Object.keys(this.schemas), ...renames.values()]);
+    let suffix = 2;
+    while (taken.has(`${base}_${suffix}`)) {
+      suffix += 1;
     }
-    this.schemas[candidate] = {}; // reserve
-    return candidate;
+    return `${base}_${suffix}`;
   }
+}
+
+function sanitize(name: string): string {
+  return name.replace(/[^\w.-]/g, '_');
 }
