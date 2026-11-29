@@ -25,7 +25,6 @@
     "tslib": "^2.3.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.58.0",
-    "verdaccio": "^6.3.2",
     "vite": "^8.0.0",
     "vitest": "~5.0.1",
     "zod": "^4.6.7"
@@ -34,13 +33,19 @@
   "nx": {
     "includedScripts": [],
     "targets": {
-      "local-registry": {
-        "executor": "@nx/js:verdaccio",
-        "options": {
-          "port": 4873,
-          "config": ".verdaccio/config.yml",
-          "storage": "tmp/local-registry/storage"
-        }
+      "check-packages": {
+        "command": "node tools/check-packages/check-packages.mts",
+        "dependsOn": [
+          {
+            "projects": [
+              "core",
+              "http",
+              "postgres"
+            ],
+            "target": "build"
+          }
+        ],
+        "cache": false
       }
     }
   }

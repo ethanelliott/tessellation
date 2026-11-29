@@ -4,6 +4,12 @@ Dependency injection, configuration, application lifecycle and health probes
 for Tessellation. No decorators and no `reflect-metadata`; the only runtime
 dependency is `yaml`.
 
+```sh
+pnpm add @tessellation/core
+```
+
+Needs Node.js 26 or later.
+
 ```ts
 const DatabaseConfig = defineConfig(
   'database',

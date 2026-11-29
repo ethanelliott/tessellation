@@ -4,6 +4,12 @@ PostgreSQL for Tessellation, on `pg` (node-postgres): a pooled client with
 injection-safe SQL templates, ambient transactions, migrations, readiness,
 metrics and tracing.
 
+```sh
+pnpm add @tessellation/core @tessellation/postgres
+```
+
+Needs Node.js 26 or later.
+
 ```ts
 await bootstrapApplication({
   providers: [

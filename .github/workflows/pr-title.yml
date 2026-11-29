@@ -1,0 +1,27 @@
+name: PR title
+
+# Pull requests are squash-merged with their title as the commit message, and
+# the release workflow reads those messages to pick the next version. So the
+# title must be a conventional commit: `feat(http): add streaming responses`.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title is a conventional commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|refactor|docs|build|types|chore|examples|test|style|ci|revert'
+          if printf '%s' "$TITLE" | grep -Eq "^($types)(\([a-z0-9-]+\))?!?: [^ ]"; then
+            echo "✓ $TITLE"
+            exit 0
+          fi
+          echo "::error::The title must be a conventional commit, like 'feat(http): add streaming responses' or 'fix(core)!: ...' for a breaking change. Types: ${types//|/, }. See CONTRIBUTING.md."
+          exit 1

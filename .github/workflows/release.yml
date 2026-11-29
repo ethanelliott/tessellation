@@ -1,0 +1,114 @@
+name: Release
+
+# Every push to main is checked and, if it holds releasable changes, released:
+#
+# 1. Conventional commits since the last v* tag decide the next version
+#    (feat → minor, fix/perf → patch, a breaking change → major). The three
+#    packages share one version.
+# 2. Nx updates the package versions and CHANGELOG.md, commits, tags, pushes
+#    and creates a GitHub release.
+# 3. Any package version on disk that npm does not have yet is published.
+#    Publishing is idempotent, so a failed publish is retried by the next run.
+#
+# Commits without feat, fix, perf or a breaking change (docs, chore, ci, ...)
+# release nothing. See CONTRIBUTING.md.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Show what would be released, without releasing it
+        type: boolean
+        default: true
+
+# One release at a time, in order. A queued run checks out the latest main,
+# so it sees the release commit of the run before it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # release commit, tag and GitHub release
+      id-token: write # npm trusted publishing and provenance
+    env:
+      DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check
+        run: pnpm nx run-many -t lint test build typecheck
+
+      - name: Check the packages
+        run: pnpm nx check-packages
+
+      - name: Configure git
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Version, changelog, tag and GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
+
+          if [ -n "$(git tag --list 'v*')" ]; then
+            pnpm nx release --skip-publish $dry_run_flag
+            exit 0
+          fi
+
+          # First release: no v* tag to compare commits against yet. Tag the
+          # version on disk and use its CHANGELOG.md entry as the notes.
+          version=$(node -p "require('./packages/core/package.json').version")
+          awk -v v="$version" '
+            /^#{1,2} [0-9]/ { if (found) exit; if ($2 == v) { found = 1; next } }
+            found
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::error::CHANGELOG.md has no entry for $version"
+            exit 1
+          fi
+          echo "First release: v$version"
+          cat "$RUNNER_TEMP/notes.md"
+          if [ "$DRY_RUN" = true ]; then
+            exit 0
+          fi
+          git tag --annotate "v$version" --message "v$version"
+          git push origin "v$version"
+          gh release create "v$version" --title "v$version" \
+            --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+
+      - name: Publish to npm
+        env:
+          # Only needed until trusted publishing is set up on npmjs.com for
+          # every package (see CONTRIBUTING.md); without it, pnpm uses OIDC.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' >> ~/.npmrc
+          fi
+          dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
+          pnpm nx release publish $dry_run_flag

@@ -1,0 +1,253 @@
+/**
+ * Checks the packages as they will be published, before they are:
+ *
+ * 1. Packs each package with `pnpm pack`, which rewrites `workspace:*`.
+ * 2. Checks each tarball: required files are there, tests and build info are
+ *    not, declaration maps point at shipped sources, and the manifest has no
+ *    `workspace:` ranges and the metadata publishing needs.
+ * 3. Installs the tarballs into an empty project with npm, as a user would.
+ * 4. Type-checks smoke.mts against the published declarations.
+ * 5. Runs smoke.mts on both HTTP transports.
+ *
+ * Run with `pnpm nx check-packages`, which builds the packages first.
+ * Pass `--keep` to keep the temporary directory for inspection.
+ */
+import { execFileSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, posix, resolve } from 'node:path';
+
+const PACKAGES = ['core', 'http', 'postgres'];
+const REQUIRED_FILES = [
+  'package.json',
+  'README.md',
+  'LICENSE',
+  'dist/index.js',
+  'dist/index.d.ts',
+];
+const FORBIDDEN_FILES = /\.(spec|test)\.[jt]s$|\.tsbuildinfo$/;
+
+const root = resolve(import.meta.dirname, '../..');
+const require = createRequire(join(root, 'package.json'));
+const keep = process.argv.includes('--keep');
+
+const work = mkdtempSync(join(tmpdir(), 'tessellation-packages-'));
+const tarballDir = join(work, 'tarballs');
+const consumer = join(work, 'consumer');
+mkdirSync(tarballDir);
+mkdirSync(consumer);
+
+const problems: string[] = [];
+
+function check(condition: unknown, problem: string): void {
+  if (!condition) {
+    problems.push(problem);
+  }
+}
+
+function run(command: string, args: string[], cwd: string): string {
+  return execFileSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+}
+
+function step(title: string): void {
+  console.log(`\n▸ ${title}`);
+}
+
+function pack(name: string): string {
+  const before = new Set(readdirSync(tarballDir));
+  run(
+    'pnpm',
+    ['pack', '--pack-destination', tarballDir],
+    join(root, 'packages', name),
+  );
+  const created = readdirSync(tarballDir).filter((file) => !before.has(file));
+  if (created.length !== 1) {
+    throw new Error(`pnpm pack created ${created.length} files for ${name}.`);
+  }
+  return join(tarballDir, created[0]);
+}
+
+function readFromTarball(tarball: string, path: string): string {
+  return run('tar', ['-xzOf', tarball, `package/${path}`], root);
+}
+
+function checkTarball(tarball: string): void {
+  const files = new Set(
+    run('tar', ['-tzf', tarball], root)
+      .split('\n')
+      .filter(Boolean)
+      .map((entry) => entry.replace(/^package\//, '')),
+  );
+  const manifest = JSON.parse(readFromTarball(tarball, 'package.json'));
+  const label = `${manifest.name}@${manifest.version}`;
+
+  for (const file of REQUIRED_FILES) {
+    check(files.has(file), `${label}: ${file} is missing.`);
+  }
+  for (const file of files) {
+    check(
+      !FORBIDDEN_FILES.test(file),
+      `${label}: ${file} should not be published.`,
+    );
+  }
+
+  // Declaration maps let editors jump to the TypeScript sources, so each
+  // source they name must be in the tarball.
+  for (const file of files) {
+    if (!file.endsWith('.d.ts.map')) {
+      continue;
+    }
+    const map = JSON.parse(readFromTarball(tarball, file));
+    for (const source of map.sources as string[]) {
+      const target = posix.normalize(posix.join(posix.dirname(file), source));
+      check(
+        files.has(target),
+        `${label}: ${file} points at ${target}, which is missing.`,
+      );
+    }
+  }
+
+  for (const field of [
+    'dependencies',
+    'optionalDependencies',
+    'peerDependencies',
+  ]) {
+    const ranges: Record<string, string> = manifest[field] ?? {};
+    for (const [dependency, range] of Object.entries(ranges)) {
+      check(
+        !range.startsWith('workspace:'),
+        `${label}: ${field}.${dependency} is ${range}.`,
+      );
+      if (dependency.startsWith('@tessellation/')) {
+        check(
+          range === manifest.version,
+          `${label}: depends on ${dependency}@${range}; the packages are versioned together, so expected ${manifest.version}.`,
+        );
+      }
+    }
+  }
+
+  check(
+    manifest.license === 'MIT',
+    `${label}: license is ${manifest.license}.`,
+  );
+  check(
+    manifest.publishConfig?.access === 'public',
+    `${label}: publishConfig.access must be "public" for a scoped package.`,
+  );
+  // npm checks provenance against the repository in the manifest.
+  check(
+    manifest.repository?.url ===
+      'git+https://github.com/ethanelliott/tessellation.git',
+    `${label}: repository.url must be the GitHub repository.`,
+  );
+
+  console.log(`  ${label}: ${files.size} files`);
+}
+
+function installTarballs(tarballs: string[]): void {
+  writeFileSync(
+    join(consumer, 'package.json'),
+    JSON.stringify(
+      { name: 'consumer', private: true, type: 'module' },
+      null,
+      2,
+    ),
+  );
+  // No dependency needs an install script, and skipping them keeps
+  // swagger-ui-dist's install telemetry out of CI.
+  run(
+    'npm',
+    ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...tarballs],
+    consumer,
+  );
+}
+
+function typeCheck(): void {
+  writeFileSync(
+    join(consumer, 'tsconfig.json'),
+    JSON.stringify(
+      {
+        compilerOptions: {
+          module: 'nodenext',
+          moduleResolution: 'nodenext',
+          target: 'es2024',
+          lib: ['es2024', 'esnext.disposable'],
+          types: ['node'],
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        files: ['smoke.mts'],
+      },
+      null,
+      2,
+    ),
+  );
+  // Use the workspace's @types/node rather than installing it.
+  mkdirSync(join(consumer, 'node_modules/@types'), { recursive: true });
+  symlinkSync(
+    dirname(require.resolve('@types/node/package.json')),
+    join(consumer, 'node_modules/@types/node'),
+  );
+  run(
+    process.execPath,
+    [require.resolve('typescript/bin/tsc'), '-p', '.'],
+    consumer,
+  );
+}
+
+try {
+  step('Packing');
+  const tarballs = PACKAGES.map(pack);
+
+  step('Checking the tarballs');
+  tarballs.forEach(checkTarball);
+
+  step('Installing the tarballs with npm');
+  installTarballs(tarballs);
+
+  copyFileSync(
+    join(import.meta.dirname, 'smoke.mts'),
+    join(consumer, 'smoke.mts'),
+  );
+
+  step('Type-checking a consumer against the published declarations');
+  typeCheck();
+
+  step('Running an application from the installed packages');
+  for (const transport of ['node', 'uws']) {
+    const output = run(process.execPath, ['smoke.mts', transport], consumer);
+    console.log(`  ${output.trim()}`);
+  }
+} catch (error) {
+  problems.push(error instanceof Error ? error.message : String(error));
+} finally {
+  if (keep) {
+    console.log(`\nKept ${work}`);
+  } else {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+if (problems.length > 0) {
+  console.error(`\n✗ ${problems.length} problem(s):`);
+  for (const problem of problems) {
+    console.error(`  - ${problem}`);
+  }
+  process.exit(1);
+}
+console.log('\n✓ The packages are ready to publish.');

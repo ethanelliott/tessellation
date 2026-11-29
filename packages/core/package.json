@@ -1,6 +1,30 @@
 {
   "name": "@tessellation/core",
-  "version": "0.0.0",
+  "version": "2.0.0",
+  "description": "Functional dependency injection and application lifecycle for Tessellation.",
+  "keywords": [
+    "tessellation",
+    "typescript",
+    "node",
+    "framework",
+    "dependency-injection",
+    "di",
+    "configuration",
+    "lifecycle",
+    "health",
+    "metrics",
+    "tracing",
+    "jobs"
+  ],
+  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/core#readme",
+  "bugs": "https://github.com/ethanelliott/tessellation/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ethanelliott/tessellation.git",
+    "directory": "packages/core"
+  },
+  "license": "MIT",
+  "author": "Ethan Elliott",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -16,18 +40,23 @@
   },
   "files": [
     "dist",
-    "!**/*.tsbuildinfo"
+    "src",
+    "!**/*.tsbuildinfo",
+    "!src/**/*.spec.ts",
+    "!src/**/*.test.ts"
   ],
   "nx": {
     "name": "core"
   },
-  "description": "Functional dependency injection and application lifecycle for Tessellation.",
-  "license": "MIT",
   "engines": {
     "node": ">=26"
   },
   "sideEffects": false,
   "dependencies": {
     "yaml": "^2.9.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

@@ -17,10 +17,9 @@ Tessellation lets you build a backend by composing self-contained modules
 rather than wiring every piece by hand. Each module owns one concern, declares
 what it provides and what it needs, and fits cleanly against the others.
 
-> **v2 rewrite in progress.** The framework is being rebuilt from scratch around
-> functional providers and `inject()`-based dependency injection — no
-> decorators, no `reflect-metadata`. The original 2022 implementation lives on
-> the `main` branch history.
+> **v2** is a rewrite from scratch around functional providers and
+> `inject()`-based dependency injection — no decorators, no `reflect-metadata`.
+> The original 2022 implementation (0.0.x) lives in the git history.
 
 # Packages
 
@@ -33,6 +32,20 @@ what it provides and what it needs, and fits cleanly against the others.
 [`apps/example`](apps/example) is a small API using all of it, and
 [`benchmarks/http`](benchmarks/http) compares the HTTP layer with other servers.
 
+# Installation
+
+Tessellation needs Node.js 26 or later.
+
+```sh
+pnpm add @tessellation/core @tessellation/http
+```
+
+`@tessellation/http` installs uWebSockets.js from GitHub as an optional
+dependency, since it is not on the npm registry. If your package manager skips
+it, the server falls back to `node:http`.
+
+Releases and their notes are in [CHANGELOG.md](CHANGELOG.md).
+
 # Development
 
 ```sh
@@ -41,3 +54,6 @@ pnpm nx run-many -t build test lint typecheck
 pnpm nx serve example
 pnpm nx bench http-benchmarks
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for commit messages and how releases
+work.

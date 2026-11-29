@@ -32,3 +32,7 @@ jobs:
 
       - run: pnpm nx format:check
       - run: pnpm nx affected -t lint test build typecheck
+
+      # Packs the packages, installs them into an empty project and runs an
+      # app from them, as the release workflow does before publishing.
+      - run: pnpm nx check-packages
