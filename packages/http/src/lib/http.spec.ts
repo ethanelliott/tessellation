@@ -530,6 +530,80 @@ describe.each(['node', 'uws'])('HTTP over %s', (transport) => {
     expect((await fetch(`${off.url}/docs`)).status).toBe(404);
   });
 
+  it('handles CORS preflights and adds CORS headers to every response', async () => {
+    const { url } = await start(transport, [userRoutes], {
+      config: {
+        cors: {
+          origins: 'https://app.example.com, https://*.preview.example.com',
+          maxAge: '10m',
+        },
+      },
+    });
+    const origin = 'https://pr-42.preview.example.com';
+
+    const preflight = await fetch(`${url}/users`, {
+      method: 'OPTIONS',
+      headers: {
+        origin,
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type',
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(preflight.headers.get('access-control-allow-methods')).toBe(
+      'GET, HEAD, POST',
+    );
+    expect(preflight.headers.get('access-control-allow-headers')).toBe(
+      'content-type',
+    );
+    expect(preflight.headers.get('access-control-max-age')).toBe('600');
+
+    const ok = await fetch(`${url}/users/${ID}`, { headers: { origin } });
+    expect(ok.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(ok.headers.get('vary')).toBe('Origin');
+
+    const error = await fetch(`${url}/nope`, { headers: { origin } });
+    expect(error.status).toBe(404);
+    expect(error.headers.get('access-control-allow-origin')).toBe(origin);
+
+    const foreign = await fetch(`${url}/users`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://evil.dev',
+        'access-control-request-method': 'GET',
+      },
+    });
+    expect(foreign.status).toBe(403);
+    expect(foreign.headers.get('access-control-allow-origin')).toBeNull();
+
+    const unknownPath = await fetch(`${url}/nope`, {
+      method: 'OPTIONS',
+      headers: { origin, 'access-control-request-method': 'GET' },
+    });
+    expect(unknownPath.status).toBe(404);
+  });
+
+  it('sends no CORS headers unless origins are configured', async () => {
+    const { url } = await start(transport, [userRoutes]);
+
+    const response = await fetch(`${url}/users/${ID}`, {
+      headers: { origin: 'https://app.example.com' },
+    });
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(
+      (
+        await fetch(`${url}/users`, {
+          method: 'OPTIONS',
+          headers: {
+            origin: 'https://app.example.com',
+            'access-control-request-method': 'GET',
+          },
+        })
+      ).status,
+    ).toBe(405);
+  });
+
   it('reports the transport in use', async () => {
     const { app } = await start(transport, [userRoutes]);
 

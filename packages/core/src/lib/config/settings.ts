@@ -16,6 +16,7 @@ export {
   duration,
   type FieldParser,
   integer,
+  list,
   nested,
   oneOf,
   parseDuration,

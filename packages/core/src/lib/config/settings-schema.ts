@@ -225,3 +225,34 @@ export function nested<Shape extends Record<string, FieldParser<unknown>>>(
     return undefined;
   };
 }
+
+/**
+ * A list of items. Also accepts comma-separated text, so a list can come from
+ * a single placeholder such as `${env:ALLOWED_ORIGINS}`.
+ */
+export function list<T>(parseItem: FieldParser<T>): FieldParser<T[]> {
+  return (value, path, issues) => {
+    const items =
+      typeof value === 'string'
+        ? value
+            .split(',')
+            .map((item) => item.trim())
+            .filter((item) => item !== '')
+        : value;
+    if (!Array.isArray(items)) {
+      return fail(issues, path, 'Expected a list, or comma-separated text.');
+    }
+
+    const result: T[] = [];
+    let ok = true;
+    items.forEach((item: unknown, index) => {
+      const parsed = parseItem(item, [...path, index], issues);
+      if (parsed === undefined) {
+        ok = false;
+      } else {
+        result.push(parsed);
+      }
+    });
+    return ok ? result : undefined;
+  };
+}

@@ -8,6 +8,7 @@ import {
 } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
+import type { CorsPolicy } from './cors.js';
 import { badRequest, errorReply, HttpError, problem } from './errors.js';
 import { Reply } from './reply.js';
 import { HttpRequest, type ResponseSink } from './request.js';
@@ -21,6 +22,8 @@ export interface EngineOptions {
   injector: Injector;
   logger: Logger;
   accessLog: boolean;
+  /** Applied to every response, and answers preflight requests. */
+  cors?: CorsPolicy | undefined;
 }
 
 interface ValidationIssue {
@@ -38,6 +41,7 @@ export class HttpEngine {
   private readonly injector: Injector;
   private readonly logger: Logger;
   private readonly accessLog: boolean;
+  private readonly cors: CorsPolicy | undefined;
   private inFlight = 0;
   private idle: PromiseWithResolvers<void> | undefined;
   /** Set while shutting down: responses ask clients to close the connection. */
@@ -50,6 +54,7 @@ export class HttpEngine {
     this.injector = options.injector;
     this.logger = options.logger;
     this.accessLog = options.accessLog;
+    this.cors = options.cors?.enabled === true ? options.cors : undefined;
 
     for (const route of routes) {
       this.router.add(route.method, route.path, route);
@@ -91,11 +96,23 @@ export class HttpEngine {
     sink: ResponseSink,
   ): Promise<void> {
     const started = this.accessLog ? performance.now() : 0;
-    const match = this.router.find(request.method, request.path);
+    const { cors } = this;
     let route: CompiledRoute | undefined;
     let requestInjector: Injector | undefined;
     let response: Reply;
 
+    if (cors !== undefined && cors.isPreflight(request)) {
+      // No route has a NUL method, so this lists the methods the path supports.
+      const methods = this.router.find('\0', request.path);
+      response =
+        methods.kind === 'method-not-allowed'
+          ? cors.preflight(request, methods.allowed)
+          : problem(404);
+      this.send(response, undefined, request, sink);
+      return;
+    }
+
+    const match = this.router.find(request.method, request.path);
     if (match.kind === 'found') {
       route = match.value;
       try {
@@ -129,6 +146,7 @@ export class HttpEngine {
       response = problem(404);
     }
 
+    cors?.apply(request, response);
     this.send(response, route, request, sink);
 
     if (requestInjector !== undefined) {

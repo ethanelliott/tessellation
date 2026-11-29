@@ -16,6 +16,21 @@ const httpShape = {
   bodyLimit: settings.size(),
   /** Log every request at info level. Defaults to false. */
   accessLog: settings.boolean(),
+  cors: settings.nested({
+    /** Allowed origins; CORS is off when empty. Exact, `https://*.example.com` or `*`. */
+    origins: settings.list(
+      settings.string(
+        /^(\*|https?:\/\/\S+)$/,
+        'an origin such as https://app.example.com, or *',
+      ),
+    ),
+    methods: settings.list(settings.string(/^[A-Z]+$/, 'an upper-case method')),
+    allowedHeaders: settings.list(settings.string(/^[\w-]+$/, 'a header name')),
+    exposedHeaders: settings.list(settings.string(/^[\w-]+$/, 'a header name')),
+    credentials: settings.boolean(),
+    /** How long browsers may cache preflight responses, such as 10m. */
+    maxAge: settings.duration(),
+  }),
   docs: settings.nested({
     /** Serve Swagger UI and the OpenAPI document. Defaults to true. */
     enabled: settings.boolean(),

@@ -140,6 +140,26 @@ http:
     version: 1.0.0
 ```
 
+## CORS
+
+CORS is off until origins are configured. It applies to every response,
+including errors, and answers preflight requests for any route (with the
+methods that path supports).
+
+```yaml
+http:
+  cors:
+    origins: https://app.example.com, https://*.preview.example.com # or a list, or *
+    credentials: true # with *, the request's origin is echoed back
+    exposedHeaders: [x-total-count]
+    maxAge: 10m # how long browsers cache preflights
+    # methods / allowedHeaders default to what the path supports / what is asked for
+```
+
+Lists also accept comma-separated text, so `origins: ${env:CORS_ORIGINS:-}`
+works. Preflights from other origins get 403; other requests from them get
+no CORS headers, so browsers block them.
+
 ## Shutdown
 
 On shutdown the server stops accepting connections, lets in-flight requests

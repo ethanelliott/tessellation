@@ -13,13 +13,14 @@ import {
 
 import { compileRoutes } from './compile.js';
 import { HttpConfig, type HttpSettings } from './config.js';
+import { CorsPolicy } from './cors.js';
 import { docsRoutes } from './docs.js';
 import { HttpEngine } from './engine.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { nodeTransport } from './transports/node.js';
 import type { ListeningServer, Transport } from './transports/transport.js';
 
-export interface HttpOptions extends Omit<HttpSettings, 'docs'> {
+export interface HttpOptions extends Omit<HttpSettings, 'docs' | 'cors'> {
   /** Route trees to serve. */
   routes: readonly RouteTree[];
   /** Path prefix for every route, such as `/api`. */
@@ -27,6 +28,8 @@ export interface HttpOptions extends Omit<HttpSettings, 'docs'> {
   /** Middleware for every route, outermost first. */
   middleware?: readonly Middleware[];
   docs?: HttpSettings['docs'];
+  /** Cross-origin resource sharing; off unless origins are given. */
+  cors?: HttpSettings['cors'];
 }
 
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
@@ -56,6 +59,7 @@ export class HttpServer implements AsyncDisposable {
       ...code,
       ...config,
       docs: { ...code.docs, ...config.docs },
+      cors: { ...code.cors, ...config.cors },
     };
   }
 
@@ -98,6 +102,7 @@ export class HttpServer implements AsyncDisposable {
       injector: this.injector,
       logger: this.log,
       accessLog: options.accessLog ?? false,
+      cors: new CorsPolicy(options.cors ?? {}),
     });
 
     const transport = await this.selectTransport();

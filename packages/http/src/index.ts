@@ -1,4 +1,5 @@
 export { HttpConfig, type HttpSettings } from './lib/config.js';
+export { type CorsOptions, CorsPolicy } from './lib/cors.js';
 export {
   badRequest,
   conflict,
