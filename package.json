@@ -12,6 +12,7 @@
     "@nx/js": "24.1.0",
     "@nx/vite": "24.1.0",
     "@nx/vitest": "24.1.0",
+    "@redocly/cli": "2.84.0",
     "@swc-node/register": "1.11.1",
     "@swc/core": "1.15.8",
     "@swc/helpers": "0.5.18",

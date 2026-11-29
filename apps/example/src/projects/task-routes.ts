@@ -30,6 +30,7 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
   (r) => [
     r.get('/', {
       summary: "List a project's tasks",
+      operationId: 'listTasks',
       query: z.object({ done: z.stringbool().optional() }),
       response: z.array(Task),
       handler: ({ params, query }) =>
@@ -37,6 +38,7 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
     }),
     r.post('/', {
       summary: 'Add a task',
+      operationId: 'addTask',
       middleware: [authenticated()],
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
@@ -52,6 +54,7 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
     }),
     r.patch('/:taskId', {
       summary: 'Update a task',
+      operationId: 'updateTask',
       middleware: [authenticated()],
       params: z.object({ taskId: z.uuid() }),
       body: z

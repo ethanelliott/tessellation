@@ -21,6 +21,40 @@
         ],
         "continuous": true,
         "cache": false
+      },
+      "openapi": {
+        "command": "node scripts/openapi.ts dist/openapi.json",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build"
+        ],
+        "outputs": [
+          "{projectRoot}/dist/openapi.json"
+        ],
+        "cache": true
+      },
+      "lint-openapi": {
+        "command": "redocly lint dist/openapi.json",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "openapi"
+        ],
+        "inputs": [
+          {
+            "dependentTasksOutputFiles": "**/openapi.json"
+          },
+          "{projectRoot}/redocly.yaml",
+          {
+            "externalDependencies": [
+              "@redocly/cli"
+            ]
+          }
+        ],
+        "cache": true
       }
     }
   },

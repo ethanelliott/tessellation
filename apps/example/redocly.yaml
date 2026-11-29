@@ -1,0 +1,22 @@
+# Lints the example's generated OpenAPI document (`pnpm nx lint-openapi
+# example`). The recommended set checks it against the specification and for
+# semantic mistakes; the style rules below are off because they don't fit this
+# API.
+extends:
+  - recommended
+
+rules:
+  # Servers depend on where the API is deployed; the document is served by
+  # the API itself, so clients resolve paths against it.
+  no-empty-servers: off
+  # Public routes, such as listing projects, have no security requirement on
+  # purpose; routes that need a key declare one.
+  security-defined: off
+  # An example app, not a licensed public API.
+  info-license: off
+  # Routes without input or auth can only fail with a 429 from the global rate
+  # limit, which @tessellation/http does not document yet (see NEXT_STEPS.md).
+  operation-4xx-response: off
+  # Every operation has an id, for generated clients: an error, not a warning
+  # that would scroll past in CI.
+  operation-operationId: error

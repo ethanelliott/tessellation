@@ -6,6 +6,7 @@
 pnpm install
 pnpm nx run-many -t build test lint typecheck
 pnpm nx check-packages   # pack, install and run the packages as users get them
+pnpm nx lint-openapi example   # lint the example's generated OpenAPI document
 pnpm nx serve example
 pnpm nx bench http-benchmarks
 ```
