@@ -9,9 +9,9 @@ Where the v2 rewrite stands, and what to pick up next.
       uWebSockets.js binary is kept, and the app serves requests and shuts
       down cleanly. The Docker workflow now checks this in CI with
       `apps/example/deploy/smoke-test.sh`.
-- [ ] **OpenAPI validation.** The generated document is covered by our own
-      structural tests only. Add a pinned validator (for example
-      `@redocly/cli` as a dev dependency) and lint the example's spec in CI.
+- [x] **OpenAPI validation.** `pnpm nx lint-openapi example` generates the
+      example's document and lints it with a pinned Redocly CLI
+      (`apps/example/redocly.yaml`), in CI and before every release.
 
 ## Features
 
@@ -25,6 +25,9 @@ Where the v2 rewrite stands, and what to pick up next.
 - [ ] **WebSocket idle timeout on `node:http`.** `http.websocket.idleTimeout`
       only applies on uWebSockets.js; add ping/pong heartbeats for the `ws`
       transport.
+- [ ] **Document 429 responses** on rate-limited routes (global or per
+      route) in OpenAPI. Then turn Redocly's `operation-4xx-response` back on
+      for the example.
 - [ ] **Body parsers** for forms and multipart uploads (only JSON today).
 - [ ] **Streaming responses** (server-sent events, large downloads); responses
       are fully buffered today.

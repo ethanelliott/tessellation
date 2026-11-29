@@ -251,6 +251,9 @@ importers:
       '@nx/vitest':
         specifier: 24.1.0
         version: 24.1.0(c8ce3057bbf9deb09da1b19bd6f7dd94)
+      '@redocly/cli':
+        specifier: 2.84.0
+        version: 2.84.0
       '@swc-node/register':
         specifier: 1.11.1
         version: 1.11.1(@swc/core@1.15.8(@swc/helpers@0.5.18))(@swc/types@0.1.28)(supports-color@7.2.0)(typescript@6.0.3)
@@ -1425,6 +1428,11 @@ packages:
 
   '@pinojs/redact@0.4.0':
     resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
+
+  '@redocly/cli@2.84.0':
+    resolution: {integrity: sha512-0RmjaLv9QrydTLMEKXvQTasLy4uFQRbrAIwjgRhOB1uiI3O3H7AbEmSIyvHh3r7ARx/bm9+uD154jmh+HfBG0Q==}
+    engines: {node: '>=22.12.0 || >=20.19.0 <21.0.0', npm: '>=10'}
+    hasBin: true
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
@@ -5388,6 +5396,8 @@ snapshots:
       typescript: 6.0.3
 
   '@pinojs/redact@0.4.0': {}
+
+  '@redocly/cli@2.84.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true

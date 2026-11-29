@@ -28,11 +28,13 @@ export const projectRoutes = routes(
   (r) => [
     r.get('/', {
       summary: 'List projects',
+      operationId: 'listProjects',
       response: z.array(Project),
       handler: () => inject(ProjectStore).list(),
     }),
     r.post('/', {
       summary: 'Create a project',
+      operationId: 'createProject',
       // Stricter than the global limit: at most 10 new projects a minute.
       middleware: [
         authenticated(),
@@ -55,11 +57,13 @@ export const projectRoutes = routes(
       (r) => [
         r.get('/', {
           summary: 'Get a project',
+          operationId: 'getProject',
           response: Project,
           handler: ({ params }) => inject(ProjectStore).get(params.projectId),
         }),
         r.delete('/', {
           summary: 'Delete a project',
+          operationId: 'deleteProject',
           middleware: [authenticated()],
           handler: ({ params }) => {
             inject(ProjectStore).remove(params.projectId);
@@ -89,6 +93,7 @@ export const meRoutes = routes(
   (r) => [
     r.get('/', {
       summary: 'The current user',
+      operationId: 'getCurrentUser',
       response: z.object({ name: z.string() }),
       handler: () => ({ name: requirePrincipal().id }),
     }),

@@ -58,7 +58,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Check
-        run: pnpm nx run-many -t lint test build typecheck
+        run: pnpm nx run-many -t lint lint-openapi test build typecheck
 
       - name: Check the packages
         run: pnpm nx check-packages

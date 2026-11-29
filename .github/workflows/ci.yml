@@ -31,7 +31,7 @@ jobs:
       - uses: nrwl/nx-set-shas@v4
 
       - run: pnpm nx format:check
-      - run: pnpm nx affected -t lint test build typecheck
+      - run: pnpm nx affected -t lint lint-openapi test build typecheck
 
       # Packs the packages, installs them into an empty project and runs an
       # app from them, as the release workflow does before publishing.
