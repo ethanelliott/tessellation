@@ -1,0 +1,342 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  addLogFields,
+  ConfigError,
+  createApplication,
+  currentLogFields,
+  formatJson,
+  formatPretty,
+  inject,
+  Injector,
+  LOG_SINK,
+  Logger,
+  LoggingConfig,
+  type LogRecord,
+  provide,
+  provideConfig,
+  provideConfigValues,
+  withLogFields,
+} from '../../index.js';
+
+function setup(logging?: Record<string, unknown>): {
+  logger: Logger;
+  records: LogRecord[];
+} {
+  const records: LogRecord[] = [];
+  const injector = Injector.create({
+    providers: [
+      provideConfigValues(logging === undefined ? {} : { logging }),
+      provideConfig(LoggingConfig),
+      provide(LOG_SINK, {
+        useValue: { write: (record) => records.push(record) },
+      }),
+    ],
+  });
+  return { logger: injector.get(Logger), records };
+}
+
+const record = (overrides: Partial<LogRecord> = {}): LogRecord => ({
+  time: new Date('2026-01-02T03:04:05.006Z'),
+  level: 'info',
+  logger: 'database',
+  message: 'Connected',
+  fields: {},
+  ...overrides,
+});
+
+describe('Logger', () => {
+  it('is provided in root and works without configuration', () => {
+    const write = vi.fn();
+    const injector = Injector.create({
+      providers: [provide(LOG_SINK, { useValue: { write } })],
+    });
+
+    injector.get(Logger).info('hello');
+
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'info', message: 'hello', logger: '' }),
+    );
+  });
+
+  it('writes records with fields', () => {
+    const { logger, records } = setup();
+
+    logger.warn('Slow query', { durationMs: 1200 });
+
+    expect(records).toEqual([
+      {
+        time: expect.any(Date),
+        level: 'warn',
+        logger: '',
+        message: 'Slow query',
+        fields: { durationMs: 1200 },
+      },
+    ]);
+  });
+
+  it('logs an Error passed as fields under err', () => {
+    const { logger, records } = setup();
+    const error = new Error('boom');
+
+    logger.error('Failed', error);
+
+    expect(records[0]?.fields).toEqual({ err: error });
+  });
+
+  it('defaults to info level', () => {
+    const { logger, records } = setup();
+
+    logger.debug('hidden');
+    logger.info('shown');
+
+    expect(records.map((r) => r.message)).toEqual(['shown']);
+    expect(logger.isEnabled('debug')).toBe(false);
+    expect(logger.isEnabled('info')).toBe(true);
+  });
+
+  it('names children and merges bindings', () => {
+    const { logger, records } = setup();
+    const child = logger.child('database', { pool: 'main' });
+    const grandchild = child.child('pool').child({ connection: 3 });
+
+    grandchild.info('Acquired', { pool: 'override' });
+
+    expect(grandchild.name).toBe('database.pool');
+    expect(records[0]).toMatchObject({
+      logger: 'database.pool',
+      fields: { pool: 'override', connection: 3 },
+    });
+  });
+
+  it('rejects invalid names', () => {
+    const { logger } = setup();
+
+    expect(() => logger.child('bad name')).toThrow('Invalid logger name');
+    expect(() => logger.child('a..b')).toThrow('Invalid logger name');
+  });
+
+  it('uses the most specific configured level for a name', () => {
+    const { logger, records } = setup({
+      level: 'warn',
+      levels: { database: 'debug', 'database.pool': 'error', http: 'silent' },
+    });
+
+    logger.info('root info');
+    logger.warn('root warn');
+    logger.child('database').debug('db debug');
+    logger.child('database').child('query').debug('query debug');
+    logger.child('database').child('pool').warn('pool warn');
+    logger.child('database').child('pool').error('pool error');
+    logger.child('http').fatal('http fatal');
+    logger.child('databases').info('not a child of database');
+
+    expect(records.map((r) => r.message)).toEqual([
+      'root warn',
+      'db debug',
+      'query debug',
+      'pool error',
+    ]);
+  });
+
+  it('adds fields from the log context, across awaits', async () => {
+    const { logger, records } = setup();
+    const child = logger.child('jobs', { worker: 1 });
+
+    await withLogFields({ requestId: 'r1', worker: 0 }, async () => {
+      await Promise.resolve();
+      child.info('inside', { step: 2 });
+      await withLogFields({ step: 1 }, () => child.info('nested'));
+    });
+    child.info('outside');
+
+    expect(records.map((r) => r.fields)).toEqual([
+      { requestId: 'r1', worker: 1, step: 2 },
+      { requestId: 'r1', worker: 1, step: 1 },
+      { worker: 1 },
+    ]);
+    expect(currentLogFields()).toBeUndefined();
+  });
+
+  it('adds fields to the current scope for later records', async () => {
+    const { logger, records } = setup();
+
+    expect(addLogFields({ ignored: true })).toBe(false);
+    await withLogFields({ requestId: 'r1' }, async () => {
+      await withLogFields({}, () => addLogFields({ inner: true }));
+      await Promise.resolve();
+      addLogFields({ user: 'ada' });
+      logger.info('after');
+    });
+
+    expect(records[0]?.fields).toEqual({ requestId: 'r1', user: 'ada' });
+  });
+
+  it('can be injected and named in a service', () => {
+    const { records } = setup();
+    class Database {
+      readonly log = inject(Logger).child('database');
+    }
+    const injector = Injector.create({
+      providers: [
+        provide(LOG_SINK, {
+          useValue: { write: (r) => records.push(r) },
+        }),
+      ],
+    });
+
+    injector.get(Database).log.info('Connected');
+
+    expect(records[0]?.logger).toBe('database');
+  });
+
+  it('rejects invalid logging configuration', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          logging: { level: 'loud', format: 'xml', levels: { db: 'nope' } },
+        }),
+      ],
+    });
+
+    const error = (await app.start().catch((e: unknown) => e)) as ConfigError;
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
+      'logging.level: Expected one of: trace, debug, info, warn, error, fatal, silent.',
+      'logging.format: Expected one of: auto, json, pretty.',
+      'logging.levels.db: Expected one of: trace, debug, info, warn, error, fatal, silent.',
+    ]);
+  });
+
+  describe('default sink', () => {
+    function logWith(format: string): string {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      try {
+        Injector.create({
+          providers: [
+            provideConfigValues({ logging: { format } }),
+            provideConfig(LoggingConfig),
+          ],
+        })
+          .get(Logger)
+          .info('hello', { a: 1 });
+        return String(log.mock.calls[0]?.[0]);
+      } finally {
+        log.mockRestore();
+      }
+    }
+
+    it('writes JSON lines', () => {
+      expect(JSON.parse(logWith('json'))).toMatchObject({
+        level: 'info',
+        msg: 'hello',
+        a: 1,
+      });
+    });
+
+    it('writes pretty lines', () => {
+      expect(logWith('pretty')).toMatch(
+        /^\d\d:\d\d:\d\d\.\d{3} INFO {2}hello a=1$/,
+      );
+    });
+
+    it('uses JSON when stdout is not a terminal', () => {
+      expect(process.stdout.isTTY).toBeFalsy();
+      expect(() => JSON.parse(logWith('auto')) as unknown).not.toThrow();
+    });
+  });
+});
+
+describe('formatJson', () => {
+  it('puts time, level, logger and msg first', () => {
+    expect(formatJson(record({ fields: { host: 'db' } }))).toBe(
+      '{"time":"2026-01-02T03:04:05.006Z","level":"info","logger":"database","msg":"Connected","host":"db"}',
+    );
+  });
+
+  it('omits the logger name for the root logger', () => {
+    expect(JSON.parse(formatJson(record({ logger: '' })))).not.toHaveProperty(
+      'logger',
+    );
+  });
+
+  it('prefixes fields that use reserved names', () => {
+    expect(
+      JSON.parse(formatJson(record({ fields: { level: 'x', msg: 'y' } }))),
+    ).toMatchObject({
+      level: 'info',
+      msg: 'Connected',
+      _level: 'x',
+      _msg: 'y',
+    });
+  });
+
+  it('expands errors with their cause and properties', () => {
+    const cause = Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+    const error = new Error('Could not connect', { cause });
+
+    const json = JSON.parse(formatJson(record({ fields: { err: error } }))) as {
+      err: Record<string, unknown> & { cause: Record<string, unknown> };
+    };
+
+    expect(json.err).toMatchObject({
+      type: 'Error',
+      message: 'Could not connect',
+      stack: expect.stringContaining('Could not connect'),
+    });
+    expect(json.err.cause).toMatchObject({
+      type: 'Error',
+      message: 'refused',
+      code: 'ECONNREFUSED',
+    });
+  });
+
+  it('handles bigints, circular references and shared references', () => {
+    const shared = { id: 1 };
+    const circular: Record<string, unknown> = { name: 'loop' };
+    circular['self'] = circular;
+
+    expect(
+      JSON.parse(
+        formatJson(
+          record({ fields: { big: 10n, circular, a: shared, b: shared } }),
+        ),
+      ),
+    ).toMatchObject({
+      big: '10',
+      circular: { name: 'loop', self: '[Circular]' },
+      a: { id: 1 },
+      b: { id: 1 },
+    });
+  });
+});
+
+describe('formatPretty', () => {
+  it('formats a readable line', () => {
+    const line = formatPretty(
+      record({ level: 'warn', fields: { host: 'db', port: 5432 } }),
+    );
+
+    expect(line).toMatch(
+      /^\d\d:\d\d:\d\d\.006 WARN {2}\[database\] Connected host="db" port=5432$/,
+    );
+  });
+
+  it('prints error stacks on following lines', () => {
+    const error = new Error('outer', { cause: new Error('inner') });
+
+    const [first, ...rest] = formatPretty(
+      record({ fields: { err: error } }),
+    ).split('\n');
+
+    expect(first).toMatch(/err="outer"$/);
+    expect(rest.join('\n')).toMatch(
+      /^ {4}Error: outer[\s\S]*Caused by: Error: inner/,
+    );
+  });
+
+  it('adds colors when asked', () => {
+    expect(formatPretty(record(), { colors: true })).toContain('\x1b[32mINFO');
+  });
+});

@@ -1,0 +1,83 @@
+import type { ProvidedIn } from '@tessellation/core';
+
+import type { WebSocketSession } from './websocket.js';
+
+/**
+ * An incoming request, independent of the transport serving it. Inject it in
+ * request-scoped providers; handlers and middleware receive it in their
+ * context.
+ */
+export abstract class HttpRequest {
+  static readonly providedIn: ProvidedIn = null;
+
+  /** Upper-case method, such as `GET`. */
+  abstract readonly method: string;
+  /** Path without the query string, as sent (not decoded). */
+  abstract readonly path: string;
+  /** Query string without the leading `?`; empty if there is none. */
+  abstract readonly query: string;
+  /** Headers with lower-case names. */
+  abstract readonly headers: Readonly<Record<string, string | undefined>>;
+  /** The client's IP address. */
+  abstract readonly remoteAddress: string;
+
+  /**
+   * The request id (from the `x-request-id` header when valid, otherwise
+   * generated). Undefined when request ids are disabled.
+   */
+  id: string | undefined;
+
+  /** Proxies in front of the server whose `x-forwarded-for` entries are trusted. Set by the server. */
+  trustedProxies = 0;
+
+  /**
+   * The client's address. With `http.trustProxy` set to the number of proxies
+   * in front of the server, it is read from `x-forwarded-for`; otherwise it
+   * is the connection's address.
+   */
+  get clientIp(): string {
+    if (this.trustedProxies === 0) {
+      return this.remoteAddress;
+    }
+    const chain = (this.headers['x-forwarded-for'] ?? '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '');
+    chain.push(this.remoteAddress);
+    return (
+      chain[Math.max(0, chain.length - 1 - this.trustedProxies)] ??
+      this.remoteAddress
+    );
+  }
+
+  /**
+   * The request body. Rejects with a 413 `HttpError` when it exceeds the
+   * configured body limit. Can be called more than once.
+   */
+  abstract body(): Promise<Uint8Array>;
+
+  /** A header by case-insensitive name. */
+  header(name: string): string | undefined {
+    return this.headers[name.toLowerCase()];
+  }
+}
+
+/** Where a transport writes the response for one request. */
+export interface ResponseSink {
+  /** True once the client has disconnected; sending is then a no-op. */
+  readonly aborted: boolean;
+  /** Calls `handler` if the client disconnects before the response is sent. */
+  onAbort(handler: () => void): void;
+  /** Completes a WebSocket handshake; present only for upgrade requests. */
+  upgrade?(session: WebSocketSession): void;
+  /**
+   * Sends the whole response. For HEAD requests (`head`), headers are sent
+   * with the body's length but without the body.
+   */
+  send(
+    status: number,
+    headers: Readonly<Record<string, string>>,
+    body: string | Uint8Array | undefined,
+    head: boolean,
+  ): void;
+}

@@ -1,0 +1,205 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  type Application,
+  createApplication,
+  HealthServer,
+  LOG_SINK,
+  type LogRecord,
+  MetricsRegistry,
+  provide,
+  provideConfigValues,
+  provideHealthServer,
+  provideMetrics,
+} from '../../index.js';
+
+describe('MetricsRegistry', () => {
+  it('renders counters, gauges and histograms in the Prometheus format', async () => {
+    const registry = new MetricsRegistry();
+    const requests = registry.counter('requests_total', 'Requests served.', {
+      labels: ['method', 'status'],
+    });
+    const inFlight = registry.gauge('in_flight', 'Requests in flight.');
+    const duration = registry.histogram('duration_seconds', 'Duration.', {
+      buckets: [0.1, 1],
+    });
+
+    requests.inc({ method: 'GET', status: 200 });
+    requests.inc({ method: 'GET', status: 200 }, 2);
+    requests.inc({ method: 'POST', status: 500 });
+    inFlight.inc();
+    inFlight.inc();
+    inFlight.dec();
+    for (const value of [0.05, 0.5, 0.7, 3]) {
+      duration.observe(value);
+    }
+
+    expect(await registry.render()).toBe(
+      [
+        '# HELP requests_total Requests served.',
+        '# TYPE requests_total counter',
+        'requests_total{method="GET",status="200"} 3',
+        'requests_total{method="POST",status="500"} 1',
+        '# HELP in_flight Requests in flight.',
+        '# TYPE in_flight gauge',
+        'in_flight 1',
+        '# HELP duration_seconds Duration.',
+        '# TYPE duration_seconds histogram',
+        'duration_seconds_bucket{le="0.1"} 1',
+        'duration_seconds_bucket{le="1"} 3',
+        'duration_seconds_bucket{le="+Inf"} 4',
+        'duration_seconds_sum 4.25',
+        'duration_seconds_count 4',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('adds default labels and escapes values', async () => {
+    const registry = new MetricsRegistry();
+    registry.setDefaultLabels({ service: 'orders' });
+    registry
+      .gauge('info', 'Multi\nline help.', { labels: ['note'] })
+      .set(1, { note: 'a "quoted"\\ value' });
+
+    expect(await registry.render()).toContain('# HELP info Multi\\nline help.');
+    expect(await registry.render()).toContain(
+      'info{service="orders",note="a \\"quoted\\"\\\\ value"} 1',
+    );
+  });
+
+  it('returns existing metrics by name and rejects conflicting ones', () => {
+    const registry = new MetricsRegistry();
+    const counter = registry.counter('jobs_total', 'Jobs.', {
+      labels: ['queue'],
+    });
+
+    expect(registry.counter('jobs_total', 'Jobs.', { labels: ['queue'] })).toBe(
+      counter,
+    );
+    expect(() => registry.gauge('jobs_total', 'Jobs.')).toThrow(
+      'Metric "jobs_total" already exists as a counter with labels [queue].',
+    );
+  });
+
+  it('validates names, labels and values', () => {
+    const registry = new MetricsRegistry();
+    const counter = registry.counter('c_total', 'C.', { labels: ['a'] });
+
+    expect(() => registry.counter('bad-name', 'x')).toThrow(
+      'Invalid metric name',
+    );
+    expect(() =>
+      registry.counter('x', 'x', { labels: ['__reserved'] }),
+    ).toThrow('Invalid label name');
+    expect(() => registry.histogram('h', 'h', { labels: ['le'] })).toThrow(
+      'cannot use the label "le"',
+    );
+    expect(() => counter.inc()).toThrow('needs the label "a"');
+    expect(() => counter.inc({ a: 1, b: 2 })).toThrow('has no label "b"');
+    expect(() => counter.inc({ a: 1 }, -1)).toThrow('can only increase');
+  });
+
+  it('runs collect hooks before rendering', async () => {
+    const registry = new MetricsRegistry();
+    let depth = 0;
+    registry.gauge('queue_depth', 'Queue depth.', {
+      collect: (gauge) => {
+        depth += 5;
+        gauge.set(depth);
+      },
+    });
+
+    expect(await registry.render()).toContain('queue_depth 5');
+    expect(await registry.render()).toContain('queue_depth 10');
+  });
+
+  it('times with histograms', () => {
+    const histogram = new MetricsRegistry().histogram('t', 't', {
+      labels: ['op'],
+    });
+    const end = histogram.startTimer({ op: 'read' });
+
+    expect(end()).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('provideMetrics', () => {
+  const apps: Application[] = [];
+  afterEach(async () => {
+    await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+  });
+
+  it('serves metrics, including process metrics, on the health server', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          health: { port: 0, host: '127.0.0.1' },
+          metrics: { defaultLabels: { service: 'test' } },
+        }),
+        provideHealthServer(),
+        provideMetrics(),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    app.injector.get(MetricsRegistry).counter('custom_total', 'Custom.').inc();
+
+    const response = await fetch(
+      `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}/metrics`,
+    );
+    const text = await response.text();
+
+    expect(response.headers.get('content-type')).toBe(
+      'text/plain; version=0.0.4; charset=utf-8',
+    );
+    expect(text).toContain('custom_total{service="test"} 1');
+    expect(text).toMatch(/process_resident_memory_bytes\{service="test"\} \d+/);
+    expect(text).toContain(
+      'nodejs_eventloop_delay_seconds{service="test",quantile="0.99"}',
+    );
+    expect(text).toContain(
+      `nodejs_version_info{service="test",version="${process.version}"} 1`,
+    );
+  });
+
+  it('can move the path and skip process metrics', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          health: { port: 0, host: '127.0.0.1' },
+          metrics: { path: '/prom', processMetrics: false },
+        }),
+        provideHealthServer(),
+        provideMetrics(),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const base = `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}`;
+
+    expect(await (await fetch(`${base}/prom`)).text()).not.toContain(
+      'process_',
+    );
+    expect((await fetch(`${base}/metrics`)).status).toBe(404);
+  });
+
+  it('warns when there is no health server to serve them', async () => {
+    const logs: LogRecord[] = [];
+    const app = createApplication({
+      providers: [
+        provideConfigValues({}),
+        provide(LOG_SINK, {
+          useValue: { write: (record) => logs.push(record) },
+        }),
+        provideMetrics({ processMetrics: false }),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+
+    expect(logs.find((record) => record.level === 'warn')?.message).toContain(
+      'Metrics are collected but not served',
+    );
+  });
+});

@@ -1,0 +1,88 @@
+import type { HttpEngine } from './engine.js';
+import { HttpRequest, type ResponseSink } from './request.js';
+
+export interface TestRequestInit {
+  method?: string;
+  /** Path, optionally with a query string: `/users?page=2`. */
+  path: string;
+  headers?: Record<string, string>;
+  /** A string or bytes are sent as-is; anything else as JSON (with content-type set). */
+  body?: unknown;
+  remoteAddress?: string;
+}
+
+export interface TestResponse {
+  status: number;
+  /** Lower-case header names. */
+  headers: Record<string, string>;
+  body: Buffer;
+  text(): string;
+  json<T = unknown>(): T;
+}
+
+class TestRequest extends HttpRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly query: string;
+  readonly headers: Record<string, string | undefined>;
+  readonly remoteAddress: string;
+  private readonly bytes: Uint8Array;
+
+  constructor(init: TestRequestInit) {
+    super();
+    const queryStart = init.path.indexOf('?');
+    this.method = (init.method ?? 'GET').toUpperCase();
+    this.path = queryStart === -1 ? init.path : init.path.slice(0, queryStart);
+    this.query = queryStart === -1 ? '' : init.path.slice(queryStart + 1);
+    this.remoteAddress = init.remoteAddress ?? '127.0.0.1';
+    this.headers = {};
+    for (const [name, value] of Object.entries(init.headers ?? {})) {
+      this.headers[name.toLowerCase()] = value;
+    }
+
+    const { body } = init;
+    if (body === undefined) {
+      this.bytes = new Uint8Array(0);
+    } else if (typeof body === 'string') {
+      this.bytes = Buffer.from(body);
+    } else if (body instanceof Uint8Array) {
+      this.bytes = body;
+    } else {
+      this.bytes = Buffer.from(JSON.stringify(body));
+      this.headers['content-type'] ??= 'application/json';
+    }
+  }
+
+  body(): Promise<Uint8Array> {
+    return Promise.resolve(this.bytes);
+  }
+}
+
+/** Sends a request through the engine in memory: no sockets, same pipeline. */
+export function dispatch(
+  engine: HttpEngine,
+  init: TestRequestInit,
+): Promise<TestResponse> {
+  return new Promise((resolve) => {
+    const sink: ResponseSink = {
+      aborted: false,
+      onAbort: () => undefined,
+      send(status, headers, body, head) {
+        const bytes =
+          head || body === undefined
+            ? Buffer.alloc(0)
+            : typeof body === 'string'
+              ? Buffer.from(body)
+              : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+        resolve({
+          status,
+          headers: { ...headers },
+          body: bytes,
+          text: () => bytes.toString('utf8'),
+          json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
+        });
+      },
+    };
+    engine.handle(new TestRequest(init), sink);
+  });
+}

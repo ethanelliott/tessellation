@@ -1,0 +1,8 @@
+packages:
+  - 'packages/*'
+  - 'benchmarks/*'
+  - 'apps/*'
+allowBuilds:
+  '@scarf/scarf': false
+  '@swc/core': true
+  nx: true

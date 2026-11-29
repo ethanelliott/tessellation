@@ -1,0 +1,39 @@
+{
+  "name": "@tessellation/http",
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@tessellation/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!**/*.tsbuildinfo"
+  ],
+  "nx": {
+    "name": "http"
+  },
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "swagger-ui-dist": "^5.36.0",
+    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0",
+    "ws": "^8.23.1"
+  },
+  "description": "A fast HTTP layer for Tessellation: typed nested routes, validation, OpenAPI and Swagger UI.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false,
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

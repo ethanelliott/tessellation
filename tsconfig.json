@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compileOnSave": false,
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/http"
+    },
+    {
+      "path": "./apps/example"
+    },
+    {
+      "path": "./packages/postgres"
+    }
+  ],
+  "compilerOptions": {}
+}

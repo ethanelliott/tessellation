@@ -1,12 +1,5 @@
-/*************************
- * Copyright 2022
- * Ethan Elliott
- *************************/
+import { bootstrapApplication } from '@tessellation/core';
 
-import 'reflect-metadata';
+import { appProviders } from './app.ts';
 
-import { startApplication } from '@tessellation/core';
-
-import { ExampleApp } from './example.app';
-
-startApplication(ExampleApp);
+await bootstrapApplication({ providers: appProviders() });

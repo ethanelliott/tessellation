@@ -1,13 +1,20 @@
 {
   "extends": "../../tsconfig.base.json",
-  "files": [],
-  "include": [],
+  "compilerOptions": {
+    "outDir": "out-tsc",
+    "tsBuildInfoFile": "out-tsc/tsconfig.tsbuildinfo",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "vitest.config.mts"],
   "references": [
     {
-      "path": "./tsconfig.app.json"
+      "path": "../../packages/http"
     },
     {
-      "path": "./tsconfig.spec.json"
+      "path": "../../packages/core"
     }
   ]
 }

@@ -1,0 +1,30 @@
+{
+  "name": "@tessellation/http-benchmarks",
+  "private": true,
+  "type": "module",
+  "description": "Compares @tessellation/http against other Node.js HTTP servers.",
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@tessellation/core": "workspace:*",
+    "@tessellation/http": "workspace:*",
+    "autocannon": "9.0.0",
+    "fastify": "5.12.8",
+    "hono": "4.13.23",
+    "zod": "^4.6.7"
+  },
+  "nx": {
+    "name": "http-benchmarks",
+    "targets": {
+      "bench": {
+        "command": "node run.mjs",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build"
+        ],
+        "cache": false
+      }
+    }
+  }
+}

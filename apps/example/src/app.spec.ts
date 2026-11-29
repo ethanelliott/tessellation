@@ -1,0 +1,369 @@
+import {
+  type Application,
+  createApplication,
+  HealthServer,
+  LOG_SINK,
+  type LogRecord,
+  provide,
+  provideConfigValues,
+  Scheduler,
+} from '@tessellation/core';
+import { HttpServer } from '@tessellation/http';
+import { WebSocket as Client } from 'ws';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { appProviders } from './app.ts';
+
+const ADA = 'ada-test-key';
+const GRACE = 'grace-test-key';
+
+let app: Application;
+let health: string;
+let logs: LogRecord[];
+
+interface Response {
+  status: number;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
+  body: any;
+  headers: Record<string, string>;
+}
+
+/** Requests go through the whole HTTP pipeline in memory, without a socket. */
+async function request(
+  method: string,
+  path: string,
+  options: {
+    body?: unknown;
+    key?: string;
+    headers?: Record<string, string>;
+  } = {},
+): Promise<Response> {
+  const response = await app.injector.get(HttpServer).request({
+    method,
+    path,
+    headers: {
+      ...(options.key === undefined ? {} : { 'x-api-key': options.key }),
+      ...options.headers,
+    },
+    body: options.body,
+  });
+  const text = response.text();
+  return {
+    status: response.status,
+    body: text === '' ? undefined : JSON.parse(text),
+    headers: response.headers,
+  };
+}
+
+const api = (
+  method: string,
+  path: string,
+  options?: Parameters<typeof request>[2],
+) => request(method, `/api${path}`, options);
+
+beforeEach(async () => {
+  logs = [];
+  app = createApplication({
+    providers: [
+      ...appProviders(),
+      // The whole configuration, instead of reading config/*.yaml.
+      provideConfigValues({
+        http: {
+          transport: 'none',
+          cors: { origins: ['https://app.example.com'] },
+          docs: { title: 'Example Projects API' },
+        },
+        health: { port: 0, host: '127.0.0.1' },
+        auth: { apiKeys: { ada: ADA, grace: GRACE } },
+        projects: { maxTasksPerProject: 2 },
+        logging: { levels: { projects: 'debug' } },
+      }),
+      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+    ],
+  });
+  await app.start();
+  health = `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}`;
+});
+
+afterEach(async () => {
+  await app.stop();
+});
+
+async function createProject(name = 'Launch'): Promise<string> {
+  const { body } = await api('POST', '/projects', { body: { name }, key: ADA });
+  return body.id as string;
+}
+
+describe('example app', () => {
+  it('is ready once the store has connected', async () => {
+    const response = await fetch(`${health}/readyz`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      checks: { store: { status: 'up' } },
+    });
+    expect(logs.map((record) => record.message)).toContain('Store connected');
+  });
+
+  it('serves metrics on the health port, including request durations', async () => {
+    await api('GET', '/projects');
+
+    const metrics = await (await fetch(`${health}/metrics`)).text();
+
+    expect(metrics).toContain(
+      'http_request_duration_seconds_count{method="GET",route="/api/projects",status="200"} 1',
+    );
+    expect(metrics).toContain('process_resident_memory_bytes');
+  });
+
+  it('creates and lists projects, without leaking internal fields', async () => {
+    const created = await api('POST', '/projects', {
+      body: { name: ' Launch ' },
+      key: ADA,
+    });
+
+    expect(created.status).toBe(201);
+    expect(created.headers['location']).toBe(
+      `/api/projects/${created.body.id}`,
+    );
+    expect(created.body).toEqual({
+      id: expect.any(String),
+      name: 'Launch',
+      owner: 'ada',
+      createdAt: expect.any(String),
+      taskCount: 0,
+    });
+    expect((await api('GET', '/projects')).body).toEqual([created.body]);
+    expect(
+      (await api('GET', `/projects/${created.body.id}`)).body,
+    ).not.toHaveProperty('auditTrail');
+  });
+
+  it('requires an API key to make changes', async () => {
+    const missing = await api('POST', '/projects', { body: { name: 'x' } });
+    const wrong = await api('POST', '/projects', {
+      body: { name: 'x' },
+      key: 'nope',
+    });
+
+    expect(missing.status).toBe(401);
+    expect(missing.body.detail).toBe('Authentication is required.');
+    expect(wrong.status).toBe(401);
+    expect(wrong.body.detail).toBe('The API key is not valid.');
+    expect((await api('GET', '/me', { key: GRACE })).body).toEqual({
+      name: 'grace',
+    });
+  });
+
+  it('manages tasks under a project', async () => {
+    const projectId = await createProject();
+
+    const task = await api('POST', `/projects/${projectId}/tasks`, {
+      body: { title: 'Write docs' },
+      key: GRACE,
+    });
+    expect(task.status).toBe(201);
+    expect(task.body).toMatchObject({
+      title: 'Write docs',
+      done: false,
+      createdBy: 'grace',
+    });
+
+    const updated = await api(
+      'PATCH',
+      `/projects/${projectId}/tasks/${task.body.id}`,
+      {
+        body: { done: true },
+        key: ADA,
+      },
+    );
+    expect(updated.body.done).toBe(true);
+
+    expect(
+      (await api('GET', `/projects/${projectId}/tasks?done=true`)).body,
+    ).toHaveLength(1);
+    expect(
+      (await api('GET', `/projects/${projectId}/tasks?done=false`)).body,
+    ).toHaveLength(0);
+    expect((await api('GET', `/projects/${projectId}`)).body.taskCount).toBe(1);
+  });
+
+  it('enforces the task limit from config', async () => {
+    const projectId = await createProject();
+    const add = () =>
+      api('POST', `/projects/${projectId}/tasks`, {
+        body: { title: 't' },
+        key: ADA,
+      });
+
+    await add();
+    await add();
+    const third = await add();
+
+    expect(third.status).toBe(409);
+    expect(third.body.detail).toBe('A project can have at most 2 tasks.');
+  });
+
+  it('validates input and reports missing resources', async () => {
+    const badId = await api('GET', '/projects/not-a-uuid');
+    expect(badId.status).toBe(400);
+    expect(badId.body.issues).toEqual([
+      { in: 'params', path: 'projectId', message: 'Invalid UUID' },
+    ]);
+
+    expect((await api('GET', `/projects/${crypto.randomUUID()}`)).status).toBe(
+      404,
+    );
+
+    const emptyName = await api('POST', '/projects', {
+      body: { name: '  ' },
+      key: ADA,
+    });
+    expect(emptyName.status).toBe(400);
+    expect(emptyName.body.issues[0]).toMatchObject({
+      in: 'body',
+      path: 'name',
+    });
+  });
+
+  it('deletes projects', async () => {
+    const projectId = await createProject();
+
+    expect(
+      (await api('DELETE', `/projects/${projectId}`, { key: ADA })).status,
+    ).toBe(204);
+    expect((await api('GET', `/projects/${projectId}`)).status).toBe(404);
+  });
+
+  it('limits how fast projects are created', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      statuses.push(
+        (await api('POST', '/projects', { body: { name: `p${i}` }, key: ADA }))
+          .status,
+      );
+    }
+
+    expect(statuses.slice(0, 10).every((status) => status === 201)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it('tags logs with the request id and the user', async () => {
+    const response = await api('POST', '/projects', {
+      body: { name: 'Logged' },
+      key: ADA,
+    });
+    const created = logs.find((record) => record.message === 'Project created');
+
+    expect(created?.fields['requestId']).toBe(response.headers['x-request-id']);
+    expect(created?.fields['principal']).toBe('ada');
+  });
+
+  it('adds Server-Timing and CORS headers', async () => {
+    const response = await api('GET', '/projects', {
+      headers: { origin: 'https://app.example.com' },
+    });
+
+    expect(response.headers['server-timing']).toMatch(/^app;dur=\d+\.\d\d$/);
+    expect(response.headers['access-control-allow-origin']).toBe(
+      'https://app.example.com',
+    );
+  });
+
+  it('documents the API, including its security', async () => {
+    const spec = (await request('GET', '/docs/openapi.json')).body;
+
+    expect(spec.info.title).toBe('Example Projects API');
+    expect(Object.keys(spec.paths)).toEqual([
+      '/api/projects',
+      '/api/projects/{projectId}',
+      '/api/projects/{projectId}/tasks',
+      '/api/projects/{projectId}/tasks/{taskId}',
+      '/api/me',
+    ]);
+    expect(spec.components.securitySchemes).toEqual({
+      apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },
+    });
+    expect(spec.paths['/api/me'].get.security).toEqual([{ apiKey: [] }]);
+    expect(Object.keys(spec.components.schemas).sort()).toEqual([
+      'ProblemDetails',
+      'Project',
+      'Task',
+    ]);
+  });
+
+  it('runs the project report job', async () => {
+    await createProject();
+
+    await app.injector.get(Scheduler).trigger('project-report');
+
+    expect(
+      logs.find((record) => record.message === 'Project report')?.fields,
+    ).toMatchObject({
+      job: 'project-report',
+      projects: 1,
+      tasks: 0,
+    });
+  });
+});
+
+describe('live updates', () => {
+  it('pushes task events to WebSocket clients watching a project', async () => {
+    const live = createApplication({
+      providers: [
+        ...appProviders(),
+        provideConfigValues({
+          http: { port: 0, host: '127.0.0.1', transport: 'node' },
+          health: { port: 0, host: '127.0.0.1' },
+          auth: { apiKeys: { ada: ADA } },
+        }),
+      ],
+    });
+    await live.start();
+    try {
+      const server = live.injector.get(HttpServer);
+      const created = await server.request({
+        method: 'POST',
+        path: '/api/projects',
+        headers: { 'x-api-key': ADA },
+        body: { name: 'Live' },
+      });
+      const projectId = created.json<{ id: string }>().id;
+
+      const client = new Client(
+        `ws://127.0.0.1:${server.port}/api/projects/${projectId}/live`,
+      );
+      const event = new Promise<unknown>((resolve) =>
+        client.once('message', (data) => resolve(JSON.parse(data.toString()))),
+      );
+      await new Promise((resolve) => client.once('open', resolve));
+
+      await server.request({
+        method: 'POST',
+        path: `/api/projects/${projectId}/tasks`,
+        headers: { 'x-api-key': ADA },
+        body: { title: 'Ship it' },
+      });
+
+      expect(await event).toMatchObject({
+        type: 'task.created',
+        task: { title: 'Ship it' },
+      });
+      client.terminate();
+
+      const missing = new Client(
+        `ws://127.0.0.1:${server.port}/api/projects/${crypto.randomUUID()}/live`,
+      );
+      const status = await new Promise<number>((resolve) =>
+        missing.once('unexpected-response', (_request, response) =>
+          resolve(response.statusCode ?? 0),
+        ),
+      );
+      expect(status).toBe(404);
+      missing.on('error', () => undefined); // the refused handshake reports one
+      missing.terminate();
+    } finally {
+      await live.stop();
+    }
+  });
+});

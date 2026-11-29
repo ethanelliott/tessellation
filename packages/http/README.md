@@ -1,0 +1,406 @@
+# @tessellation/http
+
+A fast HTTP layer for Tessellation: typed nested routes, Standard Schema
+validation, per-request dependency injection, OpenAPI 3.1 and Swagger UI.
+It runs on uWebSockets.js (native, the fastest available) and falls back to
+`node:http`, with identical behaviour on both.
+
+```ts
+import { inject } from '@tessellation/core';
+import { created, notFound, provideHttp, routes } from '@tessellation/http';
+import { z } from 'zod';
+
+const User = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'User' });
+
+export const userRoutes = routes('/users', { tags: ['users'] }, (r) => [
+  r.get('/', {
+    query: z.object({ page: z.coerce.number().int().default(1) }),
+    response: z.array(User),
+    handler: ({ query }) => inject(UserService).list(query.page),
+  }),
+  r.post('/', {
+    body: z.object({ name: z.string().min(1) }),
+    response: { 201: User },
+    handler: async ({ body }) =>
+      created(await inject(UserService).create(body)),
+  }),
+  r.group('/:userId', { params: z.object({ userId: z.uuid() }) }, (r) => [
+    r.get('/', {
+      response: User,
+      handler: async ({ params }) => {
+        const user = await inject(UserService).find(params.userId);
+        if (user === undefined) throw notFound();
+        return user;
+      },
+    }),
+    r.group('/posts', (r) => [
+      r.get('/:postId', {
+        params: z.object({ postId: z.coerce.number().int() }),
+        // params.userId and params.postId are both typed
+        handler: ({ params }) =>
+          inject(PostService).get(params.userId, params.postId),
+      }),
+    ]),
+  ]),
+]);
+
+await bootstrapApplication({
+  providers: [
+    provideHealthServer(),
+    provideHttp({ prefix: '/api', routes: [userRoutes] }),
+  ],
+});
+```
+
+## Routes
+
+- `routes(path, [options], (r) => [...])` defines a tree. `r.get/post/put/patch/delete/options`
+  add routes; `r.group(path, [options], (r) => [...])` nests; `r.include(tree)` adds
+  a tree from another file.
+- Path params are typed from the path (`/:id`, `/*rest`), or from a `params` schema,
+  which validates (and can convert) them. A group's params, middleware,
+  request-scoped providers and tags apply to everything inside it.
+- `routes.withParams<{ userId: string }>()('/posts', ...)` defines a tree that needs
+  params from where it is included; `include()` checks they are there.
+- `query` and `body` (JSON) schemas validate the request; every problem is
+  reported in one 400 response. Any Standard Schema works.
+- Handlers run in the injection context, so they can `inject()` services before
+  their first `await`. Return a value (200 JSON), `undefined` (204), a string
+  (text), bytes, or a `Reply` from `created()`, `noContent()`, `redirect()`,
+  `reply(status, body, headers)`.
+- Throw `HttpError` (or `notFound()`, `badRequest()`, `unauthorized()`, ...) for
+  error responses. Errors are RFC 9457 problem details
+  (`application/problem+json`); unexpected errors are logged and answered with a
+  bare 500.
+
+## Responses
+
+With a `response` schema, only the properties it declares are sent, so fields a
+handler returns by accident (a password hash, internal ids) never leak. V8's
+`JSON.stringify` does the serializing: on Node 26 it beats any serializer
+generated in JavaScript, and the projection costs about 5%.
+
+## Middleware
+
+```ts
+const timing: Middleware = async (context, next) => {
+  const started = performance.now();
+  const response = await next();
+  return response.header(
+    'server-timing',
+    `app;dur=${performance.now() - started}`,
+  );
+};
+```
+
+Middleware runs outermost first: `provideHttp({ middleware })`, then groups,
+then the route. `next()` always resolves to a reply, including for errors
+thrown further in. Return a reply without calling `next()` to answer early.
+
+## Request-scoped providers
+
+Providers listed on a route or group are created once per request, in a child
+of the application injector, and disposed after the response. They can inject
+`HttpRequest`. Routes without them pay nothing for the feature.
+
+```ts
+class CurrentUser {
+  static readonly providedIn: ProvidedIn = null;
+  readonly id = verifyToken(inject(HttpRequest).header('authorization'));
+}
+
+routes('/me', { providers: [CurrentUser] }, (r) => [
+  r.get('/', {
+    handler: () => inject(UserService).find(inject(CurrentUser).id),
+  }),
+]);
+```
+
+## OpenAPI and Swagger UI
+
+Swagger UI is served at `/docs` and the OpenAPI 3.1 document at
+`/docs/openapi.json`, generated from the route schemas and their `summary`,
+`description`, `tags`, `operationId`, `deprecated` and `hidden` options. Named
+schemas (Zod `.meta({ id })`) become `components.schemas`. The UI is bundled,
+not loaded from a CDN.
+
+## Configuration
+
+`provideHttp()` registers the `http` config section, which overrides the
+options passed in code:
+
+```yaml
+http:
+  port: ${env:PORT:-8080}
+  host: 0.0.0.0
+  transport: auto # uws | node | auto (uws when it loads)
+  bodyLimit: 1mb
+  accessLog: false
+  trustProxy: 0
+  requestTimeout: 10s
+  etag: false
+  docs:
+    enabled: true
+    path: /docs
+    title: Users API
+    version: 1.0.0
+```
+
+## Request ids and log correlation
+
+Every request gets an id: the incoming `x-request-id` when it is valid,
+otherwise a new UUID. It is returned in the same header, available as
+`request.id`, and added to **every log line written while handling the
+request**, including from services and after `await`s (via core's
+`withLogFields`). Turn it off or rename the header with
+`http.requestId: { enabled, header }`.
+
+## Cancellation and timeouts
+
+Handlers and middleware get a `signal` that is aborted when the client
+disconnects or the request times out. Pass it on so abandoned work stops:
+
+```ts
+r.get('/report', {
+  handler: ({ signal }) => inject(Reports).build({ signal }),
+});
+```
+
+`http.requestTimeout: 10s` answers 503 after that long and aborts the signal
+(`TimeoutError`); request-scoped providers are cleaned up once the handler
+actually finishes. Off by default.
+
+## Security headers
+
+On by default, for every response that does not set them itself:
+`x-content-type-options: nosniff`, `x-frame-options: DENY`,
+`referrer-policy: no-referrer`, `cross-origin-opener-policy: same-origin`.
+
+```yaml
+http:
+  securityHeaders:
+    hsts: 180d # strict-transport-security, only when served over HTTPS
+    contentSecurityPolicy: "default-src 'none'"
+    frameOptions: SAMEORIGIN
+    referrerPolicy: strict-origin-when-cross-origin
+    # enabled: false
+```
+
+## Compression
+
+Off by default, since an ingress often compresses. When enabled, JSON, text,
+JavaScript, XML and SVG responses over the threshold are compressed with the
+best encoding the client accepts. Byte bodies (such as the Swagger UI assets)
+are compressed once and cached.
+
+```yaml
+http:
+  compression:
+    enabled: true
+    threshold: 1kb
+    encodings: [zstd, br, gzip] # most preferred first
+```
+
+## Rate limiting
+
+A limit for every route from config, or per route with middleware:
+
+```yaml
+http:
+  trustProxy: 1 # proxies in front (e.g. an ingress), so client IPs come from x-forwarded-for
+  rateLimit:
+    limit: 600
+    window: 1m
+    keyHeader: x-api-key # count per API key instead of per client IP
+```
+
+```ts
+r.post('/login', {
+  middleware: [rateLimit({ limit: 5, window: 60_000, name: 'login' })],
+  handler: ...,
+});
+```
+
+Responses carry `ratelimit-limit`, `ratelimit-remaining` and
+`ratelimit-reset`; over the limit the answer is 429 with `retry-after`.
+Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown);
+provide `RATE_LIMIT_STORE` to share them, for example through Redis.
+
+## Authentication
+
+`provideAuth()` authenticates every request with the first strategy that
+recognizes its credentials. Routes opt in to protection:
+
+```ts
+provideAuth(
+  () => apiKeyAuth({ keys: inject(AuthConfig).apiKeys }), // factories can read config
+  jwtAuth({ jwksUrl: 'https://id.example.com/.well-known/jwks.json', audience: 'api' }),
+);
+
+r.get('/me', { middleware: [authenticated()], handler: () => requirePrincipal() });
+r.delete('/:id', { middleware: [requireRoles('admin')], handler: ... });
+r.post('/:id/publish', { middleware: [authorize((p) => p.claims['plan'] === 'pro')], handler: ... });
+```
+
+- `apiKeyAuth`: keys by user (compared in constant time) or a lookup function.
+- `jwtAuth`: HS*, RS*, PS*, ES* and EdDSA, with a secret, a public key or a
+  JWKS URL (cached, refreshed on key rotation); checks `exp`, `nbf`, `iss` and
+  `aud`. Algorithms are tied to key types, and `none` is never accepted.
+- The principal (`{ id, strategy, roles, claims }`) is available anywhere in
+  the request through `principal()` / `requirePrincipal()`, and request logs
+  carry its id.
+- Strategies' security schemes, and which routes need them, appear in OpenAPI.
+
+Your own scheme plugs into the same pipeline by implementing `AuthStrategy`:
+
+```ts
+const sessionAuth: AuthStrategy = {
+  name: 'session',
+  scheme: { type: 'apiKey', in: 'cookie', name: 'sid' },
+  async authenticate(request) {
+    const sid = readCookie(request.header('cookie'), 'sid');
+    if (sid === undefined) return undefined; // not ours: try the next strategy
+    const session = await inject(Sessions).find(sid);
+    if (session === undefined) throw unauthorized('Session expired.');
+    return {
+      id: session.userId,
+      strategy: 'session',
+      roles: session.roles,
+      claims: {},
+    };
+  },
+};
+```
+
+For other per-request state, use core's `AsyncContext` in middleware.
+
+## ETags
+
+Responses whose handlers set an `etag` header answer a matching
+`If-None-Match` with 304. `http.etag: true` generates weak ETags for
+successful GET responses (off by default, as it hashes every response).
+Swagger UI assets always have ETags.
+
+## Metrics
+
+With `provideMetrics()` from core, every request is recorded in
+`http_request_duration_seconds` by method, route pattern and status, and
+`http_requests_in_flight` is reported.
+
+## Testing
+
+`HttpServer.request()` sends a request through the whole pipeline in
+memory. With `http.transport: none`, no port is opened:
+
+```ts
+const app = createApplication({
+  providers: [
+    ...appProviders(),
+    provideConfigValues({ http: { transport: 'none' } }),
+  ],
+});
+await app.start();
+
+const response = await app.injector.get(HttpServer).request({
+  method: 'POST',
+  path: '/api/projects',
+  headers: { 'x-api-key': 'test-key' },
+  body: { name: 'Launch' },
+});
+expect(response.status).toBe(201);
+expect(response.json()).toMatchObject({ name: 'Launch' });
+```
+
+## WebSockets
+
+```ts
+r.websocket('/rooms/:room', {
+  middleware: [authenticated()],
+  upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
+  open: (socket) => socket.subscribe(socket.data.room),
+  message: (socket, text) =>
+    socket.publish(socket.data.room, `${socket.data.user}: ${text}`),
+  close: (socket, code) => {},
+});
+
+inject(HttpServer).publish('lobby', 'announcement'); // to every subscriber
+```
+
+The upgrade request goes through the normal pipeline (middleware, auth, rate
+limits, validation, request ids), so it can be refused with any HTTP error;
+`upgrade()` returns the connection's `data`. Handlers then run in the
+upgrade's async context, so `requirePrincipal()`, your own `AsyncContext`s and
+the request's log fields keep working for the life of the connection. Text
+frames arrive as strings, binary frames as bytes. Plain requests get 426;
+failing handlers close the socket with 1011; shutdown closes sockets with 1001.
+Works on both transports (natively on uWebSockets.js, through `ws` on
+`node:http`).
+
+```yaml
+http:
+  websocket:
+    maxPayload: 64kb
+    idleTimeout: 2m
+```
+
+## Tracing
+
+With core's `provideTracing()`, each request runs in a server span named after
+its route pattern (`GET /orders/:id`), continuing an incoming `traceparent`,
+with OpenTelemetry HTTP attributes.
+
+## Middleware from other modules
+
+A module can add global middleware without touching `provideHttp()`:
+
+```ts
+export function provideAuditLog(): Provider[] {
+  return [provideHttpMiddleware(auditMiddleware)];
+}
+```
+
+Global middleware runs in this order: the config rate limit, then module
+middleware (in provider order), then `provideHttp({ middleware })`.
+
+## Cost of the defaults
+
+Measured with `benchmarks/http` (uWebSockets.js transport, relative to raw
+uWebSockets.js): 85% with request ids and security headers off, 74% with both
+on (the defaults). Request ids cost about 8% (mostly `AsyncLocalStorage`),
+security headers about 5%.
+
+## CORS
+
+CORS is off until origins are configured. It applies to every response,
+including errors, and answers preflight requests for any route (with the
+methods that path supports).
+
+```yaml
+http:
+  cors:
+    origins: https://app.example.com, https://*.preview.example.com # or a list, or *
+    credentials: true # with *, the request's origin is echoed back
+    exposedHeaders: [x-total-count]
+    maxAge: 10m # how long browsers cache preflights
+    # methods / allowedHeaders default to what the path supports / what is asked for
+```
+
+Lists also accept comma-separated text, so `origins: ${env:CORS_ORIGINS:-}`
+works. Preflights from other origins get 403; other requests from them get
+no CORS headers, so browsers block them.
+
+## Shutdown
+
+On shutdown the server stops accepting connections, lets in-flight requests
+finish (answering with `connection: close`), then closes the remaining
+connections. Combine with `application.shutdownDelay` on Kubernetes.
+
+## Transports
+
+- `uws`: uWebSockets.js, native networking and HTTP parsing. Installed from a
+  pinned GitHub release; it ships binaries per platform and Node version.
+  HTTP/1.1 only.
+- `node`: Node's `node:http`. No native code.
+
+`auto` (the default) uses `uws` when it can be loaded and logs a warning when
+it falls back to `node`. Benchmarks are in `benchmarks/http`.

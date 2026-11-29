@@ -1,0 +1,373 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { z } from 'zod';
+
+import {
+  Application,
+  ApplicationStateError,
+  ConfigError,
+  createApplication,
+  defineConfig,
+  DestroyRef,
+  inject,
+  InjectionToken,
+  onShutdown,
+  onStart,
+  provide,
+  provideConfig,
+  provideConfigValues,
+  ShutdownTimeoutError,
+} from '../../index.js';
+import { parseDuration } from './application-config.js';
+
+const NAME = new InjectionToken<string>('NAME');
+
+describe('Application', () => {
+  it('runs start hooks in order, in the injection context', async () => {
+    const log: string[] = [];
+    const app = createApplication({
+      providers: [
+        provide(NAME, { useValue: 'db' }),
+        onStart(() => {
+          log.push(`connect ${inject(NAME)}`);
+        }),
+        onStart(async () => {
+          await Promise.resolve();
+          log.push('listen');
+        }),
+      ],
+    });
+
+    expect(app.state).toBe('created');
+    const started = app.start();
+    expect(app.state).toBe('starting');
+    await started;
+
+    expect(log).toEqual(['connect db', 'listen']);
+    expect(app.state).toBe('running');
+  });
+
+  it('provides itself as Application', async () => {
+    let injected: Application | undefined;
+    const app = createApplication({
+      providers: [
+        onStart(() => {
+          injected = inject(Application);
+        }),
+      ],
+    });
+
+    await app.start();
+
+    expect(injected).toBe(app);
+  });
+
+  it('returns the same promise from repeated start() calls', async () => {
+    const hook = vi.fn();
+    const app = createApplication({ providers: [onStart(hook)] });
+
+    expect(app.start()).toBe(app.start());
+    await app.start();
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops: shutdown hooks in reverse order, then the injector', async () => {
+    const log: string[] = [];
+    class Resource {
+      constructor() {
+        inject(DestroyRef).onDestroy(() => {
+          log.push('destroy resource');
+        });
+      }
+    }
+    const app = createApplication({
+      providers: [
+        onStart(() => inject(Resource)),
+        onShutdown(() => {
+          log.push('first');
+        }),
+        onShutdown(() => {
+          log.push('second');
+        }),
+      ],
+    });
+
+    await app.start();
+    const stopped = app.stop();
+    expect(app.state).toBe('stopping');
+    await stopped;
+
+    expect(log).toEqual(['second', 'first', 'destroy resource']);
+    expect(app.state).toBe('stopped');
+    expect(app.injector.destroyed).toBe(true);
+  });
+
+  it('returns the same promise from repeated stop() calls', async () => {
+    const hook = vi.fn();
+    const app = createApplication({ providers: [onShutdown(hook)] });
+    await app.start();
+
+    expect(app.stop()).toBe(app.stop());
+    await app.stop();
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips shutdown hooks when stopped before starting', async () => {
+    const hook = vi.fn();
+    const app = createApplication({ providers: [onShutdown(hook)] });
+
+    await app.stop();
+
+    expect(hook).not.toHaveBeenCalled();
+    expect(app.state).toBe('stopped');
+    await expect(app.start()).rejects.toThrow(ApplicationStateError);
+  });
+
+  it('shuts down and rethrows when a start hook fails', async () => {
+    const log: string[] = [];
+    const app = createApplication({
+      providers: [
+        onStart(() => {
+          log.push('start a');
+        }),
+        onStart(() => {
+          throw new Error('cannot connect');
+        }),
+        onStart(() => {
+          log.push('start c');
+        }),
+        onShutdown(() => {
+          log.push('shutdown');
+        }),
+      ],
+    });
+
+    await expect(app.start()).rejects.toThrow('cannot connect');
+
+    expect(log).toEqual(['start a', 'shutdown']);
+    expect(app.state).toBe('failed');
+    expect(app.injector.destroyed).toBe(true);
+  });
+
+  it('reports both errors when startup and cleanup fail', async () => {
+    const app = createApplication({
+      providers: [
+        onStart(() => {
+          throw new Error('start');
+        }),
+        onShutdown(() => {
+          throw new Error('cleanup');
+        }),
+      ],
+    });
+
+    const error: unknown = await app.start().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(
+      (error as AggregateError).errors.map((e: Error) => e.message),
+    ).toEqual(['start', 'cleanup']);
+  });
+
+  it('skips remaining start hooks when stopped during startup', async () => {
+    const log: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    const app = createApplication({
+      providers: [
+        onStart(async () => {
+          log.push('start a');
+          await gate.promise;
+        }),
+        onStart(() => {
+          log.push('start b');
+        }),
+        onShutdown(() => {
+          log.push('shutdown');
+        }),
+      ],
+    });
+
+    const started = app.start();
+    const stopped = app.stop();
+    expect(app.state).toBe('starting');
+    gate.resolve();
+
+    await expect(started).rejects.toThrow('stopped during startup');
+    await stopped;
+    expect(log).toEqual(['start a', 'shutdown']);
+    expect(app.state).toBe('stopped');
+  });
+
+  it('runs every shutdown step and reports all failures', async () => {
+    const ran = vi.fn();
+    const app = createApplication({
+      providers: [
+        onShutdown(() => {
+          throw new Error('hook a');
+        }),
+        onShutdown(ran),
+        onStart(() =>
+          inject(DestroyRef).onDestroy(() => {
+            throw new Error('destroy');
+          }),
+        ),
+        onShutdown(() => {
+          throw new Error('hook b');
+        }),
+      ],
+    });
+    await app.start();
+
+    const error: unknown = await app.stop().catch((e: unknown) => e);
+
+    expect(ran).toHaveBeenCalled();
+    expect(
+      (error as AggregateError).errors.map((e: Error) => e.message),
+    ).toEqual(['hook b', 'hook a', 'destroy']);
+    expect(app.state).toBe('stopped');
+  });
+
+  it('rejects with ShutdownTimeoutError when shutdown takes too long', async () => {
+    const app = createApplication({
+      shutdownTimeout: 20,
+      providers: [onShutdown(() => new Promise(() => undefined))],
+    });
+    await app.start();
+
+    await expect(app.stop()).rejects.toThrow(ShutdownTimeoutError);
+    expect(app.state).toBe('stopped');
+  });
+
+  it('stops with await using', async () => {
+    const hook = vi.fn();
+    {
+      await using app = createApplication({ providers: [onShutdown(hook)] });
+      await app.start();
+    }
+
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
+  describe('configuration', () => {
+    const DatabaseConfig = defineConfig(
+      'database',
+      z.object({ url: z.string() }),
+    );
+
+    it('validates configuration before any start hook runs', async () => {
+      const startHook = vi.fn();
+      const shutdownHook = vi.fn();
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ database: {}, extra: true }),
+          provideConfig(DatabaseConfig),
+          onStart(startHook),
+          onShutdown(shutdownHook),
+        ],
+      });
+
+      const error: unknown = await app.start().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).issues.map((i) => i.path)).toEqual([
+        'database.url',
+        'extra',
+      ]);
+      expect(startHook).not.toHaveBeenCalled();
+      expect(shutdownHook).not.toHaveBeenCalled();
+      expect(app.state).toBe('failed');
+    });
+
+    it('makes registered sections available to start hooks', async () => {
+      let url: string | undefined;
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ database: { url: 'postgres://db' } }),
+          provideConfig(DatabaseConfig),
+          onStart(() => {
+            url = inject(DatabaseConfig).url;
+          }),
+        ],
+      });
+
+      await app.start();
+
+      expect(url).toBe('postgres://db');
+      await app.stop();
+    });
+
+    it('reads shutdownTimeout from the application section', async () => {
+      const app = createApplication({
+        shutdownTimeout: 60_000,
+        providers: [
+          provideConfigValues({ application: { shutdownTimeout: '20ms' } }),
+          onShutdown(() => new Promise(() => undefined)),
+        ],
+      });
+      await app.start();
+
+      await expect(app.stop()).rejects.toThrow(
+        'Application did not shut down within 20ms.',
+      );
+    });
+
+    it('waits for the shutdown delay before running shutdown hooks', async () => {
+      const shutdownHook = vi.fn();
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ application: { shutdownDelay: 40 } }),
+          onShutdown(shutdownHook),
+        ],
+      });
+      await app.start();
+
+      const started = performance.now();
+      const stopped = app.stop();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(app.state).toBe('stopping');
+      expect(shutdownHook).not.toHaveBeenCalled();
+
+      await stopped;
+      expect(shutdownHook).toHaveBeenCalled();
+      expect(performance.now() - started).toBeGreaterThanOrEqual(35);
+    });
+
+    it('skips the shutdown delay when the application never started', async () => {
+      const app = createApplication({ shutdownDelay: 60_000 });
+
+      await app.stop();
+
+      expect(app.state).toBe('stopped');
+    });
+
+    it('rejects invalid application settings', async () => {
+      const app = createApplication({
+        providers: [
+          provideConfigValues({
+            application: { shutdownDelay: 'soon', other: 1 },
+          }),
+        ],
+      });
+
+      const error = (await app.start().catch((e: unknown) => e)) as ConfigError;
+
+      expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
+        'application.shutdownDelay: Expected a duration such as 5000, "500ms", "5s" or "1m".',
+        'application.other: Unknown key.',
+      ]);
+    });
+
+    it('parses durations', () => {
+      expect(parseDuration(250)).toBe(250);
+      expect(parseDuration('250')).toBe(250);
+      expect(parseDuration('250ms')).toBe(250);
+      expect(parseDuration('1.5s')).toBe(1500);
+      expect(parseDuration(' 2m ')).toBe(120_000);
+      expect(parseDuration(-1)).toBeUndefined();
+      expect(parseDuration('2h')).toBe(7_200_000);
+      expect(parseDuration('180d')).toBe(15_552_000_000);
+      expect(parseDuration('5y')).toBeUndefined();
+      expect(parseDuration(Infinity)).toBeUndefined();
+    });
+  });
+});

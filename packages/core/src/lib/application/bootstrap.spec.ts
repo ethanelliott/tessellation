@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  bootstrapApplication,
+  LOG_SINK,
+  type LogRecord,
+  onShutdown,
+  onStart,
+  provide,
+  type Provider,
+} from '../../index.js';
+
+function captureLogs(): { records: LogRecord[]; provider: Provider } {
+  const records: LogRecord[] = [];
+  return {
+    records,
+    provider: provide(LOG_SINK, {
+      useValue: { write: (record) => records.push(record) },
+    }),
+  };
+}
+
+const SIGNAL = 'SIGUSR2';
+
+describe('bootstrapApplication', () => {
+  let exit: ReturnType<typeof vi.spyOn>;
+  const listenersBefore = process.listenerCount(SIGNAL);
+
+  beforeEach(() => {
+    exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation(() => undefined as never);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+    expect(process.listenerCount(SIGNAL)).toBe(listenersBefore);
+  });
+
+  it('starts the application and stops it on a signal', async () => {
+    const shutdown = vi.fn();
+    const logs = captureLogs();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [logs.provider, onShutdown(shutdown)],
+    });
+    expect(app.state).toBe('running');
+
+    process.emit(SIGNAL, SIGNAL);
+    await app.stop();
+
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(app.state).toBe('stopped');
+    expect(logs.records.map((r) => r.message)).toEqual([
+      'Starting',
+      'Started',
+      'Received signal; shutting down',
+      'Stopping',
+      'Stopped',
+    ]);
+    expect(logs.records[2]?.fields).toEqual({ signal: SIGNAL });
+    expect(process.exitCode).toBeUndefined();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('removes signal listeners when stopped programmatically', async () => {
+    const app = await bootstrapApplication({ signals: [SIGNAL] });
+
+    expect(process.listenerCount(SIGNAL)).toBe(listenersBefore + 1);
+    await app.stop();
+  });
+
+  it('exits immediately on a second signal', async () => {
+    const gate = Promise.withResolvers<void>();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [onShutdown(() => gate.promise)],
+    });
+
+    process.emit(SIGNAL, SIGNAL);
+    process.emit(SIGNAL, SIGNAL);
+
+    expect(exit).toHaveBeenCalledWith(1);
+    gate.resolve();
+    await app.stop();
+  });
+
+  it('sets the exit code and rethrows when startup fails', async () => {
+    await expect(
+      bootstrapApplication({
+        signals: [SIGNAL],
+        providers: [
+          onStart(() => {
+            throw new Error('boom');
+          }),
+        ],
+      }),
+    ).rejects.toThrow('boom');
+
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('exits when shutdown times out', async () => {
+    const logs = captureLogs();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      shutdownTimeout: 10,
+      providers: [
+        logs.provider,
+        onShutdown(() => new Promise(() => undefined)),
+      ],
+    });
+
+    process.emit(SIGNAL, SIGNAL);
+    await app.stop().catch(() => undefined);
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+
+    expect(process.exitCode).toBe(1);
+    const failure = logs.records.find((r) => r.level === 'error');
+    expect(failure?.message).toBe('Application did not shut down cleanly');
+    expect(failure?.fields['err']).toBeInstanceOf(Error);
+    // The timed-out shutdown never reaches the injector, so clean up here.
+    process.removeAllListeners(SIGNAL);
+  });
+});

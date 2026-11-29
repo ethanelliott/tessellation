@@ -1,30 +1,43 @@
 <p align="center">
-  <img src="icons/icon-512x512.png" alt="angular-logo" height="140px"/>
+  <img src="icons/icon-512x512.png" alt="tessellation logo" height="140px"/>
 </p>
 
-<h1 align="center">Tesselation</h1>
+<h1 align="center">Tessellation</h1>
 
 <p align="center">
-Tessellation is a framework for building Nodejs applications using Typescript.
-</p>
-
-<p align="center">
-  <a href="https://tessellation.dev"><strong>tessellation.dev</strong></a>
+A framework for building Node.js applications in TypeScript.
 </p>
 
 # About
 
-Welcome to tessellation. A tessellation is a covering of a surface using various
-geometric shapes, in such a way that there are no overlaps or gaps.
+A tessellation is a covering of a surface using geometric shapes, with no
+overlaps and no gaps.
 
-This framework will allow you to build an application by combining generic
-components, rather than implementing each part manually. This means that you can
-build an express application with a swagger page without having to describe the
-swagger implementation.
+Tessellation lets you build a backend by composing self-contained modules
+rather than wiring every piece by hand. Each module owns one concern, declares
+what it provides and what it needs, and fits cleanly against the others.
 
-This takes a lot of inspiration from front-end frameworks, which allow building
-interfaces by combining components that can scope their own functionality and
-state. By providing an easy way to describe these components and connect them
-together, you can focus on writing the code that drives business value rather
-than re-implement basic requirements.
+> **v2 rewrite in progress.** The framework is being rebuilt from scratch around
+> functional providers and `inject()`-based dependency injection — no
+> decorators, no `reflect-metadata`. The original 2022 implementation lives on
+> the `main` branch history.
 
+# Packages
+
+| Package                                       |                                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [`@tessellation/core`](packages/core)         | Dependency injection, configuration, lifecycle, logging, health probes, metrics, tracing, scheduled jobs    |
+| [`@tessellation/http`](packages/http)         | Typed nested routes, validation, auth, WebSockets, OpenAPI and Swagger UI, on uWebSockets.js or `node:http` |
+| [`@tessellation/postgres`](packages/postgres) | PostgreSQL with safe SQL templates, ambient transactions, migrations, readiness, metrics and tracing        |
+
+[`apps/example`](apps/example) is a small API using all of it, and
+[`benchmarks/http`](benchmarks/http) compares the HTTP layer with other servers.
+
+# Development
+
+```sh
+pnpm install
+pnpm nx run-many -t build test lint typecheck
+pnpm nx serve example
+pnpm nx bench http-benchmarks
+```

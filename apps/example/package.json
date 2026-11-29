@@ -1,5 +1,36 @@
 {
-  "name": "example",
-  "version": "0.0.0",
-  "description": "An example tessellation app."
+  "name": "@tessellation/example",
+  "private": true,
+  "type": "module",
+  "description": "A small projects and tasks API showing what Tessellation does.",
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "@tessellation/http": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "nx": {
+    "name": "example",
+    "targets": {
+      "serve": {
+        "command": "node src/main.ts",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build"
+        ],
+        "continuous": true,
+        "cache": false
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "ws": "^8.23.1"
+  },
+  "files": [
+    "src",
+    "config",
+    "!src/**/*.spec.ts"
+  ]
 }
