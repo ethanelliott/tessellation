@@ -250,8 +250,10 @@ r.post('/:id/publish', { middleware: [authorize((p) => p.claims['plan'] === 'pro
 
 - `apiKeyAuth`: keys by user (compared in constant time) or a lookup function.
 - `jwtAuth`: HS*, RS*, PS*, ES* and EdDSA, with a secret, a public key or a
-  JWKS URL (cached, refreshed on key rotation); checks `exp`, `nbf`, `iss` and
-  `aud`. Algorithms are tied to key types, and `none` is never accepted.
+  JWKS URL; checks `exp`, `nbf`, `iss` and `aud`. Algorithms are tied to key
+  types, and `none` is never accepted. JWKS keys are cached for `jwksMaxAge`
+  (10 minutes), and a token with an unknown key id (a rotated key) fetches
+  them again at most once per `jwksCooldown` (30 seconds).
 - The principal (`{ id, strategy, roles, claims }`) is available anywhere in
   the request through `principal()` / `requirePrincipal()`, and request logs
   carry its id.

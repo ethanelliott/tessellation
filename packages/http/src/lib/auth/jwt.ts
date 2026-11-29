@@ -59,6 +59,19 @@ export interface JwtAuthOptions {
   publicKey?: string | JsonWebKey | KeyObject;
   /** A JWKS endpoint (as published by OIDC providers); keys are cached and refreshed on rotation. */
   jwksUrl?: string;
+  /**
+   * With `jwksUrl`: how long a token signed with an unknown key id waits
+   * before it may fetch the JWKS again, in milliseconds. Unknown ids normally
+   * mean the provider rotated its keys; the wait stops forged key ids from
+   * making every request fetch. Defaults to 30 seconds; 0 fetches every time.
+   */
+  jwksCooldown?: number;
+  /**
+   * With `jwksUrl`: how long fetched keys are used before they are fetched
+   * again, in milliseconds. Defaults to 10 minutes; `Infinity` keeps them
+   * until an unknown key id appears.
+   */
+  jwksMaxAge?: number;
   /** Accepted algorithms. Defaults to HS256 with a secret, otherwise RS256, PS256, ES256 and EdDSA. */
   algorithms?: readonly Algorithm[];
   /** Required `iss`, one of these values. */
@@ -109,8 +122,27 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
     options.secret === undefined ? undefined : Buffer.from(options.secret);
   const publicKey =
     options.publicKey === undefined ? undefined : toKey(options.publicKey);
+  for (const option of ['jwksCooldown', 'jwksMaxAge'] as const) {
+    const value = options[option];
+    if (value === undefined) {
+      continue;
+    }
+    if (options.jwksUrl === undefined) {
+      throw new Error(`jwtAuth() only uses ${option} with jwksUrl.`);
+    }
+    if (Number.isNaN(value) || value < 0) {
+      throw new Error(
+        `jwtAuth() needs ${option} to be 0 or more milliseconds, not ${value}.`,
+      );
+    }
+  }
   const jwks =
-    options.jwksUrl === undefined ? undefined : new Jwks(options.jwksUrl);
+    options.jwksUrl === undefined
+      ? undefined
+      : new Jwks(options.jwksUrl, {
+          cooldown: options.jwksCooldown ?? 30_000,
+          maxAge: options.jwksMaxAge ?? 10 * 60_000,
+        });
   const issuers = toList(options.issuer);
   const audiences = toList(options.audience);
   const tolerance = options.clockTolerance ?? 5000;
@@ -286,15 +318,17 @@ class Jwks {
   private fetched = 0;
   private pending: Promise<void> | undefined;
 
-  constructor(private readonly url: string) {}
+  constructor(
+    private readonly url: string,
+    private readonly timing: { cooldown: number; maxAge: number },
+  ) {}
 
   async key(kid: string | undefined): Promise<KeyObject> {
-    const stale = Date.now() - this.fetched > 10 * 60_000;
-    // Refresh for unknown ids (key rotation), at most every 30 seconds.
+    const age = Date.now() - this.fetched;
+    const stale = age > this.timing.maxAge;
+    // Refresh for unknown ids (key rotation), at most once per cooldown.
     const unknown =
-      kid !== undefined &&
-      !this.keys.has(kid) &&
-      Date.now() - this.fetched > 30_000;
+      kid !== undefined && !this.keys.has(kid) && age >= this.timing.cooldown;
     if (stale || unknown) {
       this.pending ??= this.refresh().finally(() => {
         this.pending = undefined;
