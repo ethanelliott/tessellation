@@ -4,19 +4,14 @@ Where the v2 rewrite stands, and what to pick up next.
 
 ## To verify
 
-- [ ] **Docker image.** `pnpm deploy`, the binary pruning step and the
-      Kubernetes YAML were checked locally, but `docker build` was not run
-      (Docker was not available). Check the Linux uWebSockets.js binary is the
-      one kept, and that the app runs under `readOnlyRootFilesystem` (commands
-      below).
+- [x] **Docker image.** Built and run under the manifest's restrictions
+      (read-only root filesystem, no capabilities): only the platform's
+      uWebSockets.js binary is kept, and the app serves requests and shuts
+      down cleanly. The Docker workflow now checks this in CI with
+      `apps/example/deploy/smoke-test.sh`.
 - [ ] **OpenAPI validation.** The generated document is covered by our own
       structural tests only. Add a pinned validator (for example
       `@redocly/cli` as a dev dependency) and lint the example's spec in CI.
-
-```sh
-docker build -f apps/example/Dockerfile -t example-projects .
-docker run -p 3000:3000 -p 8081:8081 -e TESSELLATION_PROFILES= example-projects
-```
 
 ## Features
 

@@ -1,0 +1,51 @@
+name: Docker
+
+# Builds the example app's image and runs it the way its Kubernetes manifest
+# does (read-only root filesystem, no capabilities), whenever something that
+# goes into the image changes.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/example/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+  pull_request:
+    paths:
+      - 'apps/example/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.dockerignore'
+      - '.github/workflows/docker.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  example-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build
+        run: docker build -f apps/example/Dockerfile -t example-projects .
+
+      - name: Check the image
+        run: |
+          # Only the uWebSockets.js binary for this platform is kept.
+          docker run --rm --entrypoint sh example-projects -c \
+            'find node_modules -name "uws_*.node"' | tee binaries.txt
+          [ "$(wc -l < binaries.txt)" = 1 ]
+          grep --quiet uws_linux_x64_ binaries.txt
+          docker image ls example-projects --format 'Size: {{.Size}}'
+
+      - name: Run it as Kubernetes would
+        run: apps/example/deploy/smoke-test.sh example-projects
