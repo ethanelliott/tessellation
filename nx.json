@@ -48,7 +48,7 @@
   },
   "analytics": false,
   "release": {
-    "projects": ["core", "http", "postgres"],
+    "projects": ["core", "http", "postgres", "bullmq"],
     "projectsRelationship": "fixed",
     "releaseTag": {
       "pattern": "v{version}"
