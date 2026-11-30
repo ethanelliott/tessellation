@@ -73,7 +73,15 @@ jobs:
             --cluster_mode=emulated --lock_on_hashtags
           until docker exec dragonfly redis-cli ping | grep -q PONG; do sleep 0.5; done
 
-      - run: pnpm nx affected -t test --projects=bullmq
+      - name: Test bullmq, if affected
         env:
           REDIS_URL: redis://localhost:6379
           BULLMQ_TEST_HASHTAGS: 'true'
+        run: |
+          if pnpm nx show projects --affected --json | node -e \
+            'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).includes("bullmq") ? 0 : 1)'
+          then
+            pnpm nx test bullmq
+          else
+            echo 'bullmq is not affected; skipping.'
+          fi
