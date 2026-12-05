@@ -36,3 +36,9 @@ jobs:
       # Packs the packages, installs them into an empty project and runs an
       # app from them, as the release workflow does before publishing.
       - run: pnpm nx check-packages
+
+      # Releases are started by hand (release.yml). On main, show in the run's
+      # summary what the next one would hold.
+      - name: Preview the next release
+        if: github.event_name == 'push'
+        run: node tools/release/preview.mts "$GITHUB_STEP_SUMMARY"
