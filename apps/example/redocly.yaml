@@ -14,9 +14,6 @@ rules:
   security-defined: off
   # An example app, not a licensed public API.
   info-license: off
-  # Routes without input or auth can only fail with a 429 from the global rate
-  # limit, which @tessellation/http does not document yet (see NEXT_STEPS.md).
-  operation-4xx-response: off
   # Every operation has an id, for generated clients: an error, not a warning
   # that would scroll past in CI.
   operation-operationId: error

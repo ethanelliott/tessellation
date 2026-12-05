@@ -102,8 +102,6 @@ export function buildOpenApi(
     const op = operation(route, components);
     if (route.docs.secured && security.length > 0) {
       op['security'] = security;
-      const responses = op['responses'] as Record<string, unknown>;
-      responses['401'] ??= { description: 'Authentication is required.' };
     }
     (paths[path] as Record<string, unknown>)[route.method.toLowerCase()] = op;
   }
@@ -176,10 +174,24 @@ function operation(
   const problemContent = {
     'application/problem+json': { schema: { $ref: PROBLEM_REF } },
   };
+  const problem = (description: string): Record<string, unknown> => ({
+    description,
+    content: problemContent,
+  });
   if (validates) {
-    responses['400'] ??= {
-      description: 'The request is invalid.',
-      content: problemContent,
+    responses['400'] ??= problem('The request is invalid.');
+  }
+  if (route.body !== undefined) {
+    // Only routes with a body schema read the body.
+    responses['413'] ??= problem('The request body is too large.');
+    responses['415'] ??= problem(
+      'The request body is not in a format this route accepts.',
+    );
+  }
+  for (const [status, error] of route.docs.errors) {
+    responses[String(status)] ??= {
+      ...problem(error.description),
+      ...(error.headers === undefined ? {} : { headers: error.headers }),
     };
   }
   responses['default'] ??= {

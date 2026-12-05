@@ -70,6 +70,12 @@ export {
   reply,
 } from './lib/reply.js';
 export {
+  type DocumentedError,
+  type DocumentedErrors,
+  type DocumentedHeader,
+  documentErrors,
+} from './lib/documented-errors.js';
+export {
   HttpRequest,
   type ResponseSink,
   type ResponseStream,

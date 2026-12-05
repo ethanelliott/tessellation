@@ -1,5 +1,6 @@
 import { inject, InjectionToken } from '@tessellation/core';
 
+import { documentErrors } from './documented-errors.js';
 import { errorReply, tooManyRequests } from './errors.js';
 import type { Middleware, MiddlewareContext } from './routes.js';
 
@@ -118,7 +119,7 @@ export function rateLimit(options: RateLimitOptions): Middleware {
   }
   const prefix = `${options.name ?? 'default'}:`;
 
-  return async (context, next) => {
+  return documentErrors(async (context, next) => {
     const store = inject(RATE_LIMIT_STORE);
     const key =
       options.key === undefined
@@ -160,5 +161,32 @@ export function rateLimit(options: RateLimitOptions): Middleware {
       }
     }
     return response;
-  };
+  }, RATE_LIMITED);
 }
+
+const seconds = { type: 'integer', minimum: 0 };
+
+/** The 429 a rate limit sends, for the OpenAPI document. */
+const RATE_LIMITED = {
+  429: {
+    description: 'Too many requests: the rate limit was reached.',
+    headers: {
+      'Retry-After': {
+        description: 'Seconds until the client may try again.',
+        schema: seconds,
+      },
+      'RateLimit-Limit': {
+        description: 'Requests allowed per window.',
+        schema: seconds,
+      },
+      'RateLimit-Remaining': {
+        description: 'Requests left in the current window.',
+        schema: seconds,
+      },
+      'RateLimit-Reset': {
+        description: 'Seconds until the current window ends.',
+        schema: seconds,
+      },
+    },
+  },
+};

@@ -5,6 +5,7 @@ import {
   type Provider,
 } from '@tessellation/core';
 
+import { documentErrors } from '../documented-errors.js';
 import { forbidden } from '../errors.js';
 import type { Middleware } from '../routes.js';
 import { provideHttpMiddleware } from '../server.js';
@@ -69,12 +70,19 @@ function secured(middleware: Middleware): Middleware {
   return Object.assign(middleware, { [SECURED]: true });
 }
 
+const UNAUTHENTICATED = {
+  401: 'Authentication is required: the request has no valid credentials.',
+};
+
 /** Rejects unauthenticated requests with 401. */
 export function authenticated(): Middleware {
-  return secured((_context, next) => {
-    requirePrincipal();
-    return next();
-  });
+  return documentErrors(
+    secured((_context, next) => {
+      requirePrincipal();
+      return next();
+    }),
+    UNAUTHENTICATED,
+  );
 }
 
 /** Rejects requests whose principal lacks any of `roles` (401 if unauthenticated, 403 otherwise). */
@@ -90,10 +98,16 @@ export function authorize(
   check: (principal: Principal) => boolean | Promise<boolean>,
   message = 'You are not allowed to do this.',
 ): Middleware {
-  return secured(async (_context, next) => {
-    if (!(await check(requirePrincipal()))) {
-      throw forbidden(message);
-    }
-    return next();
-  });
+  return documentErrors(
+    secured(async (_context, next) => {
+      if (!(await check(requirePrincipal()))) {
+        throw forbidden(message);
+      }
+      return next();
+    }),
+    {
+      ...UNAUTHENTICATED,
+      403: 'The client is authenticated but not allowed to do this.',
+    },
+  );
 }

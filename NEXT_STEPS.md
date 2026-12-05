@@ -29,9 +29,10 @@ Where the v2 rewrite stands, and what to pick up next.
 - [ ] **WebSocket idle timeout on `node:http`.** `http.websocket.idleTimeout`
       only applies on uWebSockets.js; add ping/pong heartbeats for the `ws`
       transport.
-- [ ] **Document 429 responses** on rate-limited routes (global or per
-      route) in OpenAPI. Then turn Redocly's `operation-4xx-response` back on
-      for the example.
+- [x] **Document 429 responses** on rate-limited routes (global or per
+      route) in OpenAPI, along with 401, 403, 413 and 415, and
+      `documentErrors()` for custom middleware. Redocly's
+      `operation-4xx-response` is back on for the example.
 - [x] **Body parsers** for forms and multipart uploads: routes opt in with
       `accepts: ['form', 'multipart']`.
 - [x] **Streaming responses**: `stream()` and `sse()`, with backpressure.

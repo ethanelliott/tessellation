@@ -310,6 +310,24 @@ Swagger UI is served at `/docs` and the OpenAPI 3.1 document at
 schemas (Zod `.meta({ id })`) become `components.schemas`. The UI is bundled,
 not loaded from a CDN.
 
+Each operation also lists the errors it can return, all as problem details:
+400 when it validates input, 413 and 415 when it takes a body, 401 and 403
+from `authenticated()`, `requireRoles()` and `authorize()`, 429 (with its
+`Retry-After` and `RateLimit-*` headers) from `rateLimit()` and
+`http.rateLimit`, and `default` for anything else. Document what your own
+middleware returns with `documentErrors()`:
+
+```ts
+export const requireTenant = (): Middleware =>
+  documentErrors(
+    async (context, next) => {
+      await inject(Tenants).load(context.request.header('x-tenant'));
+      return next();
+    },
+    { 404: 'The tenant does not exist.' },
+  );
+```
+
 ## Configuration
 
 `provideHttp()` registers the `http` config section, which overrides the

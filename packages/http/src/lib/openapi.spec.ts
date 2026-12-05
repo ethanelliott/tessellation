@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { authenticated, requireRoles } from './auth/provide-auth.js';
 import { compileRoutes } from './compile.js';
+import { documentErrors } from './documented-errors.js';
 import { buildOpenApi } from './openapi.js';
+import { rateLimit } from './rate-limit.js';
 import { routes } from './routes.js';
 
 const User = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'User' });
@@ -116,6 +119,8 @@ describe('buildOpenApi', () => {
       '201',
       '400',
       '409',
+      '413',
+      '415',
       'default',
     ]);
     expect(create.responses['201']).toMatchObject({ description: 'Created' });
@@ -170,6 +175,107 @@ describe('buildOpenApi', () => {
     expect(JSON.stringify(shared.paths['/a/other'])).toContain(
       '#/components/schemas/Item_2"',
     );
+  });
+
+  it('documents the errors that middleware and request bodies cause', () => {
+    const custom = documentErrors((_context, next) => next(), {
+      404: 'The tenant does not exist.',
+      409: {
+        description: 'Conflict.',
+        headers: {
+          'X-Version': {
+            description: 'Current version.',
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+    const errors = buildOpenApi(
+      compileRoutes(
+        [
+          routes('/', { middleware: [custom] }, (r) => [
+            r.get('/public', { handler: () => undefined }),
+            r.get('/mine', {
+              middleware: [authenticated()],
+              handler: () => undefined,
+            }),
+            r.post('/admin', {
+              middleware: [
+                requireRoles('admin'),
+                rateLimit({ limit: 1, window: 1000 }),
+              ],
+              body: z.object({}),
+              handler: () => undefined,
+            }),
+          ]),
+        ],
+        // As http.rateLimit adds it.
+        { middleware: [rateLimit({ limit: 100, window: 60_000 })] },
+      ),
+      { title: 't', version: '1' },
+      { bearer: { type: 'http', scheme: 'bearer' } },
+    );
+    const responses = (path: string, method: string) =>
+      ((errors.paths[path] as Record<string, Operation>)[method] as Operation)
+        .responses;
+    const problem = {
+      'application/problem+json': {
+        schema: { $ref: '#/components/schemas/ProblemDetails' },
+      },
+    };
+
+    // The global rate limit applies everywhere, with its headers.
+    expect(Object.keys(responses('/public', 'get'))).toEqual([
+      '200',
+      '404',
+      '409',
+      '429',
+      'default',
+    ]);
+    expect(responses('/public', 'get')['429']).toEqual({
+      description: 'Too many requests: the rate limit was reached.',
+      content: problem,
+      headers: expect.objectContaining({
+        'Retry-After': expect.objectContaining({
+          schema: { type: 'integer', minimum: 0 },
+        }),
+        'RateLimit-Remaining': expect.any(Object),
+      }),
+    });
+    expect(responses('/public', 'get')['409']).toMatchObject({
+      headers: { 'X-Version': { description: 'Current version.' } },
+    });
+
+    expect(responses('/mine', 'get')['401']).toEqual({
+      description:
+        'Authentication is required: the request has no valid credentials.',
+      content: problem,
+    });
+    expect(responses('/mine', 'get')['403']).toBeUndefined();
+
+    expect(Object.keys(responses('/admin', 'post'))).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '404',
+      '409',
+      '413',
+      '415',
+      '429',
+      'default',
+    ]);
+    expect(
+      (errors.paths['/admin'] as Record<string, Operation>)['post']?.[
+        'security'
+      ],
+    ).toEqual([{ bearer: [] }]);
+  });
+
+  it('only documents error statuses', () => {
+    expect(() =>
+      documentErrors((_context, next) => next(), { 200: 'Fine.' }),
+    ).toThrow('error statuses (400 to 599), not 200');
   });
 
   it('leaves out hidden routes', () => {
