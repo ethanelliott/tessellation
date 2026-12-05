@@ -54,7 +54,37 @@ export interface JobDefinition {
    * An invalid value fails startup.
    */
   timeout?: string | number;
+  /**
+   * Run on one instance at a time across all replicas, through the
+   * `JOB_LOCK` (such as `provideJobLock()` from `@tessellation/postgres`).
+   * Instances that find the lock taken skip the run. With a cron schedule,
+   * every replica plans the same times, so the job runs once per time.
+   * Defaults to false: every instance runs every job (see `jobs.enabled`).
+   */
+  exclusive?: boolean;
 }
+
+/** A held job lock. */
+export interface JobLease {
+  /** Gives the lock up. Called once, when the run ends. */
+  release(): Promise<void>;
+}
+
+/**
+ * Keeps an exclusive job from running on two instances at once. Shared
+ * storage, such as a database, implements it.
+ */
+export interface JobLock {
+  /**
+   * Takes the lock for the run of `job` planned for `scheduledAt`. Resolves
+   * undefined if another instance holds it, or has already started a run
+   * planned for that time or later.
+   */
+  acquire(job: string, scheduledAt: Date): Promise<JobLease | undefined>;
+}
+
+/** The lock for jobs with `exclusive: true`. */
+export const JOB_LOCK = new InjectionToken<JobLock>('JOB_LOCK');
 
 const JOBS = new InjectionToken<JobDefinition[]>('JOBS');
 
@@ -154,6 +184,7 @@ export class Scheduler {
   private readonly metrics = inject(METRICS, { optional: true });
   private readonly definitions = inject(JOBS, { optional: true }) ?? [];
   private readonly settings = inject(JobsConfig, { optional: true }) ?? {};
+  private readonly lock = inject(JOB_LOCK, { optional: true });
   private readonly states = new Map<string, JobState>();
   private started = false;
   private stopping = false;
@@ -184,6 +215,11 @@ export class Scheduler {
     for (const job of this.definitions) {
       if (this.states.has(job.name)) {
         throw new Error(`Two jobs are named "${job.name}".`);
+      }
+      if (job.exclusive === true && this.lock === null) {
+        throw new Error(
+          `Job "${job.name}" is exclusive, which needs a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres.`,
+        );
       }
       if (this.settings.disabled?.includes(job.name)) {
         this.log.info('Job disabled', { job: job.name });
@@ -350,6 +386,7 @@ export class Scheduler {
             timeout,
           );
     const started = performance.now();
+    let lockedElsewhere = false;
     state.controller = controller;
     state.lastRun = new Date();
 
@@ -358,14 +395,25 @@ export class Scheduler {
         `job ${job.name}`,
         async (span) => {
           span.setAttribute('job.name', job.name);
-          this.log.debug('Job started');
           const context: JobContext = {
             name: job.name,
             runId,
             scheduledAt,
             signal: controller.signal,
           };
+          let lease: JobLease | undefined;
           try {
+            if (job.exclusive === true && this.lock !== null) {
+              lease = await this.lock.acquire(job.name, scheduledAt);
+              if (lease === undefined) {
+                lockedElsewhere = true;
+                state.lastOutcome = 'skipped';
+                span.setAttribute('job.skipped', true);
+                this.log.debug('Skipped a run: another instance is running it');
+                return;
+              }
+            }
+            this.log.debug('Job started');
             await runInInjectionContext(this.injector, () => job.run(context));
             state.lastOutcome = 'success';
             this.log.debug('Job finished', {
@@ -378,6 +426,14 @@ export class Scheduler {
               err: error,
               durationMs: Math.round(performance.now() - started),
             });
+          } finally {
+            if (lease !== undefined) {
+              await lease.release().catch((error: unknown) => {
+                this.log.warn('Could not release the job lock', {
+                  err: error,
+                });
+              });
+            }
           }
         },
         { kind: 'consumer' },
@@ -389,6 +445,16 @@ export class Scheduler {
       state.running = undefined;
       state.controller = undefined;
       state.lastDurationMs = performance.now() - started;
+      if (lockedElsewhere) {
+        this.metrics
+          ?.counter(
+            'job_runs_locked_total',
+            'Exclusive job runs skipped because another instance held the lock.',
+            { labels: ['job'] },
+          )
+          .inc({ job: job.name });
+        return;
+      }
       this.metrics
         ?.histogram('job_duration_seconds', 'Job run duration in seconds.', {
           labels: ['job', 'outcome'],
