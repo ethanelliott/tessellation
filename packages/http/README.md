@@ -155,6 +155,33 @@ handler returns by accident (a password hash, internal ids) never leak. V8's
 `JSON.stringify` does the serializing: on Node 26 it beats any serializer
 generated in JavaScript, and the projection costs about 5%.
 
+## Cookies
+
+```ts
+r.post('/login', {
+  handler: async ({ body }) => {
+    const session = await inject(Sessions).create(body);
+    return ok({ user: session.userId }).cookie('sid', session.id, {
+      maxAge: 7 * 24 * 3600_000,
+    });
+  },
+}),
+r.post('/logout', { handler: () => noContent().clearCookie('sid') }),
+r.get('/me', { handler: ({ request }) => inject(Sessions).find(request.cookie('sid')) }),
+```
+
+- `reply.cookie(name, value, options)` adds a `Set-Cookie` header per cookie.
+  Defaults are the safe ones: `HttpOnly`, `Secure` (browsers accept it on
+  `http://localhost` too), `SameSite=Lax` and `Path=/`. Options: `maxAge`
+  (milliseconds), `expires`, `path`, `domain`, `httpOnly`, `secure`,
+  `sameSite` (`strict`, `lax`, `none`) and `partitioned`. Values are
+  percent-encoded; names, paths, domains and combinations browsers reject
+  (`SameSite=None` without `Secure`) throw.
+- `reply.clearCookie(name, { path, domain })` deletes one.
+- `request.cookies` and `request.cookie(name)` read the `cookie` header,
+  decoded. `parseCookies()` and `serializeCookie()` are exported for other
+  uses, and in-process test responses list them in `response.cookies`.
+
 ## Middleware
 
 ```ts

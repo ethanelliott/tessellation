@@ -138,6 +138,7 @@ class UwsSink implements ResponseSink {
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
     head: boolean,
+    cookies: readonly string[] = [],
   ): void {
     if (this.aborted) {
       return;
@@ -155,6 +156,9 @@ class UwsSink implements ResponseSink {
         } else if (name !== 'content-length') {
           response.writeHeader(name, headers[name] as string);
         }
+      }
+      for (const cookie of cookies) {
+        response.writeHeader('set-cookie', cookie);
       }
 
       if (body === undefined) {

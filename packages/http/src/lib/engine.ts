@@ -838,7 +838,7 @@ export class HttpEngine {
       ) {
         checkHeaders(headers);
         delete headers['content-type'];
-        sink.send(304, headers, undefined, head);
+        sink.send(304, headers, undefined, head, response.cookies);
         return undefined;
       }
     }
@@ -854,12 +854,12 @@ export class HttpEngine {
         .apply(request.headers['accept-encoding'], headers, payload)
         .then((compressed) => {
           if (!sink.aborted) {
-            sink.send(status, headers, compressed, head);
+            sink.send(status, headers, compressed, head, response.cookies);
           }
         });
     }
 
-    sink.send(status, headers, payload, head);
+    sink.send(status, headers, payload, head, response.cookies);
     return undefined;
   }
 }
