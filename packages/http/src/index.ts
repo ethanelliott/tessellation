@@ -69,9 +69,25 @@ export {
   Reply,
   reply,
 } from './lib/reply.js';
-export { HttpRequest, type ResponseSink } from './lib/request.js';
+export {
+  HttpRequest,
+  type ResponseSink,
+  type ResponseStream,
+} from './lib/request.js';
+export {
+  encodeEvent,
+  type EventSink,
+  type ServerSentEvent,
+  sse,
+  type SseOptions,
+  stream,
+  StreamBody,
+  type StreamChunk,
+  type StreamOptions,
+} from './lib/streaming.js';
 export type { TestRequestInit, TestResponse } from './lib/testing.js';
 export {
+  type BodyType,
   type GroupDefinition,
   type GroupOptions,
   type HandlerResult,

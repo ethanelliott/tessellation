@@ -50,6 +50,13 @@ type ResponseBody<R> = R extends Schema
 export type HandlerResult<R> =
   ResponseBody<R> | Reply<ResponseBody<R>> | Reply<undefined> | undefined;
 
+/**
+ * A request body format a route accepts: `json` (`application/json`),
+ * `form` (`application/x-www-form-urlencoded`) or `multipart`
+ * (`multipart/form-data`).
+ */
+export type BodyType = 'json' | 'form' | 'multipart';
+
 /** Query parameters without a schema: repeated keys become arrays. */
 export type RawQuery = Record<string, string | string[]>;
 
@@ -107,8 +114,22 @@ export interface RouteOptions<
   /** Validates (and may convert) this route's own path parameters. */
   params?: ParamsSchema;
   query?: QuerySchema;
-  /** Validates a JSON body; requests with another content type get 415. */
+  /**
+   * Validates the body. It must be JSON unless `accepts` says otherwise;
+   * requests with another content type get 415.
+   */
   body?: BodySchema;
+  /**
+   * Body formats the route accepts, `['json']` by default. Form and
+   * multipart bodies are validated as an object of their fields: text
+   * fields are strings, files (in multipart bodies) are `File`s, and
+   * repeated fields become arrays.
+   *
+   * Browsers send forms from any site without asking first (no CORS
+   * preflight), so a route that accepts them and authenticates with cookies
+   * needs CSRF protection.
+   */
+  accepts?: readonly BodyType[];
   /**
    * Response schemas. They document the route and drive fast, compiled JSON
    * serialization that only writes declared properties.

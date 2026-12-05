@@ -68,12 +68,13 @@ await bootstrapApplication({
   request-scoped providers and tags apply to everything inside it.
 - `routes.withParams<{ userId: string }>()('/posts', ...)` defines a tree that needs
   params from where it is included; `include()` checks they are there.
-- `query` and `body` (JSON) schemas validate the request; every problem is
-  reported in one 400 response. Any Standard Schema works.
+- `query` and `body` schemas validate the request; every problem is reported
+  in one 400 response. Any Standard Schema works. Bodies are JSON unless the
+  route accepts [forms or uploads](#forms-and-uploads).
 - Handlers run in the injection context, so they can `inject()` services before
   their first `await`. Return a value (200 JSON), `undefined` (204), a string
   (text), bytes, or a `Reply` from `created()`, `noContent()`, `redirect()`,
-  `reply(status, body, headers)`.
+  `reply(status, body, headers)`, or [`stream()` and `sse()`](#streaming-and-server-sent-events).
 - Throw `HttpError` (or `notFound()`, `badRequest()`, `unauthorized()`, ...) for
   error responses, from anywhere in the request. See [Errors](#errors).
 
@@ -154,6 +155,89 @@ With a `response` schema, only the properties it declares are sent, so fields a
 handler returns by accident (a password hash, internal ids) never leak. V8's
 `JSON.stringify` does the serializing: on Node 26 it beats any serializer
 generated in JavaScript, and the projection costs about 5%.
+
+## Forms and uploads
+
+Routes take JSON bodies. To accept HTML forms or file uploads as well, list
+the formats in `accepts`: `json`, `form` (`application/x-www-form-urlencoded`)
+and `multipart` (`multipart/form-data`). The body is then validated as an
+object of its fields: text fields are strings, uploaded files are standard
+`File`s, and repeated fields become arrays.
+
+```ts
+r.post('/avatar', {
+  accepts: ['multipart'],
+  body: z.object({
+    caption: z.string().max(200),
+    image: z.file().mime(['image/png', 'image/jpeg']).max(2_000_000),
+  }),
+  handler: async ({ body }) => {
+    await inject(Avatars).save(body.image.name, await body.image.bytes());
+    return noContent();
+  },
+});
+```
+
+- Other content types get 415, naming the formats the route accepts, and a
+  malformed form gets 400 (`invalid_form`).
+- The whole body is read into memory first, within `http.bodyLimit` (1 MB by
+  default): raise it for larger uploads.
+- OpenAPI lists every accepted format, and `z.file()` fields as binary.
+- Browsers send forms to any site without a CORS preflight. A route that
+  accepts `form` or `multipart` and authenticates with cookies needs CSRF
+  protection (a token, or `SameSite=Strict` cookies); JSON-only routes do not.
+
+## Streaming and server-sent events
+
+`stream(source, options)` sends a body as it is produced, chunk by chunk:
+`source` is any async iterable of strings or bytes (an async generator, a web
+`ReadableStream`, a Node.js stream).
+
+```ts
+r.get('/export.csv', {
+  handler: ({ signal }) => {
+    const orders = inject(Orders); // inject before the stream starts
+    return stream(orders.csvRows({ signal }), { contentType: 'text/csv' });
+  },
+});
+```
+
+`sse(source, options)` streams server-sent events for the browser's
+`EventSource`, from an async iterable of events, or from a function that pushes
+them and returns what to undo when the stream ends:
+
+```ts
+r.get('/orders/events', {
+  middleware: [authenticated()],
+  handler: () =>
+    sse((events) =>
+      inject(OrderEvents).subscribe((order) =>
+        events.send({ event: 'order', id: String(order.version), data: order }),
+      ),
+    ),
+});
+```
+
+An event has `data` (a string, or anything else as JSON), and optionally
+`event`, `id` and `retry`. A reconnecting browser sends the last id it saw in
+the `last-event-id` header.
+
+- Slow clients hold the source back instead of filling memory: each chunk is
+  written once the previous one is on its way. In the push form, a client more
+  than `maxQueue` events behind (1000 by default) is disconnected.
+- When the client goes away, the handler's `signal` is aborted, the source is
+  stopped and the push form's cleanup runs.
+- If the source fails part-way, the connection is closed, so the client sees
+  an error rather than a body that looks complete. The failure is logged.
+- Event streams send a comment every 15 seconds (`heartbeat`) so proxies keep
+  the connection open, and set `x-accel-buffering: no` for nginx.
+- Streamed responses are not compressed and get no ETag, and
+  `http.requestTimeout` covers the handler, not the stream.
+- On shutdown, event streams end at once (browsers reconnect to another
+  instance); other streams count as in-flight requests and get the drain
+  timeout to finish.
+- `server.request()` collects a streamed body until it ends; `incomplete` is
+  true if it failed part-way.
 
 ## Cookies
 
@@ -512,7 +596,8 @@ no CORS headers, so browsers block them.
 On shutdown the server stops accepting connections, lets in-flight requests
 finish (answering with `connection: close`), then closes the remaining
 connections. Requests still running after `http.drainTimeout` (5s by default)
-have their `signal` aborted, and get a moment to stop. Combine with
+have their `signal` aborted, and get a moment to stop. Server-sent event
+streams end as soon as shutdown starts. Combine with
 `application.shutdownDelay` on Kubernetes.
 
 ## Transports

@@ -9,7 +9,11 @@ import type { AddressInfo, Socket } from 'node:net';
 import { type WebSocket as WsSocket, WebSocketServer } from 'ws';
 
 import { HttpError } from '../errors.js';
-import { HttpRequest, type ResponseSink } from '../request.js';
+import {
+  HttpRequest,
+  type ResponseSink,
+  type ResponseStream,
+} from '../request.js';
 import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
   EMPTY_BODY,
@@ -156,6 +160,49 @@ class NodeSink implements ResponseSink {
     // Node omits the body of responses to HEAD requests itself.
     response.writeHead(status, outgoing);
     response.end(body);
+  }
+
+  stream(
+    status: number,
+    headers: Readonly<Record<string, string>>,
+    cookies: readonly string[] = [],
+  ): ResponseStream {
+    const { response } = this;
+    const outgoing: Record<string, string | string[]> = { ...headers };
+    if (cookies.length > 0) {
+      outgoing['set-cookie'] = withCookies(headers['set-cookie'], cookies);
+    }
+    if (this.request.closeConnection) {
+      outgoing['connection'] = 'close';
+    }
+    // Without a content-length, Node uses chunked transfer encoding.
+    response.writeHead(status, outgoing);
+    response.flushHeaders();
+
+    return {
+      write(chunk) {
+        if (response.destroyed || response.write(chunk)) {
+          return undefined;
+        }
+        return new Promise((resolve) => {
+          const done = (): void => {
+            response.off('drain', done);
+            response.off('close', done);
+            resolve();
+          };
+          response.on('drain', done);
+          response.on('close', done);
+        });
+      },
+      end() {
+        if (!response.destroyed) {
+          response.end();
+        }
+      },
+      destroy() {
+        response.destroy();
+      },
+    };
   }
 }
 

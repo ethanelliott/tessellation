@@ -28,9 +28,11 @@ Where the v2 rewrite stands, and what to pick up next.
 - [ ] **Document 429 responses** on rate-limited routes (global or per
       route) in OpenAPI. Then turn Redocly's `operation-4xx-response` back on
       for the example.
-- [ ] **Body parsers** for forms and multipart uploads (only JSON today).
-- [ ] **Streaming responses** (server-sent events, large downloads); responses
-      are fully buffered today.
+- [x] **Body parsers** for forms and multipart uploads: routes opt in with
+      `accepts: ['form', 'multipart']`.
+- [x] **Streaming responses**: `stream()` and `sse()`, with backpressure.
+- [ ] **Streaming request bodies**, so uploads larger than `http.bodyLimit`
+      can go to storage without being held in memory.
 
 ## Performance
 

@@ -335,6 +335,10 @@ export class HttpServer implements AsyncDisposable {
     engine.closing = true;
     server.stopAccepting();
     engine.closeWebSockets(1001, 'The server is shutting down.');
+    // Event streams never finish on their own; their clients reconnect.
+    engine.endStreams(
+      new DOMException('The server is shutting down.', 'AbortError'),
+    );
     if (engine.pending > 0) {
       const drainTimeout = this.options.drainTimeout ?? 5000;
       this.log.info('Waiting for in-flight requests', {

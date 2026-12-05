@@ -4,6 +4,7 @@ import type { CompiledRoute } from './compile.js';
 import { statusText } from './errors.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { parsePattern } from './router.js';
+import type { BodyType } from './routes.js';
 import type { JsonSchema } from './serializer.js';
 
 type ObjectSchema = Exclude<JsonSchema, boolean>;
@@ -25,6 +26,12 @@ export interface OpenApiDocument {
 }
 
 const PROBLEM_REF = '#/components/schemas/ProblemDetails';
+
+const MEDIA_TYPES: Record<BodyType, string> = {
+  json: 'application/json',
+  form: 'application/x-www-form-urlencoded',
+  multipart: 'multipart/form-data',
+};
 
 const PROBLEM_SCHEMA: ObjectSchema = {
   type: 'object',
@@ -136,11 +143,12 @@ function operation(
   }
 
   if (route.body !== undefined) {
+    const schema = components.embed(route.body, 'input');
     op['requestBody'] = {
       required: true,
-      content: {
-        'application/json': { schema: components.embed(route.body, 'input') },
-      },
+      content: Object.fromEntries(
+        route.bodyTypes.map((type) => [MEDIA_TYPES[type], { schema }]),
+      ),
     };
   }
 
