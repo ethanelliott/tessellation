@@ -263,6 +263,232 @@ describe('Database', () => {
     expect(await db.value(sql`select count(*)::int from items`)).toBe(1);
   });
 
+  describe('transaction retries', () => {
+    /** Fails with a real serialization failure from the server. */
+    const conflict = sql`do $$ begin raise exception 'could not serialize access' using errcode = '40001'; end $$`;
+
+    it('runs the transaction again after a serialization failure', async () => {
+      const { db, logs } = await start();
+      await db.query(sql`create table items (name text)`);
+      let attempts = 0;
+
+      const result = await db.transaction(
+        async () => {
+          attempts += 1;
+          await db.query(sql`insert into items values (${`try ${attempts}`})`);
+          if (attempts < 3) {
+            await db.query(conflict);
+          }
+          return attempts;
+        },
+        { retries: 2 },
+      );
+
+      expect(result).toBe(3);
+      // The failed attempts were rolled back.
+      expect(await db.many(sql`select name from items`)).toEqual([
+        { name: 'try 3' },
+      ]);
+      expect(
+        logs
+          .filter((record) => record.message === 'Retrying transaction')
+          .map((record) => record.fields),
+      ).toMatchObject([
+        { sqlState: '40001', attempt: 1, retries: 2 },
+        { sqlState: '40001', attempt: 2, retries: 2 },
+      ]);
+    });
+
+    it('gives up after the last retry, and does not retry other errors', async () => {
+      const { db } = await start();
+      let attempts = 0;
+
+      await expect(
+        db.transaction(
+          async () => {
+            attempts += 1;
+            await db.query(conflict);
+          },
+          { retries: 1 },
+        ),
+      ).rejects.toMatchObject({ code: '40001' });
+      expect(attempts).toBe(2);
+
+      attempts = 0;
+      await expect(
+        db.transaction(
+          async () => {
+            attempts += 1;
+            await db.query(sql`select * from missing_table`);
+          },
+          { retries: 3 },
+        ),
+      ).rejects.toMatchObject({ code: '42P01' });
+      expect(attempts).toBe(1);
+    });
+
+    it('does not retry by default, and takes the default from config', async () => {
+      const { db, app } = await start();
+      let attempts = 0;
+      await expect(
+        db.transaction(async () => {
+          attempts += 1;
+          await db.query(conflict);
+        }),
+      ).rejects.toMatchObject({ code: '40001' });
+      expect(attempts).toBe(1);
+      await app.stop(); // PGlite serves one connection at a time
+
+      const configured = await start({ transactionRetries: 1 });
+      attempts = 0;
+      await configured.db.transaction(async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          await configured.db.query(conflict);
+        }
+      });
+      expect(attempts).toBe(2);
+    });
+
+    it('retries from the outermost transaction', async () => {
+      const { db } = await start();
+      let outer = 0;
+      let inner = 0;
+
+      await db.transaction(
+        async () => {
+          outer += 1;
+          await db.transaction(
+            async () => {
+              inner += 1;
+              if (inner === 1) {
+                await db.query(conflict);
+              }
+            },
+            { retries: 5 },
+          );
+        },
+        { retries: 1 },
+      );
+
+      expect([outer, inner]).toEqual([2, 2]);
+    });
+
+    it('rejects invalid retries', async () => {
+      const { db } = await start();
+      await expect(
+        db.transaction(async () => undefined, { retries: -1 }),
+      ).rejects.toThrow('whole number of 0 or more');
+    });
+  });
+
+  describe('migration safety', () => {
+    function migrations(files: Record<string, string>): string {
+      const directory = mkdtempSync(join(tmpdir(), 'migrations-'));
+      directories.push(directory);
+      for (const [name, text] of Object.entries(files)) {
+        writeFileSync(join(directory, name), text);
+      }
+      return directory;
+    }
+
+    it('refuses to start when an applied migration was changed', async () => {
+      const directory = migrations({
+        '001_items.sql': 'create table items (name text);',
+      });
+      const { app } = await start({ migrations: directory });
+      await app.stop();
+
+      writeFileSync(
+        join(directory, '001_items.sql'),
+        'create table items (name text, extra int);',
+      );
+      await expect(start({ migrations: directory })).rejects.toThrow(
+        'Migration 001_items.sql was changed after it was applied',
+      );
+
+      // Line endings alone are not a change.
+      writeFileSync(
+        join(directory, '001_items.sql'),
+        'create table items (name text);'.replaceAll('\n', '\r\n'),
+      );
+      await expect(start({ migrations: directory })).resolves.toBeDefined();
+    });
+
+    it('records checksums for migrations applied before they existed', async () => {
+      const directory = migrations({
+        '001_items.sql': 'create table items (name text);',
+      });
+      await pglite.exec(
+        "create table tessellation_migrations (name text primary key, applied_at timestamptz not null default now()); insert into tessellation_migrations (name) values ('001_items.sql'); create table items (name text);",
+      );
+
+      const { db } = await start({ migrations: directory });
+
+      expect(
+        await db.value(
+          sql`select checksum from tessellation_migrations where name = '001_items.sql'`,
+        ),
+      ).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('runs migrations marked no-transaction outside a transaction', async () => {
+      const directory = migrations({
+        '001_items.sql': 'create table items (name text);',
+        // VACUUM cannot run inside a transaction block.
+        '002_vacuum.sql':
+          '-- Reclaims space.\n-- tessellation: no-transaction\nvacuum items;',
+      });
+
+      const { logs, app } = await start({ migrations: directory });
+
+      expect(
+        logs
+          .filter((record) => record.message === 'Applied migration')
+          .map((record) => record.fields),
+      ).toEqual([
+        { migration: '001_items.sql', transactional: true },
+        { migration: '002_vacuum.sql', transactional: false },
+      ]);
+      await app.stop(); // PGlite serves one connection at a time
+
+      // Without the marker, the same file fails.
+      const plain = migrations({ '001_vacuum.sql': 'vacuum items;' });
+      await expect(start({ migrations: plain })).rejects.toThrow(
+        'Migration 001_vacuum.sql failed.',
+      );
+    });
+
+    it('reports migration status without applying anything', async () => {
+      const directory = migrations({
+        '001_items.sql': 'create table items (name text);',
+        '002_more.sql': 'alter table items add column size int;',
+      });
+      const { db } = await start();
+      expect(
+        (await db.migrationStatus(directory)).map((entry) => entry.state),
+      ).toEqual(['pending', 'pending']);
+
+      await db.migrate(directory);
+      writeFileSync(join(directory, '002_more.sql'), 'select 1;');
+      writeFileSync(join(directory, '003_new.sql'), 'select 2;');
+      rmSync(join(directory, '001_items.sql'));
+
+      expect(await db.migrationStatus(directory)).toEqual([
+        {
+          name: '001_items.sql',
+          state: 'missing',
+          appliedAt: expect.any(Date),
+        },
+        { name: '002_more.sql', state: 'changed', appliedAt: expect.any(Date) },
+        { name: '003_new.sql', state: 'pending' },
+      ]);
+      expect(
+        await db.value(sql`select count(*)::int from tessellation_migrations`),
+      ).toBe(2);
+    });
+  });
+
   it('fails to start clearly when the database is unreachable', async () => {
     await expect(
       start({
