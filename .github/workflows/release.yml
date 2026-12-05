@@ -25,7 +25,9 @@ on:
         default: true
 
 # One release at a time, in order. A queued run checks out the latest main,
-# so it sees the release commit of the run before it.
+# so it sees the release commit of the run before it. A run whose commit is
+# no longer the tip of main when it is ready to release skips the release:
+# the queued run for the newer commit covers it.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -68,7 +70,20 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
+      # The checks take minutes. If main moved on meanwhile, pushing the
+      # release commit would be rejected; the run for the newer commit is
+      # queued behind this one and releases these changes too.
+      - name: Skip if main moved on
+        id: latest
+        run: |
+          git fetch --quiet origin main
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "::notice::main moved on to $(git rev-parse --short FETCH_HEAD) during this run; the run for that commit releases these changes."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Version, changelog, tag and GitHub release
+        if: steps.latest.outputs.superseded != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -105,6 +120,7 @@ jobs:
       # publishing), and pnpm exchanges the job's OIDC token (id-token: write)
       # for a short-lived publish token. Provenance is generated automatically.
       - name: Publish to npm
+        if: steps.latest.outputs.superseded != 'true'
         run: |
           dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
           pnpm nx release publish $dry_run_flag
