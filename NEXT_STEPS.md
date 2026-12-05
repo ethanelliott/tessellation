@@ -15,9 +15,9 @@ Where the v2 rewrite stands, and what to pick up next.
 
 ## Features
 
-- [ ] **Run a job on one replica only.** Jobs run on every replica unless
-      `jobs.enabled: false`. Add an optional lock (Postgres advisory locks, via
-      `@tessellation/postgres`) so a run happens exactly once across instances.
+- [x] **Run a job on one replica only.** Jobs with `exclusive: true` take a
+      `JOB_LOCK`; `provideJobLock()` from `@tessellation/postgres` keeps
+      leases in a table, so a cron run happens once across instances.
 - [x] **Configurable JWKS refresh interval.** `jwtAuth()` takes `jwksCooldown`
       (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
 - [ ] **Postgres in the example app**, replacing the in-memory store, with

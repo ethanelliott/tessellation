@@ -442,6 +442,13 @@ provideJob({
   (`job`, `runId`), a span with tracing, and is measured with metrics.
 - Shutdown aborts running jobs and waits for them.
 - `Scheduler.trigger(name)` runs a job now; `Scheduler.status()` reports.
+- Every instance runs every job. With `exclusive: true`, a job runs on one
+  instance at a time, through a shared `JOB_LOCK` such as `provideJobLock()`
+  from `@tessellation/postgres`. The lock is taken per scheduled time, so a
+  cron job runs once per time across replicas; interval jobs keep their own
+  timers on each instance and only stop overlapping. Instances that find the
+  lock taken skip the run (`lastOutcome: 'skipped'`, and
+  `job_runs_locked_total` with metrics).
 
 ```yaml
 jobs:
