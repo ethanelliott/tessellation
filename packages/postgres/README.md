@@ -71,15 +71,53 @@ when it throws. Nested calls create savepoints; nested calls started in
 parallel run one after another. Await all work inside the function: a query
 from work still running after the transaction ended throws instead of running
 outside it. Options: `isolation`
-(`read committed`, `repeatable read`, `serializable`) and `readOnly`.
+(`read committed`, `repeatable read`, `serializable`), `readOnly` and
+`retries`.
+
+With `retries`, a transaction that fails with a serialization failure
+(`40001`) or a deadlock (`40P01`) runs again from the start, after a short
+jittered backoff; other errors are not retried. Use it with `serializable` and
+`repeatable read`, where such failures are expected under contention. The
+function runs again, so it must not have effects outside the database (send
+the email after the transaction). `postgres.transactionRetries` sets the
+default (0); nested transactions are retried with their outermost one.
+`db_transaction_retries_total` counts retries by reason.
+
+```ts
+await db.transaction(() => transfer(from, to, amount), {
+  isolation: 'serializable',
+  retries: 3,
+});
+```
+
+## Migrations
+
+`.sql` files in `postgres.migrations` are applied on start, in name order, each
+once and in its own transaction, recorded in `tessellation_migrations` and
+guarded by an advisory lock so replicas starting together do not race.
+
+- **Edited migrations are caught.** Each file's checksum is recorded; if an
+  applied file changes, startup fails. Add a new migration instead. (Line
+  endings do not count as changes.)
+- **Statements that cannot run in a transaction**, such as
+  `CREATE INDEX CONCURRENTLY`, go in a file of their own that starts with
+  `-- tessellation: no-transaction`. If it fails, it runs again on the next
+  start, so make it repeatable (`if not exists`).
+- **Waiting replicas give up** after `postgres.migrationLockTimeout` (5m)
+  rather than wait forever on a stuck migration.
+- **`db.migrationStatus(directory)`** reports each migration as `applied`,
+  `pending`, `changed` or `missing` (applied, but deleted), without applying
+  anything.
+
+```sql
+-- tessellation: no-transaction
+create index concurrently if not exists projects_owner on projects (owner);
+```
 
 ## Lifecycle
 
 - **Start:** connects (retrying with backoff, `connectAttempts`, for databases
-  that are still starting), then applies `.sql` files from `migrations` in
-  name order, each once and in its own transaction, recorded in
-  `tessellation_migrations` and guarded by an advisory lock so replicas
-  starting together do not race.
+  that are still starting), then applies [migrations](#migrations).
 - **Readiness:** a `postgres` check, so instances that lose the database stop
   receiving traffic.
 - **Shutdown:** the pool closes after HTTP requests have drained.
