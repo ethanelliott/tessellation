@@ -1,3 +1,9 @@
+## 2.1.1 (2026-12-05)
+
+### 🩹 Fixes
+
+- harden the request pipeline, jobs, DI, auth and transactions ([#11](https://github.com/ethanelliott/tessellation/pull/11))
+
 ## 2.1.0 (2026-11-29)
 
 ### 🚀 Features
