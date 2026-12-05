@@ -67,7 +67,10 @@ await db.transaction(async () => {
 Inside `transaction()`, every query, from any service, runs on the
 transaction's connection (through an `AsyncContext`), so services do not need
 to pass a client around. It commits when the function resolves and rolls back
-when it throws. Nested calls create savepoints. Options: `isolation`
+when it throws. Nested calls create savepoints; nested calls started in
+parallel run one after another. Await all work inside the function: a query
+from work still running after the transaction ended throws instead of running
+outside it. Options: `isolation`
 (`read committed`, `repeatable read`, `serializable`) and `readOnly`.
 
 ## Lifecycle

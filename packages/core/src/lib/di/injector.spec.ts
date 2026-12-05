@@ -682,3 +682,55 @@ describe('Injector', () => {
     });
   });
 });
+
+describe('ownership of disposable values', () => {
+  it('only disposes values in the injector that created them', async () => {
+    const disposed: string[] = [];
+    class Pool {
+      [Symbol.dispose](): void {
+        disposed.push('pool');
+      }
+    }
+    const SHARED = { [Symbol.dispose]: () => disposed.push('shared') };
+    const SHARED_TOKEN = new InjectionToken<object>('SHARED');
+    const POOL_ALIAS = new InjectionToken<Pool>('POOL_ALIAS');
+    const SHARED_ALIAS = new InjectionToken<object>('SHARED_ALIAS');
+
+    const root = Injector.create({
+      providers: [{ provide: SHARED_TOKEN, useValue: SHARED }],
+    });
+    const child = Injector.create({
+      parent: root,
+      providers: [
+        { provide: POOL_ALIAS, useFactory: () => inject(Pool) },
+        { provide: SHARED_ALIAS, useFactory: () => inject(SHARED_TOKEN) },
+      ],
+    });
+
+    expect(child.get(POOL_ALIAS)).toBe(root.get(Pool));
+    expect(child.get(SHARED_ALIAS)).toBe(SHARED);
+    await child.destroy();
+    expect(disposed).toEqual([]);
+
+    await root.destroy();
+    expect(disposed).toEqual(['pool']);
+  });
+});
+
+describe('providedIn', () => {
+  it('is not inherited by subclasses', () => {
+    abstract class Clock {
+      static readonly providedIn: ProvidedIn = null;
+      abstract now(): number;
+    }
+    class SystemClock extends Clock {
+      now(): number {
+        return 1;
+      }
+    }
+    const injector = Injector.create();
+
+    expect(injector.get(SystemClock).now()).toBe(1);
+    expect(() => injector.get(Clock)).toThrow('Clock sets providedIn = null');
+  });
+});

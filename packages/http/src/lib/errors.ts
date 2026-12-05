@@ -49,6 +49,14 @@ export function statusText(status: number): string {
   return STATUS_CODES[status] ?? 'Unknown Status';
 }
 
+/** Replies made by `problem()`, which response schemas never reshape. */
+const problems = new WeakSet<Reply>();
+
+/** Whether `reply` is a problem details reply made by `problem()`. */
+export function isProblem(reply: Reply): boolean {
+  return problems.has(reply);
+}
+
 /** The problem details reply for an error status. */
 export function problem(
   status: number,
@@ -76,6 +84,7 @@ export function problem(
   for (const [name, value] of Object.entries(headers)) {
     reply.header(name, value);
   }
+  problems.add(reply);
   return reply;
 }
 

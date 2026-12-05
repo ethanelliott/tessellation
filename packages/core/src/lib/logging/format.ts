@@ -85,10 +85,13 @@ export function formatPretty(
   return [parts.join(' '), ...stacks].join('\n');
 }
 
-function errorDetail(error: Error): string {
+function errorDetail(error: Error, seen = new Set<Error>()): string {
+  seen.add(error);
   let detail = error.stack ?? `${error.name}: ${error.message}`;
   if (error.cause instanceof Error) {
-    detail += `\nCaused by: ${errorDetail(error.cause)}`;
+    detail += seen.has(error.cause)
+      ? '\nCaused by: [Circular]'
+      : `\nCaused by: ${errorDetail(error.cause, seen)}`;
   }
   return detail;
 }
@@ -102,27 +105,34 @@ function indent(text: string): string {
 
 /** JSON.stringify that handles errors, bigints and circular references. */
 export function safeStringify(value: unknown): string {
+  // The chain of objects being serialized, as JSON.stringify sees them, and
+  // the values they came from (an error is replaced by a plain copy, so its
+  // copy and the error itself both mark it as an ancestor).
   const ancestors: object[] = [];
+  const sources: unknown[] = [];
 
   return (
     JSON.stringify(value, function (this: unknown, _key, current: unknown) {
-      // Track the chain of objects being serialized to spot true cycles.
       while (ancestors.length > 0 && ancestors.at(-1) !== this) {
         ancestors.pop();
+        sources.pop();
       }
 
       if (typeof current === 'bigint') {
         return current.toString();
       }
+      if (typeof current !== 'object' || current === null) {
+        return current;
+      }
+      if (ancestors.includes(current) || sources.includes(current)) {
+        return '[Circular]';
+      }
+      const source = current;
       if (current instanceof Error) {
         current = serializeError(current);
       }
-      if (typeof current === 'object' && current !== null) {
-        if (ancestors.includes(current)) {
-          return '[Circular]';
-        }
-        ancestors.push(current);
-      }
+      ancestors.push(current as object);
+      sources.push(source);
       return current;
     }) ?? 'undefined'
   );

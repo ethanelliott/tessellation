@@ -42,7 +42,10 @@ describe('CorsPolicy', () => {
       'access-control-allow-origin': 'https://app.example.com',
       vary: 'Origin',
     });
-    expect(headersFor(policy, 'https://evil.example.com')).toEqual({});
+    // Still varies: a cache must not hand this reply to an allowed origin.
+    expect(headersFor(policy, 'https://evil.example.com')).toEqual({
+      vary: 'Origin',
+    });
   });
 
   it('matches subdomain patterns without matching look-alikes', () => {

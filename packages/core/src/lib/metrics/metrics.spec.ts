@@ -203,3 +203,18 @@ describe('provideMetrics', () => {
     );
   });
 });
+
+describe('MetricsRegistry histograms', () => {
+  it('rejects re-registering a histogram with different buckets', () => {
+    const registry = new MetricsRegistry();
+    const first = registry.histogram('size', 'Size.', { buckets: [1, 10] });
+
+    expect(registry.histogram('size', 'Size.', { buckets: [10, 1] })).toBe(
+      first,
+    );
+    expect(registry.histogram('size', 'Size.')).toBe(first);
+    expect(() =>
+      registry.histogram('size', 'Size.', { buckets: [1, 100] }),
+    ).toThrow('already exists with buckets [1, 10]');
+  });
+});

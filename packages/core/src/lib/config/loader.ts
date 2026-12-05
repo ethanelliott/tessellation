@@ -11,6 +11,20 @@ import type { ConfigFormat } from './formats.js';
 
 export type ConfigTree = Record<string, unknown>;
 
+/**
+ * Extensions of common config formats. A file with one of these is reported
+ * when no format is registered for it, rather than silently ignored.
+ */
+const CONFIG_EXTENSIONS = new Set([
+  '.toml',
+  '.json5',
+  '.jsonc',
+  '.ini',
+  '.properties',
+  '.hcl',
+  '.xml',
+]);
+
 export interface LoadOptions {
   /** Directory to read, or null for no files. */
   directory: string | null;
@@ -76,11 +90,16 @@ function loadFiles(
   ];
 
   for (const name of names) {
-    const candidates = entries.filter(
-      (entry) =>
-        extname(entry) !== '' &&
-        entry.slice(0, -extname(entry).length) === name,
-    );
+    // Only config files are candidates, so notes (application.md) or backups
+    // (application.yaml.bak) next to them are ignored.
+    const candidates = entries.filter((entry) => {
+      const extension = extname(entry).toLowerCase();
+      return (
+        extension !== '' &&
+        entry.slice(0, -extension.length) === name &&
+        (options.formats.has(extension) || CONFIG_EXTENSIONS.has(extension))
+      );
+    });
 
     if (candidates.length === 0) {
       continue;

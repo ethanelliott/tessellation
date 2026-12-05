@@ -3,6 +3,7 @@ import { Logger } from '../logging/logger.js';
 import {
   type Application,
   type ApplicationOptions,
+  ApplicationStateError,
   createApplication,
   ShutdownTimeoutError,
 } from './application.js';
@@ -22,6 +23,8 @@ export interface BootstrapOptions extends ApplicationOptions {
  *   did not finish may keep it alive.
  *
  * Resolves once the application is running; rejects if it fails to start.
+ * A signal during startup is a normal shutdown, not a failure: it resolves
+ * with the stopped application and leaves the exit code at 0.
  *
  * ```ts
  * await bootstrapApplication({
@@ -70,6 +73,11 @@ export async function bootstrapApplication(
     await app.start();
   } catch (error) {
     removeListeners();
+    if (signalled && error instanceof ApplicationStateError) {
+      // Stopped by a signal before it finished starting, such as a rollout
+      // replacing a pod that was still starting.
+      return app;
+    }
     process.exitCode = 1;
     throw error;
   }

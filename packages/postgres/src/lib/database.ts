@@ -37,7 +37,19 @@ export interface TransactionOptions {
 
 interface Transaction {
   readonly client: pg.PoolClient;
-  depth: number;
+  /** Shared by a transaction and its savepoints, so names never repeat. */
+  readonly savepoints: { count: number };
+  /** Settles when the last nested transaction started in this one ends. */
+  lock: Promise<void>;
+  /** Set once the transaction or savepoint has committed or rolled back. */
+  done: boolean;
+}
+
+/** Thrown for queries in work that outlived its transaction. */
+function ended(): Error {
+  return new Error(
+    'This query belongs to a transaction that has already ended. Await all work inside transaction() before it returns.',
+  );
 }
 
 /** The transaction the current code runs in, if any. */
@@ -139,7 +151,11 @@ export class Database implements AsyncDisposable {
         span.setAttribute('db.query.text', text);
         let outcome = 'success';
         try {
-          const executor = CurrentTransaction.get()?.client ?? this.pool;
+          const transaction = CurrentTransaction.get();
+          if (transaction?.done) {
+            throw ended();
+          }
+          const executor = transaction?.client ?? this.pool;
           const result = await executor.query({
             text,
             values: values as unknown[],
@@ -185,7 +201,10 @@ export class Database implements AsyncDisposable {
   /**
    * Runs `fn` in a transaction: committed if it resolves, rolled back if it
    * throws. Every query inside, from any service, uses the transaction.
-   * Nested calls create savepoints.
+   * Nested calls create savepoints; nested calls started in parallel run one
+   * after another, since they share one connection. Queries from work that
+   * is still running after `fn` settles are refused rather than run outside
+   * (or in a later use of) the connection.
    */
   async transaction<R>(
     fn: () => Promise<R>,
@@ -193,22 +212,16 @@ export class Database implements AsyncDisposable {
   ): Promise<R> {
     const outer = CurrentTransaction.get();
     if (outer !== undefined) {
-      const savepoint = sql.identifier(`sp_${(outer.depth += 1)}`);
-      await this.query(sql`savepoint ${savepoint}`);
-      try {
-        const result = await fn();
-        await this.query(sql`release savepoint ${savepoint}`);
-        return result;
-      } catch (error) {
-        await this.query(sql`rollback to savepoint ${savepoint}`);
-        throw error;
-      } finally {
-        outer.depth -= 1;
-      }
+      return this.savepoint(outer, fn);
     }
 
     const client = await this.pool.connect();
-    const transaction: Transaction = { client, depth: 0 };
+    const transaction: Transaction = {
+      client,
+      savepoints: { count: 0 },
+      lock: Promise.resolve(),
+      done: false,
+    };
     let broken = false;
     try {
       return await CurrentTransaction.run(transaction, async () => {
@@ -235,7 +248,49 @@ export class Database implements AsyncDisposable {
         }
       });
     } finally {
+      transaction.done = true;
       client.release(broken);
+    }
+  }
+
+  private async savepoint<R>(
+    outer: Transaction,
+    fn: () => Promise<R>,
+  ): Promise<R> {
+    if (outer.done) {
+      throw ended();
+    }
+    // Savepoints on one connection nest; siblings must not interleave.
+    const previous = outer.lock;
+    const turn = Promise.withResolvers<void>();
+    outer.lock = turn.promise;
+    await previous;
+
+    const inner: Transaction = {
+      client: outer.client,
+      savepoints: outer.savepoints,
+      lock: Promise.resolve(),
+      done: false,
+    };
+    try {
+      if (outer.done) {
+        throw ended();
+      }
+      const name = sql.identifier(`sp_${(outer.savepoints.count += 1)}`);
+      return await CurrentTransaction.run(inner, async () => {
+        await this.query(sql`savepoint ${name}`);
+        try {
+          const result = await fn();
+          await this.query(sql`release savepoint ${name}`);
+          return result;
+        } catch (error) {
+          await this.query(sql`rollback to savepoint ${name}`);
+          throw error;
+        }
+      });
+    } finally {
+      inner.done = true;
+      turn.resolve();
     }
   }
 

@@ -123,4 +123,23 @@ describe('bootstrapApplication', () => {
     // The timed-out shutdown never reaches the injector, so clean up here.
     process.removeAllListeners(SIGNAL);
   });
+
+  it('treats a signal during startup as a clean shutdown', async () => {
+    const gate = Promise.withResolvers<void>();
+    const logs = captureLogs();
+    const starting = bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [logs.provider, onStart(() => gate.promise)],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    process.emit(SIGNAL, SIGNAL);
+    gate.resolve();
+    const app = await starting;
+    await app.stop();
+
+    expect(app.state).toBe('stopped');
+    expect(process.exitCode).toBeUndefined();
+    expect(exit).not.toHaveBeenCalled();
+  });
 });
