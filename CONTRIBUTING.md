@@ -11,6 +11,10 @@ pnpm nx serve example
 pnpm nx bench http-benchmarks
 ```
 
+The `bullmq` tests need a Redis server: they use `REDIS_URL` if it is set,
+and otherwise start a throwaway `redis:8-alpine` container with Docker. Set
+`BULLMQ_TEST_HASHTAGS=true` to run them as Dragonfly needs (CI does both).
+
 ## Pull requests and commit messages
 
 Pull requests are squash-merged, and the pull request title becomes the commit
@@ -32,8 +36,8 @@ enforces it):
 
 The release this table gives can be overridden when releasing (see below).
 
-Scopes are the project names: `core`, `http`, `postgres`, `example`,
-`benchmarks`. Changes only to the example app or the benchmarks never release
+Scopes are the project names: `core`, `http`, `postgres`, `bullmq`,
+`example`, `benchmarks`. Changes only to the example app or the benchmarks never release
 anything and are left out of the changelog, whatever their type.
 
 ## Releases
@@ -82,8 +86,8 @@ without releasing. The workflow:
    prereleases under the `next` dist-tag, so `npm install` keeps picking the
    latest stable version, and everything else under `latest`.
 
-`@tessellation/core`, `@tessellation/http` and `@tessellation/postgres` share
-one version and are always released together.
+`@tessellation/core`, `@tessellation/http`, `@tessellation/postgres` and
+`@tessellation/bullmq` share one version and are always released together.
 
 With **bump** `auto` and nothing releasable since the last tag, the run
 releases nothing. If `main` moves on while it runs, it stops before tagging:

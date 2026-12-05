@@ -41,7 +41,8 @@
             "projects": [
               "core",
               "http",
-              "postgres"
+              "postgres",
+              "bullmq"
             ],
             "target": "build"
           }

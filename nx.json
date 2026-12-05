@@ -48,14 +48,14 @@
   },
   "analytics": false,
   "release": {
-    "projects": ["core", "http", "postgres"],
+    "projects": ["core", "http", "postgres", "bullmq"],
     "projectsRelationship": "fixed",
     "releaseTag": {
       "pattern": "v{version}"
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "pnpm nx run-many -t build -p core http postgres"
+      "preVersionCommand": "pnpm nx run-many -t build -p core http postgres bullmq"
     },
     "changelog": {
       "workspaceChangelog": {

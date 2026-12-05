@@ -20,7 +20,7 @@ const DefaultChangelogRenderer: typeof nxRenderer =
     : nxRenderer;
 
 /** Keep in sync with `release.projects` in nx.json. */
-const RELEASED_PROJECTS = new Set(['core', 'http', 'postgres']);
+const RELEASED_PROJECTS = new Set(['core', 'http', 'postgres', 'bullmq']);
 const UNPUBLISHED_SCOPES = new Set([
   'example',
   'benchmarks',

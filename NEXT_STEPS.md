@@ -15,6 +15,10 @@ Where the v2 rewrite stands, and what to pick up next.
 
 ## Features
 
+- [x] **Background jobs on BullMQ.** `@tessellation/bullmq`: injected
+      queues, workers with DI, logs, metrics and tracing, and
+      `provideJobScheduler()` for scheduled jobs that run once across
+      instances. Tested on Redis 8 and Dragonfly 2.1.
 - [x] **Run a job on one replica only.** Jobs with `exclusive: true` take a
       `JOB_LOCK`; `provideJobLock()` from `@tessellation/postgres` keeps
       leases in a table, so a cron run happens once across instances.

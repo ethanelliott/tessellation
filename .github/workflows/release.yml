@@ -9,7 +9,7 @@ name: Release
 #
 # 1. The version comes from the conventional commits since the last v* tag
 #    (feat → minor, fix/perf → patch, a breaking change → major), unless the
-#    `bump` input names one. The three packages share one version.
+#    `bump` input names one. The four packages share one version.
 # 2. Nx updates the package versions, the workspace CHANGELOG.md and each
 #    package's CHANGELOG.md, commits, tags, pushes and creates a GitHub
 #    release.
@@ -59,10 +59,17 @@ jobs:
     permissions:
       contents: write # release commit, tag and GitHub release
       id-token: write # npm trusted publishing and provenance
+    # For the @tessellation/bullmq tests.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
     env:
       DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
       BUMP: ${{ inputs.bump }}
       PREID: ${{ inputs.preid }}
+      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v5
         with:

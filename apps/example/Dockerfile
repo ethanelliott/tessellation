@@ -10,6 +10,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/http/package.json packages/http/
 COPY packages/postgres/package.json packages/postgres/
+COPY packages/bullmq/package.json packages/bullmq/
 COPY apps/example/package.json apps/example/
 COPY benchmarks/http/package.json benchmarks/http/
 RUN pnpm install --frozen-lockfile
