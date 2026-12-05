@@ -14,7 +14,8 @@ pnpm nx bench http-benchmarks
 ## Pull requests and commit messages
 
 Pull requests are squash-merged, and the pull request title becomes the commit
-message on `main`. Releases are worked out from those messages, so the title
+message on `main`. Release versions and changelogs are worked out from those
+messages, so the title
 must be a [conventional commit](https://www.conventionalcommits.org/) (a check
 enforces it):
 
@@ -29,35 +30,64 @@ enforces it):
 | `!` after the type or scope, or a `BREAKING CHANGE:` footer                                | major (2.1.0 → 3.0.0)          |
 | `refactor`, `docs`, `build`, `types`, `chore`, `examples`, `test`, `style`, `ci`, `revert` | none, and not in the changelog |
 
+The release this table gives can be overridden when releasing (see below).
+
 Scopes are the project names: `core`, `http`, `postgres`, `example`,
 `benchmarks`. Changes only to the example app or the benchmarks never release
 anything and are left out of the changelog, whatever their type.
 
 ## Releases
 
-Releases are automatic. Every push to `main` runs the
-[Release workflow](.github/workflows/release.yml), which:
+Merging to `main` releases nothing. Releases are started by hand, whenever
+`main` holds something worth shipping, with [Nx Release](https://nx.dev/features/manage-releases)
+(configured under `release` in [nx.json](nx.json)).
+
+### What is waiting
+
+Each CI run on `main` shows the next release in its job summary: the version
+the commits lead to and its changelog entry. Locally:
+
+```sh
+pnpm nx release-preview
+```
+
+### Releasing
+
+Run the [Release workflow](.github/workflows/release.yml) from the Actions tab
+(**Run workflow**), or:
+
+```sh
+gh workflow run release.yml -f dry-run=false            # version from the commits
+gh workflow run release.yml -f dry-run=false -f bump=major
+gh workflow run release.yml -f dry-run=false -f bump=preminor -f preid=beta
+```
+
+Leave **dry-run** checked (the default) to see the version and changelog
+without releasing. The workflow:
 
 1. Runs every lint, test, build and typecheck target, then `check-packages`.
-2. Reads the commits since the last `v*` tag. If any of them is a `feat`, `fix`,
-   `perf` or breaking change touching a published package, it bumps the
-   version, prepends an entry to [CHANGELOG.md](CHANGELOG.md), commits
+2. Works out the version. With **bump** `auto` (the default), it comes from the
+   commits since the last `v*` tag, per the table above. Any other **bump**
+   overrides it: use `major` for a breaking change whose commit was not marked
+   as one, or a `pre*` bump for a prerelease such as `2.5.0-beta.0` (**preid**
+   names it; `prerelease` moves to `-beta.1`). To finish a prerelease, release
+   it with the bump it was heading for: `minor` turns `2.5.0-beta.1` into
+   `2.5.0`.
+3. Writes the version into each package, prepends an entry to the workspace
+   [CHANGELOG.md](CHANGELOG.md) and to each package's `CHANGELOG.md` (which
+   ships in its npm package and lists only changes to that package), commits
    `chore(release): publish x.y.z`, tags `vx.y.z`, pushes, and creates a
-   GitHub release.
-3. Publishes each package version that is not on npm yet, with provenance.
+   GitHub release (marked as a prerelease for prerelease versions).
+4. Publishes each package version that is not on npm yet, with provenance:
+   prereleases under the `next` dist-tag, so `npm install` keeps picking the
+   latest stable version, and everything else under `latest`.
 
 `@tessellation/core`, `@tessellation/http` and `@tessellation/postgres` share
 one version and are always released together.
 
-To preview the next release, run the Release workflow from the Actions tab
-with **dry-run** checked (the default). Locally:
-
-```sh
-pnpm nx release --dry-run --skip-publish
-```
-
-If a run fails after tagging (for example, while publishing), re-run it:
-versioning finds nothing new, and publishing skips what npm already has.
+With **bump** `auto` and nothing releasable since the last tag, the run
+releases nothing. If `main` moves on while it runs, it stops before tagging:
+run it again.
 
 ### npm publishing
 
@@ -94,7 +124,8 @@ and npm is removing direct publishing with granular tokens in January 2027.
 ### When a release fails
 
 Fix the cause, then re-run the failed job (`gh run rerun <run-id> --failed`).
-Versioning finds nothing new, and publishing skips versions npm already has.
+If it failed after tagging (for example, while publishing), versioning finds
+nothing new, and publishing skips versions npm already has.
 
 - `403 … OIDC permission denied for this action`: the package's trusted
   publisher does not allow `npm publish` (see **Allowed actions** above).

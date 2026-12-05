@@ -44,7 +44,8 @@ pnpm add @tessellation/core @tessellation/http
 dependency, since it is not on the npm registry. If your package manager skips
 it, the server falls back to `node:http`.
 
-Releases and their notes are in [CHANGELOG.md](CHANGELOG.md).
+Releases and their notes are in [CHANGELOG.md](CHANGELOG.md); each package
+also ships a CHANGELOG.md of its own changes.
 
 # Development
 

@@ -66,7 +66,14 @@
           "authors": false
         }
       },
-      "projectChangelogs": false
+      "projectChangelogs": {
+        "file": "{projectRoot}/CHANGELOG.md",
+        "createRelease": false,
+        "renderer": "{workspaceRoot}/tools/release/changelog-renderer.ts",
+        "renderOptions": {
+          "authors": false
+        }
+      }
     }
   },
   "targetDefaults": {

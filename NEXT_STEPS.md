@@ -44,7 +44,7 @@ Where the v2 rewrite stands, and what to pick up next.
 
 - [x] **Publish to npm.** `nx release` versions, changelogs and publishes
       `@tessellation/core`, `@tessellation/http` and `@tessellation/postgres`
-      together from `.github/workflows/release.yml` on every push to main.
+      together from `.github/workflows/release.yml`, run by hand.
       See CONTRIBUTING.md.
 - [x] **Finish npm setup.** 2.0.0 is published; every package uses trusted
       publishing (no npm token) with token publishing disallowed.

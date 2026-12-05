@@ -47,6 +47,10 @@
           }
         ],
         "cache": false
+      },
+      "release-preview": {
+        "command": "node tools/release/preview.mts",
+        "cache": false
       }
     }
   }

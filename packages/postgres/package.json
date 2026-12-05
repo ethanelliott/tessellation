@@ -37,6 +37,7 @@
     }
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "src",
     "!**/*.tsbuildinfo",
