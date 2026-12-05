@@ -96,4 +96,30 @@ export interface ResponseSink {
     /** `Set-Cookie` values, each sent as its own header. */
     cookies?: readonly string[],
   ): void;
+  /**
+   * Sends the status and headers now, and returns a stream for the body,
+   * sent with chunked transfer encoding. Optional: without it, streamed
+   * replies are collected and sent whole.
+   */
+  stream?(
+    status: number,
+    headers: Readonly<Record<string, string>>,
+    cookies?: readonly string[],
+  ): ResponseStream;
+}
+
+/** The body of a response being streamed. */
+export interface ResponseStream {
+  /**
+   * Writes a chunk. Returns a promise when the client is not keeping up,
+   * which resolves once more can be written (or the client is gone).
+   */
+  write(chunk: string | Uint8Array): Promise<void> | undefined;
+  /** Ends the response normally. */
+  end(): void;
+  /**
+   * Closes the connection without ending the response, so the client sees
+   * it as incomplete. For a body that failed part-way.
+   */
+  destroy(): void;
 }

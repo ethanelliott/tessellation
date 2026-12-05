@@ -3,7 +3,11 @@ import { STATUS_CODES } from 'node:http';
 import type * as UWS from 'uWebSockets.js';
 
 import { HttpError } from '../errors.js';
-import { HttpRequest, type ResponseSink } from '../request.js';
+import {
+  HttpRequest,
+  type ResponseSink,
+  type ResponseStream,
+} from '../request.js';
 import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
   EMPTY_BODY,
@@ -175,6 +179,73 @@ class UwsSink implements ResponseSink {
         response.end(body, close);
       }
     });
+  }
+
+  stream(
+    status: number,
+    headers: Readonly<Record<string, string>>,
+    cookies: readonly string[] = [],
+  ): ResponseStream {
+    const { response } = this;
+    let close = this.request.closeConnection;
+    let waiting: (() => void) | undefined;
+    const release = (): void => {
+      const resolve = waiting;
+      waiting = undefined;
+      resolve?.();
+    };
+
+    if (!this.aborted) {
+      response.cork(() => {
+        response.writeStatus(statusLine(status));
+        for (const name in headers) {
+          if (name === 'connection') {
+            close ||= headers[name] === 'close';
+          } else if (name !== 'content-length') {
+            response.writeHeader(name, headers[name] as string);
+          }
+        }
+        for (const cookie of cookies) {
+          response.writeHeader('set-cookie', cookie);
+        }
+      });
+      // Called when the socket drains after write() reported backpressure.
+      response.onWritable(() => {
+        release();
+        return true;
+      });
+      this.onAbort(release);
+    }
+
+    return {
+      write: (chunk) => {
+        if (this.aborted) {
+          return undefined;
+        }
+        let drained = true;
+        // write() switches the response to chunked transfer encoding.
+        response.cork(() => {
+          drained = response.write(chunk);
+        });
+        if (drained) {
+          return undefined;
+        }
+        return new Promise<void>((resolve) => {
+          waiting = resolve;
+        });
+      },
+      end: () => {
+        if (!this.aborted) {
+          response.cork(() => response.end(undefined, close));
+        }
+      },
+      destroy: () => {
+        if (!this.aborted) {
+          // Closes the connection at once; onAborted then runs.
+          response.close();
+        }
+      },
+    };
   }
 }
 

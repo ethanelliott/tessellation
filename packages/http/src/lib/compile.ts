@@ -9,6 +9,7 @@ import type {
   Middleware,
   RouteDefinition,
   RouteDocs,
+  BodyType,
   RouteNode,
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
@@ -32,6 +33,8 @@ export interface CompiledRoute {
   readonly paramLevels: readonly ParamLevel[];
   readonly query: Schema | undefined;
   readonly body: Schema | undefined;
+  /** Body formats the route accepts. */
+  readonly bodyTypes: readonly BodyType[];
   /** Response schemas by status code. */
   readonly responses: ReadonlyMap<number, Schema>;
   readonly middleware: readonly Middleware[];
@@ -127,6 +130,7 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
     paramLevels: levels,
     query: options.query as Schema | undefined,
     body: options.body as Schema | undefined,
+    bodyTypes: bodyTypes(node),
     responses,
     middleware,
     providers,
@@ -143,6 +147,30 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
     serializers: serializersFor(responses),
     websocket: options.websocket,
   });
+}
+
+const BODY_TYPES: ReadonlySet<string> = new Set(['json', 'form', 'multipart']);
+
+function bodyTypes(node: RouteDefinition): readonly BodyType[] {
+  const { accepts, body } = node.options;
+  if (accepts === undefined) {
+    return ['json'];
+  }
+  const where = `${node.method} ${node.path}`;
+  if (body === undefined) {
+    throw new Error(`${where} sets accepts but has no body schema.`);
+  }
+  if (accepts.length === 0) {
+    throw new Error(`${where} must accept at least one body format.`);
+  }
+  for (const type of accepts) {
+    if (!BODY_TYPES.has(type)) {
+      throw new Error(
+        `${where} accepts an unknown body format ${JSON.stringify(type)}: use json, form or multipart.`,
+      );
+    }
+  }
+  return [...new Set(accepts)];
 }
 
 /** Serializers for response schemas that can be expressed as JSON Schema. */

@@ -18,6 +18,8 @@ export interface TestResponse {
   /** `Set-Cookie` values, one per cookie (including one set as a header). */
   cookies: string[];
   body: Buffer;
+  /** True when a streamed body failed part-way and the connection was closed. */
+  incomplete: boolean;
   text(): string;
   json<T = unknown>(): T;
 }
@@ -60,12 +62,37 @@ class TestRequest extends HttpRequest {
   }
 }
 
-/** Sends a request through the engine in memory: no sockets, same pipeline. */
+/**
+ * Sends a request through the engine in memory: no sockets, same pipeline.
+ * A streamed reply resolves once its stream ends, with every chunk.
+ */
 export function dispatch(
   engine: HttpEngine,
   init: TestRequestInit,
 ): Promise<TestResponse> {
   return new Promise((resolve) => {
+    const finish = (
+      status: number,
+      headers: Readonly<Record<string, string>>,
+      bytes: Buffer,
+      cookies: readonly string[],
+      incomplete: boolean,
+    ): void => {
+      resolve({
+        status,
+        headers: { ...headers },
+        cookies: [
+          ...(headers['set-cookie'] === undefined
+            ? []
+            : [headers['set-cookie']]),
+          ...cookies,
+        ],
+        body: bytes,
+        incomplete,
+        text: () => bytes.toString('utf8'),
+        json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
+      });
+    };
     const sink: ResponseSink = {
       aborted: false,
       onAbort: () => undefined,
@@ -76,19 +103,20 @@ export function dispatch(
             : typeof body === 'string'
               ? Buffer.from(body)
               : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-        resolve({
-          status,
-          headers: { ...headers },
-          cookies: [
-            ...(headers['set-cookie'] === undefined
-              ? []
-              : [headers['set-cookie']]),
-            ...cookies,
-          ],
-          body: bytes,
-          text: () => bytes.toString('utf8'),
-          json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
-        });
+        finish(status, headers, bytes, cookies, false);
+      },
+      stream(status, headers, cookies = []) {
+        const chunks: Buffer[] = [];
+        return {
+          write(chunk) {
+            chunks.push(Buffer.from(chunk));
+            return undefined;
+          },
+          end: () =>
+            finish(status, headers, Buffer.concat(chunks), cookies, false),
+          destroy: () =>
+            finish(status, headers, Buffer.concat(chunks), cookies, true),
+        };
       },
     };
     engine.handle(new TestRequest(init), sink);

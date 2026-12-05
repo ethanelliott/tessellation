@@ -31,10 +31,15 @@ import {
 } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { Reply } from './reply.js';
-import { HttpRequest, type ResponseSink } from './request.js';
+import {
+  HttpRequest,
+  type ResponseSink,
+  type ResponseStream,
+} from './request.js';
+import { type StreamChunk, StreamBody } from './streaming.js';
 import { UpgradeReply, WebSocketSession } from './websocket.js';
 import { Router } from './router.js';
-import type { RawQuery } from './routes.js';
+import type { BodyType, RawQuery } from './routes.js';
 
 type Schema = StandardSchemaV1;
 
@@ -162,6 +167,13 @@ interface ValidationIssue {
 
 const decoder = new TextDecoder();
 const JSON_TYPE = /^application\/(?:[\w.+-]*\+)?json\b/i;
+const FORM_TYPE = /^application\/x-www-form-urlencoded\b/i;
+const MULTIPART_TYPE = /^multipart\/form-data\b/i;
+const BODY_FORMATS: Record<BodyType, string> = {
+  json: 'JSON (content-type: application/json)',
+  form: 'a form (content-type: application/x-www-form-urlencoded)',
+  multipart: 'multipart form data (content-type: multipart/form-data)',
+};
 
 /** Handles requests for a set of compiled routes, independent of transport. */
 export class HttpEngine {
@@ -186,6 +198,8 @@ export class HttpEngine {
   private readonly webSockets = new Set<WebSocketSession>();
   /** Scopes of requests whose handlers are still running. */
   private readonly scopes = new Set<RequestScope>();
+  /** Responses being streamed. */
+  private readonly streams = new Set<ActiveStream>();
   private readonly sessionLifecycle = {
     opened: (session: WebSocketSession) => this.webSockets.add(session),
     closed: (session: WebSocketSession) => this.webSockets.delete(session),
@@ -312,6 +326,28 @@ export class HttpEngine {
     for (const scope of this.scopes) {
       scope.abort(reason);
     }
+    for (const stream of this.streams) {
+      // An event stream may end normally; anything else was cut short.
+      stream.destroy = !stream.body.endOnShutdown;
+      stream.controller.abort(reason);
+    }
+  }
+
+  /**
+   * Ends the streams that allow it (server-sent events) normally, such as
+   * when shutting down: their clients reconnect to another instance.
+   */
+  endStreams(reason: unknown): void {
+    for (const stream of this.streams) {
+      if (stream.body.endOnShutdown) {
+        stream.controller.abort(reason);
+      }
+    }
+  }
+
+  /** Responses being streamed. */
+  get streamCount(): number {
+    return this.streams.size;
   }
 
   /** Resolves once no request is being handled. */
@@ -353,6 +389,7 @@ export class HttpEngine {
     const { cors } = this;
     let route: CompiledRoute | undefined;
     let requestInjector: Injector | undefined;
+    let scope: RequestScope | undefined;
     let response: Reply;
 
     if (cors !== undefined && cors.isPreflight(request)) {
@@ -363,7 +400,14 @@ export class HttpEngine {
           ? cors.preflight(request, methods.allowed)
           : this.errorResponse(noRoute(request), request, undefined);
       identifyProblem(response, request, span?.traceId);
-      response = await this.deliver(response, undefined, request, sink);
+      response = await this.deliver(
+        response,
+        undefined,
+        request,
+        sink,
+        this.injector,
+        undefined,
+      );
       this.observe?.(
         methodLabel(request.method),
         '(preflight)',
@@ -398,22 +442,23 @@ export class HttpEngine {
             ],
           });
         }
-        const scope = new RequestScope(sink);
-        this.scopes.add(scope);
+        const current = new RequestScope(sink);
+        scope = current;
+        this.scopes.add(current);
         pending = this.run(
           route,
           request,
           match.params,
           requestInjector ?? this.injector,
-          scope,
+          current,
         );
         const settled = (): void => {
-          this.scopes.delete(scope);
+          this.scopes.delete(current);
         };
         pending.then(settled, settled);
         response =
           this.requestTimeout > 0
-            ? await this.withTimeout(pending, scope, request, route)
+            ? await this.withTimeout(pending, current, request, route)
             : await pending;
       } catch (error) {
         response = this.errorResponse(error, request, route);
@@ -470,7 +515,14 @@ export class HttpEngine {
       response.header(this.requestIdHeader, request.id);
     }
     if (!upgraded) {
-      response = await this.deliver(response, route, request, sink);
+      response = await this.deliver(
+        response,
+        route,
+        request,
+        sink,
+        requestInjector ?? this.injector,
+        scope,
+      );
       if (requestInjector !== undefined) {
         this.releaseInjector(requestInjector, pending);
       }
@@ -522,10 +574,12 @@ export class HttpEngine {
     route: CompiledRoute | undefined,
     request: HttpRequest,
     sink: ResponseSink,
+    injector: Injector,
+    scope: RequestScope | undefined,
   ): Promise<Reply> {
     this.answered.add(sink);
     try {
-      const sent = this.send(response, route, request, sink);
+      const sent = this.send(response, route, request, sink, injector, scope);
       if (sent !== undefined) {
         await sent;
       }
@@ -547,7 +601,14 @@ export class HttpEngine {
       if (request.id !== undefined && this.requestIdHeader !== undefined) {
         fallback.header(this.requestIdHeader, request.id);
       }
-      const sent = this.send(fallback, undefined, request, sink);
+      const sent = this.send(
+        fallback,
+        undefined,
+        request,
+        sink,
+        injector,
+        undefined,
+      );
       if (sent !== undefined) {
         await sent;
       }
@@ -652,7 +713,7 @@ export class HttpEngine {
         ? await validate(route.query, rawQuery, 'query', issues)
         : rawQuery;
       const body = route.body
-        ? await this.body(route.body, request, issues)
+        ? await this.body(route.body, route.bodyTypes, request, issues)
         : undefined;
 
       if (issues.length > 0) {
@@ -708,6 +769,7 @@ export class HttpEngine {
 
   private async body(
     schema: Schema,
+    accepts: readonly BodyType[],
     request: HttpRequest,
     issues: ValidationIssue[],
   ): Promise<unknown> {
@@ -716,20 +778,19 @@ export class HttpEngine {
 
     if (bytes.byteLength > 0) {
       const type = request.headers['content-type'] ?? '';
-      if (!JSON_TYPE.test(type)) {
+      const format = bodyType(type);
+      if (format === undefined || !accepts.includes(format)) {
+        const expected = accepts.map((name) => BODY_FORMATS[name]);
         throw new HttpError(
           415,
-          `The request body must be JSON (content-type: application/json), not ${type === '' ? 'untyped' : type}.`,
+          `The request body must be ${expected.join(' or ')}, not ${type === '' ? 'untyped' : type}.`,
+          { code: 'unsupported_media_type' },
         );
       }
-      try {
-        value = JSON.parse(decoder.decode(bytes));
-      } catch (error) {
-        throw badRequest(
-          `The request body is not valid JSON: ${(error as Error).message}`,
-          { code: 'invalid_json' },
-        );
-      }
+      value =
+        format === 'json'
+          ? parseJson(bytes)
+          : await parseForm(bytes, type, format);
     }
 
     return validate(schema, value, 'body', issues);
@@ -775,12 +836,17 @@ export class HttpEngine {
     });
   }
 
-  /** Sends a reply. Returns a promise only when compression makes it asynchronous. */
+  /**
+   * Sends a reply. Returns a promise only when compression or streaming
+   * makes it asynchronous.
+   */
   private send(
     response: Reply,
     route: CompiledRoute | undefined,
     request: HttpRequest,
     sink: ResponseSink,
+    injector: Injector,
+    scope: RequestScope | undefined,
   ): Promise<void> | undefined {
     if (sink.aborted) {
       return undefined;
@@ -789,7 +855,24 @@ export class HttpEngine {
     const { headers, body, status } = response;
     let payload: string | Uint8Array | undefined;
 
-    if (body === undefined || (body === null && status === 204)) {
+    if (body instanceof StreamBody) {
+      headers['content-type'] ??= 'application/octet-stream';
+      for (const [name, value] of this.securityHeaders) {
+        headers[name] ??= value;
+      }
+      if (this.closing) {
+        headers['connection'] = 'close';
+      }
+      // No ETag or compression: the body is not known up front, and
+      // compressing would hold chunks back.
+      delete headers['content-length'];
+      checkHeaders(headers);
+      if (request.method === 'HEAD') {
+        sink.send(status, headers, undefined, true, response.cookies);
+        return undefined;
+      }
+      return this.pump(response, body, route, request, sink, injector, scope);
+    } else if (body === undefined || (body === null && status === 204)) {
       payload = undefined;
     } else if (typeof body === 'string') {
       payload = body;
@@ -862,6 +945,197 @@ export class HttpEngine {
     sink.send(status, headers, payload, head, response.cookies);
     return undefined;
   }
+
+  /**
+   * Writes a streamed body as it is produced, waiting while the client is
+   * slow. Stops when the client disconnects, and on shutdown. A body that
+   * fails part-way closes the connection, so the client cannot mistake what
+   * it got for the whole response. Never rejects.
+   */
+  private async pump(
+    response: Reply,
+    body: StreamBody,
+    route: CompiledRoute | undefined,
+    request: HttpRequest,
+    sink: ResponseSink,
+    injector: Injector,
+    scope: RequestScope | undefined,
+  ): Promise<void> {
+    const active: ActiveStream = {
+      body,
+      controller: new AbortController(),
+      destroy: false,
+    };
+    const { signal } = active.controller;
+    this.streams.add(active);
+    sink.onAbort(() =>
+      active.controller.abort(
+        new DOMException('The client disconnected.', 'AbortError'),
+      ),
+    );
+    if (this.closing && body.endOnShutdown) {
+      active.controller.abort(
+        new DOMException('The server is shutting down.', 'AbortError'),
+      );
+    }
+    const stopped = new Promise<'stopped'>((resolve) => {
+      if (signal.aborted) {
+        resolve('stopped');
+      } else {
+        signal.addEventListener('abort', () => resolve('stopped'), {
+          once: true,
+        });
+      }
+    });
+
+    const out =
+      sink.stream?.(response.status, response.headers, response.cookies) ??
+      collect(sink, response);
+    let iterator: AsyncIterator<StreamChunk> | undefined;
+    let failed = false;
+    try {
+      const source = runInInjectionContext(injector, () => body.open(signal));
+      iterator = source[Symbol.asyncIterator]();
+      for (;;) {
+        const next = await Promise.race([iterator.next(), stopped]);
+        if (next === 'stopped' || next.done === true) {
+          break;
+        }
+        const chunk: unknown = next.value;
+        if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array)) {
+          throw new TypeError(
+            `A response stream must produce strings or Uint8Arrays, but it produced ${describeValue(chunk)}.`,
+          );
+        }
+        // An empty chunk would end chunked encoding early on some transports.
+        if (chunk.length === 0) {
+          continue;
+        }
+        const wait = out.write(chunk);
+        if (wait !== undefined) {
+          await Promise.race([wait, stopped]);
+        }
+      }
+    } catch (error) {
+      // A source that stops by throwing once it is told to stop did not fail.
+      if (!signal.aborted) {
+        failed = true;
+        this.logger.error('The response stream failed; closed the connection', {
+          method: request.method,
+          route: route?.path,
+          err: error,
+        });
+      }
+    } finally {
+      this.streams.delete(active);
+      active.controller.abort(
+        new DOMException('The response ended.', 'AbortError'),
+      );
+      scope?.abort(signal.reason);
+      // A generator waiting inside next() finishes its return() later.
+      void Promise.resolve(iterator?.return?.()).catch(() => undefined);
+      if (!sink.aborted) {
+        if (failed || active.destroy) {
+          out.destroy();
+        } else {
+          out.end();
+        }
+      }
+    }
+  }
+}
+
+interface ActiveStream {
+  readonly body: StreamBody;
+  readonly controller: AbortController;
+  /** Close the connection instead of ending the response normally. */
+  destroy: boolean;
+}
+
+/** For sinks that cannot stream: collects the body and sends it whole. */
+function collect(sink: ResponseSink, response: Reply): ResponseStream {
+  const chunks: Buffer[] = [];
+  return {
+    write(chunk) {
+      chunks.push(Buffer.from(chunk));
+      return undefined;
+    },
+    end() {
+      sink.send(
+        response.status,
+        response.headers,
+        Buffer.concat(chunks),
+        false,
+        response.cookies,
+      );
+    },
+    destroy() {
+      sink.send(
+        500,
+        { 'content-type': 'text/plain; charset=utf-8', connection: 'close' },
+        'The response stream failed.',
+        false,
+      );
+    },
+  };
+}
+
+function bodyType(contentType: string): BodyType | undefined {
+  if (JSON_TYPE.test(contentType)) return 'json';
+  if (FORM_TYPE.test(contentType)) return 'form';
+  if (MULTIPART_TYPE.test(contentType)) return 'multipart';
+  return undefined;
+}
+
+function parseJson(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(decoder.decode(bytes));
+  } catch (error) {
+    throw badRequest(
+      `The request body is not valid JSON: ${(error as Error).message}`,
+      { code: 'invalid_json' },
+    );
+  }
+}
+
+/**
+ * Parses a form or multipart body with the platform's parser, into an
+ * object: text fields as strings, files as `File`s, repeated fields as
+ * arrays.
+ */
+async function parseForm(
+  bytes: Uint8Array,
+  contentType: string,
+  format: 'form' | 'multipart',
+): Promise<Record<string, unknown>> {
+  let form: FormData;
+  try {
+    form = await new Response(bytes as Uint8Array<ArrayBuffer>, {
+      headers: { 'content-type': contentType },
+    }).formData();
+  } catch {
+    throw badRequest(
+      format === 'multipart'
+        ? 'The request body is not valid multipart/form-data (check the boundary in its content-type).'
+        : 'The request body is not a valid form.',
+      { code: 'invalid_form' },
+    );
+  }
+  const fields: Record<string, unknown> = Object.create(null) as Record<
+    string,
+    unknown
+  >;
+  for (const [name, entry] of form) {
+    const existing = fields[name];
+    if (existing === undefined) {
+      fields[name] = entry;
+    } else if (Array.isArray(existing)) {
+      existing.push(entry);
+    } else {
+      fields[name] = [existing, entry];
+    }
+  }
+  return fields;
 }
 
 function noRoute(request: HttpRequest): HttpError {
