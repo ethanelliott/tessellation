@@ -133,9 +133,14 @@ class NodeSink implements ResponseSink {
     status: number,
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
+    _head: boolean,
+    cookies: readonly string[] = [],
   ): void {
     const { response } = this;
-    const outgoing: Record<string, string> = { ...headers };
+    const outgoing: Record<string, string | string[]> = { ...headers };
+    if (cookies.length > 0) {
+      outgoing['set-cookie'] = withCookies(headers['set-cookie'], cookies);
+    }
 
     if (body !== undefined) {
       outgoing['content-length'] = String(
@@ -152,6 +157,14 @@ class NodeSink implements ResponseSink {
     response.writeHead(status, outgoing);
     response.end(body);
   }
+}
+
+/** A `set-cookie` header set directly, followed by the reply's cookies. */
+function withCookies(
+  header: string | undefined,
+  cookies: readonly string[],
+): string[] {
+  return header === undefined ? [...cookies] : [header, ...cookies];
 }
 
 /** Answers upgrade requests that are refused, directly on the socket. */
@@ -172,6 +185,8 @@ class UpgradeSink implements ResponseSink {
     status: number,
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
+    _head: boolean,
+    cookies: readonly string[] = [],
   ): void {
     const bytes = body === undefined ? Buffer.alloc(0) : Buffer.from(body);
     const lines = [`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}`];
@@ -180,6 +195,9 @@ class UpgradeSink implements ResponseSink {
       connection: 'close',
     })) {
       lines.push(`${name}: ${value}`);
+    }
+    for (const cookie of cookies) {
+      lines.push(`set-cookie: ${cookie}`);
     }
     lines.push(`content-length: ${bytes.byteLength}`, '', '');
     this.socket.end(Buffer.concat([Buffer.from(lines.join('\r\n')), bytes]));

@@ -1,3 +1,5 @@
+import { type CookieOptions, serializeCookie } from './cookies.js';
+
 /**
  * A response with an explicit status and headers. Handlers can return a
  * plain value instead, which is sent as 200 JSON (or 204 for `undefined`).
@@ -8,6 +10,8 @@
  */
 export class Reply<Body = unknown> {
   readonly headers: Record<string, string>;
+  /** `Set-Cookie` values, each sent as its own header. */
+  readonly cookies: string[] = [];
 
   constructor(
     readonly status: number,
@@ -20,6 +24,37 @@ export class Reply<Body = unknown> {
   /** Sets a header (names are lower-cased) and returns this reply. */
   header(name: string, value: string): this {
     this.headers[name.toLowerCase()] = value;
+    return this;
+  }
+
+  /**
+   * Sets a cookie. Defaults are `HttpOnly`, `Secure`, `SameSite=Lax` and
+   * `Path=/`; the value is percent-encoded.
+   *
+   * ```ts
+   * return ok(user).cookie('sid', session.id, { maxAge: 7 * 24 * 3600_000 });
+   * ```
+   */
+  cookie(name: string, value: string, options?: CookieOptions): this {
+    this.cookies.push(serializeCookie(name, value, options));
+    return this;
+  }
+
+  /** Deletes a cookie. Pass the `path` and `domain` it was set with. */
+  clearCookie(
+    name: string,
+    options: Pick<
+      CookieOptions,
+      'path' | 'domain' | 'secure' | 'sameSite'
+    > = {},
+  ): this {
+    this.cookies.push(
+      serializeCookie(name, '', {
+        ...options,
+        maxAge: 0,
+        expires: new Date(0),
+      }),
+    );
     return this;
   }
 }

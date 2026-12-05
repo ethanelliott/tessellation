@@ -1,5 +1,6 @@
 import type { ProvidedIn } from '@tessellation/core';
 
+import { parseCookies } from './cookies.js';
 import type { WebSocketSession } from './websocket.js';
 
 /**
@@ -60,6 +61,19 @@ export abstract class HttpRequest {
   header(name: string): string | undefined {
     return this.headers[name.toLowerCase()];
   }
+
+  private parsedCookies: Readonly<Record<string, string>> | undefined;
+
+  /** Cookies from the `cookie` header, percent-decoded. Parsed on first use. */
+  get cookies(): Readonly<Record<string, string>> {
+    this.parsedCookies ??= parseCookies(this.headers['cookie']);
+    return this.parsedCookies;
+  }
+
+  /** A cookie's value, or undefined. */
+  cookie(name: string): string | undefined {
+    return this.cookies[name];
+  }
 }
 
 /** Where a transport writes the response for one request. */
@@ -79,5 +93,7 @@ export interface ResponseSink {
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
     head: boolean,
+    /** `Set-Cookie` values, each sent as its own header. */
+    cookies?: readonly string[],
   ): void;
 }
