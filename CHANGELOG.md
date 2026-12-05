@@ -1,3 +1,9 @@
+## 2.2.0 (2026-12-05)
+
+### 🚀 Features
+
+- **http:** one error model for every response, with error chains ([#12](https://github.com/ethanelliott/tessellation/pull/12))
+
 ## 2.1.1 (2026-12-05)
 
 ### 🩹 Fixes
