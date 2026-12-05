@@ -9,7 +9,9 @@ import {
   type FinishedSpan,
   inject,
   InjectionToken,
+  JOB_LOCK,
   type JobDefinition,
+  type JobLock,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
@@ -348,5 +350,123 @@ describe('jobs', () => {
     await expect(scheduler.trigger('manual')).rejects.toThrow(
       'the scheduler has stopped',
     );
+  });
+
+  describe('exclusive jobs', () => {
+    /** Stands in for a shared lock: one holder per job, as across replicas. */
+    function fakeLock(): JobLock & {
+      held: Set<string>;
+      calls: [string, Date][];
+      releases: number;
+    } {
+      const held = new Set<string>();
+      const lock = {
+        held,
+        calls: [] as [string, Date][],
+        releases: 0,
+        acquire: (job: string, scheduledAt: Date) => {
+          lock.calls.push([job, scheduledAt]);
+          if (held.has(job)) {
+            return Promise.resolve(undefined);
+          }
+          held.add(job);
+          return Promise.resolve({
+            release: () => {
+              held.delete(job);
+              lock.releases += 1;
+              return Promise.resolve();
+            },
+          });
+        },
+      };
+      return lock;
+    }
+
+    it('needs a JOB_LOCK', async () => {
+      await expect(
+        start([
+          {
+            name: 'report',
+            schedule: '1h',
+            exclusive: true,
+            run: () => undefined,
+          },
+        ]),
+      ).rejects.toThrow('Job "report" is exclusive, which needs a JOB_LOCK');
+    });
+
+    it('takes the lock for the scheduled time and releases it, even on failure', async () => {
+      const lock = fakeLock();
+      let runs = 0;
+      const { app } = await start(
+        [
+          {
+            name: 'report',
+            schedule: '1h',
+            exclusive: true,
+            run: () => {
+              runs += 1;
+              expect(lock.held.has('report')).toBe(true);
+              throw new Error('boom');
+            },
+          },
+        ],
+        {},
+        [provide(JOB_LOCK, { useValue: lock })],
+      );
+
+      await app.injector.get(Scheduler).trigger('report');
+
+      expect(runs).toBe(1);
+      expect(lock.calls).toEqual([['report', expect.any(Date)]]);
+      expect(lock.releases).toBe(1);
+      expect(lock.held.size).toBe(0);
+      expect(app.injector.get(Scheduler).status()[0]?.lastOutcome).toBe(
+        'failure',
+      );
+    });
+
+    it('skips the run when another instance holds the lock', async () => {
+      const lock = fakeLock();
+      lock.held.add('report');
+      let runs = 0;
+      const { app, logs } = await start(
+        [
+          {
+            name: 'report',
+            schedule: '1h',
+            exclusive: true,
+            run: () => {
+              runs += 1;
+            },
+          },
+          { name: 'other', schedule: '1h', run: () => undefined },
+        ],
+        {},
+        [
+          provide(JOB_LOCK, { useValue: lock }),
+          provideMetrics({ processMetrics: false }),
+        ],
+      );
+      const scheduler = app.injector.get(Scheduler);
+
+      await scheduler.trigger('report');
+      await scheduler.trigger('other');
+
+      expect(runs).toBe(0);
+      expect(lock.releases).toBe(0);
+      // Only exclusive jobs use the lock.
+      expect(lock.calls.map(([job]) => job)).toEqual(['report']);
+      expect(scheduler.status()[0]?.lastOutcome).toBe('skipped');
+      expect(
+        logs.some(
+          (record) =>
+            record.message === 'Skipped a run: another instance is running it',
+        ),
+      ).toBe(true);
+      const text = await app.injector.get(MetricsRegistry).render();
+      expect(text).toContain('job_runs_locked_total{job="report"} 1');
+      expect(text).not.toMatch(/job_duration_seconds_count\{job="report"/);
+    });
   });
 });

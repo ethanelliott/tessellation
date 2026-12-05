@@ -169,8 +169,11 @@ export {
 } from './lib/tracing/tracing.js';
 export { CronSchedule } from './lib/jobs/cron.js';
 export {
+  JOB_LOCK,
   type JobContext,
   type JobDefinition,
+  type JobLease,
+  type JobLock,
   JobsConfig,
   type JobsSettings,
   type JobStatus,

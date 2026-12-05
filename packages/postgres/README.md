@@ -84,6 +84,27 @@ outside it. Options: `isolation`
   receiving traffic.
 - **Shutdown:** the pool closes after HTTP requests have drained.
 
+## Exclusive jobs
+
+`provideJobLock()` provides the `JOB_LOCK` that jobs with `exclusive: true`
+need, so they run on one replica at a time:
+
+```ts
+providers: [
+  provideDatabase(),
+  provideJobLock(), // or { ttl: '30s', table: 'job_locks' }
+  provideJob({ name: 'report', schedule: '0 6 * * *', exclusive: true, run }),
+];
+```
+
+Leases live in a table (`tessellation_job_locks`, created on first use) with
+the latest scheduled time each job has started, so a replica whose timer
+fires after the run already finished skips it too. A run renews its lease
+every third of `ttl` (default 60 seconds); if an instance dies mid-run, the
+job stays locked until the lease runs out. Lock queries hold no connection
+during the run and stay outside the caller's transaction, so they also work
+behind PgBouncer in transaction mode.
+
 ## Observability
 
 With `provideMetrics()`: `db_query_duration_seconds` by operation (`SELECT`,
