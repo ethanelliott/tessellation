@@ -250,6 +250,13 @@ export const nodeTransport: Transport = {
       const request = new NodeRequest(raw, options.bodyLimit);
       handler(request, new NodeSink(request, response));
     });
+    server.keepAliveTimeout = options.keepAliveTimeout;
+    // Node.js wants the headers timeout longer than the keep-alive timeout,
+    // so a request arriving as an idle connection closes is not cut off.
+    server.headersTimeout = Math.max(
+      options.headersTimeout,
+      options.keepAliveTimeout + 1000,
+    );
 
     const sockets = new WebSocketServer({
       noServer: true,

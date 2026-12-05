@@ -1,7 +1,11 @@
 import { defineConfig } from '../config/config-section.js';
 import {
+  boolean,
+  list,
+  nested,
   oneOf,
   record,
+  string,
   type Settings,
   settingsSchema,
 } from '../config/settings-schema.js';
@@ -35,6 +39,16 @@ const loggingShape = {
    * or `auto` (the default): `pretty` when stdout is a terminal, else `json`.
    */
   format: oneOf(['auto', 'json', 'pretty']),
+  redact: nested({
+    /**
+     * Replace the values of sensitive fields (authorization, cookie,
+     * password, token, api_key, ...) with `[Redacted]`, at any depth.
+     * Defaults to true.
+     */
+    enabled: boolean(),
+    /** More field names to redact, compared without case, `-` or `_`. */
+    keys: list(string(/^[\w-]+$/, 'a field name')),
+  }),
 };
 
 /** Settings under the `logging` config section. */

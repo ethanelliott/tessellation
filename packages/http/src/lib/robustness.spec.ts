@@ -1,3 +1,5 @@
+import { connect as connectTcp, type Socket } from 'node:net';
+
 import {
   type Application,
   createApplication,
@@ -183,6 +185,37 @@ describe('over a socket', () => {
       client.once('error', reject);
     });
   }
+
+  /** Sends one keep-alive request; resolves with the socket once answered. */
+  async function keepAlive(base: string): Promise<Socket> {
+    const [host, port] = base.split(':') as [string, string];
+    const socket = connectTcp(Number(port), host);
+    await new Promise((resolve) => socket.once('connect', resolve));
+    socket.write(`GET /health HTTP/1.1\r\nhost: ${host}\r\n\r\n`);
+    await new Promise((resolve) => socket.once('data', resolve));
+    return socket;
+  }
+
+  it('closes idle keep-alive connections after http.keepAliveTimeout', async () => {
+    const tree = routes('/', (r) => [
+      r.get('/health', { handler: () => 'ok' }),
+    ]);
+    const short = await listen(tree, { keepAliveTimeout: '100ms' });
+    const long = await listen(tree);
+
+    const closing = await keepAlive(short.base);
+    const staying = await keepAlive(long.base);
+    const closed = await Promise.race([
+      new Promise((resolve) => closing.once('close', () => resolve(true))),
+      // Node.js adds keepAliveTimeoutBuffer (1s) to the timeout.
+      new Promise((resolve) => setTimeout(() => resolve(false), 3000)),
+    ]);
+
+    expect(closed).toBe(true);
+    // The default (65s) outlives load balancers' idle timeouts.
+    expect(staying.destroyed).toBe(false);
+    staying.destroy();
+  });
 
   it('closes a WebSocket that sends too large a message, and keeps serving', async () => {
     const tree = routes('/', (r) => [

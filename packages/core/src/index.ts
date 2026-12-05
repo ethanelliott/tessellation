@@ -115,6 +115,7 @@ export {
   withLogFields,
 } from './lib/logging/log-context.js';
 export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
+export { DEFAULT_REDACTED_KEYS, REDACTED } from './lib/logging/redact.js';
 export {
   LOG_LEVELS,
   type LogLevel,

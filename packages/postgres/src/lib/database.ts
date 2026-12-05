@@ -406,8 +406,10 @@ export function provideDatabase(options: PostgresSettings = {}): Provider[] {
         await database.migrate(database.migrationsDirectory);
       }
     }),
+    // Cached briefly, so probes from several sources do not each query.
     readinessCheck('postgres', () => inject(Database).ping(), {
       timeout: 2000,
+      cache: 1000,
     }),
   ];
 }

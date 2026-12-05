@@ -199,6 +199,10 @@ and environment explicitly.
 
 `bootstrapApplication()` creates the root injector, runs start hooks, and
 stops gracefully on SIGTERM or SIGINT (a second signal exits immediately).
+An uncaught exception or unhandled rejection is logged as `fatal`, then the
+application stops gracefully and the process exits with code 1, instead of
+dying without logs or cleanup; a second one exits immediately. Pass
+`handleUncaughtErrors: false` to leave those to Node.js.
 Use `createApplication()` for the same lifecycle without touching the process,
 e.g. in tests.
 
@@ -239,6 +243,17 @@ Readiness drops as soon as shutdown begins, so traffic stops before anything
 is torn down; liveness stays up during startup and shutdown so they are not
 interrupted. Checks pass unless they return `false`, throw, or exceed their
 timeout (default 1s), and run in the injection context.
+
+Probes that arrive while a check runs share that run. With `cache`, results
+(passed or failed) are reused for that long, so probes from several sources
+(kubelet, load balancers, monitoring) do not each hit a dependency:
+
+```ts
+readinessCheck('database', () => inject(Database).ping(), {
+  timeout: 2000,
+  cache: 1000,
+});
+```
 
 `provideHealthServer({ port, host, livenessPath, readinessPath })` serves the
 probes (200 up / 503 down, JSON report) on a separate port (default 8081). The
@@ -286,7 +301,16 @@ logging:
   format: auto # json | pretty | auto (pretty on a terminal, else json)
   levels:
     database: debug # also applies to database.pool, ...
+  redact:
+    keys: [ssn, iban] # in addition to the defaults
 ```
+
+Values of sensitive fields are replaced with `[Redacted]` before records reach
+the sink, at any depth of plain objects and arrays: `authorization`,
+`cookie`, `set-cookie`, `password`, `secret`, `token`, `access_token`,
+`api_key`, `x-api-key`, `session_id` and others (`DEFAULT_REDACTED_KEYS`).
+Names are compared without case, `-` or `_`, so `apiKey` and `API_KEY`
+match too. Turn it off with `logging.redact.enabled: false`.
 
 Output goes to a `LogSink`. The default writes one line per record through
 `console.log` (so test runners can attribute and silence it). Provide

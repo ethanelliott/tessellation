@@ -231,6 +231,8 @@ export class HttpServer implements AsyncDisposable {
         port: options.port ?? 8080,
         host: options.host,
         bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
+        keepAliveTimeout: options.keepAliveTimeout ?? 65_000,
+        headersTimeout: options.headersTimeout ?? 66_000,
         websocket: {
           maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
           idleTimeout: options.websocket?.idleTimeout ?? 120_000,

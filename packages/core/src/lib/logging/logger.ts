@@ -7,6 +7,7 @@ import {
   type LogRecord,
 } from './format.js';
 import { currentLogFields } from './log-context.js';
+import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
 import {
   type LoggingSettings,
   LoggingConfig,
@@ -63,6 +64,8 @@ interface LoggerState {
   readonly name: string;
   readonly bindings: LogFields;
   readonly threshold: number;
+  /** Normalized field names to redact; undefined when redaction is off. */
+  readonly redact: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -167,18 +170,20 @@ export class Logger {
       context === undefined
         ? state.bindings
         : { ...context, ...state.bindings };
+    const all =
+      fields === undefined
+        ? base
+        : {
+            ...base,
+            ...(fields instanceof Error ? { err: fields } : fields),
+          };
     state.sink.write({
       time: new Date(),
       level,
       logger: state.name,
       message,
       fields:
-        fields === undefined
-          ? base
-          : {
-              ...base,
-              ...(fields instanceof Error ? { err: fields } : fields),
-            },
+        state.redact === undefined ? all : redactFields(all, state.redact),
     });
   }
 }
@@ -191,6 +196,14 @@ function rootState(): LoggerState {
     name: '',
     bindings: {},
     threshold: thresholdFor('', settings),
+    redact:
+      settings.redact?.enabled === false
+        ? undefined
+        : new Set(
+            [...DEFAULT_REDACTED_KEYS, ...(settings.redact?.keys ?? [])].map(
+              normalizeKey,
+            ),
+          ),
   };
 }
 
