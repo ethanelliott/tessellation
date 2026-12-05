@@ -60,7 +60,9 @@ export function principal(): Principal | undefined {
 export function requirePrincipal(): Principal {
   const current = CurrentPrincipal.get();
   if (current === undefined) {
-    throw unauthorized('Authentication is required.');
+    throw unauthorized('Authentication is required.', {
+      code: 'authentication_required',
+    });
   }
   return current;
 }

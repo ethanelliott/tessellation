@@ -43,7 +43,9 @@ export function apiKeyAuth(options: ApiKeyAuthOptions): AuthStrategy {
       if (typeof keys === 'function') {
         const found = await keys(key);
         if (found === undefined) {
-          throw unauthorized('The API key is not valid.');
+          throw unauthorized('The API key is not valid.', {
+            code: 'invalid_api_key',
+          });
         }
         return found;
       }
@@ -56,7 +58,9 @@ export function apiKeyAuth(options: ApiKeyAuthOptions): AuthStrategy {
         }
       }
       if (match === undefined) {
-        throw unauthorized('The API key is not valid.');
+        throw unauthorized('The API key is not valid.', {
+          code: 'invalid_api_key',
+        });
       }
       return {
         id: match,

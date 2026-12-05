@@ -77,6 +77,14 @@ const httpShape = {
     /** How long browsers may cache preflight responses, such as 10m. */
     maxAge: settings.duration(),
   }),
+  errors: settings.nested({
+    /**
+     * List internal causes (class name and message of errors that are not
+     * HttpErrors) in error responses. Defaults to false; they can reveal
+     * queries, hosts or paths, so enable it in development only.
+     */
+    exposeInternal: settings.boolean(),
+  }),
   websocket: settings.nested({
     /** Largest accepted message. Defaults to 64kb. */
     maxPayload: settings.size(),

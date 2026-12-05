@@ -144,7 +144,8 @@ export function rateLimit(options: RateLimitOptions): Middleware {
 
     if (hit.count > limit) {
       return errorReply(
-        tooManyRequests('Too many requests; try again later.', {
+        tooManyRequests(`Too many requests; try again in ${reset} seconds.`, {
+          code: 'rate_limited',
           headers: { ...headers, 'retry-after': reset },
         }),
       );

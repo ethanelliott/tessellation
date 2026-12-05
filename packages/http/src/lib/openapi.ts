@@ -28,12 +28,36 @@ const PROBLEM_REF = '#/components/schemas/ProblemDetails';
 
 const PROBLEM_SCHEMA: ObjectSchema = {
   type: 'object',
-  description: 'RFC 9457 problem details.',
+  description: 'RFC 9457 problem details: the body of every error response.',
   properties: {
-    type: { type: 'string' },
-    title: { type: 'string' },
+    type: {
+      type: 'string',
+      description: 'A URI identifying the problem type.',
+    },
+    title: { type: 'string', description: 'The status text.' },
     status: { type: 'integer' },
-    detail: { type: 'string' },
+    code: {
+      type: 'string',
+      description: 'A stable, machine-readable error code.',
+    },
+    detail: { type: 'string', description: 'What went wrong, for people.' },
+    instance: { type: 'string', description: 'The request path.' },
+    requestId: { type: 'string' },
+    traceId: { type: 'string' },
+    causes: {
+      type: 'array',
+      description: 'The chain of errors that led to this one, outermost first.',
+      items: {
+        type: 'object',
+        properties: {
+          status: { type: 'integer' },
+          code: { type: 'string' },
+          name: { type: 'string' },
+          detail: { type: 'string' },
+        },
+        required: ['detail'],
+      },
+    },
     issues: {
       type: 'array',
       description: 'Validation problems, for 400 responses.',
@@ -48,7 +72,7 @@ const PROBLEM_SCHEMA: ObjectSchema = {
       },
     },
   },
-  required: ['type', 'title', 'status'],
+  required: ['type', 'title', 'status', 'code', 'detail'],
 };
 
 /** Builds an OpenAPI 3.1 document from compiled routes. */
@@ -139,15 +163,21 @@ function operation(
     route.paramLevels.length > 0 ||
     route.query !== undefined ||
     route.body !== undefined;
+  // Every error, from any route, has the same shape.
+  components.schemas['ProblemDetails'] ??= PROBLEM_SCHEMA;
+  const problemContent = {
+    'application/problem+json': { schema: { $ref: PROBLEM_REF } },
+  };
   if (validates) {
-    components.schemas['ProblemDetails'] ??= PROBLEM_SCHEMA;
     responses['400'] ??= {
       description: 'The request is invalid.',
-      content: {
-        'application/problem+json': { schema: { $ref: PROBLEM_REF } },
-      },
+      content: problemContent,
     };
   }
+  responses['default'] ??= {
+    description: 'An error, as problem details.',
+    content: problemContent,
+  };
   op['responses'] = responses;
 
   return op;

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 
 import { type CompiledRoute, compileRoutes, joinPaths } from './compile.js';
 import { weakEtag } from './etag.js';
+import { notFound } from './errors.js';
 import { buildOpenApi, type OpenApiInfo } from './openapi.js';
 import { reply } from './reply.js';
 import { routes } from './routes.js';
@@ -52,13 +53,14 @@ export function docsRoutes(
     r.get('/:asset', {
       handler: ({ params }) => {
         const asset = assets.get(params.asset);
-        return asset === undefined
-          ? reply(404, 'Not Found')
-          : reply(200, asset.body, {
-              'content-type': asset.type,
-              etag: weakEtag(asset.body),
-              ...cache,
-            });
+        if (asset === undefined) {
+          throw notFound(`The docs have no asset named ${params.asset}.`);
+        }
+        return reply(200, asset.body, {
+          'content-type': asset.type,
+          etag: weakEtag(asset.body),
+          ...cache,
+        });
       },
     }),
   ]);

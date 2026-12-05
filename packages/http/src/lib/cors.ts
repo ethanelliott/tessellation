@@ -1,4 +1,4 @@
-import { problem } from './errors.js';
+import { errorReply, forbidden } from './errors.js';
 import { appendVary as appendVaryHeader } from './headers.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
@@ -65,7 +65,11 @@ export class CorsPolicy {
     const origin = request.headers['origin'] ?? '';
     const allowed = this.allowedOrigin(origin);
     if (allowed === undefined) {
-      const refused = problem(403, `The origin ${origin} is not allowed.`);
+      const refused = errorReply(
+        forbidden(`The origin ${origin} is not allowed.`, {
+          code: 'origin_not_allowed',
+        }),
+      );
       appendVary(refused, 'Origin');
       return refused;
     }
