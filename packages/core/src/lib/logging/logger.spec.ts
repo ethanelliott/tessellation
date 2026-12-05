@@ -16,6 +16,7 @@ import {
   provide,
   provideConfig,
   provideConfigValues,
+  REDACTED,
   withLogFields,
 } from '../../index.js';
 
@@ -245,6 +246,65 @@ describe('Logger', () => {
       expect(process.stdout.isTTY).toBeFalsy();
       expect(() => JSON.parse(logWith('auto')) as unknown).not.toThrow();
     });
+  });
+});
+
+describe('redaction', () => {
+  it('replaces sensitive values at any depth, without changing the input', () => {
+    const { logger, records } = setup();
+    const headers = { Authorization: 'Bearer abc', accept: 'json' };
+    const request = { headers, body: { user: 'ada', Password: 'hunter2' } };
+
+    logger.child({ apiKey: 'k-123' }).info('Calling', {
+      request,
+      attempts: [{ 'x-api-key': 'k-456', ok: true }],
+      token: '',
+      count: 3,
+    });
+
+    expect(records[0]?.fields).toEqual({
+      apiKey: REDACTED,
+      request: {
+        headers: { Authorization: REDACTED, accept: 'json' },
+        body: { user: 'ada', Password: REDACTED },
+      },
+      attempts: [{ 'x-api-key': REDACTED, ok: true }],
+      // Empty values reveal nothing, and show the field was empty.
+      token: '',
+      count: 3,
+    });
+    expect(headers.Authorization).toBe('Bearer abc');
+  });
+
+  it('redacts log context fields and configured keys', async () => {
+    const { logger, records } = setup({ redact: { keys: ['ssn'] } });
+
+    await withLogFields({ session_id: 's-1' }, async () => {
+      logger.info('Saved', { SSN: '123-45-6789', name: 'Ada' });
+    });
+
+    expect(records[0]?.fields).toEqual({
+      session_id: REDACTED,
+      SSN: REDACTED,
+      name: 'Ada',
+    });
+  });
+
+  it('keeps objects without sensitive keys as they are', () => {
+    const { logger, records } = setup();
+    const user = { id: 1, roles: ['admin'] };
+
+    logger.info('Loaded', { user });
+
+    expect(records[0]?.fields['user']).toBe(user);
+  });
+
+  it('can be turned off', () => {
+    const { logger, records } = setup({ redact: { enabled: false } });
+
+    logger.info('Debugging', { password: 'visible' });
+
+    expect(records[0]?.fields).toEqual({ password: 'visible' });
   });
 });
 

@@ -212,6 +212,8 @@ http:
   bodyLimit: 1mb
   accessLog: false
   trustProxy: 0
+  keepAliveTimeout: 65s # node: longer than the load balancer's idle timeout
+  headersTimeout: 66s # node
   requestTimeout: 10s
   drainTimeout: 5s
   etag: false
@@ -492,7 +494,10 @@ have their `signal` aborted, and get a moment to stop. Combine with
   dependency installed from a pinned GitHub release, since it is not on the
   npm registry; it ships binaries per platform and Node version. HTTP/1.1
   only.
-- `node`: Node's `node:http`. No native code.
+- `node`: Node's `node:http`. No native code. Idle keep-alive connections
+  stay open for `http.keepAliveTimeout` (65s by default, where Node.js
+  defaults to 5s): behind a load balancer that reuses idle connections for
+  up to 60s (such as AWS ALB), a shorter timeout causes intermittent 502s.
 
 `auto` (the default) uses `uws` when it can be loaded and logs a warning when
 it falls back to `node`. Benchmarks are in `benchmarks/http`.

@@ -19,6 +19,15 @@ const httpShape = {
   bodyLimit: settings.size(),
   /** Log every request at info level. Defaults to false. */
   accessLog: settings.boolean(),
+  /**
+   * How long idle keep-alive connections stay open (node transport). Defaults
+   * to 65s: longer than load balancers' idle timeouts (60s on AWS ALB), so
+   * the server never closes a connection the balancer is about to reuse,
+   * which shows up as intermittent 502s.
+   */
+  keepAliveTimeout: settings.duration(),
+  /** How long a client may take to send request headers (node transport). Defaults to 66s. */
+  headersTimeout: settings.duration(),
   /** Proxies in front of the server (such as an ingress), for client IPs. Defaults to 0. */
   trustProxy: settings.integer(0, 10),
   /** Answer 503 and abort the request's signal after this long. Off by default. */

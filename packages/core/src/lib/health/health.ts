@@ -18,12 +18,20 @@ export type HealthCheckFn = () => unknown;
 export interface HealthCheckOptions {
   /** Milliseconds before the check counts as failed. Defaults to 1000. */
   timeout?: number;
+  /**
+   * Milliseconds to reuse a result (passed or failed) for, so frequent
+   * probes from several sources do not each hit a dependency. Defaults to 0.
+   * Probes arriving while the check runs always share that run.
+   */
+  cache?: number;
 }
 
 export interface HealthCheck {
   readonly name: string;
   readonly check: HealthCheckFn;
   readonly timeout: number;
+  /** Milliseconds to reuse a result for; 0 or undefined runs it every time. */
+  readonly cache?: number;
 }
 
 export const READINESS_CHECKS = new InjectionToken<HealthCheck[]>(
@@ -50,11 +58,7 @@ export function readinessCheck(
   options: HealthCheckOptions = {},
 ): Provider {
   return provide(READINESS_CHECKS, {
-    useValue: {
-      name,
-      check,
-      timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT,
-    },
+    useValue: healthCheck(name, check, options),
     multi: true,
   });
 }
@@ -71,13 +75,28 @@ export function livenessCheck(
   options: HealthCheckOptions = {},
 ): Provider {
   return provide(LIVENESS_CHECKS, {
-    useValue: {
-      name,
-      check,
-      timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT,
-    },
+    useValue: healthCheck(name, check, options),
     multi: true,
   });
+}
+
+function healthCheck(
+  name: string,
+  check: HealthCheckFn,
+  options: HealthCheckOptions,
+): HealthCheck {
+  const cache = options.cache ?? 0;
+  if (!(cache >= 0)) {
+    throw new Error(
+      `Health check "${name}" needs a cache of 0 or more milliseconds.`,
+    );
+  }
+  return {
+    name,
+    check,
+    timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT,
+    cache,
+  };
 }
 
 export type HealthStatus = 'up' | 'down';
@@ -86,6 +105,8 @@ export interface HealthCheckResult {
   status: HealthStatus;
   durationMs: number;
   error?: string;
+  /** Set when the result was reused from an earlier run (see `cache`). */
+  cached?: true;
 }
 
 export interface HealthReport {
@@ -116,6 +137,13 @@ export class HealthService {
     inject(LIVENESS_CHECKS, { optional: true }),
     'liveness',
   );
+  /** Runs in progress, shared by concurrent probes. */
+  private readonly running = new Map<HealthCheck, Promise<HealthCheckResult>>();
+  /** Recent results of checks with a cache, and when they finished. */
+  private readonly recent = new Map<
+    HealthCheck,
+    { result: HealthCheckResult; at: number }
+  >();
 
   readiness(): Promise<HealthReport> {
     return this.report(this.app.state === 'running', this.readinessChecks);
@@ -139,7 +167,9 @@ export class HealthService {
       return { status: 'down', state, checks: {} };
     }
 
-    const results = await Promise.all(checks.map((check) => this.run(check)));
+    const results = await Promise.all(
+      checks.map((check) => this.result(check)),
+    );
     const report: HealthReport = { status: 'up', state, checks: {} };
 
     checks.forEach((check, index) => {
@@ -151,6 +181,29 @@ export class HealthService {
     });
 
     return report;
+  }
+
+  /** A cached result, the run in progress, or a new run. */
+  private result(check: HealthCheck): Promise<HealthCheckResult> {
+    const recent = this.recent.get(check);
+    if (
+      recent !== undefined &&
+      performance.now() - recent.at < (check.cache ?? 0)
+    ) {
+      return Promise.resolve({ ...recent.result, cached: true });
+    }
+    let running = this.running.get(check);
+    if (running === undefined) {
+      running = this.run(check).then((result) => {
+        this.running.delete(check);
+        if ((check.cache ?? 0) > 0) {
+          this.recent.set(check, { result, at: performance.now() });
+        }
+        return result;
+      });
+      this.running.set(check, running);
+    }
+    return running;
   }
 
   private async run(check: HealthCheck): Promise<HealthCheckResult> {
