@@ -258,10 +258,19 @@ export const nodeTransport: Transport = {
     server.on(
       'upgrade',
       (raw: IncomingMessage, socket: Socket, head: Buffer) => {
+        // node:http removes its own error listener before 'upgrade'; without
+        // one, a client resetting the connection while the upgrade is
+        // checked (authentication, say) would crash the process.
+        socket.on('error', () => socket.destroy());
         const request = new NodeRequest(raw, options.bodyLimit);
         const sink = new UpgradeSink(socket);
         sink.upgrade = (session) => {
+          socket.once('close', () => session.abandon());
           sockets.handleUpgrade(raw, socket, head, (ws) => {
+            // `ws` emits 'error' for protocol violations, such as a message
+            // over maxPayload, then closes the connection itself. Unhandled,
+            // the event would crash the process.
+            ws.on('error', () => undefined);
             const transport = new NodeSocket(
               ws,
               topics,

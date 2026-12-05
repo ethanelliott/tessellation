@@ -52,7 +52,7 @@ export class MetricsRegistry {
     help: string,
     options: MetricOptions<Histogram> & { buckets?: readonly number[] } = {},
   ): Histogram {
-    return this.register(
+    const histogram = this.register(
       name,
       'histogram',
       options.labels,
@@ -65,6 +65,15 @@ export class MetricsRegistry {
           options.collect,
         ),
     );
+    if (options.buckets !== undefined) {
+      const buckets = [...new Set(options.buckets)].sort((a, b) => a - b);
+      if (buckets.join() !== histogram.buckets.join()) {
+        throw new Error(
+          `Histogram "${name}" already exists with buckets [${histogram.buckets.join(', ')}].`,
+        );
+      }
+    }
+    return histogram;
   }
 
   /** Labels added to every series, such as `{ service: 'orders' }`. */

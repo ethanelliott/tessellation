@@ -177,6 +177,55 @@ describe('Database', () => {
     ]);
   });
 
+  it('refuses queries from work that outlives its transaction', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+    const stray = Promise.withResolvers<void>();
+    let late: Promise<unknown> | undefined;
+
+    await db.transaction(async () => {
+      // Not awaited: it runs after the transaction has committed.
+      late = stray.promise.then(() =>
+        db.query(sql`insert into items values ('stray')`),
+      );
+    });
+    stray.resolve();
+    await expect(late).rejects.toThrow(
+      'belongs to a transaction that has already ended',
+    );
+
+    // The next transaction on the same connection is unaffected.
+    await expect(
+      db.transaction(async () => {
+        await db.query(sql`insert into items values ('next')`);
+        throw new Error('rolled back');
+      }),
+    ).rejects.toThrow('rolled back');
+    expect(await db.many(sql`select name from items`)).toEqual([]);
+  });
+
+  it('runs parallel nested transactions one after another', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+
+    await db.transaction(async () => {
+      await Promise.allSettled([
+        db.transaction(async () => {
+          await db.query(sql`insert into items values ('first')`);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          throw new Error('first fails');
+        }),
+        db.transaction(async () => {
+          await db.query(sql`insert into items values ('second')`);
+        }),
+      ]);
+    });
+
+    expect(await db.many(sql`select name from items`)).toEqual([
+      { name: 'second' },
+    ]);
+  });
+
   it('applies migrations once, in order, and reports failures', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'migrations-'));
     directories.push(directory);

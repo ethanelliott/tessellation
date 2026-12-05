@@ -340,3 +340,40 @@ describe('formatPretty', () => {
     expect(formatPretty(record(), { colors: true })).toContain('\x1b[32mINFO');
   });
 });
+
+describe('formatting errors with circular causes', () => {
+  it('marks the cycle instead of overflowing the stack', () => {
+    const first = new Error('first');
+    const second = new Error('second', { cause: first });
+    first.cause = second;
+    const record: LogRecord = {
+      time: new Date(0),
+      level: 'error',
+      logger: '',
+      message: 'failed',
+      fields: { err: first },
+    };
+
+    const json = JSON.parse(formatJson(record)) as {
+      err: { message: string; cause: { message: string; cause: unknown } };
+    };
+    expect(json.err.message).toBe('first');
+    expect(json.err.cause.message).toBe('second');
+    expect(json.err.cause.cause).toBe('[Circular]');
+    expect(formatPretty(record)).toContain('Caused by: [Circular]');
+  });
+
+  it('still repeats an error that appears twice without a cycle', () => {
+    const shared = new Error('shared');
+    const json = JSON.parse(
+      formatJson({
+        time: new Date(0),
+        level: 'error',
+        logger: '',
+        message: 'failed',
+        fields: { a: shared, b: shared },
+      }),
+    ) as { a: { message: string }; b: { message: string } };
+    expect(json.b.message).toBe('shared');
+  });
+});

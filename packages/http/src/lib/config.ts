@@ -23,6 +23,11 @@ const httpShape = {
   trustProxy: settings.integer(0, 10),
   /** Answer 503 and abort the request's signal after this long. Off by default. */
   requestTimeout: settings.duration(),
+  /**
+   * On shutdown, how long to wait for in-flight requests before aborting
+   * their signals. Defaults to 5s; keep it below `application.shutdownTimeout`.
+   */
+  drainTimeout: settings.duration(),
   requestId: settings.nested({
     /** Tag requests and their logs with an id. Defaults to true. */
     enabled: settings.boolean(),

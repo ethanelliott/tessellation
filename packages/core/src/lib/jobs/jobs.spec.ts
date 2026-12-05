@@ -26,6 +26,13 @@ const next = (expression: string, from: string) =>
   new CronSchedule(expression).next(new Date(from)).toISOString();
 
 describe('CronSchedule', () => {
+  it('treats a day field starting with * as unrestricted, like Vixie cron', () => {
+    // Odd days that are Mondays, not odd days or Mondays.
+    expect(next('0 0 */2 * mon', '2026-12-07T00:00:00Z')).toBe(
+      '2026-12-21T00:00:00.000Z',
+    );
+  });
+
   it('finds the next matching minute', () => {
     expect(next('*/15 * * * *', '2026-01-01T10:07:30Z')).toBe(
       '2026-01-01T10:15:00.000Z',
@@ -278,5 +285,68 @@ describe('jobs', () => {
     await expect(
       start([{ name: 'bad', schedule: 'every day', run: () => undefined }]),
     ).rejects.toThrow('Invalid cron expression "every day"');
+  });
+
+  it('skips missed runs when the process stalls, instead of replaying them', async () => {
+    let runs = 0;
+    await start([
+      {
+        name: 'tick',
+        schedule: { every: '50ms' },
+        run: () => void (runs += 1),
+      },
+    ]);
+
+    const until = Date.now() + 600; // a long GC pause or a suspended VM
+    while (Date.now() < until) {
+      // block the event loop
+    }
+    const before = runs;
+    await sleep(40);
+
+    expect(runs - before).toBeLessThanOrEqual(1);
+  });
+
+  it('fails startup on an invalid timeout, and on a schedule that is a bare number', async () => {
+    await expect(
+      start([
+        {
+          name: 'bad-timeout',
+          schedule: '1h',
+          timeout: '5 min',
+          run: () => undefined,
+        },
+      ]),
+    ).rejects.toThrow('Job "bad-timeout" has an invalid timeout "5 min"');
+    await expect(
+      start([{ name: 'bare', schedule: '30', run: () => undefined }]),
+    ).rejects.toThrow('expected 5 fields');
+  });
+
+  it('warns about config for jobs that do not exist', async () => {
+    const { logs } = await start(
+      [{ name: 'real', schedule: '1h', run: () => undefined }],
+      { jobs: { disabled: ['typo'], schedules: { other: '5m' } } },
+    );
+    const warnings = logs.filter(
+      (record) =>
+        record.message === 'The jobs config names a job that does not exist',
+    );
+    expect(warnings.map((record) => record.fields['job'])).toEqual([
+      'typo',
+      'other',
+    ]);
+  });
+
+  it('refuses to trigger a job after the scheduler stopped', async () => {
+    const { app } = await start([
+      { name: 'manual', schedule: '1h', run: () => undefined },
+    ]);
+    const scheduler = app.injector.get(Scheduler);
+    await scheduler.stop();
+
+    await expect(scheduler.trigger('manual')).rejects.toThrow(
+      'the scheduler has stopped',
+    );
   });
 });

@@ -15,7 +15,9 @@ import { OtlpExporter } from './otlp-exporter.js';
 import { SPAN_EXPORTERS, type SpanExporter, TRACING } from './tracing.js';
 
 const sampleRate: FieldParser<number> = (value, path, issues) => {
-  const number = typeof value === 'string' ? Number(value) : value;
+  // Number('') is 0: an empty placeholder must not silently turn sampling off.
+  const number =
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   if (typeof number === 'number' && number >= 0 && number <= 1) {
     return number;
   }

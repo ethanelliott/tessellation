@@ -49,7 +49,8 @@ export type ProviderToken<T> = AbstractType<T> | InjectionToken<T>;
 
 /**
  * Where a class is available without being listed in `providers`. Set it as
- * a static property on the class:
+ * a static property on the class. It is not inherited: a subclass of a class
+ * marked `null` is root-provided unless it sets `providedIn` itself.
  *
  * - `'root'` (the default): the root injector creates it on first use.
  * - `null`: only available where explicitly provided. Use this for abstract

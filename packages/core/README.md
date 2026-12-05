@@ -106,7 +106,8 @@ overrides a matter of listing them last.
 JavaScript cannot detect abstract classes at runtime, so an abstract class used
 as an interface should opt out. Otherwise a missing provider would silently
 create the abstract base. Do the same for services that must be scoped to a
-child injector, such as per-request services.
+child injector, such as per-request services. `providedIn` is not inherited:
+each class declares its own.
 
 ```ts
 abstract class Clock {
@@ -130,7 +131,9 @@ after an `await`. Options: `optional` (return `null` when missing), `self`, and
 disposes everything the injector created, newest first: instances with
 `Symbol.dispose` / `Symbol.asyncDispose`, and callbacks registered with
 `inject(DestroyRef).onDestroy()`. Values supplied with `useValue` are not
-disposed. Every cleanup runs even if some fail; failures are reported together
+disposed, and an object is only ever disposed by the first injector that
+created it, so a request-scoped factory returning an app singleton does not
+dispose it. Every cleanup runs even if some fail; failures are reported together
 in an `AggregateError`.
 
 ## Configuration
@@ -396,7 +399,7 @@ tracing:
 ```ts
 provideJob({
   name: 'purge-sessions',
-  schedule: '0 * * * *', // cron, or { every: '30s' }
+  schedule: '0 * * * *', // cron, '30s', or { every: '30s' }
   timeout: '5m',
   run: async ({ signal }) => {
     const sessions = inject(Sessions); // before the first await
@@ -407,7 +410,10 @@ provideJob({
 
 - Cron expressions support lists, ranges, steps, names and `@hourly`-style
   macros, in UTC (or `jobs.timezone: local`).
+- A string schedule is a duration only with a unit (`30s`, not `30`);
+  anything else is parsed as cron.
 - A run never overlaps the previous one; it is skipped and logged instead.
+  Runs missed while the process was stalled are skipped, not replayed.
 - Each run gets an `AbortSignal` (timeout or shutdown), runs in a log scope
   (`job`, `runId`), a span with tracing, and is measured with metrics.
 - Shutdown aborts running jobs and waits for them.

@@ -95,13 +95,20 @@ type SingleProvider = Exclude<Provider, readonly Provider[]>;
  */
 const resolutionPath: unknown[] = [];
 
+/**
+ * Values some injector is responsible for, across all injectors. A factory may
+ * return a value another injector created (`useFactory: () => inject(Pool)`)
+ * or one given with `useValue`; only the injector that created a value
+ * disposes it, so a short-lived child never disposes its parent's singletons.
+ */
+const claimed = new WeakSet<object>();
+
 class StandardInjector extends Injector implements DestroyRef {
   readonly name: string;
   readonly parent: Injector | null;
 
   private readonly records = new Map<unknown, ProviderRecord>();
   private readonly cleanups: Array<() => unknown> = [];
-  private readonly owned = new WeakSet<object>();
   private readonly children = new Set<StandardInjector>();
   private state: 'active' | 'destroying' | 'destroyed' = 'active';
   private destroyPromise?: Promise<void>;
@@ -305,6 +312,13 @@ class StandardInjector extends Injector implements DestroyRef {
 
     if ('useValue' in provider) {
       const { useValue } = provider;
+      // Never owned by any injector, including one whose factory returns it.
+      if (
+        (typeof useValue === 'object' && useValue !== null) ||
+        typeof useValue === 'function'
+      ) {
+        claimed.add(useValue);
+      }
       factory = () => useValue;
     } else if ('useClass' in provider) {
       factory = this.classFactory(provider.useClass);
@@ -369,11 +383,7 @@ class StandardInjector extends Injector implements DestroyRef {
       return factory === undefined ? undefined : () => this.own(factory());
     }
 
-    if (
-      isClass(token) &&
-      token.length === 0 &&
-      (token as { providedIn?: ProvidedIn }).providedIn !== null
-    ) {
+    if (isClass(token) && token.length === 0 && providedIn(token) !== null) {
       return this.classFactory(token);
     }
 
@@ -401,14 +411,14 @@ class StandardInjector extends Injector implements DestroyRef {
       typeof value === 'function'
     ) {
       const target = value as object & Partial<AsyncDisposable & Disposable>;
-      if (!this.owned.has(target)) {
+      if (!claimed.has(target)) {
         const asyncDispose = target[Symbol.asyncDispose];
         const dispose = target[Symbol.dispose];
         if (typeof asyncDispose === 'function') {
-          this.owned.add(target);
+          claimed.add(target);
           this.cleanups.push(() => asyncDispose.call(target));
         } else if (typeof dispose === 'function') {
-          this.owned.add(target);
+          claimed.add(target);
           this.cleanups.push(() => dispose.call(target));
         }
       }
@@ -426,6 +436,16 @@ function* flatten(providers: readonly Provider[]): Generator<SingleProvider> {
       yield provider as SingleProvider;
     }
   }
+}
+
+/**
+ * A class's own `providedIn`. Not inherited: a concrete class extending an
+ * abstract one marked `providedIn = null` is still root-provided.
+ */
+function providedIn(cls: Type<unknown>): ProvidedIn | undefined {
+  return Object.hasOwn(cls, 'providedIn')
+    ? (cls as { providedIn?: ProvidedIn }).providedIn
+    : undefined;
 }
 
 function isClass(value: unknown): value is Type<unknown> {
@@ -452,7 +472,7 @@ function hintFor(token: unknown): string | undefined {
     return undefined;
   }
 
-  if ((token as { providedIn?: ProvidedIn }).providedIn === null) {
+  if (providedIn(token) === null) {
     return `${token.name} sets providedIn = null, so it must be listed in providers.`;
   }
 

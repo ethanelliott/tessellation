@@ -27,6 +27,16 @@ import {
   type RouteTree,
 } from '../index.js';
 
+// uWebSockets.js is an optional dependency (installed from GitHub): where it
+// is missing, run the node:http variants only rather than fail.
+const UWS_MODULE = 'uWebSockets.js';
+const TRANSPORTS = (await import(UWS_MODULE).then(
+  () => true,
+  () => false,
+))
+  ? ['node', 'uws']
+  : ['node'];
+
 const apps: Application[] = [];
 
 afterEach(async () => {
@@ -98,7 +108,7 @@ const userRoutes = routes('/users', (r) => [
   ]),
 ]);
 
-describe.each(['node', 'uws'])('HTTP over %s', (transport) => {
+describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
   it('serves JSON from a handler', async () => {
     const { url } = await start(transport, [userRoutes]);
 

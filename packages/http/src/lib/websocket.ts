@@ -66,6 +66,7 @@ export function captureContext(): <R>(fn: () => R) => R {
 export class WebSocketSession {
   readonly id = randomHex(8);
   private socket: WebSocketFacade | undefined;
+  private ended = false;
 
   constructor(
     readonly route: string,
@@ -77,6 +78,8 @@ export class WebSocketSession {
       opened(session: WebSocketSession): void;
       closed(session: WebSocketSession): void;
     },
+    /** Releases what the connection holds, such as its request's providers. */
+    private readonly release: (() => void) | undefined = undefined,
   ) {}
 
   /** Called by the transport once the handshake is complete. */
@@ -93,14 +96,32 @@ export class WebSocketSession {
   }
 
   closed(code: number, reason: string): void {
-    if (this.socket === undefined) {
+    if (this.socket === undefined || this.socket.closed === 'reported') {
       return;
     }
-    this.socket.closed = true;
+    this.socket.closed = 'reported';
     this.lifecycle.closed(this);
-    this.call('close', (handlers, socket) =>
+    const result = this.call('close', (handlers, socket) =>
       handlers.close?.(socket, code, reason),
     );
+    void Promise.resolve(result).finally(() => this.end());
+  }
+
+  /**
+   * Called by the transport when the handshake did not complete (the client
+   * left first), so the connection never opened.
+   */
+  abandon(): void {
+    if (this.socket === undefined) {
+      this.end();
+    }
+  }
+
+  private end(): void {
+    if (!this.ended) {
+      this.ended = true;
+      this.release?.();
+    }
   }
 
   /** Closes the connection, such as on shutdown. */
@@ -114,12 +135,12 @@ export class WebSocketSession {
       handlers: WebSocketHandlers<unknown>,
       socket: WebSocket,
     ) => unknown,
-  ): void {
+  ): Promise<void> | undefined {
     const socket = this.socket;
     if (socket === undefined) {
-      return;
+      return undefined;
     }
-    this.reply.snapshot(() => {
+    return this.reply.snapshot(() => {
       let result: unknown;
       try {
         result = runInInjectionContext(this.injector, () =>
@@ -127,11 +148,15 @@ export class WebSocketSession {
         );
       } catch (error) {
         this.fail(event, error);
-        return;
+        return undefined;
       }
       if (result instanceof Promise) {
-        result.catch((error: unknown) => this.fail(event, error));
+        return result.then(
+          () => undefined,
+          (error: unknown) => this.fail(event, error),
+        );
       }
+      return undefined;
     });
   }
 
@@ -147,7 +172,8 @@ export class WebSocketSession {
 }
 
 class WebSocketFacade implements WebSocket {
-  closed = false;
+  /** `true` once closing; `reported` once the close handler was called. */
+  closed: boolean | 'reported' = false;
 
   constructor(
     readonly id: string,

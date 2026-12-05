@@ -265,3 +265,55 @@ describe('OtlpExporter', () => {
     void injector.destroy();
   });
 });
+
+describe('Tracer failures', () => {
+  it('does not fail traced work when an exporter throws, and logs it once', async () => {
+    const logs: LogRecord[] = [];
+    const injector = Injector.create({
+      providers: [
+        provideConfigValues({}),
+        provideTracing({
+          exporters: [
+            {
+              export: () => {
+                throw new Error('exporter down');
+              },
+            },
+          ],
+        }),
+        provide(LOG_SINK, {
+          useValue: { write: (record) => logs.push(record) },
+        }),
+      ],
+    });
+    const tracer = injector.get(Tracer);
+
+    expect(tracer.span('sync', () => 42)).toBe(42);
+    await expect(tracer.span('async', async () => 'done')).resolves.toBe(
+      'done',
+    );
+    expect(
+      logs.filter((record) =>
+        record.message.startsWith('A span exporter failed'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('gives each caller its own span when tracing is off', () => {
+    const tracer = Injector.create().get(Tracer);
+    tracer.span('a', (span) => {
+      span.status = 'error';
+      span.name = 'changed';
+    });
+    tracer.span('b', (span) => {
+      expect(span.status).toBe('unset');
+      expect(span.name).toBe('');
+    });
+  });
+
+  it('rejects an empty sample rate', () => {
+    expect(() => setup('' as unknown as number).tracer).toThrow(
+      'Expected a number from 0 to 1.',
+    );
+  });
+});

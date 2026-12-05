@@ -85,6 +85,21 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
+/** How long aborted requests get to answer before connections are closed. */
+const ABORT_GRACE = 1000;
+
+/** Whether `promise` settles within `ms`. */
+async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([promise.then(() => true), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * The HTTP server. Starts listening in a start hook; on shutdown it stops
@@ -157,11 +172,17 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
+    const cors = new CorsPolicy(options.cors ?? {});
+    if (cors.allowsAnyOriginWithCredentials) {
+      this.log.warn(
+        "CORS allows any origin with credentials: any website can send requests with your users' cookies. List the allowed origins instead.",
+      );
+    }
     this.engine = new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
       accessLog: options.accessLog ?? false,
-      cors: new CorsPolicy(options.cors ?? {}),
+      cors,
       requestIdHeader:
         options.requestId?.enabled === false
           ? undefined
@@ -247,9 +268,18 @@ export class HttpServer implements AsyncDisposable {
           limit: limits.limit,
           window: limits.window ?? 60_000,
           name: 'global',
+          // Requests without the header are counted by client IP, so leaving
+          // it out cannot skip the limit.
           ...(header === undefined
             ? {}
-            : { key: (context) => context.request.headers[header] }),
+            : {
+                key: (context) => {
+                  const value = context.request.headers[header];
+                  return value === undefined || value === ''
+                    ? `ip:${context.request.clientIp}`
+                    : `key:${value}`;
+                },
+              }),
         }),
       );
     }
@@ -290,10 +320,21 @@ export class HttpServer implements AsyncDisposable {
     server.stopAccepting();
     engine.closeWebSockets(1001, 'The server is shutting down.');
     if (engine.pending > 0) {
+      const drainTimeout = this.options.drainTimeout ?? 5000;
       this.log.info('Waiting for in-flight requests', {
         pending: engine.pending,
+        timeoutMs: drainTimeout,
       });
-      await engine.drain();
+      if (!(await within(engine.drain(), drainTimeout))) {
+        // Ask what is still running to stop, and give it a moment to answer.
+        this.log.warn('In-flight requests did not finish; aborting them', {
+          pending: engine.pending,
+        });
+        engine.abortRequests(
+          new DOMException('The server is shutting down.', 'AbortError'),
+        );
+        await within(engine.drain(), ABORT_GRACE);
+      }
     }
     await this.forceClose();
   }

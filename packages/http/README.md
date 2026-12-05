@@ -220,6 +220,9 @@ http:
     keyHeader: x-api-key # count per API key instead of per client IP
 ```
 
+With `keyHeader`, requests without the header are still counted, per client
+IP, so leaving it out does not bypass the limit.
+
 ```ts
 r.post('/login', {
   middleware: [rateLimit({ limit: 5, window: 60_000, name: 'login' })],
@@ -229,7 +232,8 @@ r.post('/login', {
 
 Responses carry `ratelimit-limit`, `ratelimit-remaining` and
 `ratelimit-reset`; over the limit the answer is 429 with `retry-after`.
-Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown);
+Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown,
+holding at most `maxKeys` clients: 100,000 by default);
 provide `RATE_LIMIT_STORE` to share them, for example through Redis.
 
 ## Authentication
@@ -253,7 +257,11 @@ r.post('/:id/publish', { middleware: [authorize((p) => p.claims['plan'] === 'pro
   JWKS URL; checks `exp`, `nbf`, `iss` and `aud`. Algorithms are tied to key
   types, and `none` is never accepted. JWKS keys are cached for `jwksMaxAge`
   (10 minutes), and a token with an unknown key id (a rotated key) fetches
-  them again at most once per `jwksCooldown` (30 seconds).
+  them again at most once per `jwksCooldown` (30 seconds). While the JWKS
+  endpoint is down, cached keys keep working and fetches back off by the
+  cooldown; with no usable key, requests get 503 rather than 401. HMAC secrets
+  must be at least as long as the hash (32 bytes for HS256), and tokens with
+  `crit` header extensions are refused.
 - The principal (`{ id, strategy, roles, claims }`) is available anywhere in
   the request through `principal()` / `requirePrincipal()`, and request logs
   carry its id.
@@ -340,7 +348,9 @@ limits, validation, request ids), so it can be refused with any HTTP error;
 upgrade's async context, so `requirePrincipal()`, your own `AsyncContext`s and
 the request's log fields keep working for the life of the connection. Text
 frames arrive as strings, binary frames as bytes. Plain requests get 426;
-failing handlers close the socket with 1011; shutdown closes sockets with 1001.
+failing handlers close the socket with 1011; messages over
+`http.websocket.maxPayload` close it with 1009; shutdown closes sockets with
+1001. The route's request-scoped providers live until the connection closes.
 Works on both transports (natively on uWebSockets.js, through `ws` on
 `node:http`).
 
@@ -401,7 +411,9 @@ no CORS headers, so browsers block them.
 
 On shutdown the server stops accepting connections, lets in-flight requests
 finish (answering with `connection: close`), then closes the remaining
-connections. Combine with `application.shutdownDelay` on Kubernetes.
+connections. Requests still running after `http.drainTimeout` (5s by default)
+have their `signal` aborted, and get a moment to stop. Combine with
+`application.shutdownDelay` on Kubernetes.
 
 ## Transports
 

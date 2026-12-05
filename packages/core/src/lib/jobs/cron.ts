@@ -26,7 +26,7 @@ const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 interface Field {
   readonly values: ReadonlySet<number>;
-  /** Whether the field was `*` (matters for day-of-month/day-of-week). */
+  /** Whether the field starts with `*` (matters for day-of-month/day-of-week). */
   readonly any: boolean;
 }
 
@@ -192,5 +192,7 @@ function parseField(
     }
   }
 
-  return { values, any: text === '*' };
+  // As in Vixie cron, a field starting with `*` (including `*/2`) counts as
+  // unrestricted when combining the day-of-month and day-of-week fields.
+  return { values, any: text.startsWith('*') };
 }
