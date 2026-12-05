@@ -8,6 +8,10 @@ export interface TransportOptions {
   host: string | undefined;
   /** Maximum request body size in bytes. */
   bodyLimit: number;
+  /** How long idle keep-alive connections stay open, in milliseconds (node only). */
+  keepAliveTimeout: number;
+  /** How long a client may take to send request headers, in milliseconds (node only). */
+  headersTimeout: number;
   websocket: {
     /** Largest accepted message, in bytes. */
     maxPayload: number;

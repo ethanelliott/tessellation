@@ -342,6 +342,31 @@ describe('jwtAuth', () => {
     );
   });
 
+  it('rejects tokens with critical header extensions', async () => {
+    const { url } = await start([provideAuth(jwtAuth({ secret: SECRET }))]);
+    const critical = token(
+      { alg: 'HS256', typ: 'JWT', crit: ['exp'] },
+      { sub: 'ada' },
+      (data) => createHmac('sha256', SECRET).update(data).digest(),
+    );
+
+    const response = await get(`${url}/me`, bearer(critical));
+
+    expect(response.status).toBe(401);
+    expect(response.body.detail).toBe(
+      'The token uses critical extensions that are not supported.',
+    );
+  });
+
+  it('rejects HMAC secrets shorter than the hash', () => {
+    expect(() => jwtAuth({ secret: 'short' })).toThrow(
+      'needs a secret of at least 32 bytes for HS256; this one has 5',
+    );
+    expect(() => jwtAuth({ secret: SECRET, algorithms: ['HS512'] })).toThrow(
+      'at least 64 bytes for HS512',
+    );
+  });
+
   describe('with a JWKS endpoint', () => {
     const [publicA, privateA] = rsa();
     const [publicB, privateB] = rsa();
@@ -356,11 +381,17 @@ describe('jwtAuth', () => {
     async function provider() {
       const state = {
         published: [['a', publicA]] as [string, KeyObject][],
+        extra: [] as object[],
+        failing: false,
         fetches: 0,
         url: '',
       };
       const server = createServer((_request, response) => {
         state.fetches += 1;
+        if (state.failing) {
+          response.writeHead(502).end();
+          return;
+        }
         const keys = state.published.map(([kid, key]) => ({
           ...key.export({ format: 'jwk' }),
           kid,
@@ -368,7 +399,7 @@ describe('jwtAuth', () => {
         }));
         response
           .writeHead(200, { 'content-type': 'application/json' })
-          .end(JSON.stringify({ keys }));
+          .end(JSON.stringify({ keys: [...state.extra, ...keys] }));
       });
       servers.push(server);
       await new Promise<void>((resolve) =>
@@ -439,6 +470,56 @@ describe('jwtAuth', () => {
       vi.setSystemTime(Date.now() + 1);
       await get(`${url}/me`, signed('a', privateA));
       expect(jwks.fetches).toBe(2);
+    });
+
+    it('keeps using cached keys while the endpoint is down, and backs off', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const jwks = await provider();
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url, jwksMaxAge: 60_000 })),
+      ]);
+      await get(`${url}/me`, signed('a', privateA));
+
+      jwks.failing = true;
+      vi.setSystemTime(Date.now() + 61_000);
+      const stale = await get(`${url}/me`, signed('a', privateA));
+      expect(stale.status).toBe(200);
+      expect(jwks.fetches).toBe(2);
+
+      // Within the cooldown after a failure, no request fetches again.
+      await get(`${url}/me`, signed('a', privateA));
+      await get(`${url}/me`, signed('b', privateB));
+      expect(jwks.fetches).toBe(2);
+
+      vi.setSystemTime(Date.now() + 30_000);
+      jwks.failing = false;
+      await get(`${url}/me`, signed('a', privateA));
+      expect(jwks.fetches).toBe(3);
+    });
+
+    it('answers 503 when no keys could ever be loaded', async () => {
+      const jwks = await provider();
+      jwks.failing = true;
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url })),
+      ]);
+
+      const response = await get(`${url}/me`, signed('a', privateA));
+
+      expect(response.status).toBe(503);
+      expect(response.body.detail).toBe(
+        'The signing keys could not be loaded.',
+      );
+    });
+
+    it('skips keys the runtime cannot import', async () => {
+      const jwks = await provider();
+      jwks.extra = [{ kty: 'EC', crv: 'P-999', x: 'AA', y: 'AA', kid: 'odd' }];
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url })),
+      ]);
+
+      expect((await get(`${url}/me`, signed('a', privateA))).body.id).toBe('a');
     });
 
     it('rejects invalid timing options', () => {

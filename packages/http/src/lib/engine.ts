@@ -16,7 +16,19 @@ import {
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import type { CorsPolicy } from './cors.js';
-import { badRequest, errorReply, HttpError, problem } from './errors.js';
+import {
+  badRequest,
+  type ErrorMapper,
+  errorReply,
+  HttpError,
+  identifyProblem,
+  internalError,
+  isProblem,
+  methodNotAllowed,
+  notFound,
+  serviceUnavailable,
+  toHttpError,
+} from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { Reply } from './reply.js';
 import { HttpRequest, type ResponseSink } from './request.js';
@@ -54,6 +66,10 @@ export interface EngineOptions {
   observe?:
     | ((method: string, route: string, status: number, seconds: number) => void)
     | undefined;
+  /** Turn errors that are not `HttpError`s into ones, before falling back to 500. */
+  errorMappers?: readonly ErrorMapper[];
+  /** List internal (non-HTTP) causes in problem details. Never in production. */
+  exposeInternalErrors?: boolean;
 }
 
 const KNOWN_METHODS = new Set([
@@ -67,6 +83,10 @@ const KNOWN_METHODS = new Set([
 ]);
 
 const REQUEST_ID = /^[\w.:-]{1,128}$/;
+/** RFC 9110 token characters, for header names. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** Characters not allowed in header values (as Node checks them). */
+const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 
 /** Classes (not object literals with getters) keep one hidden class for V8. */
 class HandlerContext {
@@ -158,8 +178,14 @@ export class HttpEngine {
   private readonly observe: EngineOptions['observe'];
   private readonly etag: boolean;
   private readonly tracer: Tracer | undefined;
+  private readonly errorMappers: readonly ErrorMapper[];
+  private readonly exposeInternalErrors: boolean;
+  /** Sinks a response (or an upgrade) has been handed to. */
+  private readonly answered = new WeakSet<ResponseSink>();
   private inFlight = 0;
   private readonly webSockets = new Set<WebSocketSession>();
+  /** Scopes of requests whose handlers are still running. */
+  private readonly scopes = new Set<RequestScope>();
   private readonly sessionLifecycle = {
     opened: (session: WebSocketSession) => this.webSockets.add(session),
     closed: (session: WebSocketSession) => this.webSockets.delete(session),
@@ -184,6 +210,8 @@ export class HttpEngine {
     this.observe = options.observe;
     this.etag = options.etag ?? false;
     this.tracer = options.tracer;
+    this.errorMappers = options.errorMappers ?? [];
+    this.exposeInternalErrors = options.exposeInternalErrors ?? false;
 
     for (const route of routes) {
       this.router.add(route.method, route.path, route);
@@ -215,9 +243,7 @@ export class HttpEngine {
     }
 
     work
-      .catch((error: unknown) => {
-        this.logger.error('Failed to send response', { err: error });
-      })
+      .catch((error: unknown) => this.lastResort(error, request, sink))
       .finally(() => {
         this.inFlight -= 1;
         if (this.inFlight === 0) {
@@ -226,6 +252,45 @@ export class HttpEngine {
         }
       });
   };
+
+  /**
+   * The top of the chain: anything that escaped the pipeline (a failing
+   * plugin, CORS policy or metrics hook) is logged, and answered with a 500
+   * if nothing was sent yet, so no request is left hanging.
+   */
+  private lastResort(
+    error: unknown,
+    request: HttpRequest,
+    sink: ResponseSink,
+  ): void {
+    this.logger.error('Request failed outside the pipeline', {
+      method: request.method,
+      path: request.path,
+      err: error,
+    });
+    if (this.answered.has(sink) || sink.aborted) {
+      return;
+    }
+    this.answered.add(sink);
+    try {
+      const response = errorReply(HttpError.from(error));
+      identifyProblem(response, request, undefined);
+      const headers: Record<string, string> = { ...response.headers };
+      if (request.id !== undefined && this.requestIdHeader !== undefined) {
+        headers[this.requestIdHeader] = request.id;
+      }
+      sink.send(
+        response.status,
+        headers,
+        JSON.stringify(response.body),
+        request.method === 'HEAD',
+      );
+    } catch (failure) {
+      this.logger.error('Could not send the last-resort response', {
+        err: failure,
+      });
+    }
+  }
 
   /** Open WebSocket connections. */
   get webSocketCount(): number {
@@ -236,6 +301,16 @@ export class HttpEngine {
   closeWebSockets(code: number, reason: string): void {
     for (const session of [...this.webSockets]) {
       session.close(code, reason);
+    }
+  }
+
+  /**
+   * Aborts the signal of every request still being handled, such as when
+   * shutdown has waited long enough for them.
+   */
+  abortRequests(reason: unknown): void {
+    for (const scope of this.scopes) {
+      scope.abort(reason);
     }
   }
 
@@ -286,11 +361,9 @@ export class HttpEngine {
       response =
         methods.kind === 'method-not-allowed'
           ? cors.preflight(request, methods.allowed)
-          : problem(404);
-      const sending = this.send(response, undefined, request, sink);
-      if (sending !== undefined) {
-        await sending;
-      }
+          : this.errorResponse(noRoute(request), request, undefined);
+      identifyProblem(response, request, span?.traceId);
+      response = await this.deliver(response, undefined, request, sink);
       this.observe?.(
         methodLabel(request.method),
         '(preflight)',
@@ -313,13 +386,7 @@ export class HttpEngine {
           route.websocket !== undefined &&
           request.headers['upgrade']?.toLowerCase() !== 'websocket'
         ) {
-          throw new HttpError(
-            426,
-            'This endpoint only accepts WebSocket connections.',
-            {
-              headers: { upgrade: 'websocket' },
-            },
-          );
+          throw websocketRequired();
         }
         if (route.providers.length > 0) {
           requestInjector = Injector.create({
@@ -332,6 +399,7 @@ export class HttpEngine {
           });
         }
         const scope = new RequestScope(sink);
+        this.scopes.add(scope);
         pending = this.run(
           route,
           request,
@@ -339,6 +407,10 @@ export class HttpEngine {
           requestInjector ?? this.injector,
           scope,
         );
+        const settled = (): void => {
+          this.scopes.delete(scope);
+        };
+        pending.then(settled, settled);
         response =
           this.requestTimeout > 0
             ? await this.withTimeout(pending, scope, request, route)
@@ -347,39 +419,41 @@ export class HttpEngine {
         response = this.errorResponse(error, request, route);
       }
     } else if (match.kind === 'method-not-allowed') {
-      response = problem(
-        405,
+      const allowed = match.allowed.join(', ');
+      response = this.errorResponse(
+        methodNotAllowed(
+          `${request.method} is not allowed on ${request.path}; use ${allowed}.`,
+          { headers: { allow: allowed } },
+        ),
+        request,
         undefined,
-        {},
-        { allow: match.allowed.join(', ') },
       );
     } else {
-      response = problem(404);
+      response = this.errorResponse(noRoute(request), request, undefined);
     }
 
     let upgraded = false;
     if (response instanceof UpgradeReply) {
       if (route?.websocket !== undefined && sink.upgrade !== undefined) {
+        // The connection keeps the request's providers until it closes.
+        const injector = requestInjector;
         sink.upgrade(
           new WebSocketSession(
             route.path,
             route.websocket,
             response,
-            this.injector,
+            injector ?? this.injector,
             this.logger,
             this.sessionLifecycle,
+            injector === undefined
+              ? undefined
+              : () => this.releaseInjector(injector, undefined),
           ),
         );
         upgraded = true;
+        this.answered.add(sink);
       } else {
-        response = problem(
-          426,
-          'This endpoint only accepts WebSocket connections.',
-          {},
-          {
-            upgrade: 'websocket',
-          },
-        );
+        response = this.errorResponse(websocketRequired(), request, route);
       }
     }
 
@@ -390,28 +464,16 @@ export class HttpEngine {
       }
     }
 
+    identifyProblem(response, request, span?.traceId);
     cors?.apply(request, response);
     if (request.id !== undefined && this.requestIdHeader !== undefined) {
       response.header(this.requestIdHeader, request.id);
     }
     if (!upgraded) {
-      const sent = this.send(response, route, request, sink);
-      if (sent !== undefined) {
-        await sent;
+      response = await this.deliver(response, route, request, sink);
+      if (requestInjector !== undefined) {
+        this.releaseInjector(requestInjector, pending);
       }
-    }
-
-    if (requestInjector !== undefined) {
-      const injector = requestInjector;
-      // After a timeout the handler may still be running: clean up once it ends.
-      void (pending ?? Promise.resolve())
-        .catch(() => undefined)
-        .then(() => injector.destroy())
-        .catch((error: unknown) => {
-          this.logger.error('Failed to clean up request providers', {
-            err: error,
-          });
-        });
     }
 
     if (this.observe !== undefined) {
@@ -434,6 +496,65 @@ export class HttpEngine {
     }
   }
 
+  /** Destroys a request's injector once its handler has finished. */
+  private releaseInjector(
+    injector: Injector,
+    pending: Promise<unknown> | undefined,
+  ): void {
+    // After a timeout the handler may still be running: clean up once it ends.
+    void (pending ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => injector.destroy())
+      .catch((error: unknown) => {
+        this.logger.error('Failed to clean up request providers', {
+          err: error,
+        });
+      });
+  }
+
+  /**
+   * Sends a reply. If that fails (a body JSON cannot represent, an invalid
+   * header, a failing serializer), sends a 500 instead, so the client always
+   * gets an answer. Returns the reply that was sent.
+   */
+  private async deliver(
+    response: Reply,
+    route: CompiledRoute | undefined,
+    request: HttpRequest,
+    sink: ResponseSink,
+  ): Promise<Reply> {
+    this.answered.add(sink);
+    try {
+      const sent = this.send(response, route, request, sink);
+      if (sent !== undefined) {
+        await sent;
+      }
+      return response;
+    } catch (error) {
+      this.logger.error('Could not send the response; sent a 500 instead', {
+        method: request.method,
+        route: route?.path,
+        status: response.status,
+        err: error,
+      });
+      const fallback = errorReply(
+        internalError('The response could not be sent.', {
+          code: 'response_failed',
+        }),
+      );
+      identifyProblem(fallback, request, undefined);
+      this.cors?.apply(request, fallback);
+      if (request.id !== undefined && this.requestIdHeader !== undefined) {
+        fallback.header(this.requestIdHeader, request.id);
+      }
+      const sent = this.send(fallback, undefined, request, sink);
+      if (sent !== undefined) {
+        await sent;
+      }
+      return fallback;
+    }
+  }
+
   /** Answers 503 and aborts the request's signal if it takes too long. */
   private async withTimeout(
     work: Promise<Reply>,
@@ -450,7 +571,15 @@ export class HttpEngine {
           route: route.path,
           timeoutMs: this.requestTimeout,
         });
-        resolve(problem(503, 'The request timed out.'));
+        resolve(
+          this.errorResponse(
+            serviceUnavailable('The request timed out.', {
+              code: 'request_timeout',
+            }),
+            request,
+            route,
+          ),
+        );
       }, this.requestTimeout);
     });
     try {
@@ -474,14 +603,36 @@ export class HttpEngine {
     }
 
     const context = new MiddlewareContextImpl(request, route, scope);
+    // Every level resolves to a reply: an error thrown by middleware becomes
+    // an error reply there, so middleware further out still sees a reply.
     const dispatch = async (index: number): Promise<Reply> => {
       const current = middleware[index];
       if (current === undefined) {
         return this.endpoint(route, request, rawParams, injector, scope);
       }
-      return runInInjectionContext(injector, () =>
-        current(context, () => dispatch(index + 1)),
-      );
+      let called = false;
+      const next = (): Promise<Reply> => {
+        if (called) {
+          return Promise.reject(
+            new Error('Middleware called next() more than once.'),
+          );
+        }
+        called = true;
+        return dispatch(index + 1);
+      };
+      try {
+        const result: unknown = await runInInjectionContext(injector, () =>
+          current(context, next),
+        );
+        if (!(result instanceof Reply)) {
+          throw new TypeError(
+            `Middleware must return a Reply (the one next() resolves to, or its own), but ${current.name || 'a middleware'} returned ${describeValue(result)}.`,
+          );
+        }
+        return result;
+      } catch (error) {
+        return this.errorResponse(error, request, route);
+      }
     };
     return dispatch(0);
   }
@@ -505,7 +656,10 @@ export class HttpEngine {
         : undefined;
 
       if (issues.length > 0) {
-        throw badRequest('The request is invalid.', { details: { issues } });
+        throw badRequest(invalidRequestDetail(issues), {
+          code: 'validation_failed',
+          details: { issues },
+        });
       }
 
       const result = runInInjectionContext(injector, () =>
@@ -565,41 +719,60 @@ export class HttpEngine {
       if (!JSON_TYPE.test(type)) {
         throw new HttpError(
           415,
-          'The request body must be JSON (content-type: application/json).',
+          `The request body must be JSON (content-type: application/json), not ${type === '' ? 'untyped' : type}.`,
         );
       }
       try {
         value = JSON.parse(decoder.decode(bytes));
-      } catch {
-        throw badRequest('The request body is not valid JSON.');
+      } catch (error) {
+        throw badRequest(
+          `The request body is not valid JSON: ${(error as Error).message}`,
+          { code: 'invalid_json' },
+        );
       }
     }
 
     return validate(schema, value, 'body', issues);
   }
 
+  /**
+   * The error reply for anything thrown while handling a request: an
+   * `HttpError` as it is, other errors through the error mappers, else a
+   * 500 that keeps the original as its cause. Server errors are logged with
+   * their whole cause chain.
+   */
   private errorResponse(
     error: unknown,
     request: HttpRequest,
     route: CompiledRoute | undefined,
   ): Reply {
-    if (error instanceof HttpError) {
-      if (error.status >= 500) {
-        this.logger.error('Request failed', {
-          method: request.method,
-          route: route?.path,
-          err: error,
-        });
-      }
-      return errorReply(error);
-    }
-
-    this.logger.error('Unhandled error', {
+    const httpError = toHttpError(error, request, this.errorMappers);
+    const fields = {
       method: request.method,
       route: route?.path,
-      err: error,
+      status: httpError.status,
+      code: httpError.code,
+    };
+    if (httpError.status >= 500) {
+      if (httpError === error) {
+        this.logger.error('Request failed', { ...fields, err: httpError });
+      } else if (
+        httpError.cause === error &&
+        httpError.code === 'internal_error'
+      ) {
+        this.logger.error('Unhandled error', { ...fields, err: error });
+      } else {
+        this.logger.error('Request failed', { ...fields, err: httpError });
+      }
+    } else if (httpError !== error) {
+      this.logger.debug('Mapped an error to a client error', {
+        ...fields,
+        err: error,
+      });
+    }
+    return errorReply(httpError, {
+      exposeInternal: this.exposeInternalErrors,
     });
-    return problem(500);
   }
 
   /** Sends a reply. Returns a promise only when compression makes it asynchronous. */
@@ -625,8 +798,17 @@ export class HttpEngine {
       payload = body;
       headers['content-type'] ??= 'application/octet-stream';
     } else {
-      const serialize = route?.serializers.get(status) ?? JSON.stringify;
+      // Problem details keep their shape whatever schema a route declares
+      // for the status: a schema is for the route's own replies.
+      const serialize =
+        (isProblem(response) ? undefined : route?.serializers.get(status)) ??
+        JSON.stringify;
       payload = serialize(body);
+      if (typeof payload !== 'string') {
+        throw new TypeError(
+          `The response body could not be serialized as JSON (it is ${describeValue(body)}).`,
+        );
+      }
       headers['content-type'] ??= 'application/json';
     }
 
@@ -654,11 +836,13 @@ export class HttpEngine {
         tag !== undefined &&
         etagMatches(request.headers['if-none-match'], tag)
       ) {
+        checkHeaders(headers);
         delete headers['content-type'];
-        sink.send(304, headers, undefined, head);
+        sink.send(304, headers, undefined, head, response.cookies);
         return undefined;
       }
     }
+    checkHeaders(headers);
     if (
       this.compressor !== undefined &&
       payload !== undefined &&
@@ -670,14 +854,37 @@ export class HttpEngine {
         .apply(request.headers['accept-encoding'], headers, payload)
         .then((compressed) => {
           if (!sink.aborted) {
-            sink.send(status, headers, compressed, head);
+            sink.send(status, headers, compressed, head, response.cookies);
           }
         });
     }
 
-    sink.send(status, headers, payload, head);
+    sink.send(status, headers, payload, head, response.cookies);
     return undefined;
   }
+}
+
+function noRoute(request: HttpRequest): HttpError {
+  return notFound(`No route matches ${request.method} ${request.path}.`, {
+    code: 'route_not_found',
+  });
+}
+
+function websocketRequired(): HttpError {
+  return new HttpError(
+    426,
+    'This endpoint only accepts WebSocket connections.',
+    { code: 'websocket_required', headers: { upgrade: 'websocket' } },
+  );
+}
+
+/** `The request is invalid: body.email: Invalid email (and 2 more).` */
+function invalidRequestDetail(issues: readonly ValidationIssue[]): string {
+  const [first] = issues as [ValidationIssue];
+  const where = first.path === '' ? first.in : `${first.in}.${first.path}`;
+  const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
+  const message = first.message.replace(/\.$/, '');
+  return `The request is invalid: ${where}: ${message}${more}.`;
 }
 
 async function validate(
@@ -718,7 +925,9 @@ function decodeComponent(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    throw badRequest('The request path is not correctly URL-encoded.');
+    throw badRequest('The request path is not correctly URL-encoded.', {
+      code: 'invalid_path_encoding',
+    });
   }
 }
 
@@ -762,6 +971,37 @@ function decodeQueryComponent(value: string): string {
   } catch {
     throw badRequest('The query string is not correctly URL-encoded.');
   }
+}
+
+/**
+ * Throws for header names or values a transport would reject (Node) or write
+ * as they are (uWebSockets.js, a refused WebSocket upgrade), which would let
+ * a value containing a line break inject headers.
+ */
+function checkHeaders(headers: Readonly<Record<string, string>>): void {
+  for (const name in headers) {
+    const value = headers[name];
+    if (!HEADER_NAME.test(name)) {
+      throw new TypeError(
+        `Invalid response header name ${JSON.stringify(name)}.`,
+      );
+    }
+    if (typeof value !== 'string' || INVALID_HEADER_VALUE.test(value)) {
+      throw new TypeError(
+        `Invalid value for the response header "${name}": ${JSON.stringify(value)}.`,
+      );
+    }
+  }
+}
+
+function describeValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return String(value);
+  }
+  if (typeof value === 'object') {
+    return `an instance of ${value.constructor?.name ?? 'Object'}`;
+  }
+  return `a ${typeof value}`;
 }
 
 /** Bounded method values for metric labels. */

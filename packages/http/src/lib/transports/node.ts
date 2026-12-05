@@ -107,6 +107,7 @@ function tooLarge(limit: number): HttpError {
   return new HttpError(
     413,
     `The request body exceeds the limit of ${limit} bytes.`,
+    { code: 'body_too_large' },
   );
 }
 
@@ -132,9 +133,14 @@ class NodeSink implements ResponseSink {
     status: number,
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
+    _head: boolean,
+    cookies: readonly string[] = [],
   ): void {
     const { response } = this;
-    const outgoing: Record<string, string> = { ...headers };
+    const outgoing: Record<string, string | string[]> = { ...headers };
+    if (cookies.length > 0) {
+      outgoing['set-cookie'] = withCookies(headers['set-cookie'], cookies);
+    }
 
     if (body !== undefined) {
       outgoing['content-length'] = String(
@@ -151,6 +157,14 @@ class NodeSink implements ResponseSink {
     response.writeHead(status, outgoing);
     response.end(body);
   }
+}
+
+/** A `set-cookie` header set directly, followed by the reply's cookies. */
+function withCookies(
+  header: string | undefined,
+  cookies: readonly string[],
+): string[] {
+  return header === undefined ? [...cookies] : [header, ...cookies];
 }
 
 /** Answers upgrade requests that are refused, directly on the socket. */
@@ -171,6 +185,8 @@ class UpgradeSink implements ResponseSink {
     status: number,
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
+    _head: boolean,
+    cookies: readonly string[] = [],
   ): void {
     const bytes = body === undefined ? Buffer.alloc(0) : Buffer.from(body);
     const lines = [`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}`];
@@ -179,6 +195,9 @@ class UpgradeSink implements ResponseSink {
       connection: 'close',
     })) {
       lines.push(`${name}: ${value}`);
+    }
+    for (const cookie of cookies) {
+      lines.push(`set-cookie: ${cookie}`);
     }
     lines.push(`content-length: ${bytes.byteLength}`, '', '');
     this.socket.end(Buffer.concat([Buffer.from(lines.join('\r\n')), bytes]));
@@ -249,6 +268,13 @@ export const nodeTransport: Transport = {
       const request = new NodeRequest(raw, options.bodyLimit);
       handler(request, new NodeSink(request, response));
     });
+    server.keepAliveTimeout = options.keepAliveTimeout;
+    // Node.js wants the headers timeout longer than the keep-alive timeout,
+    // so a request arriving as an idle connection closes is not cut off.
+    server.headersTimeout = Math.max(
+      options.headersTimeout,
+      options.keepAliveTimeout + 1000,
+    );
 
     const sockets = new WebSocketServer({
       noServer: true,
@@ -258,10 +284,19 @@ export const nodeTransport: Transport = {
     server.on(
       'upgrade',
       (raw: IncomingMessage, socket: Socket, head: Buffer) => {
+        // node:http removes its own error listener before 'upgrade'; without
+        // one, a client resetting the connection while the upgrade is
+        // checked (authentication, say) would crash the process.
+        socket.on('error', () => socket.destroy());
         const request = new NodeRequest(raw, options.bodyLimit);
         const sink = new UpgradeSink(socket);
         sink.upgrade = (session) => {
+          socket.once('close', () => session.abandon());
           sockets.handleUpgrade(raw, socket, head, (ws) => {
+            // `ws` emits 'error' for protocol violations, such as a message
+            // over maxPayload, then closes the connection itself. Unhandled,
+            // the event would crash the process.
+            ws.on('error', () => undefined);
             const transport = new NodeSocket(
               ws,
               topics,

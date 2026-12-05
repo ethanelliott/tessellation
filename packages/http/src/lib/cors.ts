@@ -1,4 +1,4 @@
-import { problem } from './errors.js';
+import { errorReply, forbidden } from './errors.js';
 import { appendVary as appendVaryHeader } from './headers.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
@@ -30,6 +30,8 @@ export class CorsPolicy {
   private readonly any: boolean;
   private readonly exact: Set<string>;
   private readonly patterns: RegExp[];
+  /** Whether the reply depends on the request's origin (anything but a plain `*`). */
+  private readonly variesByOrigin: boolean;
 
   constructor(private readonly options: CorsOptions) {
     const origins = options.origins ?? [];
@@ -38,6 +40,12 @@ export class CorsPolicy {
     this.patterns = origins
       .filter((origin) => origin !== '*' && origin.includes('*'))
       .map(originPattern);
+    this.variesByOrigin = !(this.any && options.credentials !== true);
+  }
+
+  /** Whether `*` is combined with credentials, which lets any site send credentialed requests. */
+  get allowsAnyOriginWithCredentials(): boolean {
+    return this.any && this.options.credentials === true;
   }
 
   get enabled(): boolean {
@@ -57,7 +65,13 @@ export class CorsPolicy {
     const origin = request.headers['origin'] ?? '';
     const allowed = this.allowedOrigin(origin);
     if (allowed === undefined) {
-      return problem(403, `The origin ${origin} is not allowed.`);
+      const refused = errorReply(
+        forbidden(`The origin ${origin} is not allowed.`, {
+          code: 'origin_not_allowed',
+        }),
+      );
+      appendVary(refused, 'Origin');
+      return refused;
     }
 
     const response = new Reply(204, undefined);
@@ -86,6 +100,11 @@ export class CorsPolicy {
 
   /** Adds CORS headers to a response for an allowed origin. */
   apply(request: HttpRequest, response: Reply): void {
+    // Set even when the origin is missing or refused: a shared cache must
+    // not serve this reply to a request from another origin.
+    if (this.variesByOrigin) {
+      appendVary(response, 'Origin');
+    }
     const origin = request.headers['origin'];
     if (origin === undefined) {
       return;

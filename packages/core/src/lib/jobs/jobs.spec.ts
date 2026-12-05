@@ -9,7 +9,9 @@ import {
   type FinishedSpan,
   inject,
   InjectionToken,
+  JOB_LOCK,
   type JobDefinition,
+  type JobLock,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
@@ -26,6 +28,13 @@ const next = (expression: string, from: string) =>
   new CronSchedule(expression).next(new Date(from)).toISOString();
 
 describe('CronSchedule', () => {
+  it('treats a day field starting with * as unrestricted, like Vixie cron', () => {
+    // Odd days that are Mondays, not odd days or Mondays.
+    expect(next('0 0 */2 * mon', '2026-12-07T00:00:00Z')).toBe(
+      '2026-12-21T00:00:00.000Z',
+    );
+  });
+
   it('finds the next matching minute', () => {
     expect(next('*/15 * * * *', '2026-01-01T10:07:30Z')).toBe(
       '2026-01-01T10:15:00.000Z',
@@ -278,5 +287,186 @@ describe('jobs', () => {
     await expect(
       start([{ name: 'bad', schedule: 'every day', run: () => undefined }]),
     ).rejects.toThrow('Invalid cron expression "every day"');
+  });
+
+  it('skips missed runs when the process stalls, instead of replaying them', async () => {
+    let runs = 0;
+    await start([
+      {
+        name: 'tick',
+        schedule: { every: '50ms' },
+        run: () => void (runs += 1),
+      },
+    ]);
+
+    const until = Date.now() + 600; // a long GC pause or a suspended VM
+    while (Date.now() < until) {
+      // block the event loop
+    }
+    const before = runs;
+    await sleep(40);
+
+    expect(runs - before).toBeLessThanOrEqual(1);
+  });
+
+  it('fails startup on an invalid timeout, and on a schedule that is a bare number', async () => {
+    await expect(
+      start([
+        {
+          name: 'bad-timeout',
+          schedule: '1h',
+          timeout: '5 min',
+          run: () => undefined,
+        },
+      ]),
+    ).rejects.toThrow('Job "bad-timeout" has an invalid timeout "5 min"');
+    await expect(
+      start([{ name: 'bare', schedule: '30', run: () => undefined }]),
+    ).rejects.toThrow('expected 5 fields');
+  });
+
+  it('warns about config for jobs that do not exist', async () => {
+    const { logs } = await start(
+      [{ name: 'real', schedule: '1h', run: () => undefined }],
+      { jobs: { disabled: ['typo'], schedules: { other: '5m' } } },
+    );
+    const warnings = logs.filter(
+      (record) =>
+        record.message === 'The jobs config names a job that does not exist',
+    );
+    expect(warnings.map((record) => record.fields['job'])).toEqual([
+      'typo',
+      'other',
+    ]);
+  });
+
+  it('refuses to trigger a job after the scheduler stopped', async () => {
+    const { app } = await start([
+      { name: 'manual', schedule: '1h', run: () => undefined },
+    ]);
+    const scheduler = app.injector.get(Scheduler);
+    await scheduler.stop();
+
+    await expect(scheduler.trigger('manual')).rejects.toThrow(
+      'the scheduler has stopped',
+    );
+  });
+
+  describe('exclusive jobs', () => {
+    /** Stands in for a shared lock: one holder per job, as across replicas. */
+    function fakeLock(): JobLock & {
+      held: Set<string>;
+      calls: [string, Date][];
+      releases: number;
+    } {
+      const held = new Set<string>();
+      const lock = {
+        held,
+        calls: [] as [string, Date][],
+        releases: 0,
+        acquire: (job: string, scheduledAt: Date) => {
+          lock.calls.push([job, scheduledAt]);
+          if (held.has(job)) {
+            return Promise.resolve(undefined);
+          }
+          held.add(job);
+          return Promise.resolve({
+            release: () => {
+              held.delete(job);
+              lock.releases += 1;
+              return Promise.resolve();
+            },
+          });
+        },
+      };
+      return lock;
+    }
+
+    it('needs a JOB_LOCK', async () => {
+      await expect(
+        start([
+          {
+            name: 'report',
+            schedule: '1h',
+            exclusive: true,
+            run: () => undefined,
+          },
+        ]),
+      ).rejects.toThrow('Job "report" is exclusive, which needs a JOB_LOCK');
+    });
+
+    it('takes the lock for the scheduled time and releases it, even on failure', async () => {
+      const lock = fakeLock();
+      let runs = 0;
+      const { app } = await start(
+        [
+          {
+            name: 'report',
+            schedule: '1h',
+            exclusive: true,
+            run: () => {
+              runs += 1;
+              expect(lock.held.has('report')).toBe(true);
+              throw new Error('boom');
+            },
+          },
+        ],
+        {},
+        [provide(JOB_LOCK, { useValue: lock })],
+      );
+
+      await app.injector.get(Scheduler).trigger('report');
+
+      expect(runs).toBe(1);
+      expect(lock.calls).toEqual([['report', expect.any(Date)]]);
+      expect(lock.releases).toBe(1);
+      expect(lock.held.size).toBe(0);
+      expect(app.injector.get(Scheduler).status()[0]?.lastOutcome).toBe(
+        'failure',
+      );
+    });
+
+    it('skips the run when another instance holds the lock', async () => {
+      const lock = fakeLock();
+      lock.held.add('report');
+      let runs = 0;
+      const { app, logs } = await start(
+        [
+          {
+            name: 'report',
+            schedule: '1h',
+            exclusive: true,
+            run: () => {
+              runs += 1;
+            },
+          },
+          { name: 'other', schedule: '1h', run: () => undefined },
+        ],
+        {},
+        [
+          provide(JOB_LOCK, { useValue: lock }),
+          provideMetrics({ processMetrics: false }),
+        ],
+      );
+      const scheduler = app.injector.get(Scheduler);
+
+      await scheduler.trigger('report');
+      await scheduler.trigger('other');
+
+      expect(runs).toBe(0);
+      expect(lock.releases).toBe(0);
+      // Only exclusive jobs use the lock.
+      expect(lock.calls.map(([job]) => job)).toEqual(['report']);
+      expect(scheduler.status()[0]?.lastOutcome).toBe('skipped');
+      expect(
+        logs.some(
+          (record) =>
+            record.message === 'Skipped a run: another instance is running it',
+        ),
+      ).toBe(true);
+      const text = await app.injector.get(MetricsRegistry).render();
+      expect(text).toContain('job_runs_locked_total{job="report"} 1');
+      expect(text).not.toMatch(/job_duration_seconds_count\{job="report"/);
+    });
   });
 });

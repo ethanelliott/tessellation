@@ -35,9 +35,10 @@ class UwsRequest extends HttpRequest {
   readonly path: string;
   readonly query: string;
   readonly headers: Record<string, string | undefined> = {};
+  /** Read up front: the response cannot be used once it is sent or aborted. */
+  readonly remoteAddress: string;
   closeConnection = false;
   private readonly bodyPromise: Promise<Uint8Array>;
-  private address: string | undefined;
 
   constructor(
     request: UWS.HttpRequest,
@@ -54,13 +55,8 @@ class UwsRequest extends HttpRequest {
       this.headers[name] =
         existing === undefined ? value : `${existing}, ${value}`;
     });
+    this.remoteAddress = textDecoder.decode(response.getRemoteAddressAsText());
     this.bodyPromise = this.collect(sink, bodyLimit);
-  }
-
-  get remoteAddress(): string {
-    // The response is only usable until it has been sent.
-    this.address ??= textDecoder.decode(this.response.getRemoteAddressAsText());
-    return this.address;
   }
 
   body(): Promise<Uint8Array> {
@@ -81,7 +77,15 @@ class UwsRequest extends HttpRequest {
     }
 
     return new Promise((resolve, reject) => {
-      sink.onAbort(() => reject(new Error('The client disconnected.')));
+      // An HttpError, so it is not logged as a server failure; nobody is left
+      // to receive the reply anyway.
+      sink.onAbort(() =>
+        reject(
+          new HttpError(400, 'The client disconnected.', {
+            code: 'client_disconnected',
+          }),
+        ),
+      );
       this.response.collectBody(limit, (body) => {
         if (body === null) {
           this.closeConnection = true;
@@ -106,6 +110,7 @@ function tooLarge(limit: number): HttpError {
   return new HttpError(
     413,
     `The request body exceeds the limit of ${limit} bytes.`,
+    { code: 'body_too_large' },
   );
 }
 
@@ -133,6 +138,7 @@ class UwsSink implements ResponseSink {
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
     head: boolean,
+    cookies: readonly string[] = [],
   ): void {
     if (this.aborted) {
       return;
@@ -150,6 +156,9 @@ class UwsSink implements ResponseSink {
         } else if (name !== 'content-length') {
           response.writeHeader(name, headers[name] as string);
         }
+      }
+      for (const cookie of cookies) {
+        response.writeHeader('set-cookie', cookie);
       }
 
       if (body === undefined) {
@@ -206,13 +215,16 @@ export async function uwsTransport(): Promise<Transport> {
           const { headers } = uwsRequest;
           sink.upgrade = (session) => {
             if (sink.aborted) {
+              session.abandon();
               return;
             }
             response.cork(() =>
               response.upgrade(
                 { session, closed: false },
                 headers['sec-websocket-key'] ?? '',
-                headers['sec-websocket-protocol'] ?? '',
+                // Select one offered subprotocol (the first, as ws does):
+                // echoing the whole list makes browsers fail the handshake.
+                headers['sec-websocket-protocol']?.split(',')[0]?.trim() ?? '',
                 headers['sec-websocket-extensions'] ?? '',
                 context,
               ),

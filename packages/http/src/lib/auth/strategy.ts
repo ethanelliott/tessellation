@@ -25,7 +25,7 @@ export interface Principal {
  *   name: 'session',
  *   scheme: { type: 'apiKey', in: 'cookie', name: 'sid' },
  *   async authenticate(request) {
- *     const sid = parseCookies(request.header('cookie')).sid;
+ *     const sid = request.cookie('sid');
  *     if (sid === undefined) return undefined;
  *     const session = await sessions.find(sid);
  *     if (session === undefined) throw unauthorized('Session expired.');
@@ -60,7 +60,9 @@ export function principal(): Principal | undefined {
 export function requirePrincipal(): Principal {
   const current = CurrentPrincipal.get();
   if (current === undefined) {
-    throw unauthorized('Authentication is required.');
+    throw unauthorized('Authentication is required.', {
+      code: 'authentication_required',
+    });
   }
   return current;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/bullmq",
-  "version": "2.1.0",
+  "version": "2.4.0",
   "description": "BullMQ for Tessellation: queues, workers and scheduled jobs on Redis, with dependency injection, logs, metrics, tracing, readiness and graceful shutdown.",
   "keywords": [
     "tessellation",
@@ -37,6 +37,7 @@
     }
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "src",
     "!**/*.tsbuildinfo",

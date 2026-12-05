@@ -16,6 +16,7 @@ import {
   provide,
   provideConfig,
   provideConfigValues,
+  REDACTED,
   withLogFields,
 } from '../../index.js';
 
@@ -248,6 +249,65 @@ describe('Logger', () => {
   });
 });
 
+describe('redaction', () => {
+  it('replaces sensitive values at any depth, without changing the input', () => {
+    const { logger, records } = setup();
+    const headers = { Authorization: 'Bearer abc', accept: 'json' };
+    const request = { headers, body: { user: 'ada', Password: 'hunter2' } };
+
+    logger.child({ apiKey: 'k-123' }).info('Calling', {
+      request,
+      attempts: [{ 'x-api-key': 'k-456', ok: true }],
+      token: '',
+      count: 3,
+    });
+
+    expect(records[0]?.fields).toEqual({
+      apiKey: REDACTED,
+      request: {
+        headers: { Authorization: REDACTED, accept: 'json' },
+        body: { user: 'ada', Password: REDACTED },
+      },
+      attempts: [{ 'x-api-key': REDACTED, ok: true }],
+      // Empty values reveal nothing, and show the field was empty.
+      token: '',
+      count: 3,
+    });
+    expect(headers.Authorization).toBe('Bearer abc');
+  });
+
+  it('redacts log context fields and configured keys', async () => {
+    const { logger, records } = setup({ redact: { keys: ['ssn'] } });
+
+    await withLogFields({ session_id: 's-1' }, async () => {
+      logger.info('Saved', { SSN: '123-45-6789', name: 'Ada' });
+    });
+
+    expect(records[0]?.fields).toEqual({
+      session_id: REDACTED,
+      SSN: REDACTED,
+      name: 'Ada',
+    });
+  });
+
+  it('keeps objects without sensitive keys as they are', () => {
+    const { logger, records } = setup();
+    const user = { id: 1, roles: ['admin'] };
+
+    logger.info('Loaded', { user });
+
+    expect(records[0]?.fields['user']).toBe(user);
+  });
+
+  it('can be turned off', () => {
+    const { logger, records } = setup({ redact: { enabled: false } });
+
+    logger.info('Debugging', { password: 'visible' });
+
+    expect(records[0]?.fields).toEqual({ password: 'visible' });
+  });
+});
+
 describe('formatJson', () => {
   it('puts time, level, logger and msg first', () => {
     expect(formatJson(record({ fields: { host: 'db' } }))).toBe(
@@ -338,5 +398,42 @@ describe('formatPretty', () => {
 
   it('adds colors when asked', () => {
     expect(formatPretty(record(), { colors: true })).toContain('\x1b[32mINFO');
+  });
+});
+
+describe('formatting errors with circular causes', () => {
+  it('marks the cycle instead of overflowing the stack', () => {
+    const first = new Error('first');
+    const second = new Error('second', { cause: first });
+    first.cause = second;
+    const record: LogRecord = {
+      time: new Date(0),
+      level: 'error',
+      logger: '',
+      message: 'failed',
+      fields: { err: first },
+    };
+
+    const json = JSON.parse(formatJson(record)) as {
+      err: { message: string; cause: { message: string; cause: unknown } };
+    };
+    expect(json.err.message).toBe('first');
+    expect(json.err.cause.message).toBe('second');
+    expect(json.err.cause.cause).toBe('[Circular]');
+    expect(formatPretty(record)).toContain('Caused by: [Circular]');
+  });
+
+  it('still repeats an error that appears twice without a cycle', () => {
+    const shared = new Error('shared');
+    const json = JSON.parse(
+      formatJson({
+        time: new Date(0),
+        level: 'error',
+        logger: '',
+        message: 'failed',
+        fields: { a: shared, b: shared },
+      }),
+    ) as { a: { message: string }; b: { message: string } };
+    expect(json.b.message).toBe('shared');
   });
 });

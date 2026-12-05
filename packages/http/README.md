@@ -75,9 +75,78 @@ await bootstrapApplication({
   (text), bytes, or a `Reply` from `created()`, `noContent()`, `redirect()`,
   `reply(status, body, headers)`.
 - Throw `HttpError` (or `notFound()`, `badRequest()`, `unauthorized()`, ...) for
-  error responses. Errors are RFC 9457 problem details
-  (`application/problem+json`); unexpected errors are logged and answered with a
-  bare 500.
+  error responses, from anywhere in the request. See [Errors](#errors).
+
+## Errors
+
+Anything thrown while handling a request, from a handler, middleware, a
+service, a request-scoped provider or a WebSocket upgrade, is caught and
+answered. Every error response has the same shape: RFC 9457 problem details
+(`application/problem+json`), whoever produced it (your code, validation,
+routing, rate limits, auth, timeouts).
+
+```ts
+throw notFound(`No order ${id}.`, { code: 'order_not_found' });
+throw conflict('The order could not be placed.', {
+  code: 'checkout_failed',
+  cause: serviceUnavailable('The payment service is down.', { cause: error }),
+});
+```
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "checkout_failed",
+  "detail": "The order could not be placed.",
+  "instance": "/orders",
+  "requestId": "0b5c9f5e-1c1e-4d2b-9f7e-2a8d3c4b5a6f",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "causes": [
+    {
+      "status": 503,
+      "code": "service_unavailable",
+      "detail": "The payment service is down."
+    }
+  ]
+}
+```
+
+- `code` is stable and machine-readable; it defaults to the status in snake
+  case (`not_found`). Framework errors have their own: `route_not_found`,
+  `method_not_allowed`, `validation_failed` (with `issues`), `invalid_json`,
+  `body_too_large`, `rate_limited`, `authentication_required`,
+  `invalid_token`, `request_timeout`, `websocket_required`, `internal_error`.
+- `details` adds members (`{ details: { field: 'email' } }`), `headers` adds
+  response headers, and `type` sets the problem type URI.
+- `causes` is the error's `cause` chain, outermost first. `HttpError` causes
+  are listed; other errors are internal, so they are logged with the request
+  id but left out of the response. `http.errors.exposeInternal: true` lists
+  them too (class name and message), for development.
+- Errors that are not `HttpError`s become a 500 with code `internal_error`,
+  keeping the original as the cause in the logs. Error mappers turn your own
+  error classes into `HttpError`s instead, wherever they are thrown:
+
+```ts
+provideErrorMappers(
+  mapError(OrderNotFound, (error) =>
+    notFound(`No order ${error.id}.`, { code: 'order_not_found' }),
+  ),
+  mapError(OutOfStock, (error) =>
+    conflict(error.message, { code: 'out_of_stock' }),
+  ),
+);
+```
+
+- Server errors (5xx) are logged at error level with their whole chain;
+  mapped client errors at debug level.
+- Middleware sees errors as replies: `replyError(await next())` returns the
+  `HttpError` behind an error reply.
+- Should something fail outside the pipeline (a plugin or hook), the request
+  is still answered with a 500 problem.
+- OpenAPI documents the `ProblemDetails` schema as every operation's
+  `default` response.
 
 ## Responses
 
@@ -85,6 +154,33 @@ With a `response` schema, only the properties it declares are sent, so fields a
 handler returns by accident (a password hash, internal ids) never leak. V8's
 `JSON.stringify` does the serializing: on Node 26 it beats any serializer
 generated in JavaScript, and the projection costs about 5%.
+
+## Cookies
+
+```ts
+r.post('/login', {
+  handler: async ({ body }) => {
+    const session = await inject(Sessions).create(body);
+    return ok({ user: session.userId }).cookie('sid', session.id, {
+      maxAge: 7 * 24 * 3600_000,
+    });
+  },
+}),
+r.post('/logout', { handler: () => noContent().clearCookie('sid') }),
+r.get('/me', { handler: ({ request }) => inject(Sessions).find(request.cookie('sid')) }),
+```
+
+- `reply.cookie(name, value, options)` adds a `Set-Cookie` header per cookie.
+  Defaults are the safe ones: `HttpOnly`, `Secure` (browsers accept it on
+  `http://localhost` too), `SameSite=Lax` and `Path=/`. Options: `maxAge`
+  (milliseconds), `expires`, `path`, `domain`, `httpOnly`, `secure`,
+  `sameSite` (`strict`, `lax`, `none`) and `partitioned`. Values are
+  percent-encoded; names, paths, domains and combinations browsers reject
+  (`SameSite=None` without `Secure`) throw.
+- `reply.clearCookie(name, { path, domain })` deletes one.
+- `request.cookies` and `request.cookie(name)` read the `cookie` header,
+  decoded. `parseCookies()` and `serializeCookie()` are exported for other
+  uses, and in-process test responses list them in `response.cookies`.
 
 ## Middleware
 
@@ -143,8 +239,13 @@ http:
   bodyLimit: 1mb
   accessLog: false
   trustProxy: 0
+  keepAliveTimeout: 65s # node: longer than the load balancer's idle timeout
+  headersTimeout: 66s # node
   requestTimeout: 10s
+  drainTimeout: 5s
   etag: false
+  errors:
+    exposeInternal: false # list internal causes in error responses (development only)
   docs:
     enabled: true
     path: /docs
@@ -220,6 +321,9 @@ http:
     keyHeader: x-api-key # count per API key instead of per client IP
 ```
 
+With `keyHeader`, requests without the header are still counted, per client
+IP, so leaving it out does not bypass the limit.
+
 ```ts
 r.post('/login', {
   middleware: [rateLimit({ limit: 5, window: 60_000, name: 'login' })],
@@ -229,7 +333,8 @@ r.post('/login', {
 
 Responses carry `ratelimit-limit`, `ratelimit-remaining` and
 `ratelimit-reset`; over the limit the answer is 429 with `retry-after`.
-Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown);
+Counts live in a `MemoryRateLimitStore` (per process, cleared on shutdown,
+holding at most `maxKeys` clients: 100,000 by default);
 provide `RATE_LIMIT_STORE` to share them, for example through Redis.
 
 ## Authentication
@@ -253,7 +358,11 @@ r.post('/:id/publish', { middleware: [authorize((p) => p.claims['plan'] === 'pro
   JWKS URL; checks `exp`, `nbf`, `iss` and `aud`. Algorithms are tied to key
   types, and `none` is never accepted. JWKS keys are cached for `jwksMaxAge`
   (10 minutes), and a token with an unknown key id (a rotated key) fetches
-  them again at most once per `jwksCooldown` (30 seconds).
+  them again at most once per `jwksCooldown` (30 seconds). While the JWKS
+  endpoint is down, cached keys keep working and fetches back off by the
+  cooldown; with no usable key, requests get 503 rather than 401. HMAC secrets
+  must be at least as long as the hash (32 bytes for HS256), and tokens with
+  `crit` header extensions are refused.
 - The principal (`{ id, strategy, roles, claims }`) is available anywhere in
   the request through `principal()` / `requirePrincipal()`, and request logs
   carry its id.
@@ -340,7 +449,8 @@ limits, validation, request ids), so it can be refused with any HTTP error;
 upgrade's async context, so `requirePrincipal()`, your own `AsyncContext`s and
 the request's log fields keep working for the life of the connection. Text
 frames arrive as strings, binary frames as bytes. Plain requests get 426;
-failing handlers close the socket with 1011; shutdown closes sockets with 1001.
+failing handlers close the socket with 1011; messages over
+`http.websocket.maxPayload` close it with 1009; shutdown closes sockets with 1001. The route's request-scoped providers live until the connection closes.
 Works on both transports (natively on uWebSockets.js, through `ws` on
 `node:http`).
 
@@ -401,7 +511,9 @@ no CORS headers, so browsers block them.
 
 On shutdown the server stops accepting connections, lets in-flight requests
 finish (answering with `connection: close`), then closes the remaining
-connections. Combine with `application.shutdownDelay` on Kubernetes.
+connections. Requests still running after `http.drainTimeout` (5s by default)
+have their `signal` aborted, and get a moment to stop. Combine with
+`application.shutdownDelay` on Kubernetes.
 
 ## Transports
 
@@ -409,7 +521,10 @@ connections. Combine with `application.shutdownDelay` on Kubernetes.
   dependency installed from a pinned GitHub release, since it is not on the
   npm registry; it ships binaries per platform and Node version. HTTP/1.1
   only.
-- `node`: Node's `node:http`. No native code.
+- `node`: Node's `node:http`. No native code. Idle keep-alive connections
+  stay open for `http.keepAliveTimeout` (65s by default, where Node.js
+  defaults to 5s): behind a load balancer that reuses idle connections for
+  up to 60s (such as AWS ALB), a shorter timeout causes intermittent 502s.
 
 `auto` (the default) uses `uws` when it can be loaded and logs a warning when
 it falls back to `node`. Benchmarks are in `benchmarks/http`.

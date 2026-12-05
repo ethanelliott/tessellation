@@ -149,6 +149,66 @@ describe('HealthService', () => {
     expect(report.checks['slow']?.error).toBe('Timed out after 10ms.');
   });
 
+  it('shares one run between concurrent probes', async () => {
+    let runs = 0;
+    const gate = Promise.withResolvers<void>();
+    const application = app(
+      readinessCheck('database', async () => {
+        runs += 1;
+        await gate.promise;
+      }),
+    );
+    await application.start();
+    const health = application.injector.get(HealthService);
+
+    const probes = [health.readiness(), health.readiness(), health.readiness()];
+    gate.resolve();
+    const reports = await Promise.all(probes);
+
+    expect(runs).toBe(1);
+    expect(reports.map((report) => report.status)).toEqual(['up', 'up', 'up']);
+    // Without a cache, the next probe runs the check again.
+    await health.readiness();
+    expect(runs).toBe(2);
+  });
+
+  it('reuses results, passed or failed, for the cache time', async () => {
+    let runs = 0;
+    let healthy = false;
+    const application = app(
+      readinessCheck(
+        'database',
+        () => {
+          runs += 1;
+          return healthy;
+        },
+        { cache: 50 },
+      ),
+    );
+    await application.start();
+    const health = application.injector.get(HealthService);
+
+    expect((await health.readiness()).checks['database']).toMatchObject({
+      status: 'down',
+    });
+    healthy = true;
+    expect((await health.readiness()).checks['database']).toMatchObject({
+      status: 'down',
+      cached: true,
+    });
+    expect(runs).toBe(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await health.readiness()).checks['database']).toEqual({
+      status: 'up',
+      durationMs: expect.any(Number),
+    });
+    expect(runs).toBe(2);
+    expect(() => readinessCheck('bad', () => true, { cache: -1 })).toThrow(
+      'needs a cache of 0 or more milliseconds',
+    );
+  });
+
   it('rejects duplicate check names', () => {
     const application = app(
       readinessCheck('db', () => true),

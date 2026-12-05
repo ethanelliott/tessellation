@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/core",
-  "version": "2.1.0",
+  "version": "2.4.0",
   "description": "Functional dependency injection and application lifecycle for Tessellation.",
   "keywords": [
     "tessellation",
@@ -39,6 +39,7 @@
     }
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "src",
     "!**/*.tsbuildinfo",

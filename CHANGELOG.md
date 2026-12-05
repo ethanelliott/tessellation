@@ -1,3 +1,29 @@
+## 2.4.0 (2026-12-05)
+
+### 🚀 Features
+
+- run jobs on one replica only ([#16](https://github.com/ethanelliott/tessellation/pull/16))
+- **http:** cookies, with safe defaults and several Set-Cookie headers ([#14](https://github.com/ethanelliott/tessellation/pull/14))
+- **postgres:** transaction retries and safer migrations ([#15](https://github.com/ethanelliott/tessellation/pull/15))
+
+## 2.3.0 (2026-12-05)
+
+### 🚀 Features
+
+- production hardening for crashes, logs, keep-alive and health probes ([#13](https://github.com/ethanelliott/tessellation/pull/13))
+
+## 2.2.0 (2026-12-05)
+
+### 🚀 Features
+
+- **http:** one error model for every response, with error chains ([#12](https://github.com/ethanelliott/tessellation/pull/12))
+
+## 2.1.1 (2026-12-05)
+
+### 🩹 Fixes
+
+- harden the request pipeline, jobs, DI, auth and transactions ([#11](https://github.com/ethanelliott/tessellation/pull/11))
+
 ## 2.1.0 (2026-11-29)
 
 ### 🚀 Features

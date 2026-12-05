@@ -19,6 +19,7 @@ import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { CorsPolicy } from './cors.js';
 import { docsRoutes } from './docs.js';
+import { HTTP_ERROR_MAPPERS } from './errors.js';
 import { HttpEngine } from './engine.js';
 import { rateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
@@ -38,8 +39,10 @@ type NestedSettings =
   | 'requestId'
   | 'compression'
   | 'securityHeaders'
-  | 'rateLimit';
+  | 'rateLimit'
+  | 'errors';
 const NESTED: readonly NestedSettings[] = [
+  'errors',
   'websocket',
   'docs',
   'cors',
@@ -65,6 +68,8 @@ export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
   /** A rate limit for every route; off unless `limit` is given. */
   rateLimit?: HttpSettings['rateLimit'];
   websocket?: HttpSettings['websocket'];
+  /** How errors are reported to clients. */
+  errors?: HttpSettings['errors'];
 }
 
 /**
@@ -85,6 +90,21 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
+/** How long aborted requests get to answer before connections are closed. */
+const ABORT_GRACE = 1000;
+
+/** Whether `promise` settles within `ms`. */
+async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([promise.then(() => true), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * The HTTP server. Starts listening in a start hook; on shutdown it stops
@@ -101,6 +121,8 @@ export class HttpServer implements AsyncDisposable {
   private readonly plugins = inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
   private readonly metrics = inject(METRICS, { optional: true });
   private readonly tracer = inject(Tracer);
+  private readonly errorMappers =
+    inject(HTTP_ERROR_MAPPERS, { optional: true }) ?? [];
   private readonly authStrategies =
     inject(AUTH_STRATEGIES, { optional: true }) ?? [];
   private engine: HttpEngine | undefined;
@@ -157,11 +179,17 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
+    const cors = new CorsPolicy(options.cors ?? {});
+    if (cors.allowsAnyOriginWithCredentials) {
+      this.log.warn(
+        "CORS allows any origin with credentials: any website can send requests with your users' cookies. List the allowed origins instead.",
+      );
+    }
     this.engine = new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
       accessLog: options.accessLog ?? false,
-      cors: new CorsPolicy(options.cors ?? {}),
+      cors,
       requestIdHeader:
         options.requestId?.enabled === false
           ? undefined
@@ -179,7 +207,14 @@ export class HttpServer implements AsyncDisposable {
       observe: this.requestMetrics(),
       etag: options.etag ?? false,
       tracer: this.tracer.enabled ? this.tracer : undefined,
+      errorMappers: this.errorMappers,
+      exposeInternalErrors: options.errors?.exposeInternal ?? false,
     });
+    if (options.errors?.exposeInternal === true) {
+      this.log.warn(
+        'Error responses list internal causes (http.errors.exposeInternal); do not enable this in production.',
+      );
+    }
 
     if (options.transport === 'none') {
       this.transportName = 'none';
@@ -196,6 +231,8 @@ export class HttpServer implements AsyncDisposable {
         port: options.port ?? 8080,
         host: options.host,
         bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
+        keepAliveTimeout: options.keepAliveTimeout ?? 65_000,
+        headersTimeout: options.headersTimeout ?? 66_000,
         websocket: {
           maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
           idleTimeout: options.websocket?.idleTimeout ?? 120_000,
@@ -247,9 +284,18 @@ export class HttpServer implements AsyncDisposable {
           limit: limits.limit,
           window: limits.window ?? 60_000,
           name: 'global',
+          // Requests without the header are counted by client IP, so leaving
+          // it out cannot skip the limit.
           ...(header === undefined
             ? {}
-            : { key: (context) => context.request.headers[header] }),
+            : {
+                key: (context) => {
+                  const value = context.request.headers[header];
+                  return value === undefined || value === ''
+                    ? `ip:${context.request.clientIp}`
+                    : `key:${value}`;
+                },
+              }),
         }),
       );
     }
@@ -290,10 +336,21 @@ export class HttpServer implements AsyncDisposable {
     server.stopAccepting();
     engine.closeWebSockets(1001, 'The server is shutting down.');
     if (engine.pending > 0) {
+      const drainTimeout = this.options.drainTimeout ?? 5000;
       this.log.info('Waiting for in-flight requests', {
         pending: engine.pending,
+        timeoutMs: drainTimeout,
       });
-      await engine.drain();
+      if (!(await within(engine.drain(), drainTimeout))) {
+        // Ask what is still running to stop, and give it a moment to answer.
+        this.log.warn('In-flight requests did not finish; aborting them', {
+          pending: engine.pending,
+        });
+        engine.abortRequests(
+          new DOMException('The server is shutting down.', 'AbortError'),
+        );
+        await within(engine.drain(), ABORT_GRACE);
+      }
     }
     await this.forceClose();
   }

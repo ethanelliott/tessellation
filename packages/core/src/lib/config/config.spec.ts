@@ -586,3 +586,25 @@ describe('config', () => {
     });
   });
 });
+
+describe('config files that are not configuration', () => {
+  it('ignores notes and backups next to the config file', () => {
+    const directory = writeConfig({
+      'application.yaml': 'database:\n  url: postgres://localhost/app\n',
+      'application.md': '# Notes',
+      'application.yaml.bak': 'database: {}',
+      'application.orig': 'x',
+    });
+    const config = setup({ directory }, [DatabaseConfig]).get(ConfigService);
+
+    expect(config.section(DatabaseConfig).url).toBe('postgres://localhost/app');
+    expect(config.files).toHaveLength(1);
+  });
+
+  it('still reports a known config format nobody registered', () => {
+    const directory = writeConfig({ 'application.toml': 'x = 1' });
+    expect(() =>
+      setup({ directory }, [DatabaseConfig]).get(ConfigService).validate([]),
+    ).toThrow('No config format is registered for ".toml" files');
+  });
+});

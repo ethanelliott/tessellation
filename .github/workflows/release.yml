@@ -1,31 +1,50 @@
 name: Release
 
-# Every push to main is checked and, if it holds releasable changes, released:
+# Releases run only when started by hand, from the Actions tab (or
+# `gh workflow run release.yml -f dry-run=false`). Merging to main releases
+# nothing; CI's job summary on each push to main shows what the next release
+# would hold (`pnpm nx release-preview` locally).
 #
-# 1. Conventional commits since the last v* tag decide the next version
-#    (feat → minor, fix/perf → patch, a breaking change → major). The three
-#    packages share one version.
-# 2. Nx updates the package versions and CHANGELOG.md, commits, tags, pushes
-#    and creates a GitHub release.
-# 3. Any package version on disk that npm does not have yet is published.
-#    Publishing is idempotent, so a failed publish is retried by the next run.
+# A run uses Nx Release (`release` in nx.json):
 #
-# Commits without feat, fix, perf or a breaking change (docs, chore, ci, ...)
-# release nothing. See CONTRIBUTING.md.
+# 1. The version comes from the conventional commits since the last v* tag
+#    (feat → minor, fix/perf → patch, a breaking change → major), unless the
+#    `bump` input names one. The four packages share one version.
+# 2. Nx updates the package versions, the workspace CHANGELOG.md and each
+#    package's CHANGELOG.md, commits, tags, pushes and creates a GitHub
+#    release.
+# 3. Each package version that npm does not have yet is published:
+#    prereleases under the `next` dist-tag, others under `latest`. Publishing
+#    is idempotent, so running the workflow again retries a failed publish.
+#
+# See CONTRIBUTING.md.
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
+      bump:
+        description: Version bump (auto follows the conventional commits)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - prepatch
+          - preminor
+          - premajor
+          - prerelease
+      preid:
+        description: Prerelease identifier, for the pre* bumps (2.5.0-beta.0)
+        type: string
+        default: beta
       dry-run:
         description: Show what would be released, without releasing it
         type: boolean
         default: true
 
-# One release at a time, in order. A queued run checks out the latest main,
-# so it sees the release commit of the run before it.
+# One release at a time.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -48,6 +67,8 @@ jobs:
           - 6379:6379
     env:
       DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+      BUMP: ${{ inputs.bump }}
+      PREID: ${{ inputs.preid }}
       REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v5
@@ -75,38 +96,47 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
+      # The checks take minutes. If main moved on meanwhile, the release
+      # commit could not be pushed, and the new commits have not been checked.
+      - name: Check that main has not moved on
+        run: |
+          git fetch --quiet origin main
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "::error::main moved on to $(git rev-parse --short FETCH_HEAD) during this run. Run the release again to include it."
+            exit 1
+          fi
+
       - name: Version, changelog, tag and GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
-
-          if [ -n "$(git tag --list 'v*')" ]; then
-            pnpm nx release --skip-publish $dry_run_flag
-            exit 0
-          fi
-
-          # First release: no v* tag to compare commits against yet. Tag the
-          # version on disk and use its CHANGELOG.md entry as the notes.
-          version=$(node -p "require('./packages/core/package.json').version")
-          awk -v v="$version" '
-            /^#{1,2} [0-9]/ { if (found) exit; if ($2 == v) { found = 1; next } }
-            found
-          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
-            echo "::error::CHANGELOG.md has no entry for $version"
-            exit 1
-          fi
-          echo "First release: v$version"
-          cat "$RUNNER_TEMP/notes.md"
+          args=(--skip-publish)
           if [ "$DRY_RUN" = true ]; then
-            exit 0
+            args+=(--dry-run)
           fi
-          git tag --annotate "v$version" --message "v$version"
-          git push origin "v$version"
-          gh release create "v$version" --title "v$version" \
-            --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          if [ "$BUMP" != auto ]; then
+            args=("$BUMP" "${args[@]}")
+          fi
+          if [[ "$BUMP" = pre* ]]; then
+            if [[ ! "$PREID" =~ ^[a-z][a-z0-9]*$ ]]; then
+              echo "::error::preid must be lowercase letters and digits, such as beta or rc."
+              exit 1
+            fi
+            args+=(--preid "$PREID")
+          fi
+
+          before=$(node -p "require('./packages/core/package.json').version")
+          pnpm nx release "${args[@]}"
+          after=$(node -p "require('./packages/core/package.json').version")
+
+          if [ "$DRY_RUN" = true ]; then
+            echo "::notice::Dry run: nothing was released. See the log for the version and changelog."
+          elif [ "$before" = "$after" ]; then
+            echo "::notice::Nothing to release: no feat, fix or perf commits since v$before. Pick a bump to release anyway."
+          else
+            echo "::notice::Released v$after."
+          fi
 
       # No npm token: each package trusts this workflow on npmjs.com (trusted
       # publishing), and pnpm exchanges the job's OIDC token (id-token: write)
@@ -114,4 +144,7 @@ jobs:
       - name: Publish to npm
         run: |
           dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
-          pnpm nx release publish $dry_run_flag
+          version=$(node -p "require('./packages/core/package.json').version")
+          # Prereleases must not become what `npm install` picks by default.
+          tag=$([[ "$version" = *-* ]] && echo next || echo latest)
+          pnpm nx release publish --tag "$tag" $dry_run_flag

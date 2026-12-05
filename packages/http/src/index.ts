@@ -25,15 +25,37 @@ export {
   type Encoding,
 } from './lib/compression.js';
 export { HttpConfig, type HttpSettings } from './lib/config.js';
+export {
+  type CookieOptions,
+  parseCookies,
+  serializeCookie,
+} from './lib/cookies.js';
 export { type CorsOptions, CorsPolicy } from './lib/cors.js';
 export {
+  badGateway,
   badRequest,
   conflict,
+  type ErrorMapper,
+  errorReply,
+  type ErrorReplyOptions,
   forbidden,
+  gatewayTimeout,
+  gone,
+  HTTP_ERROR_MAPPERS,
   HttpError,
   type HttpErrorOptions,
+  internalError,
+  isProblem,
+  mapError,
+  methodNotAllowed,
   notFound,
   problem,
+  type ProblemCause,
+  type ProblemDetails,
+  provideErrorMappers,
+  replyError,
+  serviceUnavailable,
+  toHttpError,
   tooManyRequests,
   unauthorized,
   unprocessable,

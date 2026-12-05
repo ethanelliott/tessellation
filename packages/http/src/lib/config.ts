@@ -19,10 +19,24 @@ const httpShape = {
   bodyLimit: settings.size(),
   /** Log every request at info level. Defaults to false. */
   accessLog: settings.boolean(),
+  /**
+   * How long idle keep-alive connections stay open (node transport). Defaults
+   * to 65s: longer than load balancers' idle timeouts (60s on AWS ALB), so
+   * the server never closes a connection the balancer is about to reuse,
+   * which shows up as intermittent 502s.
+   */
+  keepAliveTimeout: settings.duration(),
+  /** How long a client may take to send request headers (node transport). Defaults to 66s. */
+  headersTimeout: settings.duration(),
   /** Proxies in front of the server (such as an ingress), for client IPs. Defaults to 0. */
   trustProxy: settings.integer(0, 10),
   /** Answer 503 and abort the request's signal after this long. Off by default. */
   requestTimeout: settings.duration(),
+  /**
+   * On shutdown, how long to wait for in-flight requests before aborting
+   * their signals. Defaults to 5s; keep it below `application.shutdownTimeout`.
+   */
+  drainTimeout: settings.duration(),
   requestId: settings.nested({
     /** Tag requests and their logs with an id. Defaults to true. */
     enabled: settings.boolean(),
@@ -71,6 +85,14 @@ const httpShape = {
     credentials: settings.boolean(),
     /** How long browsers may cache preflight responses, such as 10m. */
     maxAge: settings.duration(),
+  }),
+  errors: settings.nested({
+    /**
+     * List internal causes (class name and message of errors that are not
+     * HttpErrors) in error responses. Defaults to false; they can reveal
+     * queries, hosts or paths, so enable it in development only.
+     */
+    exposeInternal: settings.boolean(),
   }),
   websocket: settings.nested({
     /** Largest accepted message. Defaults to 64kb. */

@@ -106,7 +106,8 @@ overrides a matter of listing them last.
 JavaScript cannot detect abstract classes at runtime, so an abstract class used
 as an interface should opt out. Otherwise a missing provider would silently
 create the abstract base. Do the same for services that must be scoped to a
-child injector, such as per-request services.
+child injector, such as per-request services. `providedIn` is not inherited:
+each class declares its own.
 
 ```ts
 abstract class Clock {
@@ -130,7 +131,9 @@ after an `await`. Options: `optional` (return `null` when missing), `self`, and
 disposes everything the injector created, newest first: instances with
 `Symbol.dispose` / `Symbol.asyncDispose`, and callbacks registered with
 `inject(DestroyRef).onDestroy()`. Values supplied with `useValue` are not
-disposed. Every cleanup runs even if some fail; failures are reported together
+disposed, and an object is only ever disposed by the first injector that
+created it, so a request-scoped factory returning an app singleton does not
+dispose it. Every cleanup runs even if some fail; failures are reported together
 in an `AggregateError`.
 
 ## Configuration
@@ -196,6 +199,10 @@ and environment explicitly.
 
 `bootstrapApplication()` creates the root injector, runs start hooks, and
 stops gracefully on SIGTERM or SIGINT (a second signal exits immediately).
+An uncaught exception or unhandled rejection is logged as `fatal`, then the
+application stops gracefully and the process exits with code 1, instead of
+dying without logs or cleanup; a second one exits immediately. Pass
+`handleUncaughtErrors: false` to leave those to Node.js.
 Use `createApplication()` for the same lifecycle without touching the process,
 e.g. in tests.
 
@@ -236,6 +243,17 @@ Readiness drops as soon as shutdown begins, so traffic stops before anything
 is torn down; liveness stays up during startup and shutdown so they are not
 interrupted. Checks pass unless they return `false`, throw, or exceed their
 timeout (default 1s), and run in the injection context.
+
+Probes that arrive while a check runs share that run. With `cache`, results
+(passed or failed) are reused for that long, so probes from several sources
+(kubelet, load balancers, monitoring) do not each hit a dependency:
+
+```ts
+readinessCheck('database', () => inject(Database).ping(), {
+  timeout: 2000,
+  cache: 1000,
+});
+```
 
 `provideHealthServer({ port, host, livenessPath, readinessPath })` serves the
 probes (200 up / 503 down, JSON report) on a separate port (default 8081). The
@@ -283,7 +301,16 @@ logging:
   format: auto # json | pretty | auto (pretty on a terminal, else json)
   levels:
     database: debug # also applies to database.pool, ...
+  redact:
+    keys: [ssn, iban] # in addition to the defaults
 ```
+
+Values of sensitive fields are replaced with `[Redacted]` before records reach
+the sink, at any depth of plain objects and arrays: `authorization`,
+`cookie`, `set-cookie`, `password`, `secret`, `token`, `access_token`,
+`api_key`, `x-api-key`, `session_id` and others (`DEFAULT_REDACTED_KEYS`).
+Names are compared without case, `-` or `_`, so `apiKey` and `API_KEY`
+match too. Turn it off with `logging.redact.enabled: false`.
 
 Output goes to a `LogSink`. The default writes one line per record through
 `console.log` (so test runners can attribute and silence it). Provide
@@ -396,7 +423,7 @@ tracing:
 ```ts
 provideJob({
   name: 'purge-sessions',
-  schedule: '0 * * * *', // cron, or { every: '30s' }
+  schedule: '0 * * * *', // cron, '30s', or { every: '30s' }
   timeout: '5m',
   run: async ({ signal }) => {
     const sessions = inject(Sessions); // before the first await
@@ -407,11 +434,21 @@ provideJob({
 
 - Cron expressions support lists, ranges, steps, names and `@hourly`-style
   macros, in UTC (or `jobs.timezone: local`).
+- A string schedule is a duration only with a unit (`30s`, not `30`);
+  anything else is parsed as cron.
 - A run never overlaps the previous one; it is skipped and logged instead.
+  Runs missed while the process was stalled are skipped, not replayed.
 - Each run gets an `AbortSignal` (timeout or shutdown), runs in a log scope
   (`job`, `runId`), a span with tracing, and is measured with metrics.
 - Shutdown aborts running jobs and waits for them.
 - `Scheduler.trigger(name)` runs a job now; `Scheduler.status()` reports.
+- Every instance runs every job. With `exclusive: true`, a job runs on one
+  instance at a time, through a shared `JOB_LOCK` such as `provideJobLock()`
+  from `@tessellation/postgres`. The lock is taken per scheduled time, so a
+  cron job runs once per time across replicas; interval jobs keep their own
+  timers on each instance and only stop overlapping. Instances that find the
+  lock taken skip the run (`lastOutcome: 'skipped'`, and
+  `job_runs_locked_total` with metrics).
 
 ```yaml
 jobs:

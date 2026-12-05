@@ -25,6 +25,8 @@ const SIGNAL = 'SIGUSR2';
 describe('bootstrapApplication', () => {
   let exit: ReturnType<typeof vi.spyOn>;
   const listenersBefore = process.listenerCount(SIGNAL);
+  const exceptionListenersBefore = process.listenerCount('uncaughtException');
+  const rejectionListenersBefore = process.listenerCount('unhandledRejection');
 
   beforeEach(() => {
     exit = vi
@@ -36,7 +38,21 @@ describe('bootstrapApplication', () => {
     vi.restoreAllMocks();
     process.exitCode = undefined;
     expect(process.listenerCount(SIGNAL)).toBe(listenersBefore);
+    expect(process.listenerCount('uncaughtException')).toBe(
+      exceptionListenersBefore,
+    );
+    expect(process.listenerCount('unhandledRejection')).toBe(
+      rejectionListenersBefore,
+    );
   });
+
+  /** The listener bootstrapApplication added (the test runner has its own). */
+  function lastListener(event: 'uncaughtException' | 'unhandledRejection') {
+    return process.listeners(event).at(-1) as (
+      error: unknown,
+      origin?: string,
+    ) => void;
+  }
 
   it('starts the application and stops it on a signal', async () => {
     const shutdown = vi.fn();
@@ -122,5 +138,92 @@ describe('bootstrapApplication', () => {
     expect(failure?.fields['err']).toBeInstanceOf(Error);
     // The timed-out shutdown never reaches the injector, so clean up here.
     process.removeAllListeners(SIGNAL);
+  });
+
+  it('treats a signal during startup as a clean shutdown', async () => {
+    const gate = Promise.withResolvers<void>();
+    const logs = captureLogs();
+    const starting = bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [logs.provider, onStart(() => gate.promise)],
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    process.emit(SIGNAL, SIGNAL);
+    gate.resolve();
+    const app = await starting;
+    await app.stop();
+
+    expect(app.state).toBe('stopped');
+    expect(process.exitCode).toBeUndefined();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('logs an uncaught exception, shuts down, then exits with code 1', async () => {
+    const shutdown = vi.fn();
+    const logs = captureLogs();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [logs.provider, onShutdown(shutdown)],
+    });
+
+    lastListener('uncaughtException')(
+      new Error('boom', { cause: new Error('root cause') }),
+      'uncaughtException',
+    );
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(app.state).toBe('stopped');
+    expect(process.exitCode).toBe(1);
+    const fatal = logs.records.find((record) => record.level === 'fatal');
+    expect(fatal?.message).toBe('Uncaught error; shutting down');
+    expect(fatal?.fields).toMatchObject({ origin: 'uncaughtException' });
+    expect((fatal?.fields['err'] as Error).message).toBe('boom');
+  });
+
+  it('treats an unhandled rejection the same way', async () => {
+    const logs = captureLogs();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [logs.provider],
+    });
+
+    lastListener('unhandledRejection')(new Error('forgotten await'));
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+
+    expect(app.state).toBe('stopped');
+    expect(
+      logs.records.find((record) => record.level === 'fatal')?.fields,
+    ).toMatchObject({ origin: 'unhandledRejection' });
+  });
+
+  it('exits immediately on a second uncaught error', async () => {
+    const gate = Promise.withResolvers<void>();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [onShutdown(() => gate.promise)],
+    });
+    const listener = lastListener('uncaughtException');
+
+    listener(new Error('first'), 'uncaughtException');
+    expect(exit).not.toHaveBeenCalled();
+    listener(new Error('second'), 'uncaughtException');
+    expect(exit).toHaveBeenCalledWith(1);
+
+    gate.resolve();
+    await app.stop();
+  });
+
+  it('leaves uncaught errors alone with handleUncaughtErrors: false', async () => {
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      handleUncaughtErrors: false,
+    });
+
+    expect(process.listenerCount('uncaughtException')).toBe(
+      exceptionListenersBefore,
+    );
+    await app.stop();
   });
 });

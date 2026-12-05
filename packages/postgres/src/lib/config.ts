@@ -26,8 +26,19 @@ const shape = {
   statementTimeout: settings.duration(),
   /** Log queries slower than this at warn level. Defaults to 1s. */
   slowQuery: settings.duration(),
+  /**
+   * Default for `transaction()`'s `retries`: how many times a transaction
+   * failing with a serialization failure or deadlock runs again. Defaults
+   * to 0.
+   */
+  transactionRetries: settings.integer(0, 10),
   /** Directory of `.sql` migration files, applied in name order on start. */
   migrations: settings.string(/\S/, 'a directory'),
+  /**
+   * How long to wait for another instance that is migrating before failing
+   * startup. Defaults to 5m.
+   */
+  migrationLockTimeout: settings.duration(),
 };
 
 /** Settings under the `postgres` config section. */

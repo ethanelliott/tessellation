@@ -15,6 +15,8 @@ export interface TestResponse {
   status: number;
   /** Lower-case header names. */
   headers: Record<string, string>;
+  /** `Set-Cookie` values, one per cookie (including one set as a header). */
+  cookies: string[];
   body: Buffer;
   text(): string;
   json<T = unknown>(): T;
@@ -67,7 +69,7 @@ export function dispatch(
     const sink: ResponseSink = {
       aborted: false,
       onAbort: () => undefined,
-      send(status, headers, body, head) {
+      send(status, headers, body, head, cookies = []) {
         const bytes =
           head || body === undefined
             ? Buffer.alloc(0)
@@ -77,6 +79,12 @@ export function dispatch(
         resolve({
           status,
           headers: { ...headers },
+          cookies: [
+            ...(headers['set-cookie'] === undefined
+              ? []
+              : [headers['set-cookie']]),
+            ...cookies,
+          ],
           body: bytes,
           text: () => bytes.toString('utf8'),
           json: <T>() => JSON.parse(bytes.toString('utf8')) as T,

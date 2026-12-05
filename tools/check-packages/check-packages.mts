@@ -30,6 +30,7 @@ const PACKAGES = ['core', 'http', 'postgres', 'bullmq'];
 const REQUIRED_FILES = [
   'package.json',
   'README.md',
+  'CHANGELOG.md',
   'LICENSE',
   'dist/index.js',
   'dist/index.d.ts',

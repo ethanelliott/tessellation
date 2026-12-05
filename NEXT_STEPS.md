@@ -19,10 +19,9 @@ Where the v2 rewrite stands, and what to pick up next.
       queues, workers with DI, logs, metrics and tracing, and
       `provideJobScheduler()` for scheduled jobs that run once across
       instances. Tested on Redis 8 and Dragonfly 2.1.
-- [ ] **Run core jobs on one replica only.** Add `once: true` to
-      `provideJob()`, backed by `@tessellation/bullmq` job schedulers, so
-      existing jobs keep their config, status and metrics. A job marked `once`
-      without a backend should fail at startup.
+- [x] **Run a job on one replica only.** Jobs with `exclusive: true` take a
+      `JOB_LOCK`; `provideJobLock()` from `@tessellation/postgres` keeps
+      leases in a table, so a cron run happens once across instances.
 - [x] **Configurable JWKS refresh interval.** `jwtAuth()` takes `jwksCooldown`
       (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
 - [ ] **Postgres in the example app**, replacing the in-memory store, with
@@ -49,7 +48,7 @@ Where the v2 rewrite stands, and what to pick up next.
 
 - [x] **Publish to npm.** `nx release` versions, changelogs and publishes
       `@tessellation/core`, `@tessellation/http` and `@tessellation/postgres`
-      together from `.github/workflows/release.yml` on every push to main.
+      together from `.github/workflows/release.yml`, run by hand.
       See CONTRIBUTING.md.
 - [x] **Finish npm setup.** 2.0.0 is published; every package uses trusted
       publishing (no npm token) with token publishing disallowed.

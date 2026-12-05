@@ -35,6 +35,16 @@ import {
   type RouteTree,
 } from '../index.js';
 
+// uWebSockets.js is an optional dependency (installed from GitHub): where it
+// is missing, run the node:http variants only rather than fail.
+const UWS_MODULE = 'uWebSockets.js';
+const TRANSPORTS = (await import(UWS_MODULE).then(
+  () => true,
+  () => false,
+))
+  ? ['node', 'uws']
+  : ['node'];
+
 const apps: Application[] = [];
 
 afterEach(async () => {
@@ -158,7 +168,7 @@ describe('MemoryRateLimitStore', () => {
   });
 });
 
-describe.each(['node', 'uws'])('HTTP features over %s', (transport) => {
+describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
   describe('request ids', () => {
     it('generates ids, returns them, and tags logs with them', async () => {
       const { url, logs } = await start(transport, [tree], {
@@ -435,9 +445,10 @@ describe.each(['node', 'uws'])('HTTP features over %s', (transport) => {
       expect((await as('a')).status).toBe(200);
       expect((await as('b')).status).toBe(200);
       expect((await as('a')).status).toBe(429);
-      // Without the header there is no key, so no limit applies.
+      // Without the header, requests are counted by client IP: leaving the
+      // header out does not skip the limit.
       expect((await fetch(`${url}/hello`)).status).toBe(200);
-      expect((await fetch(`${url}/hello`)).status).toBe(200);
+      expect((await fetch(`${url}/hello`)).status).toBe(429);
     });
 
     it('applies per-route limits, keyed by client IP behind trusted proxies', async () => {
@@ -515,7 +526,7 @@ describe.each(['node', 'uws'])('HTTP features over %s', (transport) => {
   });
 });
 
-describe.each(['node', 'uws'])('ETags over %s', (transport) => {
+describe.each(TRANSPORTS)('ETags over %s', (transport) => {
   it('answers 304 when If-None-Match matches a generated ETag', async () => {
     const { url } = await start(transport, [tree], { config: { etag: true } });
 

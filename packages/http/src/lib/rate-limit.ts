@@ -19,16 +19,37 @@ export interface RateLimitStore {
   hit(key: string, windowMs: number): RateLimitHit | Promise<RateLimitHit>;
 }
 
-/** Fixed-window counts in memory, swept as windows expire. */
+/**
+ * Fixed-window counts in memory, swept as windows expire. Holds at most
+ * `maxKeys` keys (100,000 by default): beyond that, expired windows are
+ * dropped, then the oldest, so a flood of distinct clients cannot exhaust
+ * memory.
+ */
 export class MemoryRateLimitStore implements RateLimitStore, Disposable {
   private readonly windows = new Map<string, RateLimitHit>();
   private sweeper: NodeJS.Timeout | undefined;
+  private readonly maxKeys: number;
+
+  constructor(options: { maxKeys?: number } = {}) {
+    this.maxKeys = options.maxKeys ?? 100_000;
+  }
 
   hit(key: string, windowMs: number): RateLimitHit {
     const now = Date.now();
     let entry = this.windows.get(key);
     if (entry === undefined || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + windowMs };
+      // Delete first, so the map stays ordered from oldest window to newest.
+      this.windows.delete(key);
+      if (this.windows.size >= this.maxKeys) {
+        this.sweep();
+        for (const oldest of this.windows.keys()) {
+          if (this.windows.size < this.maxKeys) {
+            break;
+          }
+          this.windows.delete(oldest);
+        }
+      }
       this.windows.set(key, entry);
       this.sweeper ??= setInterval(
         () => this.sweep(),
@@ -123,7 +144,8 @@ export function rateLimit(options: RateLimitOptions): Middleware {
 
     if (hit.count > limit) {
       return errorReply(
-        tooManyRequests('Too many requests; try again later.', {
+        tooManyRequests(`Too many requests; try again in ${reset} seconds.`, {
+          code: 'rate_limited',
           headers: { ...headers, 'retry-after': reset },
         }),
       );

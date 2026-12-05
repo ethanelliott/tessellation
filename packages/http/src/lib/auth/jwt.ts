@@ -48,6 +48,8 @@ const ALGORITHMS: Record<
   EdDSA: { kind: 'ed', hash: null },
 };
 
+const HMAC_KEY_BYTES = { HS256: 32, HS384: 48, HS512: 64 } as const;
+
 export type JwtClaims = Readonly<Record<string, unknown>>;
 
 export interface JwtAuthOptions {
@@ -120,6 +122,17 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
 
   const secret =
     options.secret === undefined ? undefined : Buffer.from(options.secret);
+  if (secret !== undefined) {
+    // RFC 7518 §3.2: an HMAC key at least as long as the hash output.
+    for (const algorithm of algorithms) {
+      const bytes = HMAC_KEY_BYTES[algorithm as 'HS256' | 'HS384' | 'HS512'];
+      if (secret.byteLength < bytes) {
+        throw new Error(
+          `jwtAuth() needs a secret of at least ${bytes} bytes for ${algorithm}; this one has ${secret.byteLength}.`,
+        );
+      }
+    }
+  }
   const publicKey =
     options.publicKey === undefined ? undefined : toKey(options.publicKey);
   for (const option of ['jwksCooldown', 'jwksMaxAge'] as const) {
@@ -168,6 +181,12 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
         string,
       ];
       const header = decodeJson(encodedHeader);
+      // RFC 7515 §4.1.11: critical extensions we do not implement must fail.
+      if (header['crit'] !== undefined) {
+        throw invalid(
+          'The token uses critical extensions that are not supported.',
+        );
+      }
       const algorithm = header['alg'] as Algorithm;
       if (typeof algorithm !== 'string' || !algorithms.has(algorithm)) {
         throw invalid('The token algorithm is not accepted.');
@@ -259,6 +278,7 @@ function defaultPrincipal(claims: JwtClaims): Omit<Principal, 'strategy'> {
 
 function invalid(message: string): HttpError {
   return new HttpError(401, message, {
+    code: 'invalid_token',
     headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
   });
 }
@@ -312,10 +332,19 @@ function toList(
       : value;
 }
 
-/** Keys from a JWKS endpoint, cached and refreshed when an unknown key id appears. */
+/**
+ * Keys from a JWKS endpoint, cached and refreshed when an unknown key id
+ * appears. If a refresh fails, the cached keys stay in use, and the endpoint
+ * is not asked again before the cooldown, so an outage of the identity
+ * provider neither takes authentication down nor floods the provider.
+ */
 class Jwks {
   private keys = new Map<string, KeyObject>();
+  /** When keys were last fetched successfully. */
   private fetched = 0;
+  /** When a fetch was last tried, successfully or not. */
+  private attempted = 0;
+  private failed = false;
   private pending: Promise<void> | undefined;
 
   constructor(
@@ -324,16 +353,24 @@ class Jwks {
   ) {}
 
   async key(kid: string | undefined): Promise<KeyObject> {
-    const age = Date.now() - this.fetched;
-    const stale = age > this.timing.maxAge;
+    const now = Date.now();
+    const sinceAttempt = now - this.attempted;
+    const coolingDown = sinceAttempt < this.timing.cooldown;
+    // Refresh stale keys, but after a failure only once per cooldown.
+    const stale =
+      now - this.fetched > this.timing.maxAge && !(this.failed && coolingDown);
     // Refresh for unknown ids (key rotation), at most once per cooldown.
-    const unknown =
-      kid !== undefined && !this.keys.has(kid) && age >= this.timing.cooldown;
+    const unknown = kid !== undefined && !this.keys.has(kid) && !coolingDown;
+    let failure: unknown;
     if (stale || unknown) {
       this.pending ??= this.refresh().finally(() => {
         this.pending = undefined;
       });
-      await this.pending;
+      try {
+        await this.pending;
+      } catch (error) {
+        failure = error;
+      }
     }
 
     const key =
@@ -343,31 +380,53 @@ class Jwks {
           : undefined
         : this.keys.get(kid);
     if (key === undefined) {
+      // Without a working endpoint we cannot tell a rotated key from a forged one.
+      if (failure !== undefined) {
+        throw new HttpError(503, 'The signing keys could not be loaded.', {
+          cause: failure,
+          code: 'signing_keys_unavailable',
+        });
+      }
       throw invalid('The token was signed with an unknown key.');
     }
     return key;
   }
 
   private async refresh(): Promise<void> {
-    const response = await fetch(this.url, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) {
-      throw new HttpError(503, 'The signing keys could not be loaded.');
-    }
-    const { keys = [] } = (await response.json()) as {
-      keys?: (JsonWebKey & { kid?: string; use?: string })[];
-    };
-    const next = new Map<string, KeyObject>();
-    for (const jwk of keys) {
-      if (jwk.use === undefined || jwk.use === 'sig') {
-        next.set(
-          jwk.kid ?? '',
-          createPublicKey({ key: jwk as never, format: 'jwk' }),
+    this.attempted = Date.now();
+    try {
+      const response = await fetch(this.url, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) {
+        throw new Error(
+          `The JWKS endpoint answered ${response.status} ${response.statusText}.`,
         );
       }
+      const { keys = [] } = (await response.json()) as {
+        keys?: (JsonWebKey & { kid?: string; use?: string })[];
+      };
+      const next = new Map<string, KeyObject>();
+      for (const jwk of keys) {
+        if (jwk.use !== undefined && jwk.use !== 'sig') {
+          continue;
+        }
+        try {
+          next.set(
+            jwk.kid ?? '',
+            createPublicKey({ key: jwk as never, format: 'jwk' }),
+          );
+        } catch {
+          // A key this runtime cannot use (an unsupported curve or type) must
+          // not stop the others from working.
+        }
+      }
+      this.keys = next;
+      this.fetched = Date.now();
+      this.failed = false;
+    } catch (error) {
+      this.failed = true;
+      throw error;
     }
-    this.keys = next;
-    this.fetched = Date.now();
   }
 }

@@ -2,6 +2,7 @@ import { AsyncContext } from '../context/async-context.js';
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { withLogFields } from '../logging/log-context.js';
+import { Logger } from '../logging/logger.js';
 import { randomHex } from './ids.js';
 
 /** Identifies a span within a trace (W3C Trace Context). */
@@ -111,6 +112,9 @@ export interface SpanOptions {
 export class Tracer {
   private readonly settings = inject(TRACING, { optional: true });
   private readonly exporters = inject(SPAN_EXPORTERS, { optional: true }) ?? [];
+  private readonly log = inject(Logger).child('tracing');
+  /** Exporters whose failure was already logged, so a broken one logs once. */
+  private readonly failing = new WeakSet<SpanExporter>();
 
   /** Whether tracing is on. */
   get enabled(): boolean {
@@ -126,7 +130,7 @@ export class Tracer {
   span<R>(name: string, fn: (span: Span) => R, options: SpanOptions = {}): R {
     const { settings } = this;
     if (settings === null) {
-      return fn(NOOP_SPAN);
+      return fn(noopSpan());
     }
 
     const parent = options.parent ?? ActiveSpan.get();
@@ -178,25 +182,44 @@ export class Tracer {
     if (span.sampled && this.exporters.length > 0) {
       const finished = span.finish();
       for (const exporter of this.exporters) {
-        exporter.export(finished);
+        // An exporter's failure must not fail the work that was traced.
+        try {
+          exporter.export(finished);
+        } catch (error) {
+          if (!this.failing.has(exporter)) {
+            this.failing.add(exporter);
+            this.log.warn(
+              'A span exporter failed; its later failures are not logged',
+              {
+                err: error,
+              },
+            );
+          }
+        }
       }
     }
   }
 }
 
-const NOOP_SPAN: Span = {
-  name: '',
-  kind: 'internal',
-  traceId: '00000000000000000000000000000000',
-  spanId: '0000000000000000',
-  parentSpanId: undefined,
-  sampled: false,
-  startTime: 0,
-  attributes: {},
-  status: 'unset',
-  statusMessage: undefined,
-  setAttribute: () => undefined,
-};
+/**
+ * A span that records nothing. A fresh one per call: callers may assign its
+ * name or status, and that must not leak into other callers.
+ */
+function noopSpan(): Span {
+  return {
+    name: '',
+    kind: 'internal',
+    traceId: '00000000000000000000000000000000',
+    spanId: '0000000000000000',
+    parentSpanId: undefined,
+    sampled: false,
+    startTime: 0,
+    attributes: {},
+    status: 'unset',
+    statusMessage: undefined,
+    setAttribute: () => undefined,
+  };
+}
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 

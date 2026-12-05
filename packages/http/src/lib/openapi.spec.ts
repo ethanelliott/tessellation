@@ -112,7 +112,12 @@ describe('buildOpenApi', () => {
         },
       },
     });
-    expect(Object.keys(create.responses)).toEqual(['201', '400', '409']);
+    expect(Object.keys(create.responses)).toEqual([
+      '201',
+      '400',
+      '409',
+      'default',
+    ]);
     expect(create.responses['201']).toMatchObject({ description: 'Created' });
   });
 
@@ -154,7 +159,11 @@ describe('buildOpenApi', () => {
       { title: 't', version: '1' },
     );
 
-    expect(Object.keys(shared.components.schemas)).toEqual(['Item', 'Item_2']);
+    expect(Object.keys(shared.components.schemas)).toEqual([
+      'Item',
+      'ProblemDetails',
+      'Item_2',
+    ]);
     expect(JSON.stringify(shared.paths['/a/list'])).toContain(
       '#/components/schemas/Item"',
     );
