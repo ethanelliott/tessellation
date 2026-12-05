@@ -1,3 +1,11 @@
+## 2.4.0 (2026-12-05)
+
+### 🚀 Features
+
+- run jobs on one replica only ([#16](https://github.com/ethanelliott/tessellation/pull/16))
+- **http:** cookies, with safe defaults and several Set-Cookie headers ([#14](https://github.com/ethanelliott/tessellation/pull/14))
+- **postgres:** transaction retries and safer migrations ([#15](https://github.com/ethanelliott/tessellation/pull/15))
+
 ## 2.3.0 (2026-12-05)
 
 ### 🚀 Features
