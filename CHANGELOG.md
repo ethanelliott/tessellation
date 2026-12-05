@@ -1,3 +1,9 @@
+## 2.3.0 (2026-12-05)
+
+### 🚀 Features
+
+- production hardening for crashes, logs, keep-alive and health probes ([#13](https://github.com/ethanelliott/tessellation/pull/13))
+
 ## 2.2.0 (2026-12-05)
 
 ### 🚀 Features
