@@ -291,8 +291,11 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
       type: 'about:blank',
       title: 'Not Found',
       status: 404,
+      code: 'not_found',
       detail: 'No such widget',
       widget: 7,
+      instance: '/fail/http',
+      requestId: http.headers.get('x-request-id'),
     });
 
     const crash = await fetch(`${url}/fail/crash`);

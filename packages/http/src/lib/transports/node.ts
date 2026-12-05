@@ -107,6 +107,7 @@ function tooLarge(limit: number): HttpError {
   return new HttpError(
     413,
     `The request body exceeds the limit of ${limit} bytes.`,
+    { code: 'body_too_large' },
   );
 }
 

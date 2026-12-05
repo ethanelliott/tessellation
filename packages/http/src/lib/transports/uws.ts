@@ -80,7 +80,11 @@ class UwsRequest extends HttpRequest {
       // An HttpError, so it is not logged as a server failure; nobody is left
       // to receive the reply anyway.
       sink.onAbort(() =>
-        reject(new HttpError(400, 'The client disconnected.')),
+        reject(
+          new HttpError(400, 'The client disconnected.', {
+            code: 'client_disconnected',
+          }),
+        ),
       );
       this.response.collectBody(limit, (body) => {
         if (body === null) {
@@ -106,6 +110,7 @@ function tooLarge(limit: number): HttpError {
   return new HttpError(
     413,
     `The request body exceeds the limit of ${limit} bytes.`,
+    { code: 'body_too_large' },
   );
 }
 

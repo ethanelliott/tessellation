@@ -75,9 +75,78 @@ await bootstrapApplication({
   (text), bytes, or a `Reply` from `created()`, `noContent()`, `redirect()`,
   `reply(status, body, headers)`.
 - Throw `HttpError` (or `notFound()`, `badRequest()`, `unauthorized()`, ...) for
-  error responses. Errors are RFC 9457 problem details
-  (`application/problem+json`); unexpected errors are logged and answered with a
-  bare 500.
+  error responses, from anywhere in the request. See [Errors](#errors).
+
+## Errors
+
+Anything thrown while handling a request, from a handler, middleware, a
+service, a request-scoped provider or a WebSocket upgrade, is caught and
+answered. Every error response has the same shape: RFC 9457 problem details
+(`application/problem+json`), whoever produced it (your code, validation,
+routing, rate limits, auth, timeouts).
+
+```ts
+throw notFound(`No order ${id}.`, { code: 'order_not_found' });
+throw conflict('The order could not be placed.', {
+  code: 'checkout_failed',
+  cause: serviceUnavailable('The payment service is down.', { cause: error }),
+});
+```
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "code": "checkout_failed",
+  "detail": "The order could not be placed.",
+  "instance": "/orders",
+  "requestId": "0b5c9f5e-1c1e-4d2b-9f7e-2a8d3c4b5a6f",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "causes": [
+    {
+      "status": 503,
+      "code": "service_unavailable",
+      "detail": "The payment service is down."
+    }
+  ]
+}
+```
+
+- `code` is stable and machine-readable; it defaults to the status in snake
+  case (`not_found`). Framework errors have their own: `route_not_found`,
+  `method_not_allowed`, `validation_failed` (with `issues`), `invalid_json`,
+  `body_too_large`, `rate_limited`, `authentication_required`,
+  `invalid_token`, `request_timeout`, `websocket_required`, `internal_error`.
+- `details` adds members (`{ details: { field: 'email' } }`), `headers` adds
+  response headers, and `type` sets the problem type URI.
+- `causes` is the error's `cause` chain, outermost first. `HttpError` causes
+  are listed; other errors are internal, so they are logged with the request
+  id but left out of the response. `http.errors.exposeInternal: true` lists
+  them too (class name and message), for development.
+- Errors that are not `HttpError`s become a 500 with code `internal_error`,
+  keeping the original as the cause in the logs. Error mappers turn your own
+  error classes into `HttpError`s instead, wherever they are thrown:
+
+```ts
+provideErrorMappers(
+  mapError(OrderNotFound, (error) =>
+    notFound(`No order ${error.id}.`, { code: 'order_not_found' }),
+  ),
+  mapError(OutOfStock, (error) =>
+    conflict(error.message, { code: 'out_of_stock' }),
+  ),
+);
+```
+
+- Server errors (5xx) are logged at error level with their whole chain;
+  mapped client errors at debug level.
+- Middleware sees errors as replies: `replyError(await next())` returns the
+  `HttpError` behind an error reply.
+- Should something fail outside the pipeline (a plugin or hook), the request
+  is still answered with a 500 problem.
+- OpenAPI documents the `ProblemDetails` schema as every operation's
+  `default` response.
 
 ## Responses
 
@@ -144,7 +213,10 @@ http:
   accessLog: false
   trustProxy: 0
   requestTimeout: 10s
+  drainTimeout: 5s
   etag: false
+  errors:
+    exposeInternal: false # list internal causes in error responses (development only)
   docs:
     enabled: true
     path: /docs

@@ -278,6 +278,7 @@ function defaultPrincipal(claims: JwtClaims): Omit<Principal, 'strategy'> {
 
 function invalid(message: string): HttpError {
   return new HttpError(401, message, {
+    code: 'invalid_token',
     headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
   });
 }
@@ -383,6 +384,7 @@ class Jwks {
       if (failure !== undefined) {
         throw new HttpError(503, 'The signing keys could not be loaded.', {
           cause: failure,
+          code: 'signing_keys_unavailable',
         });
       }
       throw invalid('The token was signed with an unknown key.');
