@@ -349,8 +349,7 @@ upgrade's async context, so `requirePrincipal()`, your own `AsyncContext`s and
 the request's log fields keep working for the life of the connection. Text
 frames arrive as strings, binary frames as bytes. Plain requests get 426;
 failing handlers close the socket with 1011; messages over
-`http.websocket.maxPayload` close it with 1009; shutdown closes sockets with
-1001. The route's request-scoped providers live until the connection closes.
+`http.websocket.maxPayload` close it with 1009; shutdown closes sockets with 1001. The route's request-scoped providers live until the connection closes.
 Works on both transports (natively on uWebSockets.js, through `ws` on
 `node:http`).
 
