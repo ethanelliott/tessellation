@@ -47,7 +47,11 @@
     "!src/**/*.test.ts"
   ],
   "nx": {
-    "name": "http"
+    "name": "http",
+    "tags": [
+      "scope:extension",
+      "type:lib"
+    ]
   },
   "dependencies": {
     "@tessellation/core": "workspace:*",

@@ -45,7 +45,11 @@
     "!src/**/*.test.ts"
   ],
   "nx": {
-    "name": "postgres"
+    "name": "postgres",
+    "tags": [
+      "scope:extension",
+      "type:lib"
+    ]
   },
   "dependencies": {
     "@tessellation/core": "workspace:*",

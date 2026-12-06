@@ -1,0 +1,154 @@
+import {
+  AST_NODE_TYPES,
+  ESLintUtils,
+  type TSESLint,
+  type TSESTree,
+} from '@typescript-eslint/utils';
+
+type MessageId =
+  'missingCause' | 'swallowed' | 'swallowedRejection' | 'unnamed';
+
+const createRule = ESLintUtils.RuleCreator(
+  (name) =>
+    `https://github.com/ethanelliott/tessellation/blob/main/tools/eslint-plugin/${name}.mts`,
+);
+
+const FUNCTION_TYPES = new Set<AST_NODE_TYPES>([
+  AST_NODE_TYPES.ArrowFunctionExpression,
+  AST_NODE_TYPES.FunctionDeclaration,
+  AST_NODE_TYPES.FunctionExpression,
+]);
+
+type Handler = TSESTree.ArrowFunctionExpression | TSESTree.FunctionExpression;
+
+function enclosingCatch(node: TSESTree.Node): TSESTree.CatchClause | undefined {
+  let current: TSESTree.Node | null | undefined = node.parent;
+  while (current != null && !FUNCTION_TYPES.has(current.type)) {
+    if (current.type === AST_NODE_TYPES.CatchClause) {
+      return current;
+    }
+    current = current.parent;
+  }
+  return undefined;
+}
+
+function contains(outer: TSESTree.Node, inner: TSESTree.Node): boolean {
+  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
+}
+
+function reads(variable: TSESLint.Scope.Variable): TSESLint.Scope.Reference[] {
+  return variable.references.filter((reference) => reference.isRead());
+}
+
+function rejectionHandler(node: TSESTree.CallExpression): Handler | undefined {
+  if (
+    node.callee.type !== AST_NODE_TYPES.MemberExpression ||
+    node.callee.property.type !== AST_NODE_TYPES.Identifier
+  ) {
+    return undefined;
+  }
+  const method = node.callee.property.name;
+  const handler =
+    method === 'catch'
+      ? node.arguments[0]
+      : method === 'then'
+        ? node.arguments[1]
+        : undefined;
+  if (
+    handler?.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+    handler?.type === AST_NODE_TYPES.FunctionExpression
+  ) {
+    return handler;
+  }
+  return undefined;
+}
+
+/**
+ * Errors must be loud or chained: a caught error is named and used, a
+ * throw inside a catch carries the caught error (usually as `cause`), and a
+ * promise rejection handler looks at the error it receives.
+ */
+export const requireErrorCause = createRule<[], MessageId>({
+  name: 'require-error-cause',
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Require caught errors to be handled, rethrown or chained as the cause of a new error.',
+    },
+    schema: [],
+    messages: {
+      unnamed:
+        'Name the caught error and handle it: log it, rethrow it, or pass it on as the `cause` of a new error.',
+      swallowed:
+        'The caught error `{{name}}` is never used. Log it, rethrow it, or pass it on as the `cause` of a new error.',
+      missingCause:
+        'This throw drops the caught error `{{name}}`. Pass it on, usually as `{ cause: {{name}} }`.',
+      swallowedRejection:
+        'This rejection handler ignores the error. Log it, rethrow it, or pass it on as the `cause` of a new error.',
+    },
+  },
+  defaultOptions: [],
+  create(context) {
+    const caught = (
+      clause: TSESTree.CatchClause,
+    ): TSESLint.Scope.Variable | undefined =>
+      context.sourceCode.getDeclaredVariables(clause).at(0);
+
+    return {
+      CatchClause(node): void {
+        if (node.param === null) {
+          context.report({ node, messageId: 'unnamed' });
+          return;
+        }
+        const variable = caught(node);
+        if (variable !== undefined && reads(variable).length === 0) {
+          context.report({
+            node: node.param,
+            messageId: 'swallowed',
+            data: { name: variable.name },
+          });
+        }
+      },
+      ThrowStatement(node): void {
+        const clause = enclosingCatch(node);
+        if (clause?.param == null) {
+          return;
+        }
+        const variable = caught(clause);
+        if (variable === undefined) {
+          return;
+        }
+        const chained = reads(variable).some((reference) =>
+          contains(node.argument, reference.identifier),
+        );
+        if (!chained) {
+          context.report({
+            node,
+            messageId: 'missingCause',
+            data: { name: variable.name },
+          });
+        }
+      },
+      CallExpression(node): void {
+        const handler = rejectionHandler(node);
+        if (handler === undefined) {
+          return;
+        }
+        const [param] = handler.params;
+        if (param === undefined) {
+          context.report({ node: handler, messageId: 'swallowedRejection' });
+          return;
+        }
+        const variable = context.sourceCode.getDeclaredVariables(handler).at(0);
+        if (
+          param.type === AST_NODE_TYPES.Identifier &&
+          variable !== undefined &&
+          reads(variable).length === 0
+        ) {
+          context.report({ node: handler, messageId: 'swallowedRejection' });
+        }
+      },
+    };
+  },
+});
