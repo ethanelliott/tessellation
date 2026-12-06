@@ -10,7 +10,6 @@ export interface ProjectRecord {
   owner: string;
   createdAt: string;
   taskCount: number;
-  /** Internal: never declared in a response schema, so never sent. */
   auditTrail: string[];
 }
 
@@ -44,11 +43,6 @@ const PROJECT = sql`
 
 const TASK = sql`select id, title, done, created_by from tasks`;
 
-/**
- * Projects and their tasks, in PostgreSQL (see `migrations/`). Like any
- * class, it is provided in root without being listed anywhere; the
- * `Database` it injects connects, migrates and reports readiness itself.
- */
 export class ProjectStore {
   private readonly db = inject(Database);
   private readonly log = inject(Logger).child('projects');
@@ -99,11 +93,6 @@ export class ProjectStore {
     return rows.map(toTask);
   }
 
-  /**
-   * Adds a task, within the per-project limit. The transaction locks the
-   * project's row, so two requests adding the last allowed task at once
-   * cannot both succeed.
-   */
   addTask(projectId: string, title: string, user: string): Promise<TaskRecord> {
     return this.db.transaction(async () => {
       const locked = await this.db.value<number>(sql`
@@ -147,7 +136,6 @@ export class ProjectStore {
     return toTask(row);
   }
 
-  /** Totals for the report job. */
   async totals(): Promise<{ projects: number; tasks: number }> {
     const row = await this.db.one<{ projects: number; tasks: number }>(sql`
       select (select count(*)::int from projects) as projects,

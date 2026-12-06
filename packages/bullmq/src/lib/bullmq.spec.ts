@@ -37,7 +37,6 @@ const prefixes: string[] = [];
 
 afterEach(async () => {
   await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
-  // Remove what the test wrote, leaving anything else on the server alone.
   const redis = new Redis(redisUrl);
   for (const prefix of prefixes.splice(0)) {
     const keys = await redis.keys(`${prefix}:*`);
@@ -48,7 +47,6 @@ afterEach(async () => {
   await redis.quit();
 });
 
-/** Resolves when the predicate holds, polling; fails after a timeout. */
 async function eventually(
   predicate: () => boolean | Promise<boolean>,
   timeout = 5000,

@@ -24,9 +24,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { Database, provideDatabase, sql } from '../index.js';
 
-// A real PostgreSQL (compiled to WebAssembly) behind the Postgres wire
-// protocol, so the tests need no database server. It takes one connection
-// at a time, hence `max: 1`.
 let pglite: PGlite;
 let server: PGLiteSocketServer;
 let port: number;
@@ -184,7 +181,6 @@ describe('Database', () => {
     let late: Promise<unknown> | undefined;
 
     await db.transaction(async () => {
-      // Not awaited: it runs after the transaction has committed.
       late = stray.promise.then(() =>
         db.query(sql`insert into items values ('stray')`),
       );
@@ -194,7 +190,6 @@ describe('Database', () => {
       'belongs to a transaction that has already ended',
     );
 
-    // The next transaction on the same connection is unaffected.
     await expect(
       db.transaction(async () => {
         await db.query(sql`insert into items values ('next')`);
@@ -246,7 +241,6 @@ describe('Database', () => {
     ).toEqual(['001_items.sql', '002_seed.sql']);
     await app.stop();
 
-    // A second start applies nothing new.
     writeFileSync(
       join(directory, '003_broken.sql'),
       'insert into missing_table values (1);',
@@ -264,7 +258,6 @@ describe('Database', () => {
   });
 
   describe('transaction retries', () => {
-    /** Fails with a real serialization failure from the server. */
     const conflict = sql`do $$ begin raise exception 'could not serialize access' using errcode = '40001'; end $$`;
 
     it('runs the transaction again after a serialization failure', async () => {
@@ -285,7 +278,6 @@ describe('Database', () => {
       );
 
       expect(result).toBe(3);
-      // The failed attempts were rolled back.
       expect(await db.many(sql`select name from items`)).toEqual([
         { name: 'try 3' },
       ]);
@@ -337,7 +329,7 @@ describe('Database', () => {
         }),
       ).rejects.toMatchObject({ code: '40001' });
       expect(attempts).toBe(1);
-      await app.stop(); // PGlite serves one connection at a time
+      await app.stop();
 
       const configured = await start({ transactionRetries: 1 });
       attempts = 0;
@@ -407,7 +399,6 @@ describe('Database', () => {
         'Migration 001_items.sql was changed after it was applied',
       );
 
-      // Line endings alone are not a change.
       writeFileSync(
         join(directory, '001_items.sql'),
         'create table items (name text);'.replaceAll('\n', '\r\n'),
@@ -435,7 +426,6 @@ describe('Database', () => {
     it('runs migrations marked no-transaction outside a transaction', async () => {
       const directory = migrations({
         '001_items.sql': 'create table items (name text);',
-        // VACUUM cannot run inside a transaction block.
         '002_vacuum.sql':
           '-- Reclaims space.\n-- tessellation: no-transaction\nvacuum items;',
       });
@@ -450,9 +440,8 @@ describe('Database', () => {
         { migration: '001_items.sql', transactional: true },
         { migration: '002_vacuum.sql', transactional: false },
       ]);
-      await app.stop(); // PGlite serves one connection at a time
+      await app.stop();
 
-      // Without the marker, the same file fails.
       const plain = migrations({ '001_vacuum.sql': 'vacuum items;' });
       await expect(start({ migrations: plain })).rejects.toThrow(
         'Migration 001_vacuum.sql failed.',

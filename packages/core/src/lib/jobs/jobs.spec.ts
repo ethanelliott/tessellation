@@ -29,7 +29,6 @@ const next = (expression: string, from: string) =>
 
 describe('CronSchedule', () => {
   it('treats a day field starting with * as unrestricted, like Vixie cron', () => {
-    // Odd days that are Mondays, not odd days or Mondays.
     expect(next('0 0 */2 * mon', '2026-12-07T00:00:00Z')).toBe(
       '2026-12-21T00:00:00.000Z',
     );
@@ -60,7 +59,6 @@ describe('CronSchedule', () => {
   });
 
   it('matches either day field when both are restricted, like cron', () => {
-    // The 13th, or any Friday.
     expect(next('0 0 13 * fri', '2026-01-01T00:00:00Z')).toBe(
       '2026-01-02T00:00:00.000Z',
     );
@@ -299,10 +297,7 @@ describe('jobs', () => {
       },
     ]);
 
-    const until = Date.now() + 600; // a long GC pause or a suspended VM
-    while (Date.now() < until) {
-      // block the event loop
-    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
     const before = runs;
     await sleep(40);
 
@@ -353,7 +348,6 @@ describe('jobs', () => {
   });
 
   describe('exclusive jobs', () => {
-    /** Stands in for a shared lock: one holder per job, as across replicas. */
     function fakeLock(): JobLock & {
       held: Set<string>;
       calls: [string, Date][];
@@ -455,7 +449,6 @@ describe('jobs', () => {
 
       expect(runs).toBe(0);
       expect(lock.releases).toBe(0);
-      // Only exclusive jobs use the lock.
       expect(lock.calls.map(([job]) => job)).toEqual(['report']);
       expect(scheduler.status()[0]?.lastOutcome).toBe('skipped');
       expect(

@@ -209,7 +209,6 @@ describe('buildOpenApi', () => {
             }),
           ]),
         ],
-        // As http.rateLimit adds it.
         { middleware: [rateLimit({ limit: 100, window: 60_000 })] },
       ),
       { title: 't', version: '1' },
@@ -224,7 +223,6 @@ describe('buildOpenApi', () => {
       },
     };
 
-    // The global rate limit applies everywhere, with its headers.
     expect(Object.keys(responses('/public', 'get'))).toEqual([
       '200',
       '404',

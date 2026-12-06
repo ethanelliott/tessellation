@@ -1,4 +1,3 @@
-# Merged over application.yaml when TESSELLATION_PROFILES includes "prod".
 application:
   shutdownDelay: 5s
 
@@ -9,12 +8,11 @@ logging:
 
 http:
   accessLog: false
-  trustProxy: 1 # behind the ingress
+  trustProxy: 1
   securityHeaders:
     hsts: 180d
 
 postgres:
-  # From a mounted secret, like the API keys.
   url: ${file:/var/run/secrets/database/url}
 
 auth:

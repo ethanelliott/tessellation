@@ -9,17 +9,14 @@ export type ProviderDefinition<T> =
   | { useExisting: ProviderToken<T> };
 
 /**
- * Creates a provider whose value is type-checked against the token.
+ * Creates a provider whose value is type-checked against the token. A multi
+ * provider supplies one element of the token's array.
  *
  * ```ts
- * provide(PORT, { useValue: 8080 });             // ok
- * provide(PORT, { useValue: '8080' });           // compile error
+ * provide(PORT, { useValue: 8080 });
  * provide(Clock, { useClass: SystemClock });
- * provide(PLUGINS, { useValue: audit, multi: true }); // PLUGINS: InjectionToken<Plugin[]>
+ * provide(PLUGINS, { useValue: audit, multi: true });
  * ```
- *
- * For a multi provider the token's type is an array and each provider
- * supplies one element of it.
  */
 export function provide<T>(
   token: ProviderToken<readonly T[]>,

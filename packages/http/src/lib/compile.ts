@@ -19,41 +19,30 @@ import type { WebSocketHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
 
-/** A level of the path that declared a params schema. */
 export interface ParamLevel {
-  /** The params introduced by this level's path segment. */
   readonly names: readonly string[];
   readonly schema: Schema;
 }
 
 export interface CompiledRoute {
   readonly method: HttpMethod;
-  /** Full path pattern, such as `/api/users/:userId`. */
   readonly path: string;
-  /** Param names in the order the router returns their values. */
   readonly paramNames: readonly string[];
   readonly paramLevels: readonly ParamLevel[];
   readonly query: Schema | undefined;
   readonly body: Schema | undefined;
-  /** Body formats the route accepts. */
   readonly bodyTypes: readonly BodyType[];
-  /** Set when the body is streamed to the handler (`upload()`). */
   readonly upload: UploadBody | undefined;
-  /** Response schemas by status code. */
   readonly responses: ReadonlyMap<number, Schema>;
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
   readonly docs: RouteDocs & {
     readonly tags: readonly string[];
-    /** Whether middleware on the route requires authentication. */
     readonly secured: boolean;
-    /** Error responses its middleware documents, by status. */
     readonly errors: ReadonlyMap<number, DocumentedError>;
   };
-  /** Compiled JSON serializers by status code. */
   readonly serializers: Map<number, Serializer>;
-  /** Handlers for WebSocket routes. */
   readonly websocket: WebSocketHandlers<unknown> | undefined;
 }
 
@@ -66,7 +55,6 @@ interface Scope {
   hidden: boolean;
 }
 
-/** Flattens route trees into routes with their full paths and inherited settings. */
 export function compileRoutes(
   trees: readonly GroupDefinition[],
   options: { prefix?: string; middleware?: readonly Middleware[] } = {},
@@ -188,7 +176,6 @@ function bodyTypes(node: RouteDefinition): readonly BodyType[] {
   return [...new Set(accepts)];
 }
 
-/** Serializers for response schemas that can be expressed as JSON Schema. */
 function serializersFor(
   responses: Map<number, Schema>,
 ): Map<number, Serializer> {
@@ -232,7 +219,6 @@ export function isSchema(value: unknown): value is Schema {
   );
 }
 
-/** Ensures a leading slash and no trailing slash (except for the root). */
 export function normalizePath(path: string): string {
   const trimmed = path.replace(/\/+$/, '');
   if (trimmed === '') {

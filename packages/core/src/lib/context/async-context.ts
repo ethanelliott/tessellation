@@ -1,19 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
- * A value available to everything that runs inside `run()`, across awaits,
- * without passing it around: the current user, tenant, transaction or
- * feature flags of a request or job.
+ * A value available to everything inside `run()`, across awaits.
  *
  * ```ts
- * export const Tenant = new AsyncContext<{ id: string }>('tenant');
- *
- * // In middleware:
- * const resolveTenant: Middleware = (context, next) =>
- *   Tenant.run({ id: context.request.header('x-tenant') ?? 'default' }, next);
- *
- * // Anywhere below it, such as in a service:
- * const tenantId = Tenant.require().id;
+ * const Tenant = new AsyncContext<{ id: string }>('tenant');
+ * Tenant.run({ id: 'acme' }, () => Tenant.require().id);
  * ```
  */
 export class AsyncContext<T> {

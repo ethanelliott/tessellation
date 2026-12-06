@@ -62,10 +62,6 @@ class TestRequest extends HttpRequest {
   }
 }
 
-/**
- * Sends a request through the engine in memory: no sockets, same pipeline.
- * A streamed reply resolves once its stream ends, with every chunk.
- */
 export function dispatch(
   engine: HttpEngine,
   init: TestRequestInit,

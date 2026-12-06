@@ -1,8 +1,3 @@
-/**
- * Internal helpers for core's own config sections, which cannot depend on a
- * schema library. Values from placeholders are strings, so numeric fields
- * accept numeric strings.
- */
 import { isPlainObject } from './loader.js';
 import type {
   StandardSchemaIssue,
@@ -22,10 +17,7 @@ export type Settings<Shape extends Record<string, FieldParser<unknown>>> = {
   -readonly [K in keyof Shape]?: Parsed<Shape[K]>;
 };
 
-/**
- * A mapping whose keys are all optional. A missing section is `{}`; unknown
- * keys are rejected.
- */
+/** A mapping of optional keys. A missing section is `{}`; unknown keys are rejected. */
 export function settingsSchema<
   Shape extends Record<string, FieldParser<unknown>>,
 >(shape: Shape): StandardSchemaV1<unknown, Settings<Shape>> {
@@ -81,10 +73,7 @@ const UNITS: Record<string, number> = {
   d: 86_400_000,
 };
 
-/**
- * Parses a duration in milliseconds: a non-negative number, or a string such
- * as `"5000"`, `"500ms"`, `"5s"`, `"1m"`, `"2h"` or `"180d"`.
- */
+/** Parses a duration such as `5000`, `"500ms"`, `"5s"` or `"180d"` into milliseconds. */
 export function parseDuration(value: unknown): number | undefined {
   if (typeof value === 'number') {
     return Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -186,10 +175,7 @@ const SIZE_UNITS: Record<string, number> = {
   gb: 1024 ** 3,
 };
 
-/**
- * Parses a size in bytes: a non-negative integer, or a string such as
- * `"512"`, `"64kb"`, `"1mb"` or `"1gb"` (binary units, case-insensitive).
- */
+/** Parses a size such as `512`, `"64kb"` or `"1gb"` (binary units) into bytes. */
 export function parseSize(value: unknown): number | undefined {
   if (typeof value === 'number') {
     return Number.isInteger(value) && value >= 0 ? value : undefined;
@@ -232,10 +218,7 @@ export function nested<Shape extends Record<string, FieldParser<unknown>>>(
   };
 }
 
-/**
- * A list of items. Also accepts comma-separated text, so a list can come from
- * a single placeholder such as `${env:ALLOWED_ORIGINS}`.
- */
+/** A list, also given as comma-separated text such as `${env:ALLOWED_ORIGINS}`. */
 export function list<T>(parseItem: FieldParser<T>): FieldParser<T[]> {
   return (value, path, issues) => {
     const items =

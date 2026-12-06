@@ -64,7 +64,6 @@ describe('HTTP tracing', () => {
       },
     });
     await server.request({ path: '/orders/missing' });
-    // The response is sent just before the server span ends.
     await expect.poll(() => spans.length).toBe(3);
 
     const [child, serverSpan, missing] = spans as [

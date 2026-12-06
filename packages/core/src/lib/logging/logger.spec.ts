@@ -269,7 +269,6 @@ describe('redaction', () => {
         body: { user: 'ada', Password: REDACTED },
       },
       attempts: [{ 'x-api-key': REDACTED, ok: true }],
-      // Empty values reveal nothing, and show the field was empty.
       token: '',
       count: 3,
     });

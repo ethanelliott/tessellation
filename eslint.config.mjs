@@ -36,7 +36,8 @@ export default [
       '**/*.cjs',
       '**/*.mjs',
     ],
-    // Override or add rules here
-    rules: {},
+    rules: {
+      'no-empty': ['error', { allowEmptyCatch: true }],
+    },
   },
 ];

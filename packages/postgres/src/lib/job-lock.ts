@@ -13,12 +13,7 @@ import {
 import { Database } from './database.js';
 
 export interface JobLockOptions {
-  /**
-   * How long a lease lasts without renewal: milliseconds or a duration such
-   * as `"30s"`. A running job renews it every third of this, so it only
-   * matters when an instance dies mid-run: the job stays locked until the
-   * lease runs out. Defaults to 60 seconds.
-   */
+  /** How long a lease lasts without renewal, such as `"30s"`. Defaults to 60s. */
   ttl?: string | number;
   /** The table that holds the leases. Defaults to `tessellation_job_locks`. */
   table?: string;
@@ -27,25 +22,7 @@ export interface JobLockOptions {
 const DEFAULT_TABLE = 'tessellation_job_locks';
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
-/**
- * A `JOB_LOCK` backed by a PostgreSQL table, so a job with `exclusive: true`
- * runs on one instance at a time. Needs `provideDatabase()`.
- *
- * Each job has one row: who holds it, until when, and the latest scheduled
- * time an instance has claimed. An instance takes the lock only if nobody
- * holds it and nobody has started a run planned for the same time or later,
- * so a cron job runs once per scheduled time even when it finishes before
- * the other replicas get to it. Leases are renewed while the job runs and
- * expire if the instance dies.
- *
- * ```ts
- * providers: [
- *   provideDatabase(),
- *   provideJobLock(),
- *   provideJob({ name: 'report', schedule: '0 6 * * *', exclusive: true, run }),
- * ]
- * ```
- */
+/** A `JOB_LOCK` backed by a PostgreSQL table. Needs `provideDatabase()`. */
 export function provideJobLock(options: JobLockOptions = {}): Provider[] {
   const ttl =
     options.ttl === undefined ? 60_000 : settings.parseDuration(options.ttl);
@@ -78,8 +55,6 @@ class PostgresJobLock implements JobLock {
   async acquire(job: string, scheduledAt: Date): Promise<JobLease | undefined> {
     await this.ensureTable();
     const holder = randomHex(16);
-    // The pool, not Database.query: a lock must not join the caller's
-    // transaction, or other instances would not see it until commit.
     const result = await this.pool.query({
       text: `insert into ${this.table} as lock (name, holder, locked_until, scheduled_at)
         values ($1, $2, now() + make_interval(secs => $3), $4)

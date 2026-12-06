@@ -13,7 +13,6 @@ export interface CompressionOptions {
 }
 
 const COMPRESSORS: Record<Encoding, (data: Buffer) => Promise<Buffer>> = {
-  // Levels tuned for dynamic responses: fast, with most of the size benefit.
   zstd: (data) =>
     promisify(zstdCompress)(data, {
       params: { [constants.ZSTD_c_compressionLevel]: 3 },
@@ -35,7 +34,6 @@ const COMPRESSIBLE =
 export class Compressor {
   private readonly encodings: readonly Encoding[];
   private readonly threshold: number;
-  /** Compressed copies of byte bodies, such as static assets served from memory. */
   private readonly cache = new WeakMap<Uint8Array, Map<Encoding, Buffer>>();
 
   constructor(options: CompressionOptions = {}) {
@@ -43,10 +41,7 @@ export class Compressor {
     this.threshold = options.threshold ?? 1024;
   }
 
-  /**
-   * Compresses `body` if the response and the client allow it, updating the
-   * headers. Returns the body to send.
-   */
+  /** Compresses `body` if the client accepts it, updating the headers. Returns the body to send. */
   async apply(
     acceptEncoding: string | undefined,
     headers: Record<string, string>,
@@ -61,7 +56,6 @@ export class Compressor {
       return body;
     }
 
-    // The response depends on Accept-Encoding even when it is not compressed.
     appendVary(headers, 'Accept-Encoding');
 
     const size =

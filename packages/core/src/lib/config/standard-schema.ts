@@ -1,8 +1,4 @@
-/**
- * The Standard Schema interface (https://standardschema.dev), copied here as
- * the spec intends so core needs no schema library. Zod, Valibot, ArkType and
- * others implement it.
- */
+/** The [Standard Schema](https://standardschema.dev) interface, implemented by Zod, Valibot and others. */
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly '~standard': StandardSchemaProps<Input, Output>;
 }

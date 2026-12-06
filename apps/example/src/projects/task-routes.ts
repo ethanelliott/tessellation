@@ -19,11 +19,6 @@ export const Task = z
   })
   .meta({ id: 'Task' });
 
-/**
- * Tasks of a project. Defined in its own file and included under
- * `/projects/:projectId`; `withParams` declares the params it needs, and
- * `include()` checks the enclosing group provides them.
- */
 export const taskRoutes = routes.withParams<{ projectId: string }>()(
   '/tasks',
   { tags: ['tasks'] },
@@ -43,7 +38,6 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
       handler: async ({ params, body }) => {
-        // inject() works until the first await, so inject first.
         const live = announcer(params.projectId);
         const task = await inject(ProjectStore).addTask(
           params.projectId,
@@ -77,7 +71,6 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
   ],
 );
 
-/** Tells clients watching the project (see `/live`) about changes. */
 function announcer(projectId: string): (type: string, task: unknown) => void {
   const server = inject(HttpServer);
   return (type, task) =>

@@ -118,7 +118,6 @@ describe('error responses', () => {
     }),
   ]);
 
-  /** Every error, whoever produced it, has the same members. */
   it.each([
     ['GET', '/thrown', undefined, 409, 'name_taken'],
     ['GET', '/crash', undefined, 500, 'internal_error'],
@@ -143,7 +142,7 @@ describe('error responses', () => {
       );
 
       if (path === '/limited') {
-        await server.request({ path }); // uses up the limit
+        await server.request({ path });
       }
       const response = await server.request({ method, path, body });
 
@@ -297,9 +296,7 @@ describe('error chains', () => {
       ],
     });
     expect(response.text()).not.toContain('10.0.0.5');
-    // The causes come last, after what identifies the request.
     expect(Object.keys(problem).at(-1)).toBe('causes');
-    // The log has the whole chain.
     const logged = logs.find((record) => record.message === 'Request failed');
     expect(logged?.fields).toMatchObject({
       status: 502,
@@ -384,7 +381,6 @@ describe('error mappers', () => {
       code: 'order_not_found',
       detail: 'No order 42.',
     });
-    // The domain error is internal, so it is not listed.
     expect(response.text()).not.toContain('orders table');
   });
 

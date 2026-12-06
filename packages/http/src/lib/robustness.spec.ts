@@ -160,7 +160,6 @@ describe('MemoryRateLimitStore', () => {
     store.hit('b', 60_000);
     store.hit('c', 60_000);
 
-    // a was dropped to make room, so it starts a new window.
     expect(store.hit('a', 60_000).count).toBe(1);
     expect(store.hit('c', 60_000).count).toBe(2);
   });
@@ -186,7 +185,6 @@ describe('over a socket', () => {
     });
   }
 
-  /** Sends one keep-alive request; resolves with the socket once answered. */
   async function keepAlive(base: string): Promise<Socket> {
     const [host, port] = base.split(':') as [string, string];
     const socket = connectTcp(Number(port), host);
@@ -207,12 +205,10 @@ describe('over a socket', () => {
     const staying = await keepAlive(long.base);
     const closed = await Promise.race([
       new Promise((resolve) => closing.once('close', () => resolve(true))),
-      // Node.js adds keepAliveTimeoutBuffer (1s) to the timeout.
       new Promise((resolve) => setTimeout(() => resolve(false), 3000)),
     ]);
 
     expect(closed).toBe(true);
-    // The default (65s) outlives load balancers' idle timeouts.
     expect(staying.destroyed).toBe(false);
     staying.destroy();
   });

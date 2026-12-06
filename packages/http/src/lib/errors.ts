@@ -6,47 +6,19 @@ import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 
 export interface HttpErrorOptions extends ErrorOptions {
-  /**
-   * Extra members for the problem details body, such as `{ field: 'email' }`.
-   * They cannot replace the standard members (`type`, `status`, `code`, ...).
-   */
+  /** Extra members for the problem details body, such as `{ field: 'email' }`. */
   details?: Record<string, unknown>;
   /** Response headers, such as `retry-after`. */
   headers?: Record<string, string>;
-  /**
-   * A stable, machine-readable code clients can branch on, such as
-   * `order_not_found`. Defaults to the status in snake case (`not_found`).
-   */
+  /** A machine-readable code, such as `order_not_found`. Defaults to the status title in snake case. */
   code?: string;
   /** A URI identifying the problem type (RFC 9457). Defaults to `about:blank`. */
   type?: string;
 }
 
 /**
- * The one error type that reaches clients. Throw it (or a helper such as
- * `notFound()`) anywhere while handling a request: in a handler, middleware,
- * a service, a request-scoped provider. Anything else thrown is wrapped in a
- * 500 `HttpError`, unless an error mapper turns it into one first.
- *
- * Every error is sent as RFC 9457 problem details
- * (`application/problem+json`), the same shape everywhere:
- *
- * ```json
- * {
- *   "type": "about:blank",
- *   "title": "Not Found",
- *   "status": 404,
- *   "code": "order_not_found",
- *   "detail": "No order 42.",
- *   "instance": "/orders/42",
- *   "requestId": "4bf92f35-...",
- *   "causes": [{ "status": 503, "code": "service_unavailable", "detail": "..." }]
- * }
- * ```
- *
- * Pass `cause` to chain errors: `HttpError` causes are listed in `causes`.
- * Other causes (internal failures) are logged, and listed only with
- * `http.errors.exposeInternal`.
+ * An error sent to the client as RFC 9457 problem details. Anything else
+ * thrown becomes a 500, unless an error mapper converts it.
  */
 export class HttpError extends Error {
   override readonly name = 'HttpError';
@@ -72,10 +44,7 @@ export class HttpError extends Error {
     this.headers = options.headers;
   }
 
-  /**
-   * `error` if it is an `HttpError`; otherwise a 500 `HttpError` whose cause
-   * is `error`, so the original stays in the chain for logs.
-   */
+  /** `error` if it is an `HttpError`, otherwise a 500 caused by it. */
   static from(error: unknown): HttpError {
     if (error instanceof HttpError) {
       return error;
@@ -123,7 +92,6 @@ export function statusText(status: number): string {
   return STATUS_CODES[status] ?? 'Unknown Status';
 }
 
-/** `Not Found` → `not_found`. */
 function defaultCode(status: number): string {
   return statusText(status)
     .toLowerCase()
@@ -177,7 +145,6 @@ const STANDARD_MEMBERS = new Set([
   'causes',
 ]);
 
-/** Problem replies, which response schemas never reshape, and their errors. */
 const problems = new WeakMap<Reply, HttpError>();
 
 /** Whether `reply` is a problem details reply (made from an `HttpError`). */
@@ -185,11 +152,7 @@ export function isProblem(reply: Reply): boolean {
   return problems.has(reply);
 }
 
-/**
- * The `HttpError` an error reply was made from. Middleware can use it on the
- * reply `next()` resolves to, for example to report failures with their
- * causes.
- */
+/** The `HttpError` an error reply was made from. */
 export function replyError(reply: Reply): HttpError | undefined {
   return problems.get(reply);
 }
@@ -241,7 +204,6 @@ export function errorReply(
   return reply;
 }
 
-/** Adds what identifies this occurrence: the path, request id and trace id. */
 export function identifyProblem(
   reply: Reply,
   request: HttpRequest,
@@ -258,7 +220,6 @@ export function identifyProblem(
   if (traceId !== undefined) {
     body.traceId ??= traceId;
   }
-  // Keep the chain last, after the identifying members, for readability.
   if (body.causes !== undefined) {
     const { causes } = body;
     delete body.causes;
@@ -289,8 +250,6 @@ function causeChain(error: HttpError, exposeInternal: boolean): ProblemCause[] {
           : { name: typeof current, detail: String(current) },
       );
     } else {
-      // Internal failures can carry secrets (queries, hosts, file paths):
-      // they stay in the logs, which the request id points to.
       break;
     }
     current = current instanceof Error ? current.cause : undefined;
@@ -298,24 +257,17 @@ function causeChain(error: HttpError, exposeInternal: boolean): ProblemCause[] {
   return causes;
 }
 
-/**
- * Turns an error your code throws into an `HttpError`, or returns undefined to
- * leave it to the next mapper. Unmapped errors become 500s.
- */
+/** Converts a thrown error to an `HttpError`, or returns undefined to pass. */
 export type ErrorMapper = (
   error: unknown,
   request: HttpRequest,
 ) => HttpError | undefined;
 
 /**
- * Maps errors of one class, such as a domain error, to an `HttpError`. The
- * original error becomes the `HttpError`'s cause unless it sets its own.
+ * Maps errors of one class to an `HttpError`.
  *
  * ```ts
- * provideErrorMappers(
- *   mapError(OrderNotFound, (error) => notFound(`No order ${error.id}.`, { code: 'order_not_found' })),
- *   mapError(OutOfStock, (error) => conflict(error.message, { code: 'out_of_stock' })),
- * );
+ * provideErrorMappers(mapError(OutOfStock, (error) => conflict(error.message)));
  * ```
  */
 export function mapError<E>(
@@ -331,18 +283,14 @@ export const HTTP_ERROR_MAPPERS = new InjectionToken<ErrorMapper[]>(
   'HTTP_ERROR_MAPPERS',
 );
 
-/** Registers error mappers, such as for a module's domain errors. */
+/** Registers error mappers. */
 export function provideErrorMappers(...mappers: ErrorMapper[]): Provider[] {
   return mappers.map((mapper) =>
     provide(HTTP_ERROR_MAPPERS, { useValue: mapper, multi: true }),
   );
 }
 
-/**
- * Turns anything thrown into an `HttpError`: `HttpError`s as they are, others
- * through the first mapper that accepts them, else a 500. A mapper's result
- * keeps the original error as its cause.
- */
+/** Converts anything thrown to an `HttpError`, through `mappers`, else a 500. */
 export function toHttpError(
   error: unknown,
   request: HttpRequest,

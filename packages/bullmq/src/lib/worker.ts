@@ -24,20 +24,11 @@ import { BullMQ } from './bullmq.js';
 import type { QueueDefinition } from './queue.js';
 
 export interface WorkerContext {
-  /**
-   * Aborted when the job is cancelled (`worker.cancelJob()`). Pass it to
-   * fetch() and other cancellable work.
-   */
+  /** Aborted when the job is cancelled. */
   readonly signal: AbortSignal;
 }
 
-/**
- * Processes one job. Runs in the injection context (call `inject()` before
- * the first `await`), in a log scope with the queue, job id and attempt, and,
- * with tracing on, in a span continuing the trace that added the job. Throw
- * to fail the attempt; BullMQ retries it if `attempts` allows, unless the
- * error is an `UnrecoverableError`.
- */
+/** Processes one job in the injection context. Throw to fail the attempt. */
 export type JobProcessor<Data, Result> = (
   job: Job<Data, Result>,
   context: WorkerContext,
@@ -56,15 +47,11 @@ export type WorkerOptions = Pick<
 >;
 
 /**
- * Processes jobs from `queue` while the application runs, in every instance
- * where the `bullmq.workers` setting is not false. On shutdown the worker
- * stops taking jobs and waits for active ones; a job still running when the
- * process exits is retried by another worker once BullMQ notices it stalled.
+ * Processes jobs from `queue` while the application runs, unless
+ * `bullmq.workers` is false.
  *
  * ```ts
- * provideWorker(EmailQueue, async (job) => {
- *   await inject(Mailer).send(job.data);
- * }, { concurrency: 5 });
+ * provideWorker(EmailQueue, (job) => inject(Mailer).send(job.data), { concurrency: 5 });
  * ```
  */
 export function provideWorker<Data, Result>(
@@ -85,7 +72,6 @@ interface RunningWorker {
   readonly connection: Redis;
 }
 
-/** @internal Starts and stops the application's workers. */
 export class QueueWorkers {
   private readonly bullmq = inject(BullMQ);
   private readonly injector = inject(Injector);
@@ -124,7 +110,6 @@ export class QueueWorkers {
       throw new Error(`Queue "${name}" already has a worker.`);
     }
 
-    // Creates the queue too, so queue_jobs reports it.
     this.injector.get(queue);
     const connection = this.bullmq.workerConnection();
     const worker = new Worker<Data, Result>(
@@ -146,7 +131,6 @@ export class QueueWorkers {
     });
   }
 
-  /** Stops every worker, waiting for active jobs. Safe to call repeatedly. */
   close(): Promise<void> {
     this.closing ??= Promise.allSettled(
       [...this.workers].map(async ([name, { worker, connection }]) => {

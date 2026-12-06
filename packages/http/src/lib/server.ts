@@ -72,15 +72,12 @@ export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
   errors?: HttpSettings['errors'];
 }
 
-/**
- * Global middleware contributed by other modules, outermost first. Runs
- * before the middleware passed to `provideHttp()`.
- */
+/** Global middleware from other modules, run before `provideHttp()`'s. */
 export const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>(
   'HTTP_MIDDLEWARE',
 );
 
-/** Adds global middleware from a module, such as metrics or auditing. */
+/** Adds global middleware from a module. */
 export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
   return middleware.map((entry) =>
     provide(HTTP_MIDDLEWARE, { useValue: entry, multi: true }),
@@ -90,10 +87,8 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
-/** How long aborted requests get to answer before connections are closed. */
 const ABORT_GRACE = 1000;
 
-/** Whether `promise` settles within `ms`. */
 async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<false>((resolve) => {
@@ -106,11 +101,7 @@ async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
   }
 }
 
-/**
- * The HTTP server. Starts listening in a start hook; on shutdown it stops
- * accepting connections, lets in-flight requests finish (asking clients to
- * close their connections), then closes what is left.
- */
+/** The HTTP server. Listens on start and drains gracefully on shutdown. */
 export class HttpServer implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
 
@@ -251,7 +242,6 @@ export class HttpServer implements AsyncDisposable {
     });
   }
 
-  /** Request metrics, when `provideMetrics()` is used. */
   private requestMetrics():
     | ((method: string, route: string, status: number, seconds: number) => void)
     | undefined {
@@ -274,7 +264,6 @@ export class HttpServer implements AsyncDisposable {
       duration.observe(seconds, { method, route, status });
   }
 
-  /** The rate limit from config, then plugin middleware, then `provideHttp({ middleware })`. */
   private globalMiddleware(): Middleware[] {
     const { rateLimit: limits, middleware = [] } = this.options;
     const global: Middleware[] = [];
@@ -286,8 +275,6 @@ export class HttpServer implements AsyncDisposable {
           limit: limits.limit,
           window: limits.window ?? 60_000,
           name: 'global',
-          // Requests without the header are counted by client IP, so leaving
-          // it out cannot skip the limit.
           ...(header === undefined
             ? {}
             : {
@@ -306,15 +293,7 @@ export class HttpServer implements AsyncDisposable {
     return global;
   }
 
-  /**
-   * Sends a request through the full pipeline in memory, without a socket.
-   * Use it in tests, with `http.transport: none` to skip listening.
-   *
-   * ```ts
-   * const response = await server.request({ method: 'POST', path: '/users', body: { name: 'Ada' } });
-   * expect(response.status).toBe(201);
-   * ```
-   */
+  /** Sends a request through the full pipeline in memory, without a socket. */
   request(init: TestRequestInit): Promise<TestResponse> {
     if (this.engine === undefined) {
       throw new Error('The HTTP server has not started.');
@@ -327,7 +306,7 @@ export class HttpServer implements AsyncDisposable {
     this.server?.publish(topic, message);
   }
 
-  /** Graceful close: stop accepting, drain in-flight requests, close connections. */
+  /** Stops accepting, drains in-flight requests, then closes connections. */
   async close(): Promise<void> {
     const { server, engine } = this;
     if (server === undefined || engine === undefined) {
@@ -337,7 +316,6 @@ export class HttpServer implements AsyncDisposable {
     engine.closing = true;
     server.stopAccepting();
     engine.closeWebSockets(1001, 'The server is shutting down.');
-    // Event streams never finish on their own; their clients reconnect.
     engine.endStreams(
       new DOMException('The server is shutting down.', 'AbortError'),
     );
@@ -348,7 +326,6 @@ export class HttpServer implements AsyncDisposable {
         timeoutMs: drainTimeout,
       });
       if (!(await within(engine.drain(), drainTimeout))) {
-        // Ask what is still running to stop, and give it a moment to answer.
         this.log.warn('In-flight requests did not finish; aborting them', {
           pending: engine.pending,
         });

@@ -30,7 +30,6 @@ class NodeRequest extends HttpRequest {
   readonly path: string;
   readonly query: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
-  /** Set when the body was rejected, so the connection is closed after replying. */
   closeConnection = false;
   private bodyPromise: Promise<Uint8Array> | undefined;
   private streamed = false;
@@ -80,8 +79,6 @@ class NodeRequest extends HttpRequest {
       queue.end();
       return queue;
     }
-    // Until the whole body has arrived, the connection cannot take another
-    // request: close it after replying, unless the body is read to the end.
     this.closeConnection = true;
     if (declared > limit) {
       queue.fail(bodyTooLarge(limit));
@@ -90,7 +87,6 @@ class NodeRequest extends HttpRequest {
 
     raw.on('data', (chunk: Buffer) => {
       if (!queue.push(chunk)) {
-        // Over the limit: stop reading; the connection closes after the 413.
         raw.pause();
       }
     });
@@ -200,7 +196,6 @@ class NodeSink implements ResponseSink {
       outgoing['connection'] = 'close';
     }
 
-    // Node omits the body of responses to HEAD requests itself.
     response.writeHead(status, outgoing);
     response.end(body);
   }
@@ -218,7 +213,6 @@ class NodeSink implements ResponseSink {
     if (this.request.closeConnection) {
       outgoing['connection'] = 'close';
     }
-    // Without a content-length, Node uses chunked transfer encoding.
     response.writeHead(status, outgoing);
     response.flushHeaders();
 
@@ -249,7 +243,6 @@ class NodeSink implements ResponseSink {
   }
 }
 
-/** A `set-cookie` header set directly, followed by the reply's cookies. */
 function withCookies(
   header: string | undefined,
   cookies: readonly string[],
@@ -257,7 +250,6 @@ function withCookies(
   return header === undefined ? [...cookies] : [header, ...cookies];
 }
 
-/** Answers upgrade requests that are refused, directly on the socket. */
 class UpgradeSink implements ResponseSink {
   upgrade?: (session: WebSocketSession) => void;
 
@@ -294,7 +286,6 @@ class UpgradeSink implements ResponseSink {
   }
 }
 
-/** A WebSocket from the `ws` package, with in-memory topics. */
 class NodeSocket implements TransportSocket {
   private readonly subscriptions = new Set<string>();
 
@@ -359,13 +350,10 @@ export const nodeTransport: Transport = {
       handler(request, new NodeSink(request, response));
     });
     server.keepAliveTimeout = options.keepAliveTimeout;
-    // Node.js wants the headers timeout longer than the keep-alive timeout,
-    // so a request arriving as an idle connection closes is not cut off.
     server.headersTimeout = Math.max(
       options.headersTimeout,
       options.keepAliveTimeout + 1000,
     );
-    // Node.js wants it no shorter than the headers timeout, which it includes.
     server.requestTimeout =
       options.receiveTimeout > 0
         ? Math.max(options.receiveTimeout, server.headersTimeout)
@@ -380,18 +368,12 @@ export const nodeTransport: Transport = {
     server.on(
       'upgrade',
       (raw: IncomingMessage, socket: Socket, head: Buffer) => {
-        // node:http removes its own error listener before 'upgrade'; without
-        // one, a client resetting the connection while the upgrade is
-        // checked (authentication, say) would crash the process.
         socket.on('error', () => socket.destroy());
         const request = new NodeRequest(raw, options.bodyLimit);
         const sink = new UpgradeSink(socket);
         sink.upgrade = (session) => {
           socket.once('close', () => session.abandon());
           sockets.handleUpgrade(raw, socket, head, (ws) => {
-            // `ws` emits 'error' for protocol violations, such as a message
-            // over maxPayload, then closes the connection itself. Unhandled,
-            // the event would crash the process.
             ws.on('error', () => undefined);
             heartbeat?.track(ws);
             const transport = new NodeSocket(
@@ -447,14 +429,6 @@ export const nodeTransport: Transport = {
   },
 };
 
-/**
- * Closes WebSockets that stay silent for `idleTimeout`, as uWebSockets.js
- * does: every half period, a connection that sent nothing (not even a pong)
- * since the last check is terminated, and the others are pinged. A client
- * that is alive answers the ping, so only dead peers (a laptop that went to
- * sleep, a dropped network) are closed, within one to one and a half periods.
- * Undefined when `idleTimeout` is 0, which disables it.
- */
 function startHeartbeat(
   sockets: WebSocketServer,
   idleTimeout: number,
@@ -466,7 +440,6 @@ function startHeartbeat(
   const timer = setInterval(() => {
     for (const ws of sockets.clients) {
       if (!alive.has(ws)) {
-        // Closes at once; 'close' then runs with code 1006.
         ws.terminate();
         continue;
       }
@@ -476,7 +449,6 @@ function startHeartbeat(
       }
     }
   }, idleTimeout / 2);
-  // Never keep the process alive just for this.
   timer.unref();
 
   return {

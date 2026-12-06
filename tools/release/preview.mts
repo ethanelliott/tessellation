@@ -1,18 +1,7 @@
-/**
- * Shows what the next release would contain, without changing anything:
- * the version that conventional commits since the last tag lead to, and the
- * workspace changelog entry. CI writes it to the job summary of each push to
- * main; locally, `bun nx release-preview`.
- *
- * Usage: node tools/release/preview.mts [output.md]
- * Without a file, the Markdown is printed last, after Nx's dry-run output.
- */
 import { appendFileSync } from 'node:fs';
 
 import { ReleaseClient } from 'nx/release';
 
-// The nx.json release config, without the build before versioning: a
-// preview writes nothing, so it does not need the packages built.
 const client = new ReleaseClient({ version: { preVersionCommand: '' } });
 
 const { workspaceVersion, projectsVersionData, releaseGraph } =
@@ -43,7 +32,6 @@ if (!workspaceVersion) {
     '',
     '<details open><summary>Changelog</summary>',
     '',
-    // Demote the entry's own "## x.y.z" heading under ours.
     (workspaceChangelog?.contents ?? '').replace(/^#/gm, '##'),
     '',
     '</details>',

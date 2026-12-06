@@ -2,11 +2,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 import type { MetricsRegistry } from './registry.js';
 
-/**
- * Registers process and runtime metrics, read at scrape time: CPU, memory,
- * heap, event loop delay, uptime and the Node version. Returns a function
- * that stops the event loop monitor.
- */
+/** Registers process and runtime metrics. Returns a function that stops them. */
 export function registerProcessMetrics(registry: MetricsRegistry): () => void {
   const startTime = Date.now() / 1000 - process.uptime();
   const loop = monitorEventLoopDelay({ resolution: 10 });

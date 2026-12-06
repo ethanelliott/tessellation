@@ -3,22 +3,12 @@ import { Reply } from './reply.js';
 /** A piece of a streamed response: text (sent as UTF-8) or bytes. */
 export type StreamChunk = string | Uint8Array;
 
-/**
- * The body of a streamed reply. The engine opens it once the headers are
- * sent and writes each chunk as it comes, waiting while the client is slow.
- */
+/** The body of a streamed reply. */
 export class StreamBody {
   constructor(
-    /**
-     * Starts producing chunks. `signal` is aborted when the client
-     * disconnects, the server shuts down or the response ends.
-     */
+    /** Starts producing chunks. `signal` is aborted when the response ends. */
     readonly open: (signal: AbortSignal) => AsyncIterable<StreamChunk>,
-    /**
-     * End the response normally when the server starts shutting down,
-     * instead of waiting for it to finish. True for server-sent events,
-     * whose clients reconnect.
-     */
+    /** End the response at once when the server shuts down. */
     readonly endOnShutdown = false,
   ) {}
 }
@@ -32,22 +22,15 @@ export interface StreamOptions {
 }
 
 /**
- * A streamed response: each chunk is sent as soon as it is produced, with
- * chunked transfer encoding, instead of the whole body at once. Takes any
- * async iterable of strings or bytes, such as an async generator, a web
- * `ReadableStream` or a Node.js stream.
+ * A response streamed from an async iterable of strings or bytes. A source
+ * that fails mid-way closes the connection.
  *
  * ```ts
  * r.get('/export.csv', {
- *   handler: ({ signal }) => {
- *     const orders = inject(Orders); // inject before the stream starts
- *     return stream(orders.csvRows({ signal }), { contentType: 'text/csv' });
- *   },
+ *   handler: ({ signal }) =>
+ *     stream(inject(Orders).csvRows({ signal }), { contentType: 'text/csv' }),
  * });
  * ```
- *
- * A source that fails mid-way closes the connection, so the client sees an
- * incomplete response rather than a short one. Streams are not compressed.
  */
 export function stream(
   source: AsyncIterable<StreamChunk>,
@@ -65,7 +48,7 @@ export interface ServerSentEvent {
   data?: unknown;
   /** The event type, for `addEventListener(type)` in the browser. */
   event?: string;
-  /** The browser sends the last id it saw in `Last-Event-ID` when it reconnects. */
+  /** Sent back by the browser in `Last-Event-ID` when it reconnects. */
   id?: string;
   /** How long the browser waits before reconnecting, in milliseconds. */
   retry?: number;
@@ -75,10 +58,7 @@ export interface ServerSentEvent {
 
 /** Sends events on a stream opened with the push form of `sse()`. */
 export interface EventSink {
-  /**
-   * Queues an event. Returns false if the stream has ended, such as when
-   * the client disconnected.
-   */
+  /** Queues an event. Returns false if the stream has ended. */
   send(event: ServerSentEvent): boolean;
   /** Ends the stream. */
   close(): void;
@@ -87,64 +67,34 @@ export interface EventSink {
 }
 
 export interface SseOptions {
-  /**
-   * Milliseconds between keep-alive comments while no event is sent, so
-   * proxies do not close an idle connection. Defaults to 15 seconds; 0
-   * disables them.
-   */
+  /** Milliseconds between keep-alive comments. Defaults to 15s; 0 disables them. */
   heartbeat?: number;
   /** Tells the browser how long to wait before reconnecting, in milliseconds. */
   retry?: number;
-  /**
-   * Events a slow client may fall behind by, in the push form, before the
-   * stream is closed. Defaults to 1000.
-   */
+  /** Events a slow client may fall behind by before the stream closes. Defaults to 1000. */
   maxQueue?: number;
   headers?: Record<string, string>;
 }
 
-/** Undo for a push-form source: called once when the stream ends. */
 type Cleanup = () => void;
 type PushSource = (
   events: EventSink,
 ) => Cleanup | void | Promise<Cleanup | void>;
 
 /**
- * A stream of server-sent events (`text/event-stream`), for the browser's
- * `EventSource`. Pass an async iterable of events, such as an async
- * generator:
- *
- * ```ts
- * r.get('/clock', {
- *   handler: ({ signal }) =>
- *     sse((async function* () {
- *       while (!signal.aborted) {
- *         yield { event: 'tick', data: { now: Date.now() } };
- *         await setTimeout(1000, undefined, { signal }).catch(() => undefined);
- *       }
- *     })()),
- * });
- * ```
- *
- * or a function that pushes events, and returns what to undo when the
- * stream ends (the client leaves, `events.close()`, or shutdown):
+ * A stream of server-sent events, from an async iterable of events or a
+ * function that pushes them and returns a cleanup function.
  *
  * ```ts
  * r.get('/orders/events', {
  *   handler: () =>
- *     sse((events) => {
- *       const unsubscribe = inject(OrderEvents).subscribe((order) =>
- *         events.send({ event: 'order', id: order.version, data: order }),
- *       );
- *       return unsubscribe;
- *     }),
+ *     sse((events) =>
+ *       inject(OrderEvents).subscribe((order) =>
+ *         events.send({ event: 'order', data: order }),
+ *       ),
+ *     ),
  * });
  * ```
- *
- * The push function runs in the request's injection context. Keep-alive
- * comments are sent every 15 seconds by default. When the server shuts
- * down, event streams end at once, and browsers reconnect to another
- * instance.
  */
 export function sse(
   source: AsyncIterable<ServerSentEvent> | PushSource,
@@ -162,7 +112,6 @@ export function sse(
       `sse() needs a maxQueue of at least 1, not ${maxQueue}.`,
     );
   }
-  // Fail at the call site, not after the headers are sent.
   if (options.retry !== undefined) {
     encodeEvent({ retry: options.retry });
   }
@@ -183,7 +132,6 @@ export function sse(
     ...lowerCaseKeys(options.headers),
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache',
-    // Tells nginx not to buffer the stream.
     'x-accel-buffering': 'no',
   });
 }
@@ -243,7 +191,6 @@ async function* eventStream(
   heartbeat: number,
   retry: number | undefined,
 ): AsyncGenerator<string> {
-  // Something to send right away, so the headers reach the client now.
   yield retry === undefined ? KEEP_ALIVE : encodeEvent({ retry });
 
   const iterator = events[Symbol.asyncIterator]();
@@ -263,7 +210,6 @@ async function* eventStream(
       yield encodeEvent(result.value);
     }
   } finally {
-    // A generator still waiting inside next() finishes its return() later.
     void Promise.resolve(iterator.return?.()).catch(() => undefined);
   }
 }
@@ -293,7 +239,6 @@ function raceHeartbeat<T>(
   });
 }
 
-/** Turns the push form into an async iterable, with a bounded queue. */
 function pushed(
   setup: PushSource,
   signal: AbortSignal,
@@ -311,9 +256,7 @@ function pushed(
       wake?.();
       try {
         cleanup?.();
-      } catch {
-        // A failing cleanup must not take the response down with it.
-      }
+      } catch {}
     }
   };
   if (signal.aborted) {
@@ -328,7 +271,7 @@ function pushed(
       if (controller.signal.aborted) {
         return false;
       }
-      encodeEvent(event); // throws for events that cannot be sent, here
+      encodeEvent(event);
       if (queue.length >= maxQueue) {
         failure = {
           error: new Error(

@@ -25,11 +25,7 @@ const KINDS = {
   consumer: 5,
 } as const;
 
-/**
- * Sends spans to an OpenTelemetry collector over OTLP/HTTP (JSON), in
- * batches, in the background. Call `flush()` (done on shutdown by
- * `provideTracing()`) to send what is waiting.
- */
+/** Sends spans in batches to an OpenTelemetry collector over OTLP/HTTP. */
 export class OtlpExporter implements SpanExporter, AsyncDisposable {
   private queue: FinishedSpan[] = [];
   private readonly timer: NodeJS.Timeout;

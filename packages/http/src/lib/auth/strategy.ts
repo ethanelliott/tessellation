@@ -15,24 +15,9 @@ export interface Principal {
 }
 
 /**
- * A way of authenticating requests. `authenticate()` returns a principal
- * for valid credentials, `undefined` when the request carries no
- * credentials for this strategy (so the next one is tried), and throws
- * (such as `unauthorized()`) for invalid ones.
- *
- * ```ts
- * const sessionAuth: AuthStrategy = {
- *   name: 'session',
- *   scheme: { type: 'apiKey', in: 'cookie', name: 'sid' },
- *   async authenticate(request) {
- *     const sid = request.cookie('sid');
- *     if (sid === undefined) return undefined;
- *     const session = await sessions.find(sid);
- *     if (session === undefined) throw unauthorized('Session expired.');
- *     return { id: session.userId, strategy: 'session', roles: session.roles, claims: {} };
- *   },
- * };
- * ```
+ * A way of authenticating requests. `authenticate()` returns a principal,
+ * `undefined` when it has no credentials to check, or throws when they are
+ * invalid.
  */
 export interface AuthStrategy {
   readonly name: string;

@@ -11,21 +11,12 @@ export interface RateLimitHit {
   resetAt: number;
 }
 
-/**
- * Counts requests per key in fixed windows. The default keeps counts in
- * memory, per process; provide another (such as one backed by Redis) to
- * share limits across instances.
- */
+/** Counts requests per key in fixed windows. */
 export interface RateLimitStore {
   hit(key: string, windowMs: number): RateLimitHit | Promise<RateLimitHit>;
 }
 
-/**
- * Fixed-window counts in memory, swept as windows expire. Holds at most
- * `maxKeys` keys (100,000 by default): beyond that, expired windows are
- * dropped, then the oldest, so a flood of distinct clients cannot exhaust
- * memory.
- */
+/** Fixed-window counts in memory, holding at most `maxKeys` keys (100,000 by default). */
 export class MemoryRateLimitStore implements RateLimitStore, Disposable {
   private readonly windows = new Map<string, RateLimitHit>();
   private sweeper: NodeJS.Timeout | undefined;
@@ -40,7 +31,6 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
     let entry = this.windows.get(key);
     if (entry === undefined || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + windowMs };
-      // Delete first, so the map stays ordered from oldest window to newest.
       this.windows.delete(key);
       if (this.windows.size >= this.maxKeys) {
         this.sweep();
@@ -96,22 +86,11 @@ export interface RateLimitOptions {
   window: number;
   /** Separates these counts from other limits. Defaults to `default`. */
   name?: string;
-  /**
-   * What to count by. Defaults to the client IP (see `http.trustProxy`).
-   * Return undefined to skip the limit for a request.
-   */
+  /** What to count by. Defaults to the client IP; undefined skips the limit. */
   key?: (context: MiddlewareContext) => string | undefined;
 }
 
-/**
- * Limits how often a client may call the routes it wraps. Adds
- * `ratelimit-limit`, `ratelimit-remaining` and `ratelimit-reset` headers, and
- * answers 429 with `retry-after` once the limit is reached.
- *
- * ```ts
- * r.post('/login', { middleware: [rateLimit({ limit: 5, window: 60_000, name: 'login' })], ... })
- * ```
- */
+/** Limits how often a client may call the routes it wraps, answering 429 past the limit. */
 export function rateLimit(options: RateLimitOptions): Middleware {
   const { limit, window } = options;
   if (!(limit > 0) || !(window > 0)) {
@@ -153,7 +132,6 @@ export function rateLimit(options: RateLimitOptions): Middleware {
     }
 
     const response = await next();
-    // With nested limits (global and per route), report the most restrictive.
     const inner = response.headers['ratelimit-remaining'];
     if (inner === undefined || Number(inner) > limit - hit.count) {
       for (const [name, value] of Object.entries(headers)) {
@@ -166,7 +144,6 @@ export function rateLimit(options: RateLimitOptions): Middleware {
 
 const seconds = { type: 'integer', minimum: 0 };
 
-/** The 429 a rate limit sends, for the OpenAPI document. */
 const RATE_LIMITED = {
   429: {
     description: 'Too many requests: the rate limit was reached.',

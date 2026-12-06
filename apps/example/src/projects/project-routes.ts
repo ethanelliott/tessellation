@@ -35,7 +35,6 @@ export const projectRoutes = routes(
     r.post('/', {
       summary: 'Create a project',
       operationId: 'createProject',
-      // Stricter than the global limit: at most 10 new projects a minute.
       middleware: [
         authenticated(),
         rateLimit({ limit: 10, window: 60_000, name: 'create-project' }),
@@ -72,10 +71,9 @@ export const projectRoutes = routes(
         }),
         r.include(taskRoutes),
 
-        // Live updates: task events for this project, over a WebSocket.
         r.websocket('/live', {
           upgrade: async ({ params }) => {
-            await inject(ProjectStore).get(params.projectId); // 404 before upgrading
+            await inject(ProjectStore).get(params.projectId);
             return { projectId: params.projectId };
           },
           open: (socket) =>
@@ -86,7 +84,6 @@ export const projectRoutes = routes(
   ],
 );
 
-/** Who am I? Requires an API key. */
 export const meRoutes = routes(
   '/me',
   { tags: ['auth'], middleware: [authenticated()] },

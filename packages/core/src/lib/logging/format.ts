@@ -16,12 +16,7 @@ export interface LogRecord {
 
 const RESERVED = new Set(['time', 'level', 'logger', 'msg']);
 
-/**
- * Formats a record as one line of JSON: `time`, `level`, `logger` and `msg`
- * first, then the fields. A field with a reserved name is prefixed with `_`.
- * Errors are expanded with their stack and cause, and circular references
- * are replaced with `"[Circular]"`.
- */
+/** Formats a record as one line of JSON. */
 export function formatJson(record: LogRecord): string {
   const entry: Record<string, unknown> = {
     time: record.time.toISOString(),
@@ -50,10 +45,7 @@ const COLORS: Record<LogLevel, string> = {
 const DIM = '\x1b[2m';
 const RESET = '\x1b[0m';
 
-/**
- * Formats a record for people: time, level, logger, message, then fields as
- * `key=value`. Error stacks follow on their own lines.
- */
+/** Formats a record as readable text. */
 export function formatPretty(
   record: LogRecord,
   options: { colors?: boolean } = {},
@@ -103,11 +95,7 @@ function indent(text: string): string {
     .join('\n');
 }
 
-/** JSON.stringify that handles errors, bigints and circular references. */
 export function safeStringify(value: unknown): string {
-  // The chain of objects being serialized, as JSON.stringify sees them, and
-  // the values they came from (an error is replaced by a plain copy, so its
-  // copy and the error itself both mark it as an ancestor).
   const ancestors: object[] = [];
   const sources: unknown[] = [];
 

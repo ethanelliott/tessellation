@@ -7,11 +7,7 @@ const httpShape = {
   port: settings.integer(0, 65_535),
   /** Interface to bind. Defaults to all interfaces. */
   host: settings.string(/\S/, 'a host name or address'),
-  /**
-   * `uws` (uWebSockets.js, fastest), `node` (`node:http`, no native code),
-   * `auto` (the default: `uws` when it can be loaded, otherwise `node`) or
-   * `none` (no socket; for tests using `HttpServer.request()`).
-   */
+  /** `auto` (the default: `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
   transport: settings.oneOf(['auto', 'uws', 'node', 'none']),
   /** Generate weak ETags and answer If-None-Match with 304. Defaults to false. */
   etag: settings.boolean(),
@@ -19,29 +15,17 @@ const httpShape = {
   bodyLimit: settings.size(),
   /** Log every request at info level. Defaults to false. */
   accessLog: settings.boolean(),
-  /**
-   * How long idle keep-alive connections stay open (node transport). Defaults
-   * to 65s: longer than load balancers' idle timeouts (60s on AWS ALB), so
-   * the server never closes a connection the balancer is about to reuse,
-   * which shows up as intermittent 502s.
-   */
+  /** How long idle keep-alive connections stay open (node transport). Defaults to 65s. */
   keepAliveTimeout: settings.duration(),
   /** How long a client may take to send request headers (node transport). Defaults to 66s. */
   headersTimeout: settings.duration(),
-  /**
-   * How long a client may take to send a whole request, body included
-   * (node transport). Defaults to 5m, as in Node.js; raise it for large
-   * uploads on slow networks, or set 0 to turn it off.
-   */
+  /** How long a client may take to send a whole request (node transport). Defaults to 5m; 0 disables. */
   receiveTimeout: settings.duration(),
-  /** Proxies in front of the server (such as an ingress), for client IPs. Defaults to 0. */
+  /** Proxies in front of the server, trusted for client IPs. Defaults to 0. */
   trustProxy: settings.integer(0, 10),
   /** Answer 503 and abort the request's signal after this long. Off by default. */
   requestTimeout: settings.duration(),
-  /**
-   * On shutdown, how long to wait for in-flight requests before aborting
-   * their signals. Defaults to 5s; keep it below `application.shutdownTimeout`.
-   */
+  /** On shutdown, how long to wait for in-flight requests before aborting them. Defaults to 5s. */
   drainTimeout: settings.duration(),
   requestId: settings.nested({
     /** Tag requests and their logs with an id. Defaults to true. */
@@ -50,7 +34,7 @@ const httpShape = {
     header: settings.string(/^[\w-]+$/, 'a header name'),
   }),
   compression: settings.nested({
-    /** Compress responses. Defaults to false (often done by the ingress). */
+    /** Compress responses. Defaults to false. */
     enabled: settings.boolean(),
     /** Smallest body worth compressing. Defaults to 1kb. */
     threshold: settings.size(),
@@ -93,21 +77,13 @@ const httpShape = {
     maxAge: settings.duration(),
   }),
   errors: settings.nested({
-    /**
-     * List internal causes (class name and message of errors that are not
-     * HttpErrors) in error responses. Defaults to false; they can reveal
-     * queries, hosts or paths, so enable it in development only.
-     */
+    /** List non-`HttpError` causes in error responses. Defaults to false; development only. */
     exposeInternal: settings.boolean(),
   }),
   websocket: settings.nested({
     /** Largest accepted message. Defaults to 64kb. */
     maxPayload: settings.size(),
-    /**
-     * Close connections whose client stops answering (pings are sent, so
-     * live clients do) after about this long. Defaults to 2m; 0 disables.
-     * uWebSockets.js rounds it to whole seconds, at least 8.
-     */
+    /** Close connections whose client stops answering pings. Defaults to 2m; 0 disables. */
     idleTimeout: settings.duration(),
   }),
   docs: settings.nested({
@@ -124,16 +100,5 @@ const httpShape = {
 /** Settings under the `http` config section. */
 export type HttpSettings = settings.Settings<typeof httpShape>;
 
-/**
- * The `http` config section, registered by `provideHttp()`. Its values take
- * precedence over the options passed in code.
- *
- * ```yaml
- * http:
- *   port: ${env:PORT:-8080}
- *   bodyLimit: 5mb
- *   docs:
- *     enabled: false
- * ```
- */
+/** The `http` config section. Overrides the options passed in code. */
 export const HttpConfig = defineConfig('http', settings.schema(httpShape));

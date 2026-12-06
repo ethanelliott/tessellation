@@ -1,18 +1,3 @@
-/**
- * Checks the packages as they will be published, before they are:
- *
- * 1. Packs each package with `bun pm pack`, which rewrites `workspace:*`.
- *    tools/release/publish.mts publishes these same tarballs.
- * 2. Checks each tarball: required files are there, tests and build info are
- *    not, declaration maps point at shipped sources, and the manifest has no
- *    `workspace:` ranges and the metadata publishing needs.
- * 3. Installs the tarballs into an empty project with npm, as a user would.
- * 4. Type-checks smoke.mts against the published declarations.
- * 5. Runs smoke.mts on both HTTP transports.
- *
- * Run with `bun nx check-packages`, which builds the packages first.
- * Pass `--keep` to keep the temporary directory for inspection.
- */
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -106,8 +91,6 @@ function checkTarball(tarball: string): void {
     );
   }
 
-  // Declaration maps let editors jump to the TypeScript sources, so each
-  // source they name must be in the tarball.
   for (const file of files) {
     if (!file.endsWith('.d.ts.map')) {
       continue;
@@ -150,7 +133,6 @@ function checkTarball(tarball: string): void {
     manifest.publishConfig?.access === 'public',
     `${label}: publishConfig.access must be "public" for a scoped package.`,
   );
-  // npm checks provenance against the repository in the manifest.
   check(
     manifest.repository?.url ===
       'git+https://github.com/ethanelliott/tessellation.git',
@@ -169,8 +151,6 @@ function installTarballs(tarballs: string[]): void {
       2,
     ),
   );
-  // No dependency needs an install script, and skipping them keeps
-  // swagger-ui-dist's install telemetry out of CI.
   run(
     'npm',
     ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...tarballs],
@@ -199,7 +179,6 @@ function typeCheck(): void {
       2,
     ),
   );
-  // Use the workspace's @types/node rather than installing it.
   mkdirSync(join(consumer, 'node_modules/@types'), { recursive: true });
   symlinkSync(
     dirname(require.resolve('@types/node/package.json')),

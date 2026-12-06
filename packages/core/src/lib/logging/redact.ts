@@ -3,10 +3,7 @@ import type { LogFields } from './format.js';
 /** What a redacted value is replaced with. */
 export const REDACTED = '[Redacted]';
 
-/**
- * Field names whose values are never logged, compared without case, `-` or
- * `_`: `apiKey`, `api_key` and `API-KEY` all match `apikey`.
- */
+/** Field names redacted by default, compared without case, `-` or `_`. */
 export const DEFAULT_REDACTED_KEYS: readonly string[] = [
   'authorization',
   'proxy-authorization',
@@ -27,19 +24,12 @@ export const DEFAULT_REDACTED_KEYS: readonly string[] = [
   'session_id',
 ];
 
-/** How deep into nested objects and arrays fields are checked. */
 const MAX_DEPTH = 8;
 
-/** `X-Api-Key` → `xapikey`. */
 export function normalizeKey(key: string): string {
   return key.toLowerCase().replace(/[-_]/g, '');
 }
 
-/**
- * Returns `fields` with the values of sensitive keys replaced, at any depth
- * of plain objects and arrays. Objects without such keys are returned as
- * they are (no copy). Class instances, such as errors, are left alone.
- */
 export function redactFields(
   fields: LogFields,
   keys: ReadonlySet<string>,

@@ -167,7 +167,6 @@ describe('HealthService', () => {
 
     expect(runs).toBe(1);
     expect(reports.map((report) => report.status)).toEqual(['up', 'up', 'up']);
-    // Without a cache, the next probe runs the check again.
     await health.readiness();
     expect(runs).toBe(2);
   });

@@ -45,38 +45,22 @@ import type { BodyType, RawQuery } from './routes.js';
 type Schema = StandardSchemaV1;
 
 export interface EngineOptions {
-  /** The application injector; request injectors are its children. */
   injector: Injector;
   logger: Logger;
   accessLog: boolean;
-  /** Applied to every response, and answers preflight requests. */
   cors?: CorsPolicy | undefined;
-  /** Header carrying request ids, lower-case; undefined disables request ids. */
   requestIdHeader?: string | undefined;
-  /** Milliseconds before a request is answered with 503; 0 disables. */
   requestTimeout?: number;
-  /** The default limit for streamed bodies (`upload()`), in bytes. */
   bodyLimit?: number;
-  /** Proxies in front of the server, for `HttpRequest.clientIp`. */
   trustProxy?: number;
-  /** Added to every response that does not set them. */
   securityHeaders?: readonly (readonly [string, string])[];
-  /** Compresses responses the client accepts compressed. */
   compressor?: Compressor | undefined;
-  /** Generate weak ETags for successful GET responses. */
   etag?: boolean;
-  /** Creates a server span per request; pass only when tracing is on. */
   tracer?: Tracer | undefined;
-  /**
-   * Called after every response with the route pattern (or `(unmatched)` /
-   * `(preflight)`), the status and the duration in seconds. Used for metrics.
-   */
   observe?:
     | ((method: string, route: string, status: number, seconds: number) => void)
     | undefined;
-  /** Turn errors that are not `HttpError`s into ones, before falling back to 500. */
   errorMappers?: readonly ErrorMapper[];
-  /** List internal (non-HTTP) causes in problem details. Never in production. */
   exposeInternalErrors?: boolean;
 }
 
@@ -91,12 +75,9 @@ const KNOWN_METHODS = new Set([
 ]);
 
 const REQUEST_ID = /^[\w.:-]{1,128}$/;
-/** RFC 9110 token characters, for header names. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** Characters not allowed in header values (as Node checks them). */
 const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 
-/** Classes (not object literals with getters) keep one hidden class for V8. */
 class HandlerContext {
   constructor(
     readonly params: unknown,
@@ -127,15 +108,9 @@ class MiddlewareContextImpl {
   }
 }
 
-/**
- * Per-request state: the abort signal handlers see. The controller is only
- * created when something reads the signal, so requests that do not use it
- * pay nothing.
- */
 class RequestScope {
   private controller: AbortController | undefined;
   private reason: unknown;
-  /** The body as it arrives, for routes that stream it. */
   upload: AsyncIterable<Uint8Array> | undefined;
 
   constructor(private readonly sink: ResponseSink) {}
@@ -180,7 +155,6 @@ const BODY_FORMATS: Record<BodyType, string> = {
   multipart: 'multipart form data (content-type: multipart/form-data)',
 };
 
-/** Handles requests for a set of compiled routes, independent of transport. */
 export class HttpEngine {
   private readonly router = new Router<CompiledRoute>();
   private readonly injector: Injector;
@@ -192,7 +166,6 @@ export class HttpEngine {
   private readonly bodyLimit: number;
   private readonly trustProxy: number;
   private readonly securityHeaders: readonly (readonly [string, string])[];
-  /** The security headers' names and values, for a plain indexed loop. */
   private readonly securityNames: readonly string[];
   private readonly securityValues: readonly string[];
   private readonly compressor: Compressor | undefined;
@@ -201,19 +174,15 @@ export class HttpEngine {
   private readonly tracer: Tracer | undefined;
   private readonly errorMappers: readonly ErrorMapper[];
   private readonly exposeInternalErrors: boolean;
-  /** Sinks a response (or an upgrade) has been handed to. */
   private inFlight = 0;
   private readonly webSockets = new Set<WebSocketSession>();
-  /** Scopes of requests whose handlers are still running. */
   private readonly scopes = new Set<RequestScope>();
-  /** Responses being streamed. */
   private readonly streams = new Set<ActiveStream>();
   private readonly sessionLifecycle = {
     opened: (session: WebSocketSession) => this.webSockets.add(session),
     closed: (session: WebSocketSession) => this.webSockets.delete(session),
   };
   private idle: PromiseWithResolvers<void> | undefined;
-  /** Set while shutting down: responses ask clients to close the connection. */
   closing = false;
 
   constructor(
@@ -229,7 +198,6 @@ export class HttpEngine {
     this.bodyLimit = options.bodyLimit ?? 1024 * 1024;
     this.trustProxy = options.trustProxy ?? 0;
     this.securityHeaders = options.securityHeaders ?? [];
-    // Checked once here, since send() adds them without checking.
     checkHeaders(Object.fromEntries(this.securityHeaders));
     this.securityNames = this.securityHeaders.map(([name]) => name);
     this.securityValues = this.securityHeaders.map(([, value]) => value);
@@ -245,12 +213,10 @@ export class HttpEngine {
     }
   }
 
-  /** Number of requests being handled. */
   get pending(): number {
     return this.inFlight;
   }
 
-  /** The transport entry point. Never throws. */
   readonly handle = (request: HttpRequest, sink: ResponseSink): void => {
     this.inFlight += 1;
     request.trustedProxies = this.trustProxy;
@@ -265,7 +231,6 @@ export class HttpEngine {
           ? incoming
           : randomUUID();
       request.id = id;
-      // Everything logged while handling the request carries its id.
       work = withLogFields({ requestId: id }, () => this.traced(request, sink));
     }
 
@@ -275,7 +240,6 @@ export class HttpEngine {
     });
   };
 
-  /** Counts a request as finished. */
   private readonly settled = (): void => {
     this.inFlight -= 1;
     if (this.inFlight === 0) {
@@ -284,11 +248,6 @@ export class HttpEngine {
     }
   };
 
-  /**
-   * The top of the chain: anything that escaped the pipeline (a failing
-   * plugin, CORS policy or metrics hook) is logged, and answered with a 500
-   * if nothing was sent yet, so no request is left hanging.
-   */
   private lastResort(
     error: unknown,
     request: HttpRequest,
@@ -323,37 +282,26 @@ export class HttpEngine {
     }
   }
 
-  /** Open WebSocket connections. */
   get webSocketCount(): number {
     return this.webSockets.size;
   }
 
-  /** Closes every open WebSocket, such as when shutting down. */
   closeWebSockets(code: number, reason: string): void {
     for (const session of [...this.webSockets]) {
       session.close(code, reason);
     }
   }
 
-  /**
-   * Aborts the signal of every request still being handled, such as when
-   * shutdown has waited long enough for them.
-   */
   abortRequests(reason: unknown): void {
     for (const scope of this.scopes) {
       scope.abort(reason);
     }
     for (const stream of this.streams) {
-      // An event stream may end normally; anything else was cut short.
       stream.destroy = !stream.body.endOnShutdown;
       stream.controller.abort(reason);
     }
   }
 
-  /**
-   * Ends the streams that allow it (server-sent events) normally, such as
-   * when shutting down: their clients reconnect to another instance.
-   */
   endStreams(reason: unknown): void {
     for (const stream of this.streams) {
       if (stream.body.endOnShutdown) {
@@ -362,12 +310,10 @@ export class HttpEngine {
     }
   }
 
-  /** Responses being streamed. */
   get streamCount(): number {
     return this.streams.size;
   }
 
-  /** Resolves once no request is being handled. */
   drain(): Promise<void> {
     if (this.inFlight === 0) {
       return Promise.resolve();
@@ -376,7 +322,6 @@ export class HttpEngine {
     return this.idle.promise;
   }
 
-  /** Handles the request in a server span when tracing is on. */
   private traced(request: HttpRequest, sink: ResponseSink): Promise<void> {
     const { tracer } = this;
     if (tracer === undefined) {
@@ -410,7 +355,6 @@ export class HttpEngine {
     let response: Reply;
 
     if (cors !== undefined && cors.isPreflight(request)) {
-      // No route has a NUL method, so this lists the methods the path supports.
       const methods = this.router.find('\0', request.path);
       response =
         methods.kind === 'method-not-allowed'
@@ -464,8 +408,6 @@ export class HttpEngine {
         scope = current;
         this.scopes.add(current);
         if (route.upload !== undefined) {
-          // Before anything is awaited: uWebSockets.js settles how it reads
-          // the body when this synchronous part returns.
           current.upload = request.stream(route.upload.limit ?? this.bodyLimit);
         }
         pending = this.run(
@@ -476,7 +418,6 @@ export class HttpEngine {
           current,
         );
         if (this.requestTimeout > 0) {
-          // After a timeout, the handler may still be running.
           const settled = (): void => {
             this.scopes.delete(current);
           };
@@ -509,7 +450,6 @@ export class HttpEngine {
     let upgraded = false;
     if (response instanceof UpgradeReply) {
       if (route?.websocket !== undefined && sink.upgrade !== undefined) {
-        // The connection keeps the request's providers until it closes.
         const injector = requestInjector;
         sink.upgrade(
           new WebSocketSession(
@@ -578,12 +518,10 @@ export class HttpEngine {
     }
   }
 
-  /** Destroys a request's injector once its handler has finished. */
   private releaseInjector(
     injector: Injector,
     pending: Promise<unknown> | undefined,
   ): void {
-    // After a timeout the handler may still be running: clean up once it ends.
     void (pending ?? Promise.resolve())
       .catch(() => undefined)
       .then(() => injector.destroy())
@@ -594,11 +532,6 @@ export class HttpEngine {
       });
   }
 
-  /**
-   * Sends a reply. If that fails (a body JSON cannot represent, an invalid
-   * header, a failing serializer), sends a 500 instead, so the client always
-   * gets an answer. Returns the reply that was sent.
-   */
   private deliver(
     response: Reply,
     route: CompiledRoute | undefined,
@@ -614,7 +547,6 @@ export class HttpEngine {
     } catch (error) {
       return this.sendFailed(error, response, route, request, sink, injector);
     }
-    // Most replies go out synchronously: no promise to wait for.
     return sent === undefined
       ? response
       : sent.then(
@@ -624,7 +556,6 @@ export class HttpEngine {
         );
   }
 
-  /** Sends a 500 instead of a reply that could not be sent. */
   private async sendFailed(
     error: unknown,
     response: Reply,
@@ -663,7 +594,6 @@ export class HttpEngine {
     return fallback;
   }
 
-  /** Answers 503 and aborts the request's signal if it takes too long. */
   private async withTimeout(
     work: Promise<Reply>,
     scope: RequestScope,
@@ -697,7 +627,6 @@ export class HttpEngine {
     }
   }
 
-  /** Runs middleware around the endpoint. Errors from the endpoint are already replies. */
   private run(
     route: CompiledRoute,
     request: HttpRequest,
@@ -711,8 +640,6 @@ export class HttpEngine {
     }
 
     const context = new MiddlewareContextImpl(request, route, scope);
-    // Every level resolves to a reply: an error thrown by middleware becomes
-    // an error reply there, so middleware further out still sees a reply.
     const dispatch = async (index: number): Promise<Reply> => {
       const current = middleware[index];
       if (current === undefined) {
@@ -754,7 +681,6 @@ export class HttpEngine {
   ): Promise<Reply> {
     try {
       const issues: ValidationIssue[] = [];
-      // Schemas usually validate synchronously: await only when they do not.
       let params = this.params(route, rawParams, issues);
       if (params instanceof Promise) {
         params = await params;
@@ -799,7 +725,6 @@ export class HttpEngine {
     }
   }
 
-  /** Path parameters, decoded and validated; a promise only if a schema is asynchronous. */
   private params(
     route: CompiledRoute,
     values: string[],
@@ -819,7 +744,6 @@ export class HttpEngine {
     return params;
   }
 
-  /** The rest of `params()`, from a level whose schema is asynchronous. */
   private async paramsLater(
     levels: readonly ParamLevel[],
     from: number,
@@ -843,7 +767,6 @@ export class HttpEngine {
     }
   }
 
-  /** The streamed body for an `upload()` route, once its headers are checked. */
   private upload(
     spec: UploadBody,
     request: HttpRequest,
@@ -908,12 +831,6 @@ export class HttpEngine {
     return output instanceof Pending ? output.result : output;
   }
 
-  /**
-   * The error reply for anything thrown while handling a request: an
-   * `HttpError` as it is, other errors through the error mappers, else a
-   * 500 that keeps the original as its cause. Server errors are logged with
-   * their whole cause chain.
-   */
   private errorResponse(
     error: unknown,
     request: HttpRequest,
@@ -948,10 +865,6 @@ export class HttpEngine {
     });
   }
 
-  /**
-   * Sends a reply. Returns a promise only when compression or streaming
-   * makes it asynchronous.
-   */
   private send(
     response: Reply,
     route: CompiledRoute | undefined,
@@ -966,8 +879,6 @@ export class HttpEngine {
 
     const { headers, body, status } = response;
     let payload: string | Uint8Array | undefined;
-    // Only what the reply brings: the headers added below are known to be
-    // valid (constants, configuration checked at startup, computed tags).
     checkHeaders(headers);
 
     if (body instanceof StreamBody) {
@@ -976,8 +887,6 @@ export class HttpEngine {
       if (this.closing) {
         headers['connection'] = 'close';
       }
-      // No ETag or compression: the body is not known up front, and
-      // compressing would hold chunks back.
       delete headers['content-length'];
       if (request.method === 'HEAD') {
         sink.send(status, headers, undefined, true, response.cookies);
@@ -993,8 +902,6 @@ export class HttpEngine {
       payload = body;
       headers['content-type'] ??= 'application/octet-stream';
     } else {
-      // Problem details keep their shape whatever schema a route declares
-      // for the status: a schema is for the route's own replies.
       const serialize =
         (isProblem(response) ? undefined : route?.serializers.get(status)) ??
         JSON.stringify;
@@ -1014,7 +921,6 @@ export class HttpEngine {
 
     const head = request.method === 'HEAD';
 
-    // Conditional GET: honour ETags set by handlers, or generate them.
     if (
       status === 200 &&
       payload !== undefined &&
@@ -1062,12 +968,6 @@ export class HttpEngine {
     }
   }
 
-  /**
-   * Writes a streamed body as it is produced, waiting while the client is
-   * slow. Stops when the client disconnects, and on shutdown. A body that
-   * fails part-way closes the connection, so the client cannot mistake what
-   * it got for the whole response. Never rejects.
-   */
   private async pump(
     response: Reply,
     body: StreamBody,
@@ -1123,7 +1023,6 @@ export class HttpEngine {
             `A response stream must produce strings or Uint8Arrays, but it produced ${describeValue(chunk)}.`,
           );
         }
-        // An empty chunk would end chunked encoding early on some transports.
         if (chunk.length === 0) {
           continue;
         }
@@ -1133,7 +1032,6 @@ export class HttpEngine {
         }
       }
     } catch (error) {
-      // A source that stops by throwing once it is told to stop did not fail.
       if (!signal.aborted) {
         failed = true;
         this.logger.error('The response stream failed; closed the connection', {
@@ -1148,7 +1046,6 @@ export class HttpEngine {
         new DOMException('The response ended.', 'AbortError'),
       );
       scope?.abort(signal.reason);
-      // A generator waiting inside next() finishes its return() later.
       void Promise.resolve(iterator?.return?.()).catch(() => undefined);
       if (!sink.aborted) {
         if (failed || active.destroy) {
@@ -1164,11 +1061,9 @@ export class HttpEngine {
 interface ActiveStream {
   readonly body: StreamBody;
   readonly controller: AbortController;
-  /** Close the connection instead of ending the response normally. */
   destroy: boolean;
 }
 
-/** For sinks that cannot stream: collects the body and sends it whole. */
 function collect(sink: ResponseSink, response: Reply): ResponseStream {
   const chunks: Buffer[] = [];
   return {
@@ -1214,11 +1109,6 @@ function parseJson(bytes: Uint8Array): unknown {
   }
 }
 
-/**
- * Parses a form or multipart body with the platform's parser, into an
- * object: text fields as strings, files as `File`s, repeated fields as
- * arrays.
- */
 async function parseForm(
   bytes: Uint8Array,
   contentType: string,
@@ -1268,7 +1158,6 @@ function websocketRequired(): HttpError {
   );
 }
 
-/** `The request is invalid: body.email: Invalid email (and 2 more).` */
 function invalidRequestDetail(issues: readonly ValidationIssue[]): string {
   const [first] = issues as [ValidationIssue];
   const where = first.path === '' ? first.in : `${first.in}.${first.path}`;
@@ -1277,15 +1166,10 @@ function invalidRequestDetail(issues: readonly ValidationIssue[]): string {
   return `The request is invalid: ${where}: ${message}${more}.`;
 }
 
-/** A validation still running: the schema validates asynchronously. */
 class Pending {
   constructor(readonly result: Promise<unknown>) {}
 }
 
-/**
- * The validated value (undefined when invalid, with `issues` added), or a
- * `Pending` when the schema is asynchronous.
- */
 function validate(
   schema: Schema,
   value: unknown,
@@ -1349,7 +1233,6 @@ function decodeComponent(value: string): string {
   }
 }
 
-/** Parses a query string; repeated keys become arrays. */
 export function parseQuery(query: string): RawQuery {
   const result: RawQuery = Object.create(null) as RawQuery;
   if (query === '') {
@@ -1391,12 +1274,6 @@ function decodeQueryComponent(value: string): string {
   }
 }
 
-/**
- * Throws for header names or values a transport would reject (Node) or write
- * as they are (uWebSockets.js, a refused WebSocket upgrade), which would let
- * a value containing a line break inject headers.
- */
-/** Path parameters by name, percent-decoded. */
 function decodeParams(
   names: readonly string[],
   values: readonly string[],
@@ -1434,7 +1311,6 @@ function describeValue(value: unknown): string {
   return `a ${typeof value}`;
 }
 
-/** Bounded method values for metric labels. */
 function methodLabel(method: string): string {
   return KNOWN_METHODS.has(method) ? method : 'OTHER';
 }

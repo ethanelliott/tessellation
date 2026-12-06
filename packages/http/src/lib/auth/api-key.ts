@@ -8,10 +8,7 @@ export interface ApiKeyAuthOptions {
   name?: string;
   /** Header carrying the key. Defaults to `x-api-key`. */
   header?: string;
-  /**
-   * Valid keys by principal id, or a function looking a key up (for keys in
-   * a database). Keys in a record are compared in constant time.
-   */
+  /** Valid keys by principal id, or a function looking a key up. */
   keys:
     | Readonly<Record<string, string>>
     | ((key: string) => Principal | undefined | Promise<Principal | undefined>);
@@ -25,7 +22,6 @@ export function apiKeyAuth(options: ApiKeyAuthOptions): AuthStrategy {
   const header = (options.header ?? 'x-api-key').toLowerCase();
   const { keys } = options;
 
-  // Compare digests so neither the key nor its length leaks through timing.
   const digests =
     typeof keys === 'function'
       ? []

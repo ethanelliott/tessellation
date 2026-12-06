@@ -4,11 +4,7 @@ import { parseCookies } from './cookies.js';
 import { HttpError } from './errors.js';
 import type { WebSocketSession } from './websocket.js';
 
-/**
- * An incoming request, independent of the transport serving it. Inject it in
- * request-scoped providers; handlers and middleware receive it in their
- * context.
- */
+/** An incoming request. Injectable in request-scoped providers. */
 export abstract class HttpRequest {
   static readonly providedIn: ProvidedIn = null;
 
@@ -23,23 +19,16 @@ export abstract class HttpRequest {
   /** The client's IP address. */
   abstract readonly remoteAddress: string;
 
-  /**
-   * The request id (from the `x-request-id` header when valid, otherwise
-   * generated). Undefined when request ids are disabled.
-   */
+  /** The request id, from `x-request-id` or generated. Undefined when disabled. */
   id: string | undefined;
 
-  /** Proxies in front of the server whose `x-forwarded-for` entries are trusted. Set by the server. */
+  /** Proxies whose `x-forwarded-for` entries are trusted. */
   trustedProxies = 0;
 
-  /** Set by the engine once a response has been handed to the transport. */
+  /** True once a response has been handed to the transport. */
   responded = false;
 
-  /**
-   * The client's address. With `http.trustProxy` set to the number of proxies
-   * in front of the server, it is read from `x-forwarded-for`; otherwise it
-   * is the connection's address.
-   */
+  /** The client's address, from `x-forwarded-for` when `http.trustProxy` is set. */
   get clientIp(): string {
     if (this.trustedProxies === 0) {
       return this.remoteAddress;
@@ -55,22 +44,10 @@ export abstract class HttpRequest {
     );
   }
 
-  /**
-   * The request body. Rejects with a 413 `HttpError` when it exceeds the
-   * configured body limit. Can be called more than once.
-   */
+  /** The request body. Rejects with a 413 past the body limit. */
   abstract body(): Promise<Uint8Array>;
 
-  /**
-   * The request body as it arrives, for routes that stream it (`upload()`),
-   * failing with a 413 `HttpError` past `limit` bytes. The engine calls it
-   * at most once, synchronously when the request comes in, and reads it
-   * later. Reading from the connection pauses while the reader falls
-   * behind.
-   *
-   * Transports should override it: this default reads the whole body first,
-   * within the transport's own limit.
-   */
+  /** The request body as it arrives, failing with a 413 past `limit` bytes. */
   stream(limit: number): AsyncIterable<Uint8Array> {
     const body = this.body();
     return (async function* () {
@@ -95,7 +72,7 @@ export abstract class HttpRequest {
 
   private parsedCookies: Readonly<Record<string, string>> | undefined;
 
-  /** Cookies from the `cookie` header, percent-decoded. Parsed on first use. */
+  /** Cookies from the `cookie` header, percent-decoded. */
   get cookies(): Readonly<Record<string, string>> {
     this.parsedCookies ??= parseCookies(this.headers['cookie']);
     return this.parsedCookies;
@@ -115,10 +92,7 @@ export interface ResponseSink {
   onAbort(handler: () => void): void;
   /** Completes a WebSocket handshake; present only for upgrade requests. */
   upgrade?(session: WebSocketSession): void;
-  /**
-   * Sends the whole response. For HEAD requests (`head`), headers are sent
-   * with the body's length but without the body.
-   */
+  /** Sends the whole response; without the body when `head` is set. */
   send(
     status: number,
     headers: Readonly<Record<string, string>>,
@@ -127,11 +101,7 @@ export interface ResponseSink {
     /** `Set-Cookie` values, each sent as its own header. */
     cookies?: readonly string[],
   ): void;
-  /**
-   * Sends the status and headers now, and returns a stream for the body,
-   * sent with chunked transfer encoding. Optional: without it, streamed
-   * replies are collected and sent whole.
-   */
+  /** Sends the status and headers, and returns a stream for the body. */
   stream?(
     status: number,
     headers: Readonly<Record<string, string>>,
@@ -141,16 +111,10 @@ export interface ResponseSink {
 
 /** The body of a response being streamed. */
 export interface ResponseStream {
-  /**
-   * Writes a chunk. Returns a promise when the client is not keeping up,
-   * which resolves once more can be written (or the client is gone).
-   */
+  /** Writes a chunk. Returns a promise to wait on when the client falls behind. */
   write(chunk: string | Uint8Array): Promise<void> | undefined;
   /** Ends the response normally. */
   end(): void;
-  /**
-   * Closes the connection without ending the response, so the client sees
-   * it as incomplete. For a body that failed part-way.
-   */
+  /** Closes the connection, leaving the response incomplete. */
   destroy(): void;
 }

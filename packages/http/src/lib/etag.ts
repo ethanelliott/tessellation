@@ -2,7 +2,6 @@ import { hash } from 'node:crypto';
 
 const cache = new WeakMap<Uint8Array, string>();
 
-/** A weak ETag for a body (weak, because compression changes the bytes sent). */
 export function weakEtag(body: string | Uint8Array): string {
   if (typeof body === 'string') {
     return `W/"${hash('sha1', body, 'base64url')}"`;
@@ -15,7 +14,6 @@ export function weakEtag(body: string | Uint8Array): string {
   return tag;
 }
 
-/** Whether an If-None-Match header matches an ETag (weak comparison). */
 export function etagMatches(
   ifNoneMatch: string | undefined,
   etag: string,

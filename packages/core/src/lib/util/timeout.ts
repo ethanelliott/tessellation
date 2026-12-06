@@ -1,8 +1,3 @@
-/**
- * Resolves or rejects like `promise`, unless `ms` passes first, in which case
- * it rejects with `createError()`. A non-finite `ms` disables the timeout.
- * The timer does not keep the process alive.
- */
 export async function withTimeout<T>(
   promise: Promise<T>,
   ms: number,

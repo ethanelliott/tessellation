@@ -26,16 +26,10 @@ const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 interface Field {
   readonly values: ReadonlySet<number>;
-  /** Whether the field starts with `*` (matters for day-of-month/day-of-week). */
   readonly any: boolean;
 }
 
-/**
- * A standard five-field cron schedule: minute, hour, day of month, month,
- * day of week. Supports `*`, lists, ranges, steps (`*\/15`, `1-30/2`), month
- * and day names, `7` for Sunday, and `@hourly`-style macros. As in classic
- * cron, when both day fields are restricted a day matches either.
- */
+/** A standard five-field cron schedule, with names, steps and `@hourly`-style macros. */
 export class CronSchedule {
   private readonly minute: Field;
   private readonly hour: Field;
@@ -66,7 +60,6 @@ export class CronSchedule {
     this.dayOfMonth = parseField(dayOfMonth, 1, 31, expression, 'day of month');
     this.month = parseField(month, 1, 12, expression, 'month', MONTHS);
     const days = parseField(dayOfWeek, 0, 7, expression, 'day of week', DAYS);
-    // 7 is Sunday too.
     this.dayOfWeek = days.values.has(7)
       ? { ...days, values: new Set([...days.values, 0]) }
       : days;
@@ -84,7 +77,6 @@ export class CronSchedule {
       time.setMinutes(time.getMinutes() + 1);
     }
 
-    // Jump field by field; bounded so impossible dates (Feb 30) end.
     for (let step = 0; step < 100_000; step += 1) {
       const month = (utc ? time.getUTCMonth() : time.getMonth()) + 1;
       const date = utc ? time.getUTCDate() : time.getDate();
@@ -192,7 +184,5 @@ function parseField(
     }
   }
 
-  // As in Vixie cron, a field starting with `*` (including `*/2`) counts as
-  // unrestricted when combining the day-of-month and day-of-week fields.
   return { values, any: text.startsWith('*') };
 }

@@ -1,6 +1,4 @@
-/** RFC 6265 cookie names are HTTP tokens. */
 const COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** Attribute values (path, domain): printable ASCII without space, `,` or `;`. */
 const ATTRIBUTE_VALUE = /^[\x21-\x2b\x2d-\x3a\x3c-\x7e]+$/;
 
 export interface CookieOptions {
@@ -14,19 +12,15 @@ export interface CookieOptions {
   domain?: string;
   /** Hide the cookie from JavaScript. Defaults to true. */
   httpOnly?: boolean;
-  /** Send the cookie over HTTPS only (and http://localhost). Defaults to true. */
+  /** Send the cookie over HTTPS only. Defaults to true. */
   secure?: boolean;
   /** Defaults to `lax`. `none` requires `secure`. */
   sameSite?: 'strict' | 'lax' | 'none';
-  /** CHIPS: keep the cookie per top-level site, for third-party contexts. Requires `secure`. */
+  /** Partition the cookie per top-level site (CHIPS). Requires `secure`. */
   partitioned?: boolean;
 }
 
-/**
- * A `Set-Cookie` header value. The value is percent-encoded, so any string
- * round-trips through `parseCookies`. Defaults are the safe ones: `HttpOnly`,
- * `Secure`, `SameSite=Lax` and `Path=/`.
- */
+/** A `Set-Cookie` header value, percent-encoded, `HttpOnly`, `Secure` and `SameSite=Lax` by default. */
 export function serializeCookie(
   name: string,
   value: string,
@@ -87,11 +81,7 @@ function attribute(cookie: string, name: string, value: string): string {
   return value;
 }
 
-/**
- * Parses a `Cookie` request header into names and (percent-decoded) values.
- * The first of repeated names wins, as browsers send the most specific
- * cookie first. Malformed pairs are skipped.
- */
+/** Parses a `Cookie` header into percent-decoded values. The first of repeated names wins. */
 export function parseCookies(
   header: string | undefined,
 ): Record<string, string> {

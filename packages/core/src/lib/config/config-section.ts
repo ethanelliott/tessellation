@@ -5,10 +5,7 @@ import { InjectionToken } from '../di/token.js';
 import { ConfigService } from './config-service.js';
 import type { InferSchemaOutput, StandardSchemaV1 } from './standard-schema.js';
 
-/**
- * A top-level section of the configuration, validated by a schema. Inject it
- * to get the validated value of that section only.
- */
+/** A top-level config section. Inject it to get its validated value. */
 export class ConfigSection<T> extends InjectionToken<T> {
   constructor(
     readonly key: string,
@@ -24,15 +21,11 @@ export const CONFIG_SECTIONS = new InjectionToken<ConfigSection<unknown>[]>(
 );
 
 /**
- * Defines a config section: the top-level key it reads and the schema that
- * validates it. Any Standard Schema works, such as a Zod schema. Schemas
- * must validate synchronously.
+ * Defines a config section from its top-level key and a synchronous Standard
+ * Schema, such as a Zod schema.
  *
  * ```ts
- * export const DatabaseConfig = defineConfig('database', z.object({
- *   url: z.url(),
- *   pool: z.object({ max: z.coerce.number().int().default(10) }).default({}),
- * }));
+ * export const DatabaseConfig = defineConfig('database', z.object({ url: z.url() }));
  * ```
  */
 export function defineConfig<Schema extends StandardSchemaV1>(
@@ -51,11 +44,7 @@ export function defineConfig<Schema extends StandardSchemaV1>(
   );
 }
 
-/**
- * Registers config sections so they can be injected. Every registered section
- * is validated before the application starts, all problems are reported
- * together, and top-level keys no section claims are reported as unknown.
- */
+/** Registers config sections, validated together before the application starts. */
 export function provideConfig(
   ...sections: readonly ConfigSection<unknown>[]
 ): Provider[] {

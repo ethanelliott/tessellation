@@ -34,51 +34,29 @@ export interface JobContext {
 export interface JobDefinition {
   /** Unique name, used in logs, metrics and the `jobs` config section. */
   name: string;
-  /**
-   * A cron expression (`0 3 * * *`, `@hourly`), an interval
-   * (`{ every: '30s' }`, `{ every: 30_000 }`), or a duration with a unit
-   * (`'30s'`). A bare number in a string is not a schedule: write `'30s'`.
-   * If the process is paused past several runs (a long GC pause, a suspended
-   * VM), the missed runs are skipped and the job runs once.
-   */
+  /** A cron expression (`0 3 * * *`), a duration (`'30s'`) or `{ every: 30_000 }`. */
   schedule: string | { every: string | number };
-  /**
-   * The work. Runs in the injection context (call `inject()` before the first
-   * `await`), inside a log scope and, with tracing on, a span.
-   */
+  /** The work. Runs in the injection context. */
   run: (context: JobContext) => unknown;
   /** Also run once as the application starts. Defaults to false. */
   runOnStart?: boolean;
-  /**
-   * Abort the run's signal after this long (ms or a duration such as `5m`).
-   * An invalid value fails startup.
-   */
+  /** Abort the run's signal after this long, such as `5m`. */
   timeout?: string | number;
-  /**
-   * Run on one instance at a time across all replicas, through the
-   * `JOB_LOCK` (such as `provideJobLock()` from `@tessellation/postgres`).
-   * Instances that find the lock taken skip the run. With a cron schedule,
-   * every replica plans the same times, so the job runs once per time.
-   * Defaults to false: every instance runs every job (see `jobs.enabled`).
-   */
+  /** Run on one replica at a time, through the `JOB_LOCK`. Defaults to false. */
   exclusive?: boolean;
 }
 
 /** A held job lock. */
 export interface JobLease {
-  /** Gives the lock up. Called once, when the run ends. */
+  /** Gives the lock up when the run ends. */
   release(): Promise<void>;
 }
 
-/**
- * Keeps an exclusive job from running on two instances at once. Shared
- * storage, such as a database, implements it.
- */
+/** Keeps an exclusive job from running on two instances at once. */
 export interface JobLock {
   /**
-   * Takes the lock for the run of `job` planned for `scheduledAt`. Resolves
-   * undefined if another instance holds it, or has already started a run
-   * planned for that time or later.
+   * Takes the lock for the run planned for `scheduledAt`, or resolves
+   * undefined if another instance holds it or already ran it.
    */
   acquire(job: string, scheduledAt: Date): Promise<JobLease | undefined>;
 }
@@ -112,10 +90,7 @@ export const JobsConfig = defineConfig('jobs', settingsSchema(jobsShape));
  * provideJob({
  *   name: 'purge-sessions',
  *   schedule: '0 * * * *',
- *   run: async ({ signal }) => {
- *     const sessions = inject(Sessions);
- *     await sessions.purgeExpired({ signal });
- *   },
+ *   run: ({ signal }) => inject(Sessions).purgeExpired({ signal }),
  * })
  * ```
  */
@@ -143,7 +118,6 @@ type Schedule = { next(after: Date): Date; describe: string };
 interface JobState {
   readonly job: JobDefinition;
   readonly schedule: Schedule;
-  /** Milliseconds before the run's signal is aborted. */
   readonly timeout: number | undefined;
   timer: NodeJS.Timeout | undefined;
   nextRun: Date | undefined;
@@ -169,14 +143,9 @@ function timeoutFor(job: JobDefinition): number | undefined {
   return timeout;
 }
 
-/** setTimeout cannot wait longer than this. */
 const MAX_DELAY = 2 ** 31 - 1;
 
-/**
- * Runs the jobs registered with `provideJob()`. A run is skipped while the
- * previous one of the same job is still going. On shutdown, running jobs are
- * aborted (through their signal) and awaited.
- */
+/** Runs the jobs registered with `provideJob()`, skipping overlapping runs. */
 export class Scheduler {
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('jobs');
@@ -251,7 +220,7 @@ export class Scheduler {
     });
   }
 
-  /** Runs a job now, outside its schedule (for example from an admin endpoint). */
+  /** Runs a job now, outside its schedule. */
   trigger(name: string): Promise<void> {
     if (this.stopping) {
       return Promise.reject(
@@ -303,7 +272,6 @@ export class Scheduler {
   private scheduleFor(job: JobDefinition): Schedule {
     const override = this.settings.schedules?.[job.name];
     const source = override ?? job.schedule;
-    // A string is a duration only with a unit, so "30" is not read as 30ms.
     const every =
       typeof source === 'object'
         ? parseDuration(source.every)
@@ -341,11 +309,9 @@ export class Scheduler {
         }
         const now = new Date();
         if (now < at) {
-          this.arm(state, at); // waited the maximum; keep waiting
+          this.arm(state, at);
           return;
         }
-        // Plan from now, not from `at`: if the timer fired late, the runs
-        // missed in between are skipped instead of firing back to back.
         this.plan(state, now);
         void this.execute(state, at);
       },

@@ -13,18 +13,12 @@ export interface TransportOptions {
   keepAliveTimeout: number;
   /** How long a client may take to send request headers, in milliseconds (node only). */
   headersTimeout: number;
-  /**
-   * How long a client may take to send a whole request, body included, in
-   * milliseconds; 0 disables it (node only).
-   */
+  /** How long a client may take to send a whole request, in milliseconds; 0 disables it (node only). */
   receiveTimeout: number;
   websocket: {
     /** Largest accepted message, in bytes. */
     maxPayload: number;
-    /**
-     * Close connections that send nothing, not even a pong, for this long,
-     * in milliseconds. Live clients are pinged so they answer. 0 disables.
-     */
+    /** Close connections silent for this many milliseconds; 0 disables. */
     idleTimeout: number;
   };
 }
@@ -51,7 +45,6 @@ export interface Transport {
 
 export const EMPTY_BODY = new Uint8Array(0);
 
-/** The 413 for a body over `limit` bytes. */
 export function bodyTooLarge(limit: number): HttpError {
   return new HttpError(
     413,
@@ -60,27 +53,17 @@ export function bodyTooLarge(limit: number): HttpError {
   );
 }
 
-/** The error a body being read fails with when the client goes away. */
 export function clientDisconnected(): HttpError {
-  // An HttpError, so it is not logged as a server failure; nobody is left
-  // to receive the reply anyway.
   return new HttpError(400, 'The client disconnected.', {
     code: 'client_disconnected',
   });
 }
 
-/** Pauses and resumes reading from the connection. */
 export interface FlowControl {
   pause(): void;
   resume(): void;
 }
 
-/**
- * A request body as it arrives: the transport pushes chunks in, the handler
- * reads them out. Reading from the connection pauses while more than
- * `highWaterMark` bytes wait to be read, so a slow consumer (a disk, a
- * storage service) slows the client down instead of filling memory.
- */
 export class BodyQueue implements AsyncIterable<Uint8Array> {
   private readonly chunks: Uint8Array[] = [];
   private queued = 0;
@@ -89,7 +72,6 @@ export class BodyQueue implements AsyncIterable<Uint8Array> {
   private failure: Error | undefined;
   private wake: (() => void) | undefined;
   private reading = false;
-  /** True once the whole body has arrived. */
   complete = false;
 
   constructor(
@@ -98,12 +80,10 @@ export class BodyQueue implements AsyncIterable<Uint8Array> {
     private readonly highWaterMark = 1024 * 1024,
   ) {}
 
-  /** True once the body has failed (too large, or the client left). */
   get failed(): boolean {
     return this.failure !== undefined;
   }
 
-  /** Adds a chunk. Returns false if the body is over the limit or failed. */
   push(chunk: Uint8Array): boolean {
     if (this.failure !== undefined || this.complete) {
       return false;
@@ -125,7 +105,6 @@ export class BodyQueue implements AsyncIterable<Uint8Array> {
     return true;
   }
 
-  /** Marks the body as complete. */
   end(): void {
     if (this.failure === undefined && !this.complete) {
       this.complete = true;
@@ -133,7 +112,6 @@ export class BodyQueue implements AsyncIterable<Uint8Array> {
     }
   }
 
-  /** Fails the body: the reader gets `error` once it has read what arrived before. */
   fail(error: Error): void {
     if (this.failure === undefined && !this.complete) {
       this.failure = error;

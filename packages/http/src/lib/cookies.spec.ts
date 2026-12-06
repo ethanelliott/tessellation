@@ -103,7 +103,6 @@ describe('parseCookies', () => {
     ).toEqual({ sid: 'abc 123;=', theme: 'dark' });
     expect(parseCookies('bad=%E0%A4%A')).toEqual({ bad: '%E0%A4%A' });
     expect(parseCookies(undefined)).toEqual({});
-    // Not inherited from Object.prototype.
     expect(parseCookies('a=1')['toString']).toBeUndefined();
   });
 });

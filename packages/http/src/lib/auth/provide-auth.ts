@@ -17,18 +17,11 @@ import {
   requirePrincipal,
 } from './strategy.js';
 
-/** Marks middleware that requires authentication, for OpenAPI `security`. */
 export const SECURED = Symbol('secured');
 
 /**
  * Authenticates every request with the first strategy that recognizes its
- * credentials. The principal is then available through `principal()`,
- * `requirePrincipal()` and `CurrentPrincipal`, and logs written while
- * handling the request carry its id. Unauthenticated requests continue
- * anonymously; protect routes with `authenticated()` or `requireRoles()`.
- *
- * Strategies can be given as factories, which run in the injection context
- * (to read config, for example):
+ * credentials. Unauthenticated requests continue anonymously.
  *
  * ```ts
  * provideAuth(
@@ -58,7 +51,6 @@ const authenticate: Middleware = async (context, next) => {
       found = await found;
     }
     if (found !== undefined) {
-      // Request logs from here on (and the access log) carry the principal.
       addLogFields({ principal: found.id });
       return CurrentPrincipal.run(found, next);
     }
@@ -85,7 +77,7 @@ export function authenticated(): Middleware {
   );
 }
 
-/** Rejects requests whose principal lacks any of `roles` (401 if unauthenticated, 403 otherwise). */
+/** Rejects requests whose principal lacks any of `roles` with 401 or 403. */
 export function requireRoles(...roles: string[]): Middleware {
   return authorize(
     (current) => roles.every((role) => current.roles.includes(role)),
@@ -93,7 +85,7 @@ export function requireRoles(...roles: string[]): Middleware {
   );
 }
 
-/** Rejects requests whose principal fails `check` (401 if unauthenticated, 403 otherwise). */
+/** Rejects requests whose principal fails `check` with 401 or 403. */
 export function authorize(
   check: (principal: Principal) => boolean | Promise<boolean>,
   message = 'You are not allowed to do this.',

@@ -1,4 +1,3 @@
-// The ceiling for uWebSockets.js: its own router, no framework.
 import { createRequire } from 'node:module';
 
 import { filler, PORT, user } from './common.mjs';

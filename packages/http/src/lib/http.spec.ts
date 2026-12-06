@@ -27,8 +27,6 @@ import {
   type RouteTree,
 } from '../index.js';
 
-// uWebSockets.js is an optional dependency (installed from GitHub): where it
-// is missing, run the node:http variants only rather than fail.
 const UWS_MODULE = 'uWebSockets.js';
 const TRANSPORTS = (await import(UWS_MODULE).then(
   () => true,

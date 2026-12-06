@@ -30,17 +30,12 @@ export interface JobTemplate<Data> {
 }
 
 /**
- * Adds a job to `queue` on a schedule, once per occurrence however many
- * instances run: every instance registers the same scheduler (by `id`) on
- * start, and BullMQ keeps one. Process the jobs with `provideWorker()`.
+ * Adds a job to `queue` on a schedule, once per occurrence across instances.
+ * Removing it from the code does not remove it from Redis.
  *
  * ```ts
- * provideJobScheduler(ReportQueue, 'nightly-report', { pattern: '0 3 * * *' }),
- * provideWorker(ReportQueue, () => inject(Reports).sendNightly()),
+ * provideJobScheduler(ReportQueue, 'nightly-report', { pattern: '0 3 * * *' })
  * ```
- *
- * Removing a scheduler from the code does not remove it from Redis; call
- * `inject(ReportQueue).removeJobScheduler(id)` once to stop it.
  */
 export function provideJobScheduler<Data>(
   queue: QueueDefinition<Data, unknown>,

@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Runs the example image the way kubernetes.yaml does (prod profile,
-# read-only root filesystem, no capabilities, API keys and the database URL
-# from mounted files), next to a PostgreSQL container, and checks that it
-# migrates, serves requests and shuts down cleanly.
-#
-#   docker build -f apps/example/Dockerfile -t example-projects .
-#   apps/example/deploy/smoke-test.sh [image]
 set -euo pipefail
 
 image="${1:-example-projects}"
@@ -37,7 +30,6 @@ fail() {
   exit 1
 }
 
-# Asserts that a request returns the expected status code.
 expect() {
   local status=$1
   shift
@@ -103,7 +95,6 @@ if grep --quiet --extended-regexp '"level":"(warn|error|fatal)"' <<< "$logs"; th
 fi
 echo '✓ no warnings or errors logged'
 
-# SIGTERM: the prod profile waits 5 seconds (shutdownDelay), then stops.
 docker stop --time 30 "$name" > /dev/null
 code=$(docker inspect --format '{{.State.ExitCode}}' "$name")
 [ "$code" = 0 ] || fail "exited with code $code after SIGTERM"

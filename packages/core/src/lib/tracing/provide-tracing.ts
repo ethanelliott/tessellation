@@ -15,7 +15,6 @@ import { OtlpExporter } from './otlp-exporter.js';
 import { SPAN_EXPORTERS, type SpanExporter, TRACING } from './tracing.js';
 
 const sampleRate: FieldParser<number> = (value, path, issues) => {
-  // Number('') is 0: an empty placeholder must not silently turn sampling off.
   const number =
     typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   if (typeof number === 'number' && number >= 0 && number <= 1) {
@@ -47,12 +46,7 @@ export const TracingConfig = defineConfig(
   settingsSchema(tracingShape),
 );
 
-/**
- * Turns tracing on: HTTP requests, jobs and instrumented modules create
- * spans, continuing incoming `traceparent` headers, and logs carry trace and
- * span ids. Spans go to `exporters` and, when `tracing.otlp.url` is set, to
- * an OpenTelemetry collector.
- */
+/** Turns tracing on, exporting spans to `exporters` and `tracing.otlp.url`. */
 export function provideTracing(
   options: { exporters?: SpanExporter[] } = {},
 ): Provider[] {
@@ -71,7 +65,6 @@ export function provideTracing(
         if (settings.otlp?.url === undefined || settings.otlp.url === '') {
           return { export: () => undefined };
         }
-        // Created by a factory, so the injector flushes it on shutdown.
         return new OtlpExporter({
           url: settings.otlp.url,
           headers: settings.otlp.headers ?? {},

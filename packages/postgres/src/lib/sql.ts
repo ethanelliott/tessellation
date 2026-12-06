@@ -26,7 +26,6 @@ class Fragment implements SqlQuery {
     return this.compile().values;
   }
 
-  /** Renders this fragment, numbering its parameters after those in `values`. */
   render(values: unknown[]): string {
     const { strings, values: own } = this.part;
     let text = strings[0] ?? '';
@@ -52,14 +51,11 @@ class Fragment implements SqlQuery {
 }
 
 /**
- * Builds a parameterized query. Interpolated values are always sent as
- * parameters, never spliced into the text, so they cannot inject SQL.
- * Interpolated `sql` fragments are embedded (with their own parameters).
+ * Builds a parameterized query. Values become parameters; `sql` fragments
+ * are embedded.
  *
  * ```ts
- * const byOwner = sql`owner = ${ownerId}`;
- * await db.many(sql`select * from projects where ${byOwner} limit ${limit}`);
- * // text: select * from projects where owner = $1 limit $2
+ * sql`select * from projects where ${sql`owner = ${ownerId}`} limit ${limit}`;
  * ```
  */
 export function sql(
@@ -69,11 +65,11 @@ export function sql(
   return new Fragment({ strings: [...strings], values });
 }
 
-/** A quoted identifier (table or column name) from trusted code, never user input. */
+/** A quoted identifier from trusted code. Never pass user input. */
 sql.identifier = (name: string): SqlQuery =>
   new Fragment({ strings: [`"${name.replaceAll('"', '""')}"`], values: [] });
 
-/** Joins fragments with a separator (a comma by default), such as for column lists. */
+/** Joins fragments with a separator, a comma by default. */
 sql.join = (
   fragments: readonly SqlQuery[],
   separator: SqlQuery = sql`, `,
@@ -91,7 +87,7 @@ sql.join = (
   return new Fragment({ strings, values });
 };
 
-/** Raw SQL text from trusted code, such as migration files. Never pass user input. */
+/** Raw SQL text from trusted code. Never pass user input. */
 sql.unsafe = (text: string): SqlQuery =>
   new Fragment({ strings: [text], values: [] });
 
