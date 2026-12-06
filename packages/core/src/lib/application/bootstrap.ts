@@ -71,8 +71,10 @@ export async function bootstrapApplication(
     log.fatal('Uncaught error; shutting down', { origin, err: error });
     app
       .stop()
-      .catch((failure: unknown) => {
-        log.error('Application did not shut down cleanly', { err: failure });
+      .catch((caughtError: unknown) => {
+        log.error('Application did not shut down cleanly', {
+          err: caughtError,
+        });
       })
       .finally(exit);
   };

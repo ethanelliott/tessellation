@@ -5,9 +5,9 @@ import {
   nested,
   oneOf,
   record,
-  string,
   type Settings,
   settingsSchema,
+  string,
 } from '../config/settings-schema.js';
 
 export const LOG_LEVELS = [

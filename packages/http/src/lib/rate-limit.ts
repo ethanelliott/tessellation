@@ -13,7 +13,7 @@ export interface RateLimitHit {
 
 /** Counts requests per key in fixed windows. */
 export interface RateLimitStore {
-  hit(key: string, windowMs: number): RateLimitHit | Promise<RateLimitHit>;
+  hit: (key: string, windowMs: number) => RateLimitHit | Promise<RateLimitHit>;
 }
 
 /** Fixed-window counts in memory, holding at most `maxKeys` keys (100,000 by default). */

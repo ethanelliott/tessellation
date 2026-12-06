@@ -209,7 +209,7 @@ export class Database implements AsyncDisposable {
 
   /** The first column of the first row, or undefined. */
   async value<T = unknown>(query: SqlQuery): Promise<T | undefined> {
-    const row = await this.one<Record<string, unknown>>(query);
+    const row = await this.one(query);
     return row === undefined ? undefined : (Object.values(row)[0] as T);
   }
 
@@ -440,10 +440,9 @@ export class Database implements AsyncDisposable {
       const exists = await client.query<{ exists: boolean }>(
         "select to_regclass('tessellation_migrations') is not null as exists",
       );
-      const done =
-        exists.rows[0]?.exists === true
-          ? await appliedMigrations(client)
-          : new Map<string, AppliedMigration>();
+      const done = exists.rows[0]?.exists
+        ? await appliedMigrations(client)
+        : new Map<string, AppliedMigration>();
       const names = new Set(migrations.map((migration) => migration.name));
       const status: MigrationStatus[] = migrations.map((migration) => {
         const applied = done.get(migration.name);
@@ -478,7 +477,7 @@ export class Database implements AsyncDisposable {
       const result = await client.query<{ locked: boolean }>(
         `select pg_try_advisory_lock(${MIGRATION_LOCK}) as locked`,
       );
-      if (result.rows[0]?.locked === true) {
+      if (result.rows[0]?.locked) {
         return;
       }
       if (Date.now() >= deadline) {

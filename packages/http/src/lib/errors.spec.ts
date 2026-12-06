@@ -9,8 +9,8 @@ import {
   type LogRecord,
   provide,
   provideConfigValues,
-  provideTracing,
   type Provider,
+  provideTracing,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -35,8 +35,8 @@ import {
   routes,
   serviceUnavailable,
 } from '../index.js';
-import type { CorsPolicy } from './cors.js';
 import { compileRoutes } from './compile.js';
+import type { CorsPolicy } from './cors.js';
 import { HttpEngine } from './engine.js';
 import { dispatch } from './testing.js';
 

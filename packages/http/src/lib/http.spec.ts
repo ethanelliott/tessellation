@@ -7,8 +7,8 @@ import {
   LOG_SINK,
   type LogRecord,
   provide,
-  type ProvidedIn,
   provideConfigValues,
+  type ProvidedIn,
   type Provider,
 } from '@tessellation/core';
 import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';

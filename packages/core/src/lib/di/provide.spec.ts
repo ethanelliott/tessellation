@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   InjectionToken,
   Injector,
-  type ProvidedIn,
   provide,
+  type ProvidedIn,
 } from '../../index.js';
 
 const PORT = new InjectionToken<number>('PORT');

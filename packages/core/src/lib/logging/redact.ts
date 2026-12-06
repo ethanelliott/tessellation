@@ -34,7 +34,7 @@ export function redactFields(
   fields: LogFields,
   keys: ReadonlySet<string>,
 ): LogFields {
-  return redactObject(fields, keys, 0) as LogFields;
+  return redactObject(fields, keys, 0);
 }
 
 function redactValue(

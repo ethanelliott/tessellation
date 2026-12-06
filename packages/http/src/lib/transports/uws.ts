@@ -84,10 +84,14 @@ class UwsRequest extends HttpRequest {
     const { response, sink } = this;
     const queue = new BodyQueue(limit, {
       pause: () => {
-        if (sink.open) response.pause();
+        if (sink.open) {
+          response.pause();
+        }
       },
       resume: () => {
-        if (sink.open) response.resume();
+        if (sink.open) {
+          response.resume();
+        }
       },
     });
     this.queue = queue;
@@ -202,7 +206,7 @@ class UwsSink implements ResponseSink {
         if (name === 'connection') {
           close ||= headers[name] === 'close';
         } else if (name !== 'content-length') {
-          response.writeHeader(name, headers[name] as string);
+          response.writeHeader(name, headers[name]);
         }
       }
       for (const cookie of cookies) {
@@ -247,7 +251,7 @@ class UwsSink implements ResponseSink {
           if (name === 'connection') {
             close ||= headers[name] === 'close';
           } else if (name !== 'content-length') {
-            response.writeHeader(name, headers[name] as string);
+            response.writeHeader(name, headers[name]);
           }
         }
         for (const cookie of cookies) {
@@ -355,17 +359,24 @@ export async function uwsTransport(): Promise<Transport> {
               !state.closed &&
               ws.send(message, typeof message !== 'string') !== 2,
             close: (code, reason) => {
-              if (!state.closed) ws.end(code, reason);
+              if (!state.closed) {
+                ws.end(code, reason);
+              }
             },
             subscribe: (topic) => {
-              if (!state.closed) ws.subscribe(topic);
+              if (!state.closed) {
+                ws.subscribe(topic);
+              }
             },
             unsubscribe: (topic) => {
-              if (!state.closed) ws.unsubscribe(topic);
+              if (!state.closed) {
+                ws.unsubscribe(topic);
+              }
             },
             publish: (topic, message) => {
-              if (!state.closed)
+              if (!state.closed) {
                 ws.publish(topic, message, typeof message !== 'string');
+              }
             },
           };
           state.session.opened(socket);

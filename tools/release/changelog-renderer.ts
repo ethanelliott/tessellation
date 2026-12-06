@@ -1,5 +1,6 @@
-import type { ChangelogChange } from 'nx/release/changelog-renderer';
-import nxRenderer from 'nx/release/changelog-renderer';
+import nxRenderer, {
+  type ChangelogChange,
+} from 'nx/release/changelog-renderer';
 
 const DefaultChangelogRenderer: typeof nxRenderer =
   'default' in nxRenderer

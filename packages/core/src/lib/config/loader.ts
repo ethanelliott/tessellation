@@ -99,7 +99,7 @@ function loadFiles(
       continue;
     }
 
-    const file = join(directory, candidates[0] as string);
+    const file = join(directory, candidates[0]);
     const source = displayPath(file);
     const extension = extname(file).toLowerCase();
     const format = options.formats.get(extension);

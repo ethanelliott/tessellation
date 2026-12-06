@@ -28,10 +28,7 @@ describe('AsyncContext', () => {
     const read = (id: string) =>
       Tenant.run({ id }, async () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
-        return Tenant.run(
-          { id: `${id}-inner` },
-          () => `${Tenant.require().id}`,
-        );
+        return Tenant.run({ id: `${id}-inner` }, () => Tenant.require().id);
       });
 
     expect(await Promise.all([read('a'), read('b')])).toEqual([

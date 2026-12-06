@@ -59,9 +59,9 @@ export interface ServerSentEvent {
 /** Sends events on a stream opened with the push form of `sse()`. */
 export interface EventSink {
   /** Queues an event. Returns false if the stream has ended. */
-  send(event: ServerSentEvent): boolean;
+  send: (event: ServerSentEvent) => boolean;
   /** Ends the stream. */
-  close(): void;
+  close: () => void;
   /** Aborted when the stream ends, for whatever reason. */
   readonly signal: AbortSignal;
 }
@@ -234,7 +234,7 @@ function raceHeartbeat<T>(
     next.then(finish, (error: unknown) => {
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
-      reject(error as Error);
+      reject(error);
     });
   });
 }

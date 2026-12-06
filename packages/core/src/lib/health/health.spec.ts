@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   type Application,
-  ConfigError,
+  type ConfigError,
   createApplication,
   HealthServer,
   HealthService,
@@ -327,7 +327,7 @@ describe('provideHealthServer', () => {
 
     const error = (await application
       .start()
-      .catch((e: unknown) => e)) as ConfigError;
+      .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
     expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
       'health.port: Expected an integer from 0 to 65535.',
@@ -341,7 +341,7 @@ describe('provideHealthServer', () => {
 
     const error = (await application
       .start()
-      .catch((e: unknown) => e)) as ConfigError;
+      .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
     expect(error.issues[0]?.message).toBe('Unknown config section.');
   });

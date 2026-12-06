@@ -635,7 +635,9 @@ describe('Injector', () => {
         throw new Error('second');
       });
 
-      const error: unknown = await injector.destroy().catch((e: unknown) => e);
+      const error: unknown = await injector
+        .destroy()
+        .catch((caughtError: unknown) => caughtError);
 
       expect(ran).toHaveBeenCalled();
       expect(error).toBeInstanceOf(AggregateError);

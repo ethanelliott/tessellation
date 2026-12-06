@@ -44,7 +44,7 @@ type Operation = Record<string, unknown> & {
   responses: Record<string, Record<string, unknown>>;
 };
 const op = (path: string, method: string) =>
-  (doc.paths[path] as Record<string, Operation>)[method] as Operation;
+  (doc.paths[path] as Record<string, Operation>)[method];
 
 describe('buildOpenApi', () => {
   it('describes the API and every visible route', () => {
@@ -215,8 +215,7 @@ describe('buildOpenApi', () => {
       { bearer: { type: 'http', scheme: 'bearer' } },
     );
     const responses = (path: string, method: string) =>
-      ((errors.paths[path] as Record<string, Operation>)[method] as Operation)
-        .responses;
+      (errors.paths[path] as Record<string, Operation>)[method].responses;
     const problem = {
       'application/problem+json': {
         schema: { $ref: '#/components/schemas/ProblemDetails' },

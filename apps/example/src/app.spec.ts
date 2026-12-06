@@ -14,7 +14,6 @@ import {
 } from '@tessellation/core';
 import { HttpServer } from '@tessellation/http';
 import { Database, sql } from '@tessellation/postgres';
-import { WebSocket as Client } from 'ws';
 import {
   afterAll,
   afterEach,
@@ -24,6 +23,7 @@ import {
   expect,
   it,
 } from 'vitest';
+import { WebSocket as Client } from 'ws';
 
 import { appProviders } from './app.ts';
 

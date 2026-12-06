@@ -58,7 +58,9 @@ class BenchSink {
     return undefined;
   }
   send(status) {
-    if (status !== 200) throw new Error(`Unexpected status ${status}`);
+    if (status !== 200) {
+      throw new Error(`Unexpected status ${status}`);
+    }
     this.done();
   }
 }
@@ -102,7 +104,9 @@ async function run(name, options) {
       let open = 0;
       const start = () => {
         if (performance.now() >= deadline) {
-          if (open === 0) resolve();
+          if (open === 0) {
+            resolve();
+          }
           return;
         }
         open += 1;
@@ -113,7 +117,9 @@ async function run(name, options) {
         completed += 1;
         start();
       };
-      for (let i = 0; i < IN_FLIGHT; i += 1) start();
+      for (let i = 0; i < IN_FLIGHT; i += 1) {
+        start();
+      }
     });
 
   await measure(1);

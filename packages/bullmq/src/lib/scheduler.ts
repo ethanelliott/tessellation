@@ -38,7 +38,7 @@ export interface JobTemplate<Data> {
  * ```
  */
 export function provideJobScheduler<Data>(
-  queue: QueueDefinition<Data, unknown>,
+  queue: QueueDefinition<Data>,
   id: string,
   schedule: JobSchedule,
   template: JobTemplate<Data> = {},

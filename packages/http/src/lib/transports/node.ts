@@ -1,12 +1,12 @@
 import {
   createServer,
-  STATUS_CODES,
   type IncomingMessage,
   type ServerResponse,
+  STATUS_CODES,
 } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 
-import { type WebSocket as WsSocket, WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket as WsSocket } from 'ws';
 
 import {
   HttpRequest,
@@ -138,9 +138,7 @@ class NodeRequest extends HttpRequest {
       raw.on('end', () => {
         if (!rejected) {
           resolve(
-            chunks.length === 1
-              ? (chunks[0] as Buffer)
-              : Buffer.concat(chunks, size),
+            chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size),
           );
         }
       });
@@ -432,7 +430,7 @@ export const nodeTransport: Transport = {
 function startHeartbeat(
   sockets: WebSocketServer,
   idleTimeout: number,
-): { track(ws: WsSocket): void; stop(): void } | undefined {
+): { track: (ws: WsSocket) => void; stop: () => void } | undefined {
   if (!(idleTimeout > 0)) {
     return undefined;
   }

@@ -189,10 +189,10 @@ export class Histogram extends Metric<HistogramValue> {
 
     const { buckets } = this;
     let index = 0;
-    while (index < buckets.length && value > (buckets[index] as number)) {
+    while (index < buckets.length && value > buckets[index]) {
       index += 1;
     }
-    series.counts[index] = (series.counts[index] as number) + 1;
+    series.counts[index] = series.counts[index] + 1;
     series.sum += value;
     series.count += 1;
   }
@@ -215,7 +215,7 @@ export class Histogram extends Metric<HistogramValue> {
     for (const { labels, value } of this.series.values()) {
       let cumulative = 0;
       this.buckets.forEach((bound, index) => {
-        cumulative += value.counts[index] as number;
+        cumulative += value.counts[index];
         lines.push(
           `${this.name}_bucket${formatLabels(defaultLabels, labels, formatValue(bound))} ${cumulative}`,
         );
@@ -246,9 +246,15 @@ function formatLabels(defaults: Labels, labels: Labels, le?: string): string {
 }
 
 function formatValue(value: number): string {
-  if (Number.isNaN(value)) return 'NaN';
-  if (value === Number.POSITIVE_INFINITY) return '+Inf';
-  if (value === Number.NEGATIVE_INFINITY) return '-Inf';
+  if (Number.isNaN(value)) {
+    return 'NaN';
+  }
+  if (value === Number.POSITIVE_INFINITY) {
+    return '+Inf';
+  }
+  if (value === Number.NEGATIVE_INFINITY) {
+    return '-Inf';
+  }
   return String(value);
 }
 

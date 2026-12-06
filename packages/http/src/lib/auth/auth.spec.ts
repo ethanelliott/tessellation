@@ -537,9 +537,12 @@ describe('custom strategies and contexts', () => {
       scheme: { type: 'apiKey', in: 'header', name: 'x-session' },
       authenticate(request) {
         const session = request.header('x-session');
-        if (session === undefined) return undefined;
-        if (!session.startsWith('valid:'))
+        if (session === undefined) {
+          return undefined;
+        }
+        if (!session.startsWith('valid:')) {
           throw unauthorized('Session expired.');
+        }
         return {
           id: session.slice(6),
           strategy: 'session',

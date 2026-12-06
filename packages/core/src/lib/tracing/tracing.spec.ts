@@ -8,8 +8,8 @@ import {
   formatTraceparent,
   Injector,
   LOG_SINK,
-  type LogRecord,
   Logger,
+  type LogRecord,
   OtlpExporter,
   parseTraceparent,
   provide,
@@ -95,9 +95,7 @@ describe('Tracer', () => {
       parentSpanId: '00f067aa0ba902b7',
       kind: 'server',
     });
-    expect(headers['traceparent']).toBe(
-      formatTraceparent(spans[0] as FinishedSpan),
-    );
+    expect(headers['traceparent']).toBe(formatTraceparent(spans[0]));
   });
 
   it('adds trace ids to logs', () => {

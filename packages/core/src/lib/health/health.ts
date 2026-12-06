@@ -151,7 +151,7 @@ export class HealthService {
     const report: HealthReport = { status: 'up', state, checks: {} };
 
     checks.forEach((check, index) => {
-      const result = results[index] as HealthCheckResult;
+      const result = results[index];
       report.checks[check.name] = result;
       if (result.status === 'down') {
         report.status = 'down';

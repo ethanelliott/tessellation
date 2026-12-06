@@ -200,7 +200,9 @@ describe('Logger', () => {
       ],
     });
 
-    const error = (await app.start().catch((e: unknown) => e)) as ConfigError;
+    const error = (await app
+      .start()
+      .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
     expect(error).toBeInstanceOf(ConfigError);
     expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([

@@ -56,7 +56,9 @@ const servers = [
 async function waitUntilReady() {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try {
-      if ((await fetch(`http://127.0.0.1:${PORT}/users/1`)).ok) return;
+      if ((await fetch(`http://127.0.0.1:${PORT}/users/1`)).ok) {
+        return;
+      }
     } catch {}
     await sleep(50);
   }

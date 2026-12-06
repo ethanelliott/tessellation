@@ -74,7 +74,7 @@ const NOT_CREATED = Symbol('NOT_CREATED');
 const CREATING = Symbol('CREATING');
 
 interface ProviderRecord {
-  readonly factories: Array<() => unknown>;
+  readonly factories: (() => unknown)[];
   readonly multi: boolean;
   value: unknown;
 }
@@ -90,7 +90,7 @@ class StandardInjector extends Injector implements DestroyRef {
   readonly parent: Injector | null;
 
   private readonly records = new Map<unknown, ProviderRecord>();
-  private readonly cleanups: Array<() => unknown> = [];
+  private readonly cleanups: (() => unknown)[] = [];
   private readonly children = new Set<StandardInjector>();
   private state: 'active' | 'destroying' | 'destroyed' = 'active';
   private destroyPromise?: Promise<void>;

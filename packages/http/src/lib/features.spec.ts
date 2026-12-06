@@ -1,7 +1,7 @@
 import { get as httpGet } from 'node:http';
 import {
-  gunzipSync,
   brotliDecompressSync,
+  gunzipSync,
   zstdDecompressSync,
 } from 'node:zlib';
 
@@ -14,8 +14,8 @@ import {
   Logger,
   type LogRecord,
   provide,
-  type ProvidedIn,
   provideConfigValues,
+  type ProvidedIn,
   type Provider,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';

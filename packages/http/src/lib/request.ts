@@ -89,32 +89,32 @@ export interface ResponseSink {
   /** True once the client has disconnected; sending is then a no-op. */
   readonly aborted: boolean;
   /** Calls `handler` if the client disconnects before the response is sent. */
-  onAbort(handler: () => void): void;
+  onAbort: (handler: () => void) => void;
   /** Completes a WebSocket handshake; present only for upgrade requests. */
-  upgrade?(session: WebSocketSession): void;
+  upgrade?: (session: WebSocketSession) => void;
   /** Sends the whole response; without the body when `head` is set. */
-  send(
+  send: (
     status: number,
     headers: Readonly<Record<string, string>>,
     body: string | Uint8Array | undefined,
     head: boolean,
     /** `Set-Cookie` values, each sent as its own header. */
     cookies?: readonly string[],
-  ): void;
+  ) => void;
   /** Sends the status and headers, and returns a stream for the body. */
-  stream?(
+  stream?: (
     status: number,
     headers: Readonly<Record<string, string>>,
     cookies?: readonly string[],
-  ): ResponseStream;
+  ) => ResponseStream;
 }
 
 /** The body of a response being streamed. */
 export interface ResponseStream {
   /** Writes a chunk. Returns a promise to wait on when the client falls behind. */
-  write(chunk: string | Uint8Array): Promise<void> | undefined;
+  write: (chunk: string | Uint8Array) => Promise<void> | undefined;
   /** Ends the response normally. */
-  end(): void;
+  end: () => void;
   /** Closes the connection, leaving the response incomplete. */
-  destroy(): void;
+  destroy: () => void;
 }

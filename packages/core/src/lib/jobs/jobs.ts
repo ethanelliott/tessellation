@@ -49,7 +49,7 @@ export interface JobDefinition {
 /** A held job lock. */
 export interface JobLease {
   /** Gives the lock up when the run ends. */
-  release(): Promise<void>;
+  release: () => Promise<void>;
 }
 
 /** Keeps an exclusive job from running on two instances at once. */
@@ -58,7 +58,7 @@ export interface JobLock {
    * Takes the lock for the run planned for `scheduledAt`, or resolves
    * undefined if another instance holds it or already ran it.
    */
-  acquire(job: string, scheduledAt: Date): Promise<JobLease | undefined>;
+  acquire: (job: string, scheduledAt: Date) => Promise<JobLease | undefined>;
 }
 
 /** The lock for jobs with `exclusive: true`. */
@@ -113,7 +113,10 @@ export interface JobStatus {
   readonly lastDurationMs: number | undefined;
 }
 
-type Schedule = { next(after: Date): Date; describe: string };
+interface Schedule {
+  next: (after: Date) => Date;
+  describe: string;
+}
 
 interface JobState {
   readonly job: JobDefinition;
@@ -285,7 +288,7 @@ export class Scheduler {
       };
     }
     if (typeof source !== 'string') {
-      throw new Error(`Job "${job.name}" has an invalid interval.`);
+      throw new TypeError(`Job "${job.name}" has an invalid interval.`);
     }
     const cron = new CronSchedule(source, this.settings.timezone ?? 'utc');
     return { describe: source, next: (after) => cron.next(after) };

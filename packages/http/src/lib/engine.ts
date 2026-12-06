@@ -36,11 +36,11 @@ import {
   type ResponseSink,
   type ResponseStream,
 } from './request.js';
-import { type StreamChunk, StreamBody } from './streaming.js';
-import { Upload, type UploadBody } from './upload.js';
-import { UpgradeReply, WebSocketSession } from './websocket.js';
 import { Router } from './router.js';
 import type { BodyType, RawQuery } from './routes.js';
+import { StreamBody, type StreamChunk } from './streaming.js';
+import { Upload, type UploadBody } from './upload.js';
+import { UpgradeReply, WebSocketSession } from './websocket.js';
 
 type Schema = StandardSchemaV1;
 
@@ -275,9 +275,9 @@ export class HttpEngine {
         JSON.stringify(response.body),
         request.method === 'HEAD',
       );
-    } catch (failure) {
+    } catch (caughtError) {
       this.logger.error('Could not send the last-resort response', {
-        err: failure,
+        err: caughtError,
       });
     }
   }
@@ -733,7 +733,7 @@ export class HttpEngine {
     const params = decodeParams(route.paramNames, values);
     const levels = route.paramLevels;
     for (let index = 0; index < levels.length; index += 1) {
-      const output = validateLevel(levels[index] as ParamLevel, params, issues);
+      const output = validateLevel(levels[index], params, issues);
       if (output instanceof Pending) {
         return this.paramsLater(levels, index, output, params, issues);
       }
@@ -760,7 +760,7 @@ export class HttpEngine {
       if (index >= levels.length) {
         return params;
       }
-      output = validateLevel(levels[index] as ParamLevel, params, issues);
+      output = validateLevel(levels[index], params, issues);
       if (output instanceof Pending) {
         output = await output.result;
       }
@@ -964,7 +964,7 @@ export class HttpEngine {
     const names = this.securityNames;
     const values = this.securityValues;
     for (let index = 0; index < names.length; index += 1) {
-      headers[names[index] as string] ??= values[index] as string;
+      headers[names[index]] ??= values[index];
     }
   }
 
@@ -1092,9 +1092,15 @@ function collect(sink: ResponseSink, response: Reply): ResponseStream {
 }
 
 function bodyType(contentType: string): BodyType | undefined {
-  if (JSON_TYPE.test(contentType)) return 'json';
-  if (FORM_TYPE.test(contentType)) return 'form';
-  if (MULTIPART_TYPE.test(contentType)) return 'multipart';
+  if (JSON_TYPE.test(contentType)) {
+    return 'json';
+  }
+  if (FORM_TYPE.test(contentType)) {
+    return 'form';
+  }
+  if (MULTIPART_TYPE.test(contentType)) {
+    return 'multipart';
+  }
   return undefined;
 }
 
@@ -1280,7 +1286,7 @@ function decodeParams(
 ): Record<string, unknown> {
   const params: Record<string, unknown> = {};
   for (let index = 0; index < names.length; index += 1) {
-    params[names[index] as string] = decodeComponent(values[index] as string);
+    params[names[index]] = decodeComponent(values[index]);
   }
   return params;
 }

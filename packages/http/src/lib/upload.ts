@@ -151,9 +151,7 @@ export class Upload implements AsyncIterable<Uint8Array> {
     for await (const chunk of this) {
       chunks.push(chunk);
     }
-    return chunks.length === 1
-      ? (chunks[0] as Uint8Array)
-      : Buffer.concat(chunks);
+    return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
   }
 
   /** The whole body as UTF-8 text. */

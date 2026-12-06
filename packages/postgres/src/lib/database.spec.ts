@@ -1,5 +1,4 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,8 +16,8 @@ import {
   provide,
   provideConfigValues,
   provideMetrics,
-  provideTracing,
   type Provider,
+  provideTracing,
 } from '@tessellation/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 

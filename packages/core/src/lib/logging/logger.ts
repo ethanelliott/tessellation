@@ -7,17 +7,17 @@ import {
   type LogRecord,
 } from './format.js';
 import { currentLogFields } from './log-context.js';
-import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
 import {
-  type LoggingSettings,
   LoggingConfig,
+  type LoggingSettings,
   type LogLevel,
   type LogThreshold,
 } from './logging-config.js';
+import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
 
 /** Receives every log record that passes the level threshold. */
 export interface LogSink {
-  write(record: LogRecord): void;
+  write: (record: LogRecord) => void;
 }
 
 /** Where log records go. Defaults to stdout, formatted per `logging.format`. */

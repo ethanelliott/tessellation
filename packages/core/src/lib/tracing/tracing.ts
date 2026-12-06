@@ -29,7 +29,7 @@ export interface Span extends SpanContext {
   readonly attributes: Record<string, AttributeValue>;
   status: 'unset' | 'ok' | 'error';
   statusMessage: string | undefined;
-  setAttribute(key: string, value: AttributeValue): void;
+  setAttribute: (key: string, value: AttributeValue) => void;
 }
 
 /** A finished span, as given to exporters. */
@@ -40,7 +40,7 @@ export interface FinishedSpan extends Readonly<Omit<Span, 'setAttribute'>> {
 
 /** Receives finished, sampled spans. */
 export interface SpanExporter {
-  export(span: FinishedSpan): void;
+  export: (span: FinishedSpan) => void;
 }
 
 /** Span exporters, as multi providers. */

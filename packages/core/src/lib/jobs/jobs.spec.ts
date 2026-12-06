@@ -19,8 +19,8 @@ import {
   provideConfigValues,
   provideJob,
   provideMetrics,
-  provideTracing,
   type Provider,
+  provideTracing,
   Scheduler,
 } from '../../index.js';
 

@@ -24,20 +24,20 @@ export type PathParams<Path extends string> =
   Path extends `${string}:${infer Param}/${infer Rest}`
     ? { [K in Param]: string } & PathParams<`/${Rest}`>
     : Path extends `${string}:${infer Param}`
-      ? { [K in Param]: string }
+      ? Record<Param, string>
       : Path extends `${string}*${infer Name}`
-        ? { [K in Name extends '' ? '*' : Name]: string }
+        ? Record<Name extends '' ? '*' : Name, string>
         : Empty;
 
 type OwnParams<Path extends string, ParamsSchema> = ParamsSchema extends Schema
   ? Omit<PathParams<Path>, keyof Output<ParamsSchema>> & Output<ParamsSchema>
   : PathParams<Path>;
 
-export type ResponseSchemas = Schema | { readonly [status: number]: Schema };
+export type ResponseSchemas = Schema | Readonly<Record<number, Schema>>;
 
 type ResponseBody<R> = R extends Schema
   ? Output<R>
-  : R extends { readonly [status: number]: Schema }
+  : R extends Readonly<Record<number, Schema>>
     ? Output<R[keyof R]>
     : unknown;
 
@@ -336,7 +336,7 @@ function route(
 ): RouteDefinition {
   const erased = options as RouteDefinition['options'];
   if (typeof erased.handler !== 'function') {
-    throw new Error(`Route ${method} ${path} needs a handler function.`);
+    throw new TypeError(`Route ${method} ${path} needs a handler function.`);
   }
   return { kind: 'route', method, path, options: erased };
 }
@@ -370,11 +370,11 @@ interface RoutesFunction<Expects extends object> {
 }
 
 function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
-  return ((
+  return (
     path: string,
     optionsOrBuild: GroupOptions<Schema | undefined> | Build<never>,
     build?: Build<never>,
-  ) => group(path, optionsOrBuild, build)) as RoutesFunction<Expects>;
+  ) => group(path, optionsOrBuild, build);
 }
 
 /**
@@ -393,7 +393,7 @@ function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
  * group with those params.
  */
 export const routes: RoutesFunction<Empty> & {
-  withParams<Expects extends object>(): RoutesFunction<Expects>;
+  withParams: <Expects extends object>() => RoutesFunction<Expects>;
 } = Object.assign(createRoutes<Empty>(), {
   withParams: <Expects extends object>() => createRoutes<Expects>(),
 });

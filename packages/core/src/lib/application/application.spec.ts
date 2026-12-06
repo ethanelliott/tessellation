@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-
 import { z } from 'zod';
 
 import {
@@ -161,7 +160,9 @@ describe('Application', () => {
       ],
     });
 
-    const error: unknown = await app.start().catch((e: unknown) => e);
+    const error: unknown = await app
+      .start()
+      .catch((caughtError: unknown) => caughtError);
 
     expect(error).toBeInstanceOf(AggregateError);
     expect(
@@ -218,7 +219,9 @@ describe('Application', () => {
     });
     await app.start();
 
-    const error: unknown = await app.stop().catch((e: unknown) => e);
+    const error: unknown = await app
+      .stop()
+      .catch((caughtError: unknown) => caughtError);
 
     expect(ran).toHaveBeenCalled();
     expect(
@@ -266,7 +269,9 @@ describe('Application', () => {
         ],
       });
 
-      const error: unknown = await app.start().catch((e: unknown) => e);
+      const error: unknown = await app
+        .start()
+        .catch((caughtError: unknown) => caughtError);
 
       expect(error).toBeInstanceOf(ConfigError);
       expect((error as ConfigError).issues.map((i) => i.path)).toEqual([
@@ -349,7 +354,9 @@ describe('Application', () => {
         ],
       });
 
-      const error = (await app.start().catch((e: unknown) => e)) as ConfigError;
+      const error = (await app
+        .start()
+        .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
       expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
         'application.shutdownDelay: Expected a duration such as 5000, "500ms", "5s" or "1m".',

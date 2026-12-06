@@ -206,8 +206,8 @@ describe('config', () => {
         injector
           .get(ConfigService)
           .validate(injector.get(CONFIG_SECTIONS) ?? []);
-      } catch (caught) {
-        error = caught;
+      } catch (caughtError) {
+        error = caughtError;
       }
 
       const source = join(directory, 'application.yaml');

@@ -106,7 +106,9 @@ function chunked(
         return;
       }
       sent += 1;
-      if (produced !== undefined) produced.bytes += size;
+      if (produced !== undefined) {
+        produced.bytes += size;
+      }
       controller.enqueue(pattern(size));
     },
   });
@@ -204,7 +206,7 @@ describe.each(TRANSPORTS)('Uploads over %s', (transport) => {
       method: 'PUT',
       body: chunked(40, 64 * 1024),
       duplex: 'half',
-    } as RequestInit);
+    });
     expect(streamed.status).toBe(200);
     const result2 = (await streamed.json()) as Record<string, unknown>;
     expect(result2['bytes']).toBe(40 * 64 * 1024);
@@ -233,7 +235,7 @@ describe.each(TRANSPORTS)('Uploads over %s', (transport) => {
       method: 'POST',
       body: chunked(total / (64 * 1024), 64 * 1024, produced),
       duplex: 'half',
-    } as RequestInit);
+    });
     await started.promise;
     await sleep(500);
 
@@ -505,7 +507,7 @@ describe('upload()', () => {
     };
     const binary = { schema: { type: 'string', format: 'binary' } };
 
-    const any = doc.paths['/files/any']?.put as Record<string, unknown>;
+    const any = doc.paths['/files/any']?.put;
     expect(any['requestBody']).toEqual({
       required: true,
       content: { 'application/octet-stream': binary },
@@ -515,7 +517,7 @@ describe('upload()', () => {
     );
     expect(Object.keys(any['responses'] as object)).not.toContain('415');
 
-    const images = doc.paths['/files/images']?.put as Record<string, unknown>;
+    const images = doc.paths['/files/images']?.put;
     expect(images['requestBody']).toEqual({
       required: true,
       content: { 'image/png': binary, 'image/webp': binary },

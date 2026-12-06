@@ -20,8 +20,8 @@ export interface TestResponse {
   body: Buffer;
   /** True when a streamed body failed part-way and the connection was closed. */
   incomplete: boolean;
-  text(): string;
-  json<T = unknown>(): T;
+  text: () => string;
+  json: <T = unknown>() => T;
 }
 
 class TestRequest extends HttpRequest {

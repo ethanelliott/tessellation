@@ -98,7 +98,7 @@ class TracedQueue<Data, Result> extends Queue<
     name: string,
     data: Data,
     opts?: JobsOptions,
-  ): Promise<Job<Data, Result, string>> {
+  ): Promise<Job<Data, Result>> {
     return this.tracer.span(
       `queue add ${this.queueName}`,
       async (span) => {
@@ -115,7 +115,7 @@ class TracedQueue<Data, Result> extends Queue<
 
   override addBulk(
     jobs: { name: string; data: Data; opts?: BulkJobOptions }[],
-  ): Promise<Job<Data, Result, string>[]> {
+  ): Promise<Job<Data, Result>[]> {
     return this.tracer.span(
       `queue add ${this.queueName}`,
       (span) => {

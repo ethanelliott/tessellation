@@ -1,8 +1,8 @@
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
 export {
   type JsonWebKey,
-  type JwtAuthOptions,
   jwtAuth,
+  type JwtAuthOptions,
   type JwtClaims,
 } from './lib/auth/jwt.js';
 export {
@@ -31,6 +31,12 @@ export {
   serializeCookie,
 } from './lib/cookies.js';
 export { type CorsOptions, CorsPolicy } from './lib/cors.js';
+export {
+  type DocumentedError,
+  type DocumentedErrors,
+  type DocumentedHeader,
+  documentErrors,
+} from './lib/documented-errors.js';
 export {
   badGateway,
   badRequest,
@@ -61,6 +67,14 @@ export {
   unprocessable,
 } from './lib/errors.js';
 export {
+  MemoryRateLimitStore,
+  RATE_LIMIT_STORE,
+  rateLimit,
+  type RateLimitHit,
+  type RateLimitOptions,
+  type RateLimitStore,
+} from './lib/rate-limit.js';
+export {
   accepted,
   created,
   noContent,
@@ -70,34 +84,10 @@ export {
   reply,
 } from './lib/reply.js';
 export {
-  type DocumentedError,
-  type DocumentedErrors,
-  type DocumentedHeader,
-  documentErrors,
-} from './lib/documented-errors.js';
-export {
   HttpRequest,
   type ResponseSink,
   type ResponseStream,
 } from './lib/request.js';
-export {
-  encodeEvent,
-  type EventSink,
-  type ServerSentEvent,
-  sse,
-  type SseOptions,
-  stream,
-  StreamBody,
-  type StreamChunk,
-  type StreamOptions,
-} from './lib/streaming.js';
-export {
-  upload,
-  Upload,
-  UploadBody,
-  type UploadOptions,
-} from './lib/upload.js';
-export type { TestRequestInit, TestResponse } from './lib/testing.js';
 export {
   type BodyType,
   type GroupDefinition,
@@ -119,14 +109,6 @@ export {
   type WebSocketRouteOptions,
 } from './lib/routes.js';
 export {
-  MemoryRateLimitStore,
-  RATE_LIMIT_STORE,
-  rateLimit,
-  type RateLimitHit,
-  type RateLimitOptions,
-  type RateLimitStore,
-} from './lib/rate-limit.js';
-export {
   type SecurityHeaderOptions,
   securityHeaders,
 } from './lib/security-headers.js';
@@ -138,6 +120,18 @@ export {
   provideHttp,
   provideHttpMiddleware,
 } from './lib/server.js';
+export {
+  encodeEvent,
+  type EventSink,
+  type ServerSentEvent,
+  sse,
+  type SseOptions,
+  stream,
+  StreamBody,
+  type StreamChunk,
+  type StreamOptions,
+} from './lib/streaming.js';
+export type { TestRequestInit, TestResponse } from './lib/testing.js';
 export { nodeTransport } from './lib/transports/node.js';
 export type {
   ListeningServer,
@@ -146,6 +140,12 @@ export type {
   TransportOptions,
 } from './lib/transports/transport.js';
 export { uwsTransport } from './lib/transports/uws.js';
+export {
+  upload,
+  Upload,
+  UploadBody,
+  type UploadOptions,
+} from './lib/upload.js';
 export type {
   TransportSocket,
   WebSocket,

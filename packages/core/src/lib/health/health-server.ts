@@ -55,7 +55,7 @@ export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
 export interface HealthServerRoute {
   /** Exact path, such as `/metrics`. */
   readonly path: string;
-  handle(): Promise<HealthServerResponse> | HealthServerResponse;
+  handle: () => Promise<HealthServerResponse> | HealthServerResponse;
 }
 
 export interface HealthServerResponse {

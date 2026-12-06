@@ -101,7 +101,7 @@ export function buildOpenApi(
     if (route.docs.secured && security.length > 0) {
       op['security'] = security;
     }
-    (paths[path] as Record<string, unknown>)[route.method.toLowerCase()] = op;
+    paths[path][route.method.toLowerCase()] = op;
   }
 
   return {
@@ -124,11 +124,21 @@ function operation(
   const { docs } = route;
   const op: Record<string, unknown> = {};
 
-  if (docs.operationId !== undefined) op['operationId'] = docs.operationId;
-  if (docs.summary !== undefined) op['summary'] = docs.summary;
-  if (docs.description !== undefined) op['description'] = docs.description;
-  if (docs.tags.length > 0) op['tags'] = docs.tags;
-  if (docs.deprecated) op['deprecated'] = true;
+  if (docs.operationId !== undefined) {
+    op['operationId'] = docs.operationId;
+  }
+  if (docs.summary !== undefined) {
+    op['summary'] = docs.summary;
+  }
+  if (docs.description !== undefined) {
+    op['description'] = docs.description;
+  }
+  if (docs.tags.length > 0) {
+    op['tags'] = docs.tags;
+  }
+  if (docs.deprecated) {
+    op['deprecated'] = true;
+  }
 
   const parameters = [
     ...pathParameters(route, components),

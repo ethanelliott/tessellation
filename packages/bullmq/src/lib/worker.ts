@@ -13,10 +13,10 @@ import {
   withLogFields,
 } from '@tessellation/core';
 import {
+  type WorkerOptions as BullMQWorkerOptions,
   type Job,
   UnrecoverableError,
   Worker,
-  type WorkerOptions as BullMQWorkerOptions,
 } from 'bullmq';
 import type { Redis } from 'ioredis';
 

@@ -17,23 +17,23 @@ export interface WebSocket<Data = unknown> {
   readonly data: Data;
   readonly remoteAddress: string;
   /** Sends a message. False if the socket is closed or backed up. */
-  send(message: string | Uint8Array): boolean;
-  close(code?: number, reason?: string): void;
+  send: (message: string | Uint8Array) => boolean;
+  close: (code?: number, reason?: string) => void;
   /** Receives messages published to `topic`. */
-  subscribe(topic: string): void;
-  unsubscribe(topic: string): void;
+  subscribe: (topic: string) => void;
+  unsubscribe: (topic: string) => void;
   /** Sends to every other subscriber of `topic`. */
-  publish(topic: string, message: string | Uint8Array): void;
+  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 /** What a transport provides for one upgraded connection. */
 export interface TransportSocket {
   readonly remoteAddress: string;
-  send(message: string | Uint8Array): boolean;
-  close(code?: number, reason?: string): void;
-  subscribe(topic: string): void;
-  unsubscribe(topic: string): void;
-  publish(topic: string, message: string | Uint8Array): void;
+  send: (message: string | Uint8Array) => boolean;
+  close: (code?: number, reason?: string) => void;
+  subscribe: (topic: string) => void;
+  unsubscribe: (topic: string) => void;
+  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 export interface WebSocketHandlers<Data> {
@@ -71,8 +71,8 @@ export class WebSocketSession {
     private readonly injector: Injector,
     private readonly logger: Logger,
     private readonly lifecycle: {
-      opened(session: WebSocketSession): void;
-      closed(session: WebSocketSession): void;
+      opened: (session: WebSocketSession) => void;
+      closed: (session: WebSocketSession) => void;
     },
     private readonly release: (() => void) | undefined = undefined,
   ) {}
@@ -188,14 +188,20 @@ class WebSocketFacade implements WebSocket {
   }
 
   subscribe(topic: string): void {
-    if (!this.closed) this.transport.subscribe(topic);
+    if (!this.closed) {
+      this.transport.subscribe(topic);
+    }
   }
 
   unsubscribe(topic: string): void {
-    if (!this.closed) this.transport.unsubscribe(topic);
+    if (!this.closed) {
+      this.transport.unsubscribe(topic);
+    }
   }
 
   publish(topic: string, message: string | Uint8Array): void {
-    if (!this.closed) this.transport.publish(topic, message);
+    if (!this.closed) {
+      this.transport.publish(topic, message);
+    }
   }
 }

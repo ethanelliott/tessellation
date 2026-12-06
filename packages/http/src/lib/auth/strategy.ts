@@ -23,9 +23,9 @@ export interface AuthStrategy {
   readonly name: string;
   /** The OpenAPI security scheme describing this strategy. */
   readonly scheme?: Readonly<Record<string, unknown>>;
-  authenticate(
+  authenticate: (
     request: HttpRequest,
-  ): Principal | undefined | Promise<Principal | undefined>;
+  ) => Principal | undefined | Promise<Principal | undefined>;
 }
 
 /** The strategies registered with `provideAuth()`, tried in order. */

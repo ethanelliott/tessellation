@@ -2,11 +2,11 @@ import {
   inject,
   Logger,
   provideConfig,
+  provideHealthServer,
   provideJob,
   provideMetrics,
-  provideTracing,
   type Provider,
-  provideHealthServer,
+  provideTracing,
 } from '@tessellation/core';
 import { type Middleware, provideAuth, provideHttp } from '@tessellation/http';
 import { provideDatabase, provideJobLock } from '@tessellation/postgres';

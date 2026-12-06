@@ -38,10 +38,7 @@ export function defineConfig<Schema extends StandardSchemaV1>(
     );
   }
 
-  return new ConfigSection(
-    key,
-    schema as StandardSchemaV1<unknown, InferSchemaOutput<Schema>>,
-  );
+  return new ConfigSection(key, schema);
 }
 
 /** Registers config sections, validated together before the application starts. */

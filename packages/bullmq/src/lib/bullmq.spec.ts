@@ -17,7 +17,7 @@ import {
   Tracer,
 } from '@tessellation/core';
 import { Redis } from 'ioredis';
-import { afterEach, describe, expect, inject as provided, it } from 'vitest';
+import { afterEach, describe, expect, it, inject as provided } from 'vitest';
 
 import {
   defineQueue,
@@ -101,7 +101,7 @@ async function start(
 
 function add<Data>(
   app: Application,
-  queue: QueueDefinition<Data, unknown>,
+  queue: QueueDefinition<Data>,
   data: Data,
 ): Promise<Job<Data>> {
   return runInInjectionContext(app.injector, () =>

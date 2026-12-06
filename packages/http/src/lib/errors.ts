@@ -303,9 +303,12 @@ export function toHttpError(
     let mapped: HttpError | undefined;
     try {
       mapped = mapper(error, request);
-    } catch (failure) {
+    } catch (caughtError) {
       return new HttpError(500, 'An error mapper failed.', {
-        cause: new AggregateError([failure, error], 'An error mapper failed.'),
+        cause: new AggregateError(
+          [caughtError, error],
+          'An error mapper failed.',
+        ),
         code: 'internal_error',
       });
     }

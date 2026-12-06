@@ -82,7 +82,7 @@ export function parseDuration(value: unknown): number | undefined {
   if (typeof value === 'string') {
     const match = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$/.exec(value);
     if (match !== null) {
-      return Number(match[1]) * (UNITS[match[2] ?? 'ms'] as number);
+      return Number(match[1]) * UNITS[match[2] ?? 'ms'];
     }
   }
 
@@ -138,7 +138,8 @@ export function record<T>(
 ): FieldParser<Record<string, T>> {
   return (value, path, issues) => {
     if (!isPlainObject(value)) {
-      return fail(issues, path, 'Expected a mapping.');
+      fail(issues, path, 'Expected a mapping.');
+      return;
     }
 
     const result: Record<string, T> = {};
@@ -164,7 +165,8 @@ export function boolean(): FieldParser<boolean> {
     if (value === 'true' || value === 'false') {
       return value === 'true';
     }
-    return fail(issues, path, 'Expected true or false.');
+    fail(issues, path, 'Expected true or false.');
+    return undefined;
   };
 }
 
@@ -183,7 +185,7 @@ export function parseSize(value: unknown): number | undefined {
   if (typeof value === 'string') {
     const match = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(value);
     if (match !== null) {
-      const unit = SIZE_UNITS[(match[2] ?? 'b').toLowerCase()] as number;
+      const unit = SIZE_UNITS[(match[2] ?? 'b').toLowerCase()];
       return Math.floor(Number(match[1]) * unit);
     }
   }
@@ -229,7 +231,8 @@ export function list<T>(parseItem: FieldParser<T>): FieldParser<T[]> {
             .filter((item) => item !== '')
         : value;
     if (!Array.isArray(items)) {
-      return fail(issues, path, 'Expected a list, or comma-separated text.');
+      fail(issues, path, 'Expected a list, or comma-separated text.');
+      return;
     }
 
     const result: T[] = [];

@@ -1,9 +1,9 @@
+import { defineQueue, provideBullMQ } from '@tessellation/bullmq';
 import {
   createApplication,
   inject,
   provideConfigValues,
 } from '@tessellation/core';
-import { defineQueue, provideBullMQ } from '@tessellation/bullmq';
 import { HttpServer, provideHttp, routes } from '@tessellation/http';
 import { sql } from '@tessellation/postgres';
 
@@ -55,7 +55,7 @@ try {
   }
 
   if (typeof sql`select ${1}` !== 'object') {
-    throw new Error('sql`…` did not build a query.');
+    throw new TypeError('sql`…` did not build a query.');
   }
 
   console.log(

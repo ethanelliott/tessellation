@@ -384,10 +384,7 @@ class Jwks {
           continue;
         }
         try {
-          next.set(
-            jwk.kid ?? '',
-            createPublicKey({ key: jwk as never, format: 'jwk' }),
-          );
+          next.set(jwk.kid ?? '', createPublicKey({ key: jwk, format: 'jwk' }));
         } catch {}
       }
       this.keys = next;
