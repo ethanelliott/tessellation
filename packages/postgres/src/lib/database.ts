@@ -167,14 +167,16 @@ export class Database implements AsyncDisposable {
         let outcome = 'success';
         try {
           const transaction = CurrentTransaction.get();
-          if (transaction?.done) {
+          if (transaction?.done === true) {
             throw ended();
           }
           const executor = transaction?.client ?? this.pool;
           const result = await executor.query({
             text,
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- pg reads the values without changing them.
             values: values as unknown[],
           });
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with pg itself.
           return { rows: result.rows as Row[], rowCount: result.rowCount ?? 0 };
         } catch (error) {
           outcome = 'error';
@@ -210,6 +212,7 @@ export class Database implements AsyncDisposable {
   /** The first column of the first row, or undefined. */
   async value<T = unknown>(query: SqlQuery): Promise<T | undefined> {
     const row = await this.one(query);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the column type, as with query().
     return row === undefined ? undefined : (Object.values(row)[0] as T);
   }
 
@@ -277,7 +280,7 @@ export class Database implements AsyncDisposable {
           options.isolation === undefined
             ? ''
             : `isolation level ${options.isolation}`,
-          options.readOnly ? 'read only' : '',
+          options.readOnly === true ? 'read only' : '',
         ]
           .filter((part) => part !== '')
           .join(' ');
@@ -312,7 +315,7 @@ export class Database implements AsyncDisposable {
       throw ended();
     }
     const previous = outer.lock;
-    const turn = Promise.withResolvers<void>();
+    const turn: PromiseWithResolvers<void> = Promise.withResolvers();
     outer.lock = turn.promise;
     await previous;
 
@@ -323,6 +326,8 @@ export class Database implements AsyncDisposable {
       done: false,
     };
     try {
+      // Another savepoint may have ended the transaction while this one waited.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- see above.
       if (outer.done) {
         throw ended();
       }

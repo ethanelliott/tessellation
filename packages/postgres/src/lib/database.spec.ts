@@ -21,7 +21,7 @@ import {
 } from '@tessellation/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { Database, provideDatabase, sql } from '../index.js';
+import { Database, provideDatabase, type QueryResult, sql } from '../index.js';
 
 let pglite: PGlite;
 let server: PGLiteSocketServer;
@@ -128,7 +128,7 @@ describe('Database', () => {
     await db.query(sql`create table items (name text)`);
     class ItemsRepository {
       private readonly db = inject(Database);
-      add(name: string) {
+      add(name: string): Promise<QueryResult<Record<string, unknown>>> {
         return this.db.query(sql`insert into items values (${name})`);
       }
     }
@@ -176,7 +176,7 @@ describe('Database', () => {
   it('refuses queries from work that outlives its transaction', async () => {
     const { db } = await start();
     await db.query(sql`create table items (name text)`);
-    const stray = Promise.withResolvers<void>();
+    const stray: PromiseWithResolvers<void> = Promise.withResolvers();
     let late: Promise<unknown> | undefined;
 
     await db.transaction(async () => {
@@ -497,7 +497,7 @@ describe('Database', () => {
     await db.value(sql`select ${1}::int`);
 
     const readiness = await app.injector.get(HealthService).readiness();
-    expect(readiness.checks['postgres']?.status).toBe('up');
+    expect(readiness.checks['postgres'].status).toBe('up');
     const metrics = await app.injector.get(MetricsRegistry).render();
     expect(metrics).toContain(
       'db_query_duration_seconds_count{operation="SELECT",outcome="success"} 1',
