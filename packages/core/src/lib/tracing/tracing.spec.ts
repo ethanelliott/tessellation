@@ -8,8 +8,8 @@ import {
   formatTraceparent,
   Injector,
   LOG_SINK,
-  type LogRecord,
   Logger,
+  type LogRecord,
   OtlpExporter,
   parseTraceparent,
   provide,
@@ -95,9 +95,7 @@ describe('Tracer', () => {
       parentSpanId: '00f067aa0ba902b7',
       kind: 'server',
     });
-    expect(headers['traceparent']).toBe(
-      formatTraceparent(spans[0] as FinishedSpan),
-    );
+    expect(headers['traceparent']).toBe(formatTraceparent(spans[0]));
   });
 
   it('adds trace ids to logs', () => {
@@ -289,9 +287,9 @@ describe('Tracer failures', () => {
     const tracer = injector.get(Tracer);
 
     expect(tracer.span('sync', () => 42)).toBe(42);
-    await expect(tracer.span('async', async () => 'done')).resolves.toBe(
-      'done',
-    );
+    await expect(
+      tracer.span('async', () => Promise.resolve('done')),
+    ).resolves.toBe('done');
     expect(
       logs.filter((record) =>
         record.message.startsWith('A span exporter failed'),

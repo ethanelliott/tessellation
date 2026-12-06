@@ -1,3 +1,4 @@
+import { isPlainObject } from '../util/objects.js';
 import type { LogFields } from './format.js';
 
 /** What a redacted value is replaced with. */
@@ -34,7 +35,7 @@ export function redactFields(
   fields: LogFields,
   keys: ReadonlySet<string>,
 ): LogFields {
-  return redactObject(fields, keys, 0) as LogFields;
+  return redactObject(fields, keys, 0);
 }
 
 function redactValue(
@@ -46,22 +47,19 @@ function redactValue(
     return value;
   }
   if (Array.isArray(value)) {
+    const items: readonly unknown[] = value;
     let copy: unknown[] | undefined;
-    for (let index = 0; index < value.length; index += 1) {
-      const item: unknown = value[index];
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
       const redacted = redactValue(item, keys, depth + 1);
       if (redacted !== item) {
-        copy ??= [...value];
+        copy ??= [...items];
         copy[index] = redacted;
       }
     }
     return copy ?? value;
   }
-  const prototype: unknown = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
-    return value;
-  }
-  return redactObject(value as Record<string, unknown>, keys, depth);
+  return isPlainObject(value) ? redactObject(value, keys, depth) : value;
 }
 
 function redactObject(
@@ -73,9 +71,7 @@ function redactObject(
   for (const key of Object.keys(object)) {
     const value = object[key];
     const redacted = keys.has(normalizeKey(key))
-      ? value === undefined || value === null || value === ''
-        ? value
-        : REDACTED
+      ? mask(value)
       : redactValue(value, keys, depth + 1);
     if (redacted !== value) {
       copy ??= { ...object };
@@ -83,4 +79,10 @@ function redactObject(
     }
   }
   return copy ?? object;
+}
+
+function mask(value: unknown): unknown {
+  return value === undefined || value === null || value === ''
+    ? value
+    : REDACTED;
 }

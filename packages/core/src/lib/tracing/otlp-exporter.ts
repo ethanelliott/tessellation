@@ -17,6 +17,8 @@ export interface OtlpExporterOptions {
   logger?: Logger;
 }
 
+const STATUS_CODES = { unset: 0, ok: 1, error: 2 } as const;
+
 const KINDS = {
   internal: 1,
   server: 2,
@@ -113,8 +115,7 @@ export class OtlpExporter implements SpanExporter, AsyncDisposable {
                 endTimeUnixNano: nanos(span.endTime),
                 attributes: attributes(span.attributes),
                 status: {
-                  code:
-                    span.status === 'ok' ? 1 : span.status === 'error' ? 2 : 0,
+                  code: STATUS_CODES[span.status],
                   ...(span.statusMessage === undefined
                     ? {}
                     : { message: span.statusMessage }),
@@ -137,13 +138,18 @@ function attributes(
 ): unknown[] {
   return Object.entries(values).map(([key, value]) => ({
     key,
-    value:
-      typeof value === 'string'
-        ? { stringValue: value }
-        : typeof value === 'boolean'
-          ? { boolValue: value }
-          : Number.isInteger(value)
-            ? { intValue: String(value) }
-            : { doubleValue: value },
+    value: attributeValue(value),
   }));
+}
+
+function attributeValue(value: AttributeValue): Record<string, unknown> {
+  if (typeof value === 'string') {
+    return { stringValue: value };
+  }
+  if (typeof value === 'boolean') {
+    return { boolValue: value };
+  }
+  return Number.isInteger(value)
+    ? { intValue: String(value) }
+    : { doubleValue: value };
 }

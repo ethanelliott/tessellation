@@ -169,7 +169,7 @@ describe('over a socket', () => {
   async function listen(
     tree: ReturnType<typeof routes>,
     http: Record<string, unknown> = {},
-  ) {
+  ): Promise<Awaited<ReturnType<typeof start>> & { base: string }> {
     const started = await start(tree, {
       http: { transport: 'node', port: 0, host: '127.0.0.1', ...http },
     });
@@ -277,7 +277,7 @@ describe('over a socket', () => {
       }),
     ]);
     const { app, base, logs } = await listen(tree, { drainTimeout: '50ms' });
-    const request = fetch(`http://${base}/slow`).catch(() => undefined);
+    const request = Promise.allSettled([fetch(`http://${base}/slow`)]);
     await handling;
 
     const began = Date.now();

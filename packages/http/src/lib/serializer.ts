@@ -1,3 +1,5 @@
+import { isJsonObject } from './json.js';
+
 export type JsonSchema =
   | boolean
   | {
@@ -12,6 +14,12 @@ export type JsonSchema =
       [key: string]: unknown;
     };
 
+export function isJsonSchemaObject(
+  value: unknown,
+): value is Exclude<JsonSchema, boolean> {
+  return isJsonObject(value);
+}
+
 export type Serializer = (value: unknown) => string;
 type Projection = (value: unknown) => unknown;
 
@@ -21,77 +29,83 @@ class Compiler {
   private readonly functions: string[] = [];
   private readonly definitions = new Map<string, string | undefined>();
 
-  constructor(private readonly defs: Record<string, JsonSchema>) {}
+  constructor(private readonly defs: Readonly<Record<string, unknown>>) {}
 
   compile(schema: JsonSchema): string | undefined {
     if (typeof schema !== 'object') {
       return undefined;
     }
-
     if (typeof schema['$ref'] === 'string') {
       return this.reference(schema['$ref']);
     }
-
     const nullable = nullableInner(schema);
     if (nullable !== undefined) {
-      const inner = this.compile(nullable);
-      return inner === undefined
-        ? undefined
-        : this.define(
-            (name) =>
-              `function ${name}(v) { return v === null ? null : ${inner}(v); }`,
-          );
+      return this.nullable(nullable);
     }
-
     if (
       schema.type === 'array' &&
       schema.items !== undefined &&
       schema.prefixItems === undefined
     ) {
-      const item = this.compile(schema.items);
-      return item === undefined
-        ? undefined
-        : this.define(
-            (name) =>
-              `function ${name}(v) {\n` +
-              `  if (!Array.isArray(v)) return v;\n` +
-              `  const n = v.length, out = new Array(n);\n` +
-              `  for (let i = 0; i < n; i++) out[i] = ${item}(v[i]);\n` +
-              `  return out;\n}`,
-          );
+      return this.array(schema.items);
     }
-
     if (
       schema.type === 'object' &&
       schema.properties !== undefined &&
       !keepsExtraProperties(schema)
     ) {
-      const entries = Object.entries(schema.properties).map(
-        ([key, property]) => {
-          const access = `v[${JSON.stringify(key)}]`;
-          const fn = this.compile(property);
-          const literalKey =
-            key === '__proto__'
-              ? `[${JSON.stringify(key)}]`
-              : JSON.stringify(key);
-          return `${literalKey}: ${fn === undefined ? access : `${fn}(${access})`}`;
-        },
-      );
-      return this.define(
-        (name) =>
-          `function ${name}(v) {\n` +
-          `  if (typeof v !== 'object' || v === null || Array.isArray(v) || typeof v.toJSON === 'function') return v;\n` +
-          `  return { ${entries.join(', ')} };\n}`,
-      );
+      return this.object(schema.properties);
     }
-
     return undefined;
+  }
+
+  private nullable(schema: JsonSchema): string | undefined {
+    const inner = this.compile(schema);
+    return inner === undefined
+      ? undefined
+      : this.define(
+          (name) =>
+            `function ${name}(v) { return v === null ? null : ${inner}(v); }`,
+        );
+  }
+
+  private array(items: JsonSchema): string | undefined {
+    const item = this.compile(items);
+    return item === undefined
+      ? undefined
+      : this.define(
+          (name) =>
+            `function ${name}(v) {\n` +
+            `  if (!Array.isArray(v)) return v;\n` +
+            `  const n = v.length, out = new Array(n);\n` +
+            `  for (let i = 0; i < n; i++) out[i] = ${item}(v[i]);\n` +
+            `  return out;\n}`,
+        );
+  }
+
+  private object(properties: Readonly<Record<string, JsonSchema>>): string {
+    const entries = Object.entries(properties).map(([key, property]) => {
+      const access = `v[${JSON.stringify(key)}]`;
+      const fn = this.compile(property);
+      const literalKey =
+        key === '__proto__' ? `[${JSON.stringify(key)}]` : JSON.stringify(key);
+      return `${literalKey}: ${fn === undefined ? access : `${fn}(${access})`}`;
+    });
+    return this.define(
+      (name) =>
+        `function ${name}(v) {\n` +
+        `  if (typeof v !== 'object' || v === null || Array.isArray(v) || typeof v.toJSON === 'function') return v;\n` +
+        `  return { ${entries.join(', ')} };\n}`,
+    );
   }
 
   private reference(ref: string): string | undefined {
     const name = LOCAL_REF.exec(ref)?.[1];
     const definition = name === undefined ? undefined : this.defs[name];
-    if (name === undefined || definition === undefined) {
+    if (
+      name === undefined ||
+      (typeof definition !== 'boolean' && !isJsonSchemaObject(definition))
+    ) {
       return undefined;
     }
     if (this.definitions.has(name)) {
@@ -153,16 +167,15 @@ function nullableInner(
 
 export function compileProjection(schema: JsonSchema): Projection | undefined {
   const defs =
-    typeof schema === 'object' &&
-    typeof schema['$defs'] === 'object' &&
-    schema['$defs'] !== null
-      ? (schema['$defs'] as Record<string, JsonSchema>)
+    typeof schema === 'object' && isJsonObject(schema['$defs'])
+      ? schema['$defs']
       : {};
   const compiler = new Compiler(defs);
   const entry = compiler.compile(schema);
   if (entry === undefined) {
     return undefined;
   }
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-type-assertion -- compiles the generated serializer, built only from the route's schema.
   return new Function(compiler.source(entry))() as Projection;
 }
 

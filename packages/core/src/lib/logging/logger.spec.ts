@@ -147,7 +147,7 @@ describe('Logger', () => {
     await withLogFields({ requestId: 'r1', worker: 0 }, async () => {
       await Promise.resolve();
       child.info('inside', { step: 2 });
-      await withLogFields({ step: 1 }, () => child.info('nested'));
+      withLogFields({ step: 1 }, () => child.info('nested'));
     });
     child.info('outside');
 
@@ -164,7 +164,7 @@ describe('Logger', () => {
 
     expect(addLogFields({ ignored: true })).toBe(false);
     await withLogFields({ requestId: 'r1' }, async () => {
-      await withLogFields({}, () => addLogFields({ inner: true }));
+      withLogFields({}, () => addLogFields({ inner: true }));
       await Promise.resolve();
       addLogFields({ user: 'ada' });
       logger.info('after');
@@ -200,7 +200,9 @@ describe('Logger', () => {
       ],
     });
 
-    const error = (await app.start().catch((e: unknown) => e)) as ConfigError;
+    const error = (await app
+      .start()
+      .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
     expect(error).toBeInstanceOf(ConfigError);
     expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
@@ -278,8 +280,9 @@ describe('redaction', () => {
   it('redacts log context fields and configured keys', async () => {
     const { logger, records } = setup({ redact: { keys: ['ssn'] } });
 
-    await withLogFields({ session_id: 's-1' }, async () => {
+    await withLogFields({ session_id: 's-1' }, () => {
       logger.info('Saved', { SSN: '123-45-6789', name: 'Ada' });
+      return Promise.resolve();
     });
 
     expect(records[0]?.fields).toEqual({

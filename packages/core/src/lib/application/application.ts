@@ -117,9 +117,9 @@ class StandardApplication extends Application {
     if (this.stopPromise === undefined) {
       if (this.currentState === 'starting') {
         this.stopRequested = true;
-        this.stopPromise = (this.startPromise ?? Promise.resolve())
-          .catch(() => undefined)
-          .then(() => this.shutDown('stopped'));
+        this.stopPromise = Promise.allSettled([this.startPromise]).then(() =>
+          this.shutDown('stopped'),
+        );
       } else {
         this.stopPromise = this.shutDown('stopped');
       }
@@ -202,50 +202,50 @@ class StandardApplication extends Application {
       'Stopping',
       wasRunning ? { delayMs: this.shutdownDelay } : {},
     );
-    const work = async (): Promise<void> => {
-      const errors: unknown[] = [];
-
-      if (started) {
-        for (const hook of this.hooks(SHUTDOWN_HOOKS).reverse()) {
-          try {
-            await runInInjectionContext(this.injector, hook);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-      }
-
-      try {
-        await this.injector.destroy();
-      } catch (error) {
-        errors.push(
-          ...(error instanceof AggregateError ? error.errors : [error]),
-        );
-      }
-
-      if (errors.length === 1) {
-        throw errors[0];
-      }
-      if (errors.length > 1) {
-        throw new AggregateError(
-          errors,
-          `${errors.length} errors while stopping the application.`,
-        );
-      }
-    };
-
     try {
       if (wasRunning && this.shutdownDelay > 0) {
         await new Promise((resolve) => setTimeout(resolve, this.shutdownDelay));
       }
       await withTimeout(
-        work(),
+        this.runShutdown(started),
         this.shutdownTimeout,
         () => new ShutdownTimeoutError(this.shutdownTimeout),
       );
       this.log?.info('Stopped', { durationMs: elapsed(stoppingAt) });
     } finally {
       this.currentState = finalState;
+    }
+  }
+
+  private async runShutdown(hooksStarted: boolean): Promise<void> {
+    const errors: unknown[] = [];
+
+    if (hooksStarted) {
+      for (const hook of this.hooks(SHUTDOWN_HOOKS).reverse()) {
+        try {
+          await runInInjectionContext(this.injector, hook);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+    }
+
+    try {
+      await this.injector.destroy();
+    } catch (error) {
+      const failures: unknown[] =
+        error instanceof AggregateError ? error.errors : [error];
+      errors.push(...failures);
+    }
+
+    if (errors.length === 1) {
+      throw errors[0];
+    }
+    if (errors.length > 1) {
+      throw new AggregateError(
+        errors,
+        `${errors.length} errors while stopping the application.`,
+      );
     }
   }
 

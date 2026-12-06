@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { inject } from '../di/inject.js';
+import { isPlainObject } from '../util/objects.js';
 import {
   ConfigError,
   type ConfigIssue,
@@ -12,9 +13,9 @@ import {
 import { CONFIG_OPTIONS } from './config-options.js';
 import type { ConfigSection } from './config-section.js';
 import { CONFIG_FORMATS, formatsByExtension } from './formats.js';
-import { type ConfigTree, isPlainObject, loadConfig } from './loader.js';
+import { type ConfigTree, loadConfig } from './loader.js';
 import type { StandardSchemaIssue } from './standard-schema.js';
-import { resolveTemplates, type ResolvedTemplates } from './template.js';
+import { type ResolvedTemplates, resolveTemplates } from './template.js';
 
 /** Loads, resolves and validates configuration. */
 export class ConfigService {
@@ -75,15 +76,13 @@ export class ConfigService {
 
   /** The validated value of a section. Throws a `ConfigError` if invalid. */
   section<T>(section: ConfigSection<T>): T {
-    if (this.cache.has(section)) {
-      return this.cache.get(section) as T;
+    if (!this.cache.has(section)) {
+      const issues = [...this.globalIssues, ...this.sectionIssues(section)];
+      if (issues.length > 0) {
+        throw new ConfigError(issues, this.profiles);
+      }
     }
-
-    const issues = [...this.globalIssues, ...this.sectionIssues(section)];
-    if (issues.length > 0) {
-      throw new ConfigError(issues, this.profiles);
-    }
-
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the cache holds each section's own validated value.
     return this.cache.get(section) as T;
   }
 
@@ -110,9 +109,9 @@ export class ConfigService {
         const suggestion = closest(key, [...byKey.keys()]);
         issues.push({
           path: key,
-          message:
-            'Unknown config section.' +
-            (suggestion === undefined ? '' : ` Did you mean "${suggestion}"?`),
+          message: `Unknown config section.${
+            suggestion === undefined ? '' : ` Did you mean "${suggestion}"?`
+          }`,
           source: this.describeSource([key]),
         });
       }
@@ -136,6 +135,7 @@ export class ConfigService {
     const result = section.schema['~standard'].validate(this.tree[section.key]);
 
     if (result instanceof Promise) {
+      // eslint-disable-next-line tessellation/require-error-cause -- reported as a config issue below; this only marks the rejection handled.
       result.catch(() => undefined);
       issues.push({
         path: section.key,
@@ -192,7 +192,7 @@ export class ConfigService {
     let node: unknown = this.tree;
     for (const segment of path) {
       if (Array.isArray(node) || isPlainObject(node)) {
-        node = (node as Record<string | number, unknown>)[segment];
+        node = Reflect.get(node, segment);
       } else {
         return undefined;
       }
@@ -225,8 +225,7 @@ function parseProfiles(value: string | undefined): string[] {
 
 function normalizePath(issue: StandardSchemaIssue): (string | number)[] {
   return (issue.path ?? []).map((segment) => {
-    const key =
-      typeof segment === 'object' && segment !== null ? segment.key : segment;
+    const key = typeof segment === 'object' ? segment.key : segment;
     return typeof key === 'number' ? key : String(key);
   });
 }
@@ -256,13 +255,13 @@ function editDistance(a: string, b: string): number {
     const current = [i];
     for (let j = 1; j <= b.length; j += 1) {
       current[j] = Math.min(
-        (previous[j] as number) + 1,
-        (current[j - 1] as number) + 1,
-        (previous[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1),
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
       );
     }
     previous = current;
   }
 
-  return previous[b.length] as number;
+  return previous[b.length];
 }

@@ -3,9 +3,10 @@ import type { StandardSchemaV1 } from '@tessellation/core';
 import type { CompiledRoute } from './compile.js';
 import { statusText } from './errors.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { isJsonObject } from './json.js';
 import { parsePattern } from './router.js';
 import type { BodyType } from './routes.js';
-import type { JsonSchema } from './serializer.js';
+import { isJsonSchemaObject, type JsonSchema } from './serializer.js';
 
 type ObjectSchema = Exclude<JsonSchema, boolean>;
 
@@ -92,7 +93,7 @@ export function buildOpenApi(
   const paths: OpenApiDocument['paths'] = {};
 
   for (const route of routes) {
-    if (route.docs.hidden) {
+    if (route.docs.hidden === true) {
       continue;
     }
     const path = openApiPath(route.path);
@@ -101,7 +102,7 @@ export function buildOpenApi(
     if (route.docs.secured && security.length > 0) {
       op['security'] = security;
     }
-    (paths[path] as Record<string, unknown>)[route.method.toLowerCase()] = op;
+    paths[path][route.method.toLowerCase()] = op;
   }
 
   return {
@@ -121,15 +122,7 @@ function operation(
   route: CompiledRoute,
   components: Components,
 ): Record<string, unknown> {
-  const { docs } = route;
-  const op: Record<string, unknown> = {};
-
-  if (docs.operationId !== undefined) op['operationId'] = docs.operationId;
-  if (docs.summary !== undefined) op['summary'] = docs.summary;
-  if (docs.description !== undefined) op['description'] = docs.description;
-  if (docs.tags.length > 0) op['tags'] = docs.tags;
-  if (docs.deprecated) op['deprecated'] = true;
-
+  const op = metadata(route.docs);
   const parameters = [
     ...pathParameters(route, components),
     ...queryParameters(route, components),
@@ -137,32 +130,67 @@ function operation(
   if (parameters.length > 0) {
     op['parameters'] = parameters;
   }
+  const body = requestBody(route, components);
+  if (body !== undefined) {
+    op['requestBody'] = body;
+  }
+  const responses = successResponses(route, components);
+  addErrorResponses(route, responses, components);
+  op['responses'] = responses;
+  return op;
+}
 
+function metadata(docs: CompiledRoute['docs']): Record<string, unknown> {
+  const op: Record<string, unknown> = {};
+  if (docs.operationId !== undefined) {
+    op['operationId'] = docs.operationId;
+  }
+  if (docs.summary !== undefined) {
+    op['summary'] = docs.summary;
+  }
+  if (docs.description !== undefined) {
+    op['description'] = docs.description;
+  }
+  if (docs.tags.length > 0) {
+    op['tags'] = docs.tags;
+  }
+  if (docs.deprecated === true) {
+    op['deprecated'] = true;
+  }
+  return op;
+}
+
+function requestBody(
+  route: CompiledRoute,
+  components: Components,
+): Record<string, unknown> | undefined {
   if (route.upload !== undefined) {
     const binary = { schema: { type: 'string', format: 'binary' } };
-    op['requestBody'] = {
+    const types = route.upload.types ?? ['application/octet-stream'];
+    return {
       required: true,
-      content: Object.fromEntries(
-        (route.upload.types ?? ['application/octet-stream']).map((type) => [
-          type,
-          binary,
-        ]),
-      ),
-    };
-  } else if (route.body !== undefined) {
-    const schema = components.embed(route.body, 'input');
-    op['requestBody'] = {
-      required: true,
-      content: Object.fromEntries(
-        route.bodyTypes.map((type) => [MEDIA_TYPES[type], { schema }]),
-      ),
+      content: Object.fromEntries(types.map((type) => [type, binary])),
     };
   }
+  if (route.body === undefined) {
+    return undefined;
+  }
+  const schema = components.embed(route.body, 'input');
+  return {
+    required: true,
+    content: Object.fromEntries(
+      route.bodyTypes.map((type) => [MEDIA_TYPES[type], { schema }]),
+    ),
+  };
+}
 
+function successResponses(
+  route: CompiledRoute,
+  components: Components,
+): Record<string, unknown> {
   const responses: Record<string, unknown> = {};
-  for (const [status, schema] of [...route.responses].sort(
-    ([a], [b]) => a - b,
-  )) {
+  const sorted = [...route.responses].sort(([a], [b]) => a - b);
+  for (const [status, schema] of sorted) {
     responses[String(status)] = {
       description: statusText(status),
       content: {
@@ -173,26 +201,30 @@ function operation(
   if (route.responses.size === 0) {
     responses['200'] = { description: statusText(200) };
   }
+  return responses;
+}
 
-  const validates =
-    route.paramLevels.length > 0 ||
-    route.query !== undefined ||
-    route.body !== undefined;
+function addErrorResponses(
+  route: CompiledRoute,
+  responses: Record<string, unknown>,
+  components: Components,
+): void {
   components.schemas['ProblemDetails'] ??= PROBLEM_SCHEMA;
-  const problemContent = {
+  const content = {
     'application/problem+json': { schema: { $ref: PROBLEM_REF } },
   };
   const problem = (description: string): Record<string, unknown> => ({
     description,
-    content: problemContent,
+    content,
   });
-  if (validates) {
+  const hasBody = route.body !== undefined;
+  if (hasBody || route.paramLevels.length > 0 || route.query !== undefined) {
     responses['400'] ??= problem('The request is invalid.');
   }
-  if (route.body !== undefined || route.upload !== undefined) {
+  if (hasBody || route.upload !== undefined) {
     responses['413'] ??= problem('The request body is too large.');
   }
-  if (route.body !== undefined || route.upload?.types !== undefined) {
+  if (hasBody || route.upload?.types !== undefined) {
     responses['415'] ??= problem(
       'The request body is not in a format this route accepts.',
     );
@@ -203,13 +235,7 @@ function operation(
       ...(error.headers === undefined ? {} : { headers: error.headers }),
     };
   }
-  responses['default'] ??= {
-    description: 'An error, as problem details.',
-    content: problemContent,
-  };
-  op['responses'] = responses;
-
-  return op;
+  responses['default'] ??= problem('An error, as problem details.');
 }
 
 function pathParameters(
@@ -243,8 +269,11 @@ function queryParameters(
     return [];
   }
   const json = components.inline(route.query, 'input');
+  const listed = json?.['required'];
   const required = new Set(
-    Array.isArray(json?.['required']) ? (json['required'] as string[]) : [],
+    Array.isArray(listed)
+      ? listed.filter((name: unknown) => typeof name === 'string')
+      : [],
   );
 
   return Object.entries(json?.properties ?? {}).map(([name, schema]) => {
@@ -288,7 +317,7 @@ class Components {
     }
 
     const rest: ObjectSchema = { ...json };
-    const $defs = rest['$defs'] as Record<string, unknown> | undefined;
+    const $defs = isJsonObject(rest['$defs']) ? rest['$defs'] : undefined;
     delete rest['$schema'];
     delete rest['$defs'];
     if ($defs === undefined) {
@@ -314,7 +343,7 @@ class Components {
         Object.entries($defs).map(([name, def]) => [name, rewrite(def)]),
       );
       for (const [name, definition] of rewritten) {
-        const target = renames.get(name) as string;
+        const target = renames.get(name) ?? name;
         const existing = this.schemas[target];
         if (
           existing !== undefined &&
@@ -327,9 +356,10 @@ class Components {
     }
 
     for (const [name, definition] of rewritten) {
-      this.schemas[renames.get(name) as string] = definition;
+      this.schemas[renames.get(name) ?? name] = definition;
     }
-    return rewrite(rest) as ObjectSchema;
+    const result = rewrite(rest);
+    return isJsonSchemaObject(result) ? result : rest;
   }
 
   private freeName(base: string, renames: Map<string, string>): string {

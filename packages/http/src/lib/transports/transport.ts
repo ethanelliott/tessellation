@@ -27,20 +27,20 @@ export interface ListeningServer {
   /** The bound port (useful when listening on port 0). */
   readonly port: number;
   /** Stops accepting connections and closes idle keep-alive connections. */
-  stopAccepting(): void;
+  stopAccepting: () => void;
   /** Closes every remaining connection. */
-  close(): Promise<void>;
+  close: () => Promise<void>;
   /** Sends a message to every WebSocket subscribed to `topic`. */
-  publish(topic: string, message: string | Uint8Array): void;
+  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 /** Turns network traffic into `HttpRequest`s and writes `ResponseSink` replies. */
 export interface Transport {
   readonly name: string;
-  listen(
+  listen: (
     options: TransportOptions,
     handler: RequestHandler,
-  ): Promise<ListeningServer>;
+  ) => Promise<ListeningServer>;
 }
 
 export const EMPTY_BODY = new Uint8Array(0);
@@ -60,8 +60,8 @@ export function clientDisconnected(): HttpError {
 }
 
 export interface FlowControl {
-  pause(): void;
-  resume(): void;
+  pause: () => void;
+  resume: () => void;
 }
 
 export class BodyQueue implements AsyncIterable<Uint8Array> {

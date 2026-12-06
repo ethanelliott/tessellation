@@ -59,9 +59,9 @@ export interface ServerSentEvent {
 /** Sends events on a stream opened with the push form of `sse()`. */
 export interface EventSink {
   /** Queues an event. Returns false if the stream has ended. */
-  send(event: ServerSentEvent): boolean;
+  send: (event: ServerSentEvent) => boolean;
   /** Ends the stream. */
-  close(): void;
+  close: () => void;
   /** Aborted when the stream ends, for whatever reason. */
   readonly signal: AbortSignal;
 }
@@ -79,7 +79,7 @@ export interface SseOptions {
 type Cleanup = () => void;
 type PushSource = (
   events: EventSink,
-) => Cleanup | void | Promise<Cleanup | void>;
+) => Cleanup | Promise<Cleanup | undefined> | undefined;
 
 /**
  * A stream of server-sent events, from an async iterable of events or a
@@ -102,12 +102,12 @@ export function sse(
 ): Reply<StreamBody> {
   const heartbeat = options.heartbeat ?? 15_000;
   const maxQueue = options.maxQueue ?? 1000;
-  if (!(heartbeat >= 0) || !Number.isFinite(heartbeat)) {
+  if (heartbeat < 0 || !Number.isFinite(heartbeat)) {
     throw new TypeError(
       `sse() needs a heartbeat of 0 or more milliseconds, not ${heartbeat}.`,
     );
   }
-  if (!(maxQueue >= 1)) {
+  if (Number.isNaN(maxQueue) || maxQueue < 1) {
     throw new TypeError(
       `sse() needs a maxQueue of at least 1, not ${maxQueue}.`,
     );
@@ -120,11 +120,10 @@ export function sse(
     (signal) =>
       eventStream(
         typeof source === 'function'
-          ? pushed(source, signal, maxQueue)
+          ? new PushedEvents(source, signal, maxQueue)
           : source,
         signal,
-        heartbeat,
-        options.retry,
+        { heartbeat, retry: options.retry },
       ),
     true,
   );
@@ -140,38 +139,53 @@ export function sse(
 export function encodeEvent(event: ServerSentEvent): string {
   let text = '';
   if (event.comment !== undefined) {
-    for (const line of event.comment.split(/\r\n|\r|\n/)) {
-      text += `: ${line}\n`;
-    }
+    text += prefixLines(':', event.comment);
   }
   if (event.event !== undefined) {
     text += `event: ${singleLine(event.event, 'event')}\n`;
   }
   if (event.id !== undefined) {
-    if (event.id.includes('\0')) {
-      throw new TypeError('A server-sent event id cannot contain NUL.');
-    }
-    text += `id: ${singleLine(event.id, 'id')}\n`;
+    text += `id: ${eventId(event.id)}\n`;
   }
   if (event.retry !== undefined) {
-    if (!Number.isSafeInteger(event.retry) || event.retry < 0) {
-      throw new TypeError(
-        `A server-sent event retry must be a whole number of milliseconds, not ${event.retry}.`,
-      );
-    }
-    text += `retry: ${event.retry}\n`;
+    text += `retry: ${retryDelay(event.retry)}\n`;
   }
   if (event.data !== undefined) {
-    const data =
-      typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
-    if (typeof data !== 'string') {
-      throw new TypeError('The server-sent event data cannot be sent as JSON.');
-    }
-    for (const line of data.split(/\r\n|\r|\n/)) {
-      text += `data: ${line}\n`;
-    }
+    text += prefixLines('data:', eventData(event.data));
   }
   return `${text}\n`;
+}
+
+function prefixLines(field: string, value: string): string {
+  let text = '';
+  for (const line of value.split(/\r\n|\r|\n/)) {
+    text += `${field} ${line}\n`;
+  }
+  return text;
+}
+
+function eventId(id: string): string {
+  if (id.includes('\0')) {
+    throw new TypeError('A server-sent event id cannot contain NUL.');
+  }
+  return singleLine(id, 'id');
+}
+
+function retryDelay(retry: number): number {
+  if (!Number.isSafeInteger(retry) || retry < 0) {
+    throw new TypeError(
+      `A server-sent event retry must be a whole number of milliseconds, not ${retry}.`,
+    );
+  }
+  return retry;
+}
+
+function eventData(value: unknown): string {
+  const data = typeof value === 'string' ? value : JSON.stringify(value);
+  if (typeof data !== 'string') {
+    throw new TypeError('The server-sent event data cannot be sent as JSON.');
+  }
+  return data;
 }
 
 function singleLine(value: string, field: string): string {
@@ -185,11 +199,15 @@ function singleLine(value: string, field: string): string {
 
 const KEEP_ALIVE = ':\n\n';
 
+interface StreamTiming {
+  readonly heartbeat: number;
+  readonly retry: number | undefined;
+}
+
 async function* eventStream(
   events: AsyncIterable<ServerSentEvent>,
   signal: AbortSignal,
-  heartbeat: number,
-  retry: number | undefined,
+  { heartbeat, retry }: StreamTiming,
 ): AsyncGenerator<string> {
   yield retry === undefined ? KEEP_ALIVE : encodeEvent({ retry });
 
@@ -210,7 +228,7 @@ async function* eventStream(
       yield encodeEvent(result.value);
     }
   } finally {
-    void Promise.resolve(iterator.return?.()).catch(() => undefined);
+    await iterator.return?.();
   }
 }
 
@@ -234,97 +252,105 @@ function raceHeartbeat<T>(
     next.then(finish, (error: unknown) => {
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
-      reject(error as Error);
+      reject(error);
     });
   });
 }
 
-function pushed(
-  setup: PushSource,
-  signal: AbortSignal,
-  maxQueue: number,
-): AsyncIterable<ServerSentEvent> {
-  const queue: ServerSentEvent[] = [];
-  const controller = new AbortController();
-  let wake: (() => void) | undefined;
-  let failure: { error: unknown } | undefined;
-  let cleanup: Cleanup | undefined;
+class PushedEvents implements AsyncIterable<ServerSentEvent> {
+  private readonly queue: ServerSentEvent[] = [];
+  private readonly controller = new AbortController();
+  private readonly setUp: Promise<void>;
+  private wake: (() => void) | undefined;
+  private failure: { error: unknown } | undefined;
+  private cleanup: Cleanup | undefined;
 
-  const end = (): void => {
-    if (!controller.signal.aborted) {
-      controller.abort();
-      wake?.();
-      try {
-        cleanup?.();
-      } catch {}
+  constructor(
+    setup: PushSource,
+    signal: AbortSignal,
+    private readonly maxQueue: number,
+  ) {
+    if (signal.aborted) {
+      this.end();
+    } else {
+      signal.addEventListener('abort', this.end, { once: true });
     }
-  };
-  if (signal.aborted) {
-    end();
-  } else {
-    signal.addEventListener('abort', end, { once: true });
+    const sink: EventSink = {
+      signal: this.controller.signal,
+      send: (event) => this.send(event),
+      close: this.end,
+    };
+    this.setUp = this.start(setup, sink).catch((error: unknown) => {
+      this.failure = { error };
+      this.end();
+    });
   }
 
-  const sink: EventSink = {
-    signal: controller.signal,
-    send(event) {
-      if (controller.signal.aborted) {
-        return false;
+  async *[Symbol.asyncIterator](): AsyncGenerator<ServerSentEvent> {
+    await this.setUp;
+    for (;;) {
+      const event = this.queue.shift();
+      if (event !== undefined) {
+        yield event;
+        continue;
       }
-      encodeEvent(event);
-      if (queue.length >= maxQueue) {
-        failure = {
-          error: new Error(
-            `The client fell ${maxQueue} events behind; closing the event stream.`,
-          ),
-        };
-        queue.length = 0;
-        end();
-        return false;
+      if (this.failure !== undefined) {
+        throw this.failure.error;
       }
-      queue.push(event);
-      wake?.();
-      return true;
-    },
-    close: end,
-  };
-
-  const setUp = (async () => {
-    const result = await setup(sink);
-    if (typeof result === 'function') {
-      if (controller.signal.aborted) {
-        result();
-      } else {
-        cleanup = result;
+      if (this.controller.signal.aborted) {
+        return;
       }
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+      this.wake = undefined;
     }
-  })().catch((error: unknown) => {
-    failure = { error };
-    end();
-  });
+  }
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      await setUp;
-      for (;;) {
-        const event = queue.shift();
-        if (event !== undefined) {
-          yield event;
-          continue;
-        }
-        if (failure !== undefined) {
-          throw failure.error;
-        }
-        if (controller.signal.aborted) {
-          return;
-        }
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
-        wake = undefined;
-      }
-    },
+  private readonly end = (): void => {
+    if (this.controller.signal.aborted) {
+      return;
+    }
+    this.controller.abort();
+    this.wake?.();
+    try {
+      this.cleanup?.();
+    } catch (error) {
+      this.failure ??= { error };
+    }
   };
+
+  private async start(setup: PushSource, sink: EventSink): Promise<void> {
+    const result = await setup(sink);
+    if (typeof result !== 'function') {
+      return;
+    }
+    if (this.controller.signal.aborted) {
+      result();
+    } else {
+      this.cleanup = result;
+    }
+  }
+
+  private send(event: ServerSentEvent): boolean {
+    if (this.controller.signal.aborted) {
+      return false;
+    }
+    encodeEvent(event);
+    if (this.queue.length >= this.maxQueue) {
+      this.failure = {
+        error: new Error(
+          `The client fell ${this.maxQueue} events behind; closing the event stream.`,
+        ),
+      };
+      this.queue.length = 0;
+      this.end();
+      return false;
+    }
+    this.queue.push(event);
+    this.wake?.();
+    return true;
+  }
 }
 
 function lowerCaseKeys(

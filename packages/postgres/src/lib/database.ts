@@ -1,7 +1,3 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import {
   AsyncContext,
   type Counter,
@@ -21,6 +17,7 @@ import {
 import pg from 'pg';
 
 import { PostgresConfig, type PostgresSettings } from './config.js';
+import { type MigrationStatus, Migrator } from './migrations.js';
 import { isSqlQuery, sql, type SqlQuery } from './sql.js';
 
 export interface QueryResult<Row> {
@@ -167,14 +164,16 @@ export class Database implements AsyncDisposable {
         let outcome = 'success';
         try {
           const transaction = CurrentTransaction.get();
-          if (transaction?.done) {
+          if (transaction?.done === true) {
             throw ended();
           }
           const executor = transaction?.client ?? this.pool;
           const result = await executor.query({
             text,
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- pg reads the values without changing them.
             values: values as unknown[],
           });
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with pg itself.
           return { rows: result.rows as Row[], rowCount: result.rowCount ?? 0 };
         } catch (error) {
           outcome = 'error';
@@ -209,7 +208,8 @@ export class Database implements AsyncDisposable {
 
   /** The first column of the first row, or undefined. */
   async value<T = unknown>(query: SqlQuery): Promise<T | undefined> {
-    const row = await this.one<Record<string, unknown>>(query);
+    const row = await this.one(query);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the column type, as with query().
     return row === undefined ? undefined : (Object.values(row)[0] as T);
   }
 
@@ -277,7 +277,7 @@ export class Database implements AsyncDisposable {
           options.isolation === undefined
             ? ''
             : `isolation level ${options.isolation}`,
-          options.readOnly ? 'read only' : '',
+          options.readOnly === true ? 'read only' : '',
         ]
           .filter((part) => part !== '')
           .join(' ');
@@ -289,7 +289,10 @@ export class Database implements AsyncDisposable {
         } catch (error) {
           try {
             await this.query(sql`rollback`);
-          } catch {
+          } catch (rollbackError) {
+            this.log.warn('Rollback failed; discarding the connection', {
+              err: rollbackError,
+            });
             broken = true;
           }
           throw error;
@@ -309,7 +312,7 @@ export class Database implements AsyncDisposable {
       throw ended();
     }
     const previous = outer.lock;
-    const turn = Promise.withResolvers<void>();
+    const turn: PromiseWithResolvers<void> = Promise.withResolvers();
     outer.lock = turn.promise;
     await previous;
 
@@ -320,6 +323,7 @@ export class Database implements AsyncDisposable {
       done: false,
     };
     try {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another savepoint may have ended the transaction while this one waited.
       if (outer.done) {
         throw ended();
       }
@@ -374,155 +378,20 @@ export class Database implements AsyncDisposable {
    * transaction unless it starts with `-- tessellation: no-transaction`.
    */
   async migrate(directory: string): Promise<string[]> {
-    const migrations = await readMigrations(directory);
-    const applied: string[] = [];
-
-    const client = await this.pool.connect();
-    let locked = false;
-    try {
-      await this.lockMigrations(client);
-      locked = true;
-      await ensureMigrationsTable(client);
-      const done = await appliedMigrations(client);
-      await this.verifyApplied(client, migrations, done);
-
-      for (const migration of migrations) {
-        if (done.has(migration.name)) {
-          continue;
-        }
-        const record = (): Promise<unknown> =>
-          client.query(
-            'insert into tessellation_migrations (name, checksum) values ($1, $2)',
-            [migration.name, migration.checksum],
-          );
-        try {
-          if (migration.transactional) {
-            await client.query('begin');
-            try {
-              await client.query(migration.text);
-              await record();
-              await client.query('commit');
-            } catch (error) {
-              await client.query('rollback');
-              throw error;
-            }
-          } else {
-            await client.query(migration.text);
-            await record();
-          }
-        } catch (error) {
-          throw new Error(`Migration ${migration.name} failed.`, {
-            cause: error,
-          });
-        }
-        applied.push(migration.name);
-        this.log.info('Applied migration', {
-          migration: migration.name,
-          transactional: migration.transactional,
-        });
-      }
-    } finally {
-      if (locked) {
-        await client
-          .query(`select pg_advisory_unlock(${MIGRATION_LOCK})`)
-          .catch(() => undefined);
-      }
-      client.release();
-    }
-    return applied;
+    return this.migrator().migrate(directory);
   }
 
   /** The state of each migration in `directory`, without applying any. */
   async migrationStatus(directory: string): Promise<MigrationStatus[]> {
-    const migrations = await readMigrations(directory);
-    const client = await this.pool.connect();
-    try {
-      const exists = await client.query<{ exists: boolean }>(
-        "select to_regclass('tessellation_migrations') is not null as exists",
-      );
-      const done =
-        exists.rows[0]?.exists === true
-          ? await appliedMigrations(client)
-          : new Map<string, AppliedMigration>();
-      const names = new Set(migrations.map((migration) => migration.name));
-      const status: MigrationStatus[] = migrations.map((migration) => {
-        const applied = done.get(migration.name);
-        if (applied === undefined) {
-          return { name: migration.name, state: 'pending' };
-        }
-        return {
-          name: migration.name,
-          state:
-            applied.checksum !== null && applied.checksum !== migration.checksum
-              ? 'changed'
-              : 'applied',
-          appliedAt: applied.appliedAt,
-        };
-      });
-      for (const [name, applied] of done) {
-        if (!names.has(name)) {
-          status.push({ name, state: 'missing', appliedAt: applied.appliedAt });
-        }
-      }
-      return status.sort((a, b) => a.name.localeCompare(b.name));
-    } finally {
-      client.release();
-    }
+    return this.migrator().status(directory);
   }
 
-  private async lockMigrations(client: pg.PoolClient): Promise<void> {
-    const timeout = this.settings.migrationLockTimeout ?? 300_000;
-    const deadline = Date.now() + timeout;
-    let logged = false;
-    for (;;) {
-      const result = await client.query<{ locked: boolean }>(
-        `select pg_try_advisory_lock(${MIGRATION_LOCK}) as locked`,
-      );
-      if (result.rows[0]?.locked === true) {
-        return;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(
-          `Another instance held the migration lock for more than ${timeout}ms. If none is migrating, a stale session may hold it: see pg_locks for locktype 'advisory'.`,
-        );
-      }
-      if (!logged) {
-        this.log.info('Waiting for another instance to finish migrating');
-        logged = true;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-  }
-
-  private async verifyApplied(
-    client: pg.PoolClient,
-    migrations: readonly Migration[],
-    done: ReadonlyMap<string, AppliedMigration>,
-  ): Promise<void> {
-    const present = new Set(migrations.map((migration) => migration.name));
-    for (const migration of migrations) {
-      const applied = done.get(migration.name);
-      if (applied === undefined) {
-        continue;
-      }
-      if (applied.checksum === null) {
-        await client.query(
-          'update tessellation_migrations set checksum = $2 where name = $1',
-          [migration.name, migration.checksum],
-        );
-      } else if (applied.checksum !== migration.checksum) {
-        throw new Error(
-          `Migration ${migration.name} was changed after it was applied. Revert the change and add a new migration instead. (If the change is harmless, such as a comment, update its checksum in tessellation_migrations to ${migration.checksum}.)`,
-        );
-      }
-    }
-    for (const name of done.keys()) {
-      if (!present.has(name)) {
-        this.log.warn('An applied migration is missing from the directory', {
-          migration: name,
-        });
-      }
-    }
+  private migrator(): Migrator {
+    return new Migrator({
+      pool: this.pool,
+      log: this.log,
+      lockTimeout: this.settings.migrationLockTimeout ?? 300_000,
+    });
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
@@ -532,83 +401,6 @@ export class Database implements AsyncDisposable {
   get migrationsDirectory(): string | undefined {
     return this.settings.migrations;
   }
-}
-
-const MIGRATION_LOCK = "hashtext('tessellation_migrations')";
-const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
-
-interface Migration {
-  readonly name: string;
-  readonly text: string;
-  readonly checksum: string;
-  readonly transactional: boolean;
-}
-
-interface AppliedMigration {
-  readonly checksum: string | null;
-  readonly appliedAt: Date;
-}
-
-export interface MigrationStatus {
-  name: string;
-  /** `changed`: differs from what was applied. `missing`: applied but no longer in the directory. */
-  state: 'applied' | 'pending' | 'changed' | 'missing';
-  appliedAt?: Date;
-}
-
-async function readMigrations(directory: string): Promise<Migration[]> {
-  const files = (await readdir(directory))
-    .filter((file) => file.endsWith('.sql'))
-    .sort();
-  return Promise.all(
-    files.map(async (name) => {
-      const text = await readFile(join(directory, name), 'utf8');
-      const normalized = text.replaceAll('\r\n', '\n');
-      return {
-        name,
-        text,
-        checksum: createHash('sha256').update(normalized).digest('hex'),
-        transactional: !NO_TRANSACTION.test(leadingComments(normalized)),
-      };
-    }),
-  );
-}
-
-function leadingComments(text: string): string {
-  const lines: string[] = [];
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed !== '' && !trimmed.startsWith('--')) {
-      break;
-    }
-    lines.push(line);
-  }
-  return lines.join('\n');
-}
-
-async function ensureMigrationsTable(client: pg.PoolClient): Promise<void> {
-  await client.query(
-    'create table if not exists tessellation_migrations (name text primary key, applied_at timestamptz not null default now())',
-  );
-  await client.query(
-    'alter table tessellation_migrations add column if not exists checksum text',
-  );
-}
-
-async function appliedMigrations(
-  client: pg.PoolClient,
-): Promise<Map<string, AppliedMigration>> {
-  const result = await client.query<{
-    name: string;
-    checksum: string | null;
-    applied_at: Date;
-  }>('select name, checksum, applied_at from tessellation_migrations');
-  return new Map(
-    result.rows.map((row) => [
-      row.name,
-      { checksum: row.checksum, appliedAt: row.applied_at },
-    ]),
-  );
 }
 
 /**

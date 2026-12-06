@@ -97,13 +97,35 @@ async function start(
   };
 }
 
-async function get(url: string, headers: Record<string, string> = {}) {
+interface ResponseBody {
+  id?: string;
+  detail?: string;
+  claims?: { sub?: unknown };
+}
+
+interface Fetched {
+  status: number;
+  headers: Headers;
+  body: ResponseBody;
+}
+
+interface OpenApiSpec {
+  components: { securitySchemes?: unknown };
+  paths: Record<
+    string,
+    { get: { security?: unknown; responses: Record<string, unknown> } }
+  >;
+}
+
+async function get(
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<Fetched> {
   const response = await fetch(url, { headers });
   return {
     status: response.status,
     headers: response.headers,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
-    body: (await response.json()) as any,
+    body: (await response.json()) as ResponseBody,
   };
 }
 
@@ -112,19 +134,21 @@ function token(
   claims: Record<string, unknown>,
   signer: (data: Buffer) => Buffer,
 ): string {
-  const encode = (value: unknown) =>
+  const encode = (value: unknown): string =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
   const data = `${encode(header)}.${encode(claims)}`;
   return `${data}.${signer(Buffer.from(data)).toString('base64url')}`;
 }
 
 const SECRET = 'a-long-test-secret-that-is-only-for-tests';
-const hs256 = (claims: Record<string, unknown>, alg = 'HS256') =>
+const hs256 = (claims: Record<string, unknown>, alg = 'HS256'): string =>
   token({ alg, typ: 'JWT' }, claims, (data) =>
     createHmac('sha256', SECRET).update(data).digest(),
   );
-const now = () => Math.floor(Date.now() / 1000);
-const bearer = (jwt: string) => ({ authorization: `Bearer ${jwt}` });
+const now = (): number => Math.floor(Date.now() / 1000);
+const bearer = (jwt: string): Record<string, string> => ({
+  authorization: `Bearer ${jwt}`,
+});
 
 describe('apiKeyAuth', () => {
   const keys = { ada: 'key-for-ada-0001', grace: 'key-for-grace-002' };
@@ -181,10 +205,12 @@ describe('apiKeyAuth', () => {
       provideAuth(
         apiKeyAuth({
           header: 'Authorization-Key',
-          keys: async (key) =>
-            key === 'db-key'
-              ? { id: 'svc', strategy: 'apiKey', roles: [], claims: {} }
-              : undefined,
+          keys: (key) =>
+            Promise.resolve(
+              key === 'db-key'
+                ? { id: 'svc', strategy: 'apiKey', roles: [], claims: {} }
+                : undefined,
+            ),
         }),
       ),
     ]);
@@ -222,7 +248,7 @@ describe('jwtAuth', () => {
       strategy: 'bearer',
       roles: ['read', 'admin'],
     });
-    expect(me.body.claims.sub).toBe('u1');
+    expect(me.body.claims?.sub).toBe('u1');
     expect(
       (
         await get(
@@ -248,13 +274,13 @@ describe('jwtAuth', () => {
       iss: 'https://id.example.com',
       aud: ['api', 'other'],
     };
-    const reason = async (jwt: string) => {
+    const reason = async (jwt: string): Promise<string | undefined> => {
       const response = await get(`${url}/public`, bearer(jwt));
       expect(response.status).toBe(401);
       expect(response.headers.get('www-authenticate')).toBe(
         'Bearer error="invalid_token"',
       );
-      return response.body.detail as string;
+      return response.body.detail;
     };
 
     expect((await get(`${url}/me`, bearer(hs256(good)))).status).toBe(200);
@@ -369,17 +395,25 @@ describe('jwtAuth', () => {
   describe('with a JWKS endpoint', () => {
     const [publicA, privateA] = rsa();
     const [publicB, privateB] = rsa();
-    const signed = (kid: string, key: KeyObject) =>
+    const signed = (kid: string, key: KeyObject): Record<string, string> =>
       bearer(
         token({ alg: 'RS256', kid }, { sub: kid }, (data) =>
           sign('sha256', data, key),
         ),
       );
 
-    async function provider() {
-      const state = {
-        published: [['a', publicA]] as [string, KeyObject][],
-        extra: [] as object[],
+    interface JwksProvider {
+      published: [string, KeyObject][];
+      extra: object[];
+      failing: boolean;
+      fetches: number;
+      url: string;
+    }
+
+    async function provider(): Promise<JwksProvider> {
+      const state: JwksProvider = {
+        published: [['a', publicA]],
+        extra: [],
         failing: false,
         fetches: 0,
         url: '',
@@ -537,9 +571,12 @@ describe('custom strategies and contexts', () => {
       scheme: { type: 'apiKey', in: 'header', name: 'x-session' },
       authenticate(request) {
         const session = request.header('x-session');
-        if (session === undefined) return undefined;
-        if (!session.startsWith('valid:'))
+        if (session === undefined) {
+          return undefined;
+        }
+        if (!session.startsWith('valid:')) {
           throw unauthorized('Session expired.');
+        }
         return {
           id: session.slice(6),
           strategy: 'session',
@@ -597,9 +634,7 @@ describe('custom strategies and contexts', () => {
 
     const spec = (await (
       await fetch(`${url}/docs/openapi.json`)
-    )
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
-      .json()) as any;
+    ).json()) as OpenApiSpec;
     expect(spec.components.securitySchemes).toEqual({
       session: { type: 'apiKey', in: 'header', name: 'x-session' },
       apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },

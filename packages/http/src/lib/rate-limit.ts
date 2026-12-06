@@ -13,7 +13,7 @@ export interface RateLimitHit {
 
 /** Counts requests per key in fixed windows. */
 export interface RateLimitStore {
-  hit(key: string, windowMs: number): RateLimitHit | Promise<RateLimitHit>;
+  hit: (key: string, windowMs: number) => RateLimitHit | Promise<RateLimitHit>;
 }
 
 /** Fixed-window counts in memory, holding at most `maxKeys` keys (100,000 by default). */
@@ -32,15 +32,7 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
     if (entry === undefined || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + windowMs };
       this.windows.delete(key);
-      if (this.windows.size >= this.maxKeys) {
-        this.sweep();
-        for (const oldest of this.windows.keys()) {
-          if (this.windows.size < this.maxKeys) {
-            break;
-          }
-          this.windows.delete(oldest);
-        }
-      }
+      this.makeRoom();
       this.windows.set(key, entry);
       this.sweeper ??= setInterval(
         () => this.sweep(),
@@ -54,6 +46,19 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
   /** Number of keys being tracked. */
   get size(): number {
     return this.windows.size;
+  }
+
+  private makeRoom(): void {
+    if (this.windows.size < this.maxKeys) {
+      return;
+    }
+    this.sweep();
+    for (const oldest of this.windows.keys()) {
+      if (this.windows.size < this.maxKeys) {
+        break;
+      }
+      this.windows.delete(oldest);
+    }
   }
 
   private sweep(): void {
@@ -93,7 +98,7 @@ export interface RateLimitOptions {
 /** Limits how often a client may call the routes it wraps, answering 429 past the limit. */
 export function rateLimit(options: RateLimitOptions): Middleware {
   const { limit, window } = options;
-  if (!(limit > 0) || !(window > 0)) {
+  if (!isPositive(limit) || !isPositive(window)) {
     throw new Error('rateLimit() needs a positive limit and window.');
   }
   const prefix = `${options.name ?? 'default'}:`;
@@ -132,7 +137,7 @@ export function rateLimit(options: RateLimitOptions): Middleware {
     }
 
     const response = await next();
-    const inner = response.headers['ratelimit-remaining'];
+    const inner = response.headers['ratelimit-remaining'] as string | undefined;
     if (inner === undefined || Number(inner) > limit - hit.count) {
       for (const [name, value] of Object.entries(headers)) {
         response.header(name, value);
@@ -167,3 +172,7 @@ const RATE_LIMITED = {
     },
   },
 };
+
+function isPositive(value: number): boolean {
+  return !Number.isNaN(value) && value > 0;
+}

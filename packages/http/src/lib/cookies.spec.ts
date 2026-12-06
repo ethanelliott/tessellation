@@ -15,14 +15,9 @@ import {
   routes,
   serializeCookie,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 
-const UWS_MODULE = 'uWebSockets.js';
-const TRANSPORTS = (await import(UWS_MODULE).then(
-  () => true,
-  () => false,
-))
-  ? ['node', 'uws']
-  : ['node'];
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 
@@ -103,7 +98,7 @@ describe('parseCookies', () => {
     ).toEqual({ sid: 'abc 123;=', theme: 'dark' });
     expect(parseCookies('bad=%E0%A4%A')).toEqual({ bad: '%E0%A4%A' });
     expect(parseCookies(undefined)).toEqual({});
-    expect(parseCookies('a=1')['toString']).toBeUndefined();
+    expect(Object.getPrototypeOf(parseCookies('a=1'))).toBeNull();
   });
 });
 
@@ -185,6 +180,6 @@ describe.each(TRANSPORTS)('cookies over %s', (transport) => {
       headers: { cookie: 'sid=s%201; other=x' },
     });
 
-    expect((await me.json()) as unknown).toMatchObject({ sid: 's 1' });
+    expect(await me.json()).toMatchObject({ sid: 's 1' });
   });
 });

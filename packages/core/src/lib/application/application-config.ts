@@ -5,8 +5,6 @@ import {
   settingsSchema,
 } from '../config/settings-schema.js';
 
-export { parseDuration } from '../config/settings-schema.js';
-
 const shape = {
   /** Overrides `ApplicationOptions.shutdownTimeout`. */
   shutdownTimeout: duration(),

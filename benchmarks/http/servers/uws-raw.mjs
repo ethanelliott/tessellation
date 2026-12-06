@@ -6,7 +6,9 @@ const uws = createRequire(import.meta.resolve('@tessellation/http'))(
   'uWebSockets.js',
 );
 const app = uws.App();
-for (const path of filler) app.get(path, (response) => response.end('null'));
+for (const path of filler) {
+  app.get(path, (response) => response.end('null'));
+}
 app.get('/users/:id', (response, request) => {
   const body = JSON.stringify(user(request.getParameter(0)));
   response.cork(() =>

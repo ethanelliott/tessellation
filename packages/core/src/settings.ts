@@ -9,8 +9,8 @@ export {
   parseDuration,
   parseSize,
   record,
-  type Settings,
   settingsSchema as schema,
+  type Settings,
   size,
   string,
-} from './settings-schema.js';
+} from './lib/config/settings-schema.js';

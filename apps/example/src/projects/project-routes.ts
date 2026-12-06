@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { ProjectStore } from './project-store.ts';
 import { taskRoutes } from './task-routes.ts';
 
-export const Project = z
+const Project = z
   .object({
     id: z.uuid(),
     name: z.string(),
@@ -21,6 +21,37 @@ export const Project = z
     taskCount: z.number().int(),
   })
   .meta({ id: 'Project' });
+
+const projectByIdRoutes = routes(
+  '/:projectId',
+  { params: z.object({ projectId: z.uuid() }) },
+  (r) => [
+    r.get('/', {
+      summary: 'Get a project',
+      operationId: 'getProject',
+      response: Project,
+      handler: ({ params }) => inject(ProjectStore).get(params.projectId),
+    }),
+    r.delete('/', {
+      summary: 'Delete a project',
+      operationId: 'deleteProject',
+      middleware: [authenticated()],
+      handler: async ({ params }) => {
+        await inject(ProjectStore).remove(params.projectId);
+        return noContent();
+      },
+    }),
+    r.include(taskRoutes),
+
+    r.websocket('/live', {
+      upgrade: async ({ params }) => {
+        await inject(ProjectStore).get(params.projectId);
+        return { projectId: params.projectId };
+      },
+      open: (socket) => socket.subscribe(`project:${socket.data.projectId}`),
+    }),
+  ],
+);
 
 export const projectRoutes = routes(
   '/projects',
@@ -50,37 +81,7 @@ export const projectRoutes = routes(
       },
     }),
 
-    r.group(
-      '/:projectId',
-      { params: z.object({ projectId: z.uuid() }) },
-      (r) => [
-        r.get('/', {
-          summary: 'Get a project',
-          operationId: 'getProject',
-          response: Project,
-          handler: ({ params }) => inject(ProjectStore).get(params.projectId),
-        }),
-        r.delete('/', {
-          summary: 'Delete a project',
-          operationId: 'deleteProject',
-          middleware: [authenticated()],
-          handler: async ({ params }) => {
-            await inject(ProjectStore).remove(params.projectId);
-            return noContent();
-          },
-        }),
-        r.include(taskRoutes),
-
-        r.websocket('/live', {
-          upgrade: async ({ params }) => {
-            await inject(ProjectStore).get(params.projectId);
-            return { projectId: params.projectId };
-          },
-          open: (socket) =>
-            socket.subscribe(`project:${socket.data.projectId}`),
-        }),
-      ],
-    ),
+    r.include(projectByIdRoutes),
   ],
 );
 

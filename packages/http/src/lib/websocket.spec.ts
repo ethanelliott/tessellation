@@ -21,14 +21,9 @@ import {
   requirePrincipal,
   routes,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 
-const UWS_MODULE = 'uWebSockets.js';
-const TRANSPORTS = (await import(UWS_MODULE).then(
-  () => true,
-  () => false,
-))
-  ? ['node', 'uws']
-  : ['node'];
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 const clients: Client[] = [];
@@ -125,11 +120,18 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     };
     inboxes.set(client, inbox);
     client.on('message', (data, isBinary) => {
-      if (isBinary) return;
-      const message = data.toString();
+      if (isBinary) {
+        return;
+      }
+      const message = new TextDecoder().decode(
+        Array.isArray(data) ? Buffer.concat(data) : data,
+      );
       const waiter = inbox.waiting.shift();
-      if (waiter === undefined) inbox.queue.push(message);
-      else waiter(message);
+      if (waiter === undefined) {
+        inbox.queue.push(message);
+      } else {
+        waiter(message);
+      }
     });
     return new Promise((resolve, reject) => {
       client.once('open', () => resolve(client));
@@ -142,7 +144,9 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
 
   function nextMessage(client: Client): Promise<string> {
     const inbox = inboxes.get(client);
-    if (inbox === undefined) throw new Error('Unknown client.');
+    if (inbox === undefined) {
+      throw new Error('Unknown client.');
+    }
     const queued = inbox.queue.shift();
     return queued === undefined
       ? new Promise((resolve) => inbox.waiting.push(resolve))

@@ -11,6 +11,9 @@
   },
   "nx": {
     "name": "example",
+    "tags": [
+      "type:app"
+    ],
     "targets": {
       "serve": {
         "command": "node src/main.ts",

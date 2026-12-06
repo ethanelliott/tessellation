@@ -15,29 +15,30 @@ import {
 
 type Schema = StandardSchemaV1;
 type Output<S> = S extends Schema ? InferSchemaOutput<S> : never;
-type Simplify<T> = { [K in keyof T]: T[K] } & {};
 type MaybePromise<T> = T | Promise<T>;
+// eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- the params of a path with no parameters.
 type Empty = Record<never, never>;
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /** Parameter names in a path, typed as strings: `/:id/*rest` → `{ id; rest }`. */
 export type PathParams<Path extends string> =
   Path extends `${string}:${infer Param}/${infer Rest}`
     ? { [K in Param]: string } & PathParams<`/${Rest}`>
     : Path extends `${string}:${infer Param}`
-      ? { [K in Param]: string }
+      ? Record<Param, string>
       : Path extends `${string}*${infer Name}`
-        ? { [K in Name extends '' ? '*' : Name]: string }
+        ? Record<Name extends '' ? '*' : Name, string>
         : Empty;
 
 type OwnParams<Path extends string, ParamsSchema> = ParamsSchema extends Schema
   ? Omit<PathParams<Path>, keyof Output<ParamsSchema>> & Output<ParamsSchema>
   : PathParams<Path>;
 
-export type ResponseSchemas = Schema | { readonly [status: number]: Schema };
+export type ResponseSchemas = Schema | Readonly<Record<number, Schema>>;
 
 type ResponseBody<R> = R extends Schema
   ? Output<R>
-  : R extends { readonly [status: number]: Schema }
+  : R extends Readonly<Record<number, Schema>>
     ? Output<R[keyof R]>
     : unknown;
 
@@ -162,16 +163,26 @@ export interface WebSocketRouteOptions<
   ) => Data | Promise<Data>;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- erased route types */
+interface ErasedRouteOptions extends RouteDocs {
+  readonly params?: Schema;
+  readonly query?: Schema;
+  readonly body?: Schema | UploadBody;
+  readonly accepts?: readonly BodyType[];
+  readonly response?: ResponseSchemas;
+  readonly middleware?: readonly Middleware[];
+  readonly providers?: readonly Provider[];
+  readonly handler: (
+    context: RequestContext<unknown, unknown, unknown>,
+  ) => MaybePromise<unknown>;
+  readonly websocket?: WebSocketHandlers<unknown>;
+}
+
 export interface RouteDefinition {
   readonly kind: 'route';
   readonly method: HttpMethod;
   readonly path: string;
-  readonly options: RouteOptions<any, string, any, any, any, any> & {
-    websocket?: WebSocketHandlers<any>;
-  };
+  readonly options: ErasedRouteOptions;
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export interface GroupDefinition {
   readonly kind: 'group';
@@ -295,6 +306,7 @@ export class RouteBuilder<Params> {
     return route('GET', path, {
       ...rest,
       hidden: true,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the engine passes each connection the data its upgrade() returned.
       websocket: { open, message, close } as WebSocketHandlers<unknown>,
       handler: async (context: never) => {
         const data = upgrade === undefined ? undefined : await upgrade(context);
@@ -334,9 +346,10 @@ function route(
   path: string,
   options: object,
 ): RouteDefinition {
-  const erased = options as RouteDefinition['options'];
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the builder's overloads type the options; the router stores them erased.
+  const erased = options as ErasedRouteOptions;
   if (typeof erased.handler !== 'function') {
-    throw new Error(`Route ${method} ${path} needs a handler function.`);
+    throw new TypeError(`Route ${method} ${path} needs a handler function.`);
   }
   return { kind: 'route', method, path, options: erased };
 }
@@ -370,11 +383,11 @@ interface RoutesFunction<Expects extends object> {
 }
 
 function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
-  return ((
+  return (
     path: string,
     optionsOrBuild: GroupOptions<Schema | undefined> | Build<never>,
     build?: Build<never>,
-  ) => group(path, optionsOrBuild, build)) as RoutesFunction<Expects>;
+  ) => group(path, optionsOrBuild, build);
 }
 
 /**
@@ -393,7 +406,7 @@ function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
  * group with those params.
  */
 export const routes: RoutesFunction<Empty> & {
-  withParams<Expects extends object>(): RoutesFunction<Expects>;
+  withParams: <Expects extends object>() => RoutesFunction<Expects>;
 } = Object.assign(createRoutes<Empty>(), {
   withParams: <Expects extends object>() => createRoutes<Expects>(),
 });

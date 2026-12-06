@@ -14,7 +14,6 @@ import {
 } from '@tessellation/core';
 import { HttpServer } from '@tessellation/http';
 import { Database, sql } from '@tessellation/postgres';
-import { WebSocket as Client } from 'ws';
 import {
   afterAll,
   afterEach,
@@ -24,6 +23,7 @@ import {
   expect,
   it,
 } from 'vitest';
+import { WebSocket as Client } from 'ws';
 
 import { appProviders } from './app.ts';
 
@@ -55,10 +55,23 @@ afterAll(async () => {
   await pglite.close();
 });
 
+interface Body {
+  id?: string;
+  detail?: string;
+  done?: boolean;
+  taskCount?: number;
+  issues?: Record<string, unknown>[];
+}
+
+interface OpenApiSpec {
+  info: { title: string };
+  paths: Record<string, Record<string, { security?: unknown }>>;
+  components: { schemas: object; securitySchemes?: unknown };
+}
+
 interface Response {
   status: number;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read arbitrary JSON
-  body: any;
+  body: Body;
   headers: Record<string, string>;
 }
 
@@ -83,7 +96,7 @@ async function request(
   const text = response.text();
   return {
     status: response.status,
-    body: text === '' ? undefined : JSON.parse(text),
+    body: (text === '' ? {} : JSON.parse(text)) as Body,
     headers: response.headers,
   };
 }
@@ -92,11 +105,11 @@ const api = (
   method: string,
   path: string,
   options?: Parameters<typeof request>[2],
-) => request(method, `/api${path}`, options);
+): Promise<Response> => request(method, `/api${path}`, options);
 
 async function createProject(name = 'Launch'): Promise<string> {
   const { body } = await api('POST', '/projects', { body: { name }, key: ADA });
-  return body.id as string;
+  return body.id ?? '';
 }
 
 describe('example app', () => {
@@ -240,7 +253,7 @@ describe('example app', () => {
 
   it('enforces the task limit from config', async () => {
     const projectId = await createProject();
-    const add = () =>
+    const add = (): Promise<Response> =>
       api('POST', `/projects/${projectId}/tasks`, {
         body: { title: 't' },
         key: ADA,
@@ -270,7 +283,7 @@ describe('example app', () => {
       key: ADA,
     });
     expect(emptyName.status).toBe(400);
-    expect(emptyName.body.issues[0]).toMatchObject({
+    expect(emptyName.body.issues?.[0]).toMatchObject({
       in: 'body',
       path: 'name',
     });
@@ -321,7 +334,8 @@ describe('example app', () => {
   });
 
   it('documents the API, including its security', async () => {
-    const spec = (await request('GET', '/docs/openapi.json')).body;
+    const spec = (await request('GET', '/docs/openapi.json'))
+      .body as OpenApiSpec;
 
     expect(spec.info.title).toBe('Example Projects API');
     expect(Object.keys(spec.paths)).toEqual([
@@ -334,7 +348,7 @@ describe('example app', () => {
     expect(spec.components.securitySchemes).toEqual({
       apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key' },
     });
-    expect(spec.paths['/api/me'].get.security).toEqual([{ apiKey: [] }]);
+    expect(spec.paths['/api/me']['get'].security).toEqual([{ apiKey: [] }]);
     expect(Object.keys(spec.components.schemas).sort()).toEqual([
       'ProblemDetails',
       'Project',
@@ -385,7 +399,9 @@ describe('live updates', () => {
         `ws://127.0.0.1:${server.port}/api/projects/${projectId}/live`,
       );
       const event = new Promise<unknown>((resolve) =>
-        client.once('message', (data) => resolve(JSON.parse(data.toString()))),
+        client.once('message', (data) =>
+          resolve(JSON.parse(new TextDecoder().decode(rawBytes(data)))),
+        ),
       );
       await new Promise((resolve) => client.once('open', resolve));
 
@@ -419,3 +435,7 @@ describe('live updates', () => {
     }
   });
 });
+
+function rawBytes(data: Buffer | ArrayBuffer | Buffer[]): Buffer | ArrayBuffer {
+  return Array.isArray(data) ? Buffer.concat(data) : data;
+}

@@ -20,8 +20,9 @@ export interface TestResponse {
   body: Buffer;
   /** True when a streamed body failed part-way and the connection was closed. */
   incomplete: boolean;
-  text(): string;
-  json<T = unknown>(): T;
+  text: () => string;
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body type, as with a typed fetch.
+  json: <T = unknown>() => T;
 }
 
 class TestRequest extends HttpRequest {
@@ -67,54 +68,76 @@ export function dispatch(
   init: TestRequestInit,
 ): Promise<TestResponse> {
   return new Promise((resolve) => {
-    const finish = (
-      status: number,
-      headers: Readonly<Record<string, string>>,
-      bytes: Buffer,
-      cookies: readonly string[],
-      incomplete: boolean,
-    ): void => {
-      resolve({
-        status,
-        headers: { ...headers },
-        cookies: [
-          ...(headers['set-cookie'] === undefined
-            ? []
-            : [headers['set-cookie']]),
-          ...cookies,
-        ],
-        body: bytes,
-        incomplete,
-        text: () => bytes.toString('utf8'),
-        json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
-      });
-    };
-    const sink: ResponseSink = {
-      aborted: false,
-      onAbort: () => undefined,
-      send(status, headers, body, head, cookies = []) {
-        const bytes =
-          head || body === undefined
-            ? Buffer.alloc(0)
-            : typeof body === 'string'
-              ? Buffer.from(body)
-              : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-        finish(status, headers, bytes, cookies, false);
-      },
-      stream(status, headers, cookies = []) {
-        const chunks: Buffer[] = [];
-        return {
-          write(chunk) {
-            chunks.push(Buffer.from(chunk));
-            return undefined;
-          },
-          end: () =>
-            finish(status, headers, Buffer.concat(chunks), cookies, false),
-          destroy: () =>
-            finish(status, headers, Buffer.concat(chunks), cookies, true),
-        };
-      },
-    };
-    engine.handle(new TestRequest(init), sink);
+    engine.handle(new TestRequest(init), testSink(resolve));
   });
+}
+
+interface Received {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly bytes: Buffer;
+  readonly cookies: readonly string[];
+  readonly incomplete: boolean;
+}
+
+function testSink(resolve: (response: TestResponse) => void): ResponseSink {
+  const finish = (received: Received): void => {
+    resolve(testResponse(received));
+  };
+  return {
+    aborted: false,
+    onAbort: () => undefined,
+    send({ status, headers, body, head, cookies = [] }) {
+      const bytes = toBuffer(head ? undefined : body);
+      finish({ status, headers, bytes, cookies, incomplete: false });
+    },
+    stream(status, headers, cookies = []) {
+      const chunks: Buffer[] = [];
+      const end = (incomplete: boolean): void => {
+        const bytes = Buffer.concat(chunks);
+        finish({ status, headers, bytes, cookies, incomplete });
+      };
+      return {
+        write(chunk) {
+          chunks.push(Buffer.from(chunk));
+          return undefined;
+        },
+        end: () => {
+          end(false);
+        },
+        destroy: () => {
+          end(true);
+        },
+      };
+    },
+  };
+}
+
+function testResponse({
+  status,
+  headers,
+  bytes,
+  cookies,
+  incomplete,
+}: Received): TestResponse {
+  const setCookie = headers['set-cookie'] as string | undefined;
+  return {
+    status,
+    headers: { ...headers },
+    cookies: [...(setCookie === undefined ? [] : [setCookie]), ...cookies],
+    body: bytes,
+    incomplete,
+    text: () => bytes.toString('utf8'),
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters, @typescript-eslint/no-unsafe-type-assertion -- the caller names the body type.
+    json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
+  };
+}
+
+function toBuffer(body: string | Uint8Array | undefined): Buffer {
+  if (body === undefined) {
+    return Buffer.alloc(0);
+  }
+  return typeof body === 'string'
+    ? Buffer.from(body)
+    : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
 }

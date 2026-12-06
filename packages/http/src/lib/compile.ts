@@ -1,16 +1,17 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
+import { SECURED } from './auth/provide-auth.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { jsonSchemaOf } from './json-schema.js';
-import { SECURED } from './auth/provide-auth.js';
 import { parsePattern } from './router.js';
 import type {
+  BodyType,
   GroupDefinition,
   HttpMethod,
   Middleware,
+  ResponseSchemas,
   RouteDefinition,
   RouteDocs,
-  BodyType,
   RouteNode,
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
@@ -76,44 +77,51 @@ export function compileRoutes(
   return compiled;
 }
 
-function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
+function visit(node: RouteNode, parent: Scope, out: CompiledRoute[]): void {
+  const scope = nestedScope(node, parent);
+  if (node.kind === 'group') {
+    for (const child of node.children) {
+      visit(child, scope, out);
+    }
+    return;
+  }
+  out.push(compileRoute(node, scope));
+}
+
+function nestedScope(node: RouteNode, scope: Scope): Scope {
   const path = joinPaths(scope.path, node.path);
-  const levels = [...scope.paramLevels];
-  const paramsSchema = node.options.params as Schema | undefined;
+  const paramLevels = [...scope.paramLevels];
+  const paramsSchema = node.options.params;
 
   if (paramsSchema !== undefined) {
-    const names = parsePattern(normalizePath(node.path))
-      .filter((segment) => segment.kind !== 'static')
-      .map((segment) => segment.value);
+    const names = parameterNames(normalizePath(node.path));
     if (names.length === 0) {
       throw new Error(
         `"${path}" declares a params schema but its own path "${node.path}" has no parameters.`,
       );
     }
-    levels.push({ names, schema: paramsSchema });
+    paramLevels.push({ names, schema: paramsSchema });
   }
 
-  const middleware = [...scope.middleware, ...(node.options.middleware ?? [])];
-  const providers = [...scope.providers, ...(node.options.providers ?? [])];
-  const tags = [...scope.tags, ...(node.options.tags ?? [])];
-  const hidden = scope.hidden || node.options.hidden === true;
+  return {
+    path,
+    paramLevels,
+    middleware: [...scope.middleware, ...(node.options.middleware ?? [])],
+    providers: [...scope.providers, ...(node.options.providers ?? [])],
+    tags: [...scope.tags, ...(node.options.tags ?? [])],
+    hidden: scope.hidden || node.options.hidden === true,
+  };
+}
 
-  if (node.kind === 'group') {
-    const child: Scope = {
-      path,
-      paramLevels: levels,
-      middleware,
-      providers,
-      tags,
-      hidden,
-    };
-    for (const childNode of node.children) {
-      visit(childNode, child, out);
-    }
-    return;
-  }
+function parameterNames(pattern: string): string[] {
+  return parsePattern(pattern)
+    .filter((segment) => segment.kind !== 'static')
+    .map((segment) => segment.value);
+}
 
+function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const { options } = node;
+  const { path, middleware } = scope;
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {
@@ -121,35 +129,32 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       `${node.method} ${path} streams its body with upload(), which takes content types itself: use upload({ types }) instead of accepts.`,
     );
   }
-  out.push({
+  return {
     method: node.method,
     path,
-    paramNames: parsePattern(path)
-      .filter((segment) => segment.kind !== 'static')
-      .map((segment) => segment.value),
-    paramLevels: levels,
-    query: options.query as Schema | undefined,
-    body:
-      upload === undefined ? (options.body as Schema | undefined) : undefined,
+    paramNames: parameterNames(path),
+    paramLevels: scope.paramLevels,
+    query: options.query,
+    body: options.body instanceof UploadBody ? undefined : options.body,
     bodyTypes: upload === undefined ? bodyTypes(node) : [],
     upload,
     responses,
     middleware,
-    providers,
+    providers: scope.providers,
     handler: options.handler,
     docs: {
       summary: options.summary,
       description: options.description,
       operationId: options.operationId,
       deprecated: options.deprecated,
-      hidden,
-      tags: [...new Set(tags)],
+      hidden: scope.hidden,
+      tags: [...new Set(scope.tags)],
       secured: middleware.some((entry) => SECURED in entry),
       errors: documentedErrors(middleware),
     },
     serializers: serializersFor(responses),
     websocket: options.websocket,
-  });
+  };
 }
 
 const BODY_TYPES: ReadonlySet<string> = new Set(['json', 'form', 'multipart']);
@@ -189,7 +194,9 @@ function serializersFor(
   return serializers;
 }
 
-function responseSchemas(response: unknown): Map<number, Schema> {
+function responseSchemas(
+  response: ResponseSchemas | undefined,
+): Map<number, Schema> {
   const result = new Map<number, Schema>();
   if (response === undefined) {
     return result;
@@ -198,9 +205,7 @@ function responseSchemas(response: unknown): Map<number, Schema> {
     result.set(200, response);
     return result;
   }
-  for (const [status, schema] of Object.entries(
-    response as Record<string, Schema>,
-  )) {
+  for (const [status, schema] of Object.entries(response)) {
     const code = Number(status);
     if (!Number.isInteger(code) || code < 100 || code > 599) {
       throw new Error(`Invalid response status "${status}".`);
@@ -210,16 +215,20 @@ function responseSchemas(response: unknown): Map<number, Schema> {
   return result;
 }
 
-export function isSchema(value: unknown): value is Schema {
+function isSchema(value: unknown): value is Schema {
+  if (typeof value !== 'object' || value === null || !('~standard' in value)) {
+    return false;
+  }
+  const standard: unknown = value['~standard'];
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    '~standard' in value &&
-    typeof (value as Schema)['~standard'].validate === 'function'
+    typeof standard === 'object' &&
+    standard !== null &&
+    'validate' in standard &&
+    typeof standard.validate === 'function'
   );
 }
 
-export function normalizePath(path: string): string {
+function normalizePath(path: string): string {
   const trimmed = path.replace(/\/+$/, '');
   if (trimmed === '') {
     return '/';

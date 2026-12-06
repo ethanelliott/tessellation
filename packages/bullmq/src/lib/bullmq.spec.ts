@@ -17,7 +17,7 @@ import {
   Tracer,
 } from '@tessellation/core';
 import { Redis } from 'ioredis';
-import { afterEach, describe, expect, inject as provided, it } from 'vitest';
+import { afterEach, describe, expect, it, inject as provided } from 'vitest';
 
 import {
   defineQueue,
@@ -101,7 +101,7 @@ async function start(
 
 function add<Data>(
   app: Application,
-  queue: QueueDefinition<Data, unknown>,
+  queue: QueueDefinition<Data>,
   data: Data,
 ): Promise<Job<Data>> {
   return runInInjectionContext(app.injector, () =>
@@ -297,13 +297,11 @@ describe('provideJobScheduler', () => {
   it('adds each occurrence once, however many instances register it', async () => {
     const Ticks = defineQueue<{ source: string }>('ticks');
     const processed: { id: string; data: { source: string } }[] = [];
-    const replica = () => [
-      provideJobScheduler(
-        Ticks,
-        'tick',
-        { every: 200 },
-        { data: { source: 'scheduler' } },
-      ),
+    const replica = (): Provider[] => [
+      provideJobScheduler(Ticks, 'tick', {
+        every: 200,
+        job: { data: { source: 'scheduler' } },
+      }),
       provideWorker(Ticks, (job) => {
         processed.push({ id: job.id ?? '', data: job.data });
       }),
@@ -325,7 +323,7 @@ describe('provideBullMQ', () => {
   it('reports readiness and fails to start when Redis is unreachable', async () => {
     const { app } = await start([]);
     const readiness = await app.injector.get(HealthService).readiness();
-    expect(readiness.checks['redis']?.status).toBe('up');
+    expect(readiness.checks['redis'].status).toBe('up');
 
     const unreachable = createApplication({
       providers: [

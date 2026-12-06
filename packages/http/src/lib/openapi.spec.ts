@@ -43,8 +43,8 @@ type Operation = Record<string, unknown> & {
   parameters?: Record<string, unknown>[];
   responses: Record<string, Record<string, unknown>>;
 };
-const op = (path: string, method: string) =>
-  (doc.paths[path] as Record<string, Operation>)[method] as Operation;
+const op = (path: string, method: string): Operation =>
+  (doc.paths[path] as Record<string, Operation>)[method];
 
 describe('buildOpenApi', () => {
   it('describes the API and every visible route', () => {
@@ -214,9 +214,8 @@ describe('buildOpenApi', () => {
       { title: 't', version: '1' },
       { bearer: { type: 'http', scheme: 'bearer' } },
     );
-    const responses = (path: string, method: string) =>
-      ((errors.paths[path] as Record<string, Operation>)[method] as Operation)
-        .responses;
+    const responses = (path: string, method: string): Operation['responses'] =>
+      (errors.paths[path] as Record<string, Operation>)[method].responses;
     const problem = {
       'application/problem+json': {
         schema: { $ref: '#/components/schemas/ProblemDetails' },
@@ -264,9 +263,7 @@ describe('buildOpenApi', () => {
       'default',
     ]);
     expect(
-      (errors.paths['/admin'] as Record<string, Operation>)['post']?.[
-        'security'
-      ],
+      (errors.paths['/admin'] as Record<string, Operation>)['post']['security'],
     ).toEqual([{ bearer: [] }]);
   });
 

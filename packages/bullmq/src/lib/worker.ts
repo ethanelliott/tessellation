@@ -9,14 +9,15 @@ import {
   parseTraceparent,
   type Provider,
   runInInjectionContext,
+  type Span,
   Tracer,
   withLogFields,
 } from '@tessellation/core';
 import {
+  type WorkerOptions as BullMQWorkerOptions,
   type Job,
   UnrecoverableError,
   Worker,
-  type WorkerOptions as BullMQWorkerOptions,
 } from 'bullmq';
 import type { Redis } from 'ioredis';
 
@@ -68,11 +69,11 @@ export function provideWorker<Data, Result>(
 }
 
 interface RunningWorker {
-  readonly worker: Worker;
+  readonly worker: Pick<Worker, 'close'>;
   readonly connection: Redis;
 }
 
-export class QueueWorkers {
+class QueueWorkers {
   private readonly bullmq = inject(BullMQ);
   private readonly injector = inject(Injector);
   private readonly tracer = inject(Tracer);
@@ -114,7 +115,7 @@ export class QueueWorkers {
     const connection = this.bullmq.workerConnection();
     const worker = new Worker<Data, Result>(
       this.bullmq.keyName(name),
-      (job, _token, signal) => this.run(name, process, job, signal),
+      (job, _token, signal) => this.run(job, { queue: name, process, signal }),
       {
         ...options,
         connection,
@@ -124,7 +125,7 @@ export class QueueWorkers {
     worker.on('error', (error) =>
       this.log.warn('Worker error', { queue: name, err: error }),
     );
-    this.workers.set(name, { worker: worker as Worker, connection });
+    this.workers.set(name, { worker, connection });
     this.log.info('Worker started', {
       queue: name,
       concurrency: options.concurrency ?? 1,
@@ -143,59 +144,19 @@ export class QueueWorkers {
   }
 
   private run<Data, Result>(
-    queue: string,
-    process: JobProcessor<Data, Result>,
     job: Job<Data, Result>,
-    signal: AbortSignal | undefined,
+    processing: Processing<Data, Result>,
   ): Promise<Result> {
+    const { queue } = processing;
     const attempt = job.attemptsMade + 1;
-    const started = performance.now();
-    const elapsed = () => Math.round(performance.now() - started);
-
     return withLogFields(
       { queue, jobId: job.id, jobName: job.name, attempt },
       () =>
         this.tracer.span(
           `queue process ${queue}`,
-          async (span) => {
-            span.setAttribute('messaging.system', 'bullmq');
-            span.setAttribute('messaging.operation.type', 'process');
-            span.setAttribute('messaging.destination.name', queue);
-            span.setAttribute('bullmq.job.name', job.name);
-            span.setAttribute('bullmq.job.attempt', attempt);
-            if (job.id !== undefined) {
-              span.setAttribute('messaging.message.id', job.id);
-            }
-            this.log.debug('Job started');
-
-            let outcome = 'success';
-            try {
-              const result = await runInInjectionContext(this.injector, () =>
-                process(job, {
-                  signal: signal ?? new AbortController().signal,
-                }),
-              );
-              this.log.debug('Job finished', { durationMs: elapsed() });
-              return result;
-            } catch (error) {
-              outcome = 'failure';
-              span.status = 'error';
-              const willRetry =
-                !(error instanceof UnrecoverableError) &&
-                attempt < (job.opts.attempts ?? 1);
-              const fields = { err: error, durationMs: elapsed(), willRetry };
-              if (willRetry) {
-                this.log.warn('Job failed; it will be retried', fields);
-              } else {
-                this.log.error('Job failed', fields);
-              }
-              throw error;
-            } finally {
-              this.durations?.observe((performance.now() - started) / 1000, {
-                queue,
-                outcome,
-              });
-            }
+          (span) => {
+            describeJob(span, job, queue);
+            return this.execute(job, processing, span);
           },
           {
             kind: 'consumer',
@@ -203,5 +164,67 @@ export class QueueWorkers {
           },
         ),
     );
+  }
+
+  private async execute<Data, Result>(
+    job: Job<Data, Result>,
+    { queue, process, signal }: Processing<Data, Result>,
+    span: Span,
+  ): Promise<Result> {
+    const started = performance.now();
+    this.log.debug('Job started');
+    let outcome = 'success';
+    try {
+      const result = await runInInjectionContext(this.injector, () =>
+        process(job, { signal: signal ?? new AbortController().signal }),
+      );
+      this.log.debug('Job finished', {
+        durationMs: Math.round(performance.now() - started),
+      });
+      return result;
+    } catch (error) {
+      outcome = 'failure';
+      span.status = 'error';
+      this.logFailure(job, error, started);
+      throw error;
+    } finally {
+      this.durations?.observe((performance.now() - started) / 1000, {
+        queue,
+        outcome,
+      });
+    }
+  }
+
+  private logFailure(job: Job, error: unknown, started: number): void {
+    const willRetry =
+      !(error instanceof UnrecoverableError) &&
+      job.attemptsMade + 1 < (job.opts.attempts ?? 1);
+    const fields = {
+      err: error,
+      durationMs: Math.round(performance.now() - started),
+      willRetry,
+    };
+    if (willRetry) {
+      this.log.warn('Job failed; it will be retried', fields);
+    } else {
+      this.log.error('Job failed', fields);
+    }
+  }
+}
+
+interface Processing<Data, Result> {
+  readonly queue: string;
+  readonly process: JobProcessor<Data, Result>;
+  readonly signal: AbortSignal | undefined;
+}
+
+function describeJob(span: Span, job: Job, queue: string): void {
+  span.setAttribute('messaging.system', 'bullmq');
+  span.setAttribute('messaging.operation.type', 'process');
+  span.setAttribute('messaging.destination.name', queue);
+  span.setAttribute('bullmq.job.name', job.name);
+  span.setAttribute('bullmq.job.attempt', job.attemptsMade + 1);
+  if (job.id !== undefined) {
+    span.setAttribute('messaging.message.id', job.id);
   }
 }

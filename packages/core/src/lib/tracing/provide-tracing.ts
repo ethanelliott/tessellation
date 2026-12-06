@@ -1,5 +1,6 @@
 import { defineConfig, provideConfig } from '../config/config-section.js';
 import {
+  type FieldParser,
   nested,
   record,
   type Settings,
@@ -9,7 +10,6 @@ import {
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
-import type { FieldParser } from '../config/settings-schema.js';
 import { Logger } from '../logging/logger.js';
 import { OtlpExporter } from './otlp-exporter.js';
 import { SPAN_EXPORTERS, type SpanExporter, TRACING } from './tracing.js';

@@ -7,17 +7,17 @@ import {
   type LogRecord,
 } from './format.js';
 import { currentLogFields } from './log-context.js';
-import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
 import {
-  type LoggingSettings,
   LoggingConfig,
+  type LoggingSettings,
   type LogLevel,
   type LogThreshold,
 } from './logging-config.js';
+import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
 
 /** Receives every log record that passes the level threshold. */
 export interface LogSink {
-  write(record: LogRecord): void;
+  write: (record: LogRecord) => void;
 }
 
 /** Where log records go. Defaults to stdout, formatted per `logging.format`. */
@@ -30,6 +30,7 @@ export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
 
     return {
       write: (record) => {
+        // eslint-disable-next-line no-console -- the default log sink.
         console.log(
           pretty ? formatPretty(record, { colors }) : formatJson(record),
         );
@@ -68,6 +69,7 @@ interface LoggerState {
 export class Logger {
   private readonly state: LoggerState;
 
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- see above.
   constructor(init: LoggerState | undefined = undefined) {
     this.state = init ?? rootState();
   }
@@ -186,7 +188,8 @@ function settingsOrDefaults(): LoggingSettings {
 }
 
 function thresholdFor(name: string, settings: LoggingSettings): number {
-  const levels = settings.levels ?? {};
+  const levels: Readonly<Record<string, LogThreshold | undefined>> =
+    settings.levels ?? {};
   const segments = name === '' ? [] : name.split('.');
 
   for (let length = segments.length; length > 0; length -= 1) {

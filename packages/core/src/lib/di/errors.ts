@@ -14,9 +14,9 @@ export class NoProviderError extends Error {
     hint?: string,
   ) {
     super(
-      `No provider for ${tokenName(token)}` +
-        (path.length > 1 ? ` (resolving ${formatPath(path)})` : '') +
-        (hint === undefined ? '' : `. ${hint}`),
+      `No provider for ${tokenName(token)}${
+        path.length > 1 ? ` (resolving ${formatPath(path)})` : ''
+      }${hint === undefined ? '' : `. ${hint}`}`,
     );
   }
 }

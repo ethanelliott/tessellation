@@ -55,7 +55,7 @@ export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
 export interface HealthServerRoute {
   /** Exact path, such as `/metrics`. */
   readonly path: string;
-  handle(): Promise<HealthServerResponse> | HealthServerResponse;
+  handle: () => Promise<HealthServerResponse> | HealthServerResponse;
 }
 
 export interface HealthServerResponse {
@@ -99,7 +99,8 @@ export class HealthServer implements AsyncDisposable {
     }
 
     const server = createServer((request, response) => {
-      this.handle(request, response).catch(() => {
+      this.handle(request, response).catch((error: unknown) => {
+        this.log.error('Health request failed', { err: error });
         if (!response.headersSent) {
           response.writeHead(500);
         }
@@ -148,12 +149,7 @@ export class HealthServer implements AsyncDisposable {
   ): Promise<void> {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
     const { livenessPath = '/livez', readinessPath = '/readyz' } = this.options;
-    const probe =
-      pathname === livenessPath
-        ? 'liveness'
-        : pathname === readinessPath
-          ? 'readiness'
-          : undefined;
+    const probe = probeAt(pathname, livenessPath, readinessPath);
 
     const extra = probe === undefined ? this.routes.get(pathname) : undefined;
     if (
@@ -201,4 +197,15 @@ export function provideHealthServer(
     HealthServer,
     onStart(() => inject(HealthServer).listen()),
   ];
+}
+
+function probeAt(
+  pathname: string,
+  livenessPath: string,
+  readinessPath: string,
+): 'liveness' | 'readiness' | undefined {
+  if (pathname === livenessPath) {
+    return 'liveness';
+  }
+  return pathname === readinessPath ? 'readiness' : undefined;
 }

@@ -45,7 +45,11 @@
     "!src/**/*.test.ts"
   ],
   "nx": {
-    "name": "bullmq"
+    "name": "bullmq",
+    "tags": [
+      "scope:extension",
+      "type:lib"
+    ]
   },
   "dependencies": {
     "@tessellation/core": "workspace:*",

@@ -156,7 +156,7 @@ describe('config', () => {
     it('rejects asynchronous schemas', () => {
       const AsyncConfig = defineConfig(
         'async',
-        z.object({}).refine(async () => true),
+        z.object({}).refine(() => Promise.resolve(true)),
       );
       const injector = setup({ values: { async: {} } }, [AsyncConfig]);
 
@@ -203,11 +203,9 @@ describe('config', () => {
 
       let error: unknown;
       try {
-        injector
-          .get(ConfigService)
-          .validate(injector.get(CONFIG_SECTIONS) ?? []);
-      } catch (caught) {
-        error = caught;
+        injector.get(ConfigService).validate(injector.get(CONFIG_SECTIONS));
+      } catch (caughtError) {
+        error = caughtError;
       }
 
       const source = join(directory, 'application.yaml');
@@ -399,8 +397,8 @@ describe('config', () => {
       const directory = writeConfig({ 'application.json': '{ nope' });
       const [issue] = issues(setup({ directory }));
 
-      expect(issue?.message).toMatch(/^Could not parse: /);
-      expect(issue?.source).toBe(join(directory, 'application.json'));
+      expect(issue.message).toMatch(/^Could not parse: /);
+      expect(issue.source).toBe(join(directory, 'application.json'));
     });
 
     it('rejects files that are not a mapping', () => {

@@ -4,7 +4,6 @@ import {
   boolean,
   list,
   oneOf,
-  parseDuration,
   record,
   type Settings,
   settingsSchema,
@@ -19,8 +18,9 @@ import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
 import { METRICS } from '../metrics/provide-metrics.js';
 import { randomHex } from '../tracing/ids.js';
-import { Tracer } from '../tracing/tracing.js';
+import { type Span, Tracer } from '../tracing/tracing.js';
 import { CronSchedule } from './cron.js';
+import { abortAfter, intervalOf, timeoutFor } from './job-timing.js';
 
 export interface JobContext {
   readonly name: string;
@@ -49,7 +49,7 @@ export interface JobDefinition {
 /** A held job lock. */
 export interface JobLease {
   /** Gives the lock up when the run ends. */
-  release(): Promise<void>;
+  release: () => Promise<void>;
 }
 
 /** Keeps an exclusive job from running on two instances at once. */
@@ -58,7 +58,7 @@ export interface JobLock {
    * Takes the lock for the run planned for `scheduledAt`, or resolves
    * undefined if another instance holds it or already ran it.
    */
-  acquire(job: string, scheduledAt: Date): Promise<JobLease | undefined>;
+  acquire: (job: string, scheduledAt: Date) => Promise<JobLease | undefined>;
 }
 
 /** The lock for jobs with `exclusive: true`. */
@@ -113,7 +113,10 @@ export interface JobStatus {
   readonly lastDurationMs: number | undefined;
 }
 
-type Schedule = { next(after: Date): Date; describe: string };
+interface Schedule {
+  next: (after: Date) => Date;
+  describe: string;
+}
 
 interface JobState {
   readonly job: JobDefinition;
@@ -126,21 +129,6 @@ interface JobState {
   lastRun: Date | undefined;
   lastOutcome: JobStatus['lastOutcome'];
   lastDurationMs: number | undefined;
-}
-
-const DURATION_WITH_UNIT = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|d)\s*$/;
-
-function timeoutFor(job: JobDefinition): number | undefined {
-  if (job.timeout === undefined) {
-    return undefined;
-  }
-  const timeout = parseDuration(job.timeout);
-  if (timeout === undefined || timeout === 0) {
-    throw new Error(
-      `Job "${job.name}" has an invalid timeout ${JSON.stringify(job.timeout)}: use milliseconds or a duration such as "5m".`,
-    );
-  }
-  return timeout;
 }
 
 const MAX_DELAY = 2 ** 31 - 1;
@@ -169,6 +157,19 @@ export class Scheduler {
       return;
     }
 
+    this.warnAboutUnknownJobs();
+    for (const job of this.definitions) {
+      this.schedule(job);
+    }
+
+    this.log.info('Scheduler started', {
+      jobs: [...this.states.values()].map(
+        (state) => `${state.job.name} (${state.schedule.describe})`,
+      ),
+    });
+  }
+
+  private warnAboutUnknownJobs(): void {
     const names = new Set(this.definitions.map((job) => job.name));
     for (const name of [
       ...(this.settings.disabled ?? []),
@@ -180,44 +181,38 @@ export class Scheduler {
         });
       }
     }
+  }
 
-    for (const job of this.definitions) {
-      if (this.states.has(job.name)) {
-        throw new Error(`Two jobs are named "${job.name}".`);
-      }
-      if (job.exclusive === true && this.lock === null) {
-        throw new Error(
-          `Job "${job.name}" is exclusive, which needs a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres.`,
-        );
-      }
-      if (this.settings.disabled?.includes(job.name)) {
-        this.log.info('Job disabled', { job: job.name });
-        continue;
-      }
-      const state: JobState = {
-        job,
-        schedule: this.scheduleFor(job),
-        timeout: timeoutFor(job),
-        timer: undefined,
-        nextRun: undefined,
-        running: undefined,
-        controller: undefined,
-        lastRun: undefined,
-        lastOutcome: undefined,
-        lastDurationMs: undefined,
-      };
-      this.states.set(job.name, state);
-      this.plan(state, new Date());
-      if (job.runOnStart) {
-        void this.execute(state, new Date());
-      }
+  private schedule(job: JobDefinition): void {
+    if (this.states.has(job.name)) {
+      throw new Error(`Two jobs are named "${job.name}".`);
     }
-
-    this.log.info('Scheduler started', {
-      jobs: [...this.states.values()].map(
-        (state) => `${state.job.name} (${state.schedule.describe})`,
-      ),
-    });
+    if (job.exclusive === true && this.lock === null) {
+      throw new Error(
+        `Job "${job.name}" is exclusive, which needs a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres.`,
+      );
+    }
+    if (this.settings.disabled?.includes(job.name) === true) {
+      this.log.info('Job disabled', { job: job.name });
+      return;
+    }
+    const state: JobState = {
+      job,
+      schedule: this.scheduleFor(job),
+      timeout: timeoutFor(job),
+      timer: undefined,
+      nextRun: undefined,
+      running: undefined,
+      controller: undefined,
+      lastRun: undefined,
+      lastOutcome: undefined,
+      lastDurationMs: undefined,
+    };
+    this.states.set(job.name, state);
+    this.plan(state, new Date());
+    if (job.runOnStart === true) {
+      void this.execute(state, new Date());
+    }
   }
 
   /** Runs a job now, outside its schedule. */
@@ -272,12 +267,7 @@ export class Scheduler {
   private scheduleFor(job: JobDefinition): Schedule {
     const override = this.settings.schedules?.[job.name];
     const source = override ?? job.schedule;
-    const every =
-      typeof source === 'object'
-        ? parseDuration(source.every)
-        : DURATION_WITH_UNIT.test(source)
-          ? parseDuration(source)
-          : undefined;
+    const every = intervalOf(source);
     if (every !== undefined && every > 0) {
       return {
         describe: `every ${every}ms`,
@@ -285,7 +275,7 @@ export class Scheduler {
       };
     }
     if (typeof source !== 'string') {
-      throw new Error(`Job "${job.name}" has an invalid interval.`);
+      throw new TypeError(`Job "${job.name}" has an invalid interval.`);
     }
     const cron = new CronSchedule(source, this.settings.timezone ?? 'utc');
     return { describe: source, next: (after) => cron.next(after) };
@@ -320,117 +310,132 @@ export class Scheduler {
   }
 
   private execute(state: JobState, scheduledAt: Date): Promise<void> {
-    const { job } = state;
     if (state.running !== undefined) {
-      this.log.warn('Skipped a run: the previous one is still running', {
-        job: job.name,
-      });
-      state.lastOutcome = 'skipped';
-      this.metrics
-        ?.counter(
-          'job_runs_skipped_total',
-          'Job runs skipped because the previous run was still going.',
-          {
-            labels: ['job'],
-          },
-        )
-        .inc({ job: job.name });
-      return state.running;
+      return this.skipOverlapping(state, state.running);
     }
 
+    const { job } = state;
     const controller = new AbortController();
-    const runId = randomHex(8);
-    const { timeout } = state;
-    const timer =
-      timeout === undefined
-        ? undefined
-        : setTimeout(
-            () =>
-              controller.abort(
-                new DOMException('The job timed out.', 'TimeoutError'),
-              ),
-            timeout,
-          );
-    const started = performance.now();
-    let lockedElsewhere = false;
+    const timer = abortAfter(controller, state.timeout);
+    const run: JobRun = {
+      state,
+      context: {
+        name: job.name,
+        runId: randomHex(8),
+        scheduledAt,
+        signal: controller.signal,
+      },
+      started: performance.now(),
+      lockedElsewhere: false,
+    };
     state.controller = controller;
     state.lastRun = new Date();
 
-    const run = withLogFields({ job: job.name, runId }, () =>
-      this.tracer.span(
-        `job ${job.name}`,
-        async (span) => {
-          span.setAttribute('job.name', job.name);
-          const context: JobContext = {
-            name: job.name,
-            runId,
-            scheduledAt,
-            signal: controller.signal,
-          };
-          let lease: JobLease | undefined;
-          try {
-            if (job.exclusive === true && this.lock !== null) {
-              lease = await this.lock.acquire(job.name, scheduledAt);
-              if (lease === undefined) {
-                lockedElsewhere = true;
-                state.lastOutcome = 'skipped';
-                span.setAttribute('job.skipped', true);
-                this.log.debug('Skipped a run: another instance is running it');
-                return;
-              }
-            }
-            this.log.debug('Job started');
-            await runInInjectionContext(this.injector, () => job.run(context));
-            state.lastOutcome = 'success';
-            this.log.debug('Job finished', {
-              durationMs: Math.round(performance.now() - started),
-            });
-          } catch (error) {
-            state.lastOutcome = 'failure';
-            span.status = 'error';
-            this.log.error('Job failed', {
-              err: error,
-              durationMs: Math.round(performance.now() - started),
-            });
-          } finally {
-            if (lease !== undefined) {
-              await lease.release().catch((error: unknown) => {
-                this.log.warn('Could not release the job lock', {
-                  err: error,
-                });
-              });
-            }
-          }
-        },
-        { kind: 'consumer' },
-      ),
+    const traced = withLogFields(
+      { job: job.name, runId: run.context.runId },
+      () =>
+        this.tracer.span(
+          `job ${job.name}`,
+          (span) => this.runTraced(run, span),
+          {
+            kind: 'consumer',
+          },
+        ),
     );
-
-    state.running = run.finally(() => {
+    state.running = traced.finally(() => {
       clearTimeout(timer);
-      state.running = undefined;
-      state.controller = undefined;
-      state.lastDurationMs = performance.now() - started;
-      if (lockedElsewhere) {
-        this.metrics
-          ?.counter(
-            'job_runs_locked_total',
-            'Exclusive job runs skipped because another instance held the lock.',
-            { labels: ['job'] },
-          )
-          .inc({ job: job.name });
-        return;
-      }
-      this.metrics
-        ?.histogram('job_duration_seconds', 'Job run duration in seconds.', {
-          labels: ['job', 'outcome'],
-          buckets: [0.01, 0.1, 0.5, 1, 5, 15, 60, 300, 900, 3600],
-        })
-        .observe(state.lastDurationMs / 1000, {
-          job: job.name,
-          outcome: state.lastOutcome ?? 'success',
-        });
+      this.finishRun(run);
     });
     return state.running;
   }
+
+  private skipOverlapping(
+    state: JobState,
+    running: Promise<void>,
+  ): Promise<void> {
+    this.log.warn('Skipped a run: the previous one is still running', {
+      job: state.job.name,
+    });
+    state.lastOutcome = 'skipped';
+    this.metrics
+      ?.counter(
+        'job_runs_skipped_total',
+        'Job runs skipped because the previous run was still going.',
+        { labels: ['job'] },
+      )
+      .inc({ job: state.job.name });
+    return running;
+  }
+
+  private async runTraced(run: JobRun, span: Span): Promise<void> {
+    const { state, context } = run;
+    const { job } = state;
+    span.setAttribute('job.name', job.name);
+    let lease: JobLease | undefined;
+    try {
+      if (job.exclusive === true && this.lock !== null) {
+        lease = await this.lock.acquire(job.name, context.scheduledAt);
+        if (lease === undefined) {
+          run.lockedElsewhere = true;
+          state.lastOutcome = 'skipped';
+          span.setAttribute('job.skipped', true);
+          this.log.debug('Skipped a run: another instance is running it');
+          return;
+        }
+      }
+      this.log.debug('Job started');
+      await runInInjectionContext(this.injector, () => job.run(context));
+      state.lastOutcome = 'success';
+      this.log.debug('Job finished', {
+        durationMs: Math.round(performance.now() - run.started),
+      });
+    } catch (error) {
+      state.lastOutcome = 'failure';
+      span.status = 'error';
+      this.log.error('Job failed', {
+        err: error,
+        durationMs: Math.round(performance.now() - run.started),
+      });
+    } finally {
+      if (lease !== undefined) {
+        await lease.release().catch((error: unknown) => {
+          this.log.warn('Could not release the job lock', { err: error });
+        });
+      }
+    }
+  }
+
+  private finishRun(run: JobRun): void {
+    const { state } = run;
+    const { job } = state;
+    state.running = undefined;
+    state.controller = undefined;
+    state.lastDurationMs = performance.now() - run.started;
+    if (run.lockedElsewhere) {
+      this.metrics
+        ?.counter(
+          'job_runs_locked_total',
+          'Exclusive job runs skipped because another instance held the lock.',
+          { labels: ['job'] },
+        )
+        .inc({ job: job.name });
+      return;
+    }
+    this.metrics
+      ?.histogram('job_duration_seconds', 'Job run duration in seconds.', {
+        labels: ['job', 'outcome'],
+        buckets: [0.01, 0.1, 0.5, 1, 5, 15, 60, 300, 900, 3600],
+      })
+      .observe(state.lastDurationMs / 1000, {
+        job: job.name,
+        outcome: state.lastOutcome ?? 'success',
+      });
+  }
+}
+
+interface JobRun {
+  readonly state: JobState;
+  readonly context: JobContext;
+  readonly started: number;
+  lockedElsewhere: boolean;
 }

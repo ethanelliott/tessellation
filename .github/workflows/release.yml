@@ -73,7 +73,7 @@ jobs:
           }
 
       - name: Check
-        run: bun nx run-many -t lint lint-openapi test build typecheck
+        run: bun nx run-many -t lint lint-openapi test build typecheck knip
 
       - name: Check the packages
         run: bun nx check-packages

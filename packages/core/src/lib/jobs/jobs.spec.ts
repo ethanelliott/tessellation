@@ -19,12 +19,12 @@ import {
   provideConfigValues,
   provideJob,
   provideMetrics,
-  provideTracing,
   type Provider,
+  provideTracing,
   Scheduler,
 } from '../../index.js';
 
-const next = (expression: string, from: string) =>
+const next = (expression: string, from: string): string =>
   new CronSchedule(expression).next(new Date(from)).toISOString();
 
 describe('CronSchedule', () => {

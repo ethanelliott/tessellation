@@ -43,6 +43,28 @@ export function serializeCookie(
   }
 
   const parts = [`${name}=${encodeURIComponent(value)}`];
+  parts.push(...lifetime(name, options));
+  parts.push(`Path=${attribute(name, 'path', options.path ?? '/')}`);
+  if (options.domain !== undefined) {
+    parts.push(`Domain=${attribute(name, 'domain', options.domain)}`);
+  }
+  if (options.httpOnly ?? true) {
+    parts.push('HttpOnly');
+  }
+  if (secure) {
+    parts.push('Secure');
+  }
+  parts.push(
+    `SameSite=${sameSite.charAt(0).toUpperCase()}${sameSite.slice(1)}`,
+  );
+  if (options.partitioned === true) {
+    parts.push('Partitioned');
+  }
+  return parts.join('; ');
+}
+
+function lifetime(name: string, options: CookieOptions): string[] {
+  const parts: string[] = [];
   if (options.maxAge !== undefined) {
     if (!Number.isFinite(options.maxAge)) {
       throw new TypeError(`Cookie "${name}" needs a finite maxAge.`);
@@ -55,21 +77,7 @@ export function serializeCookie(
     }
     parts.push(`Expires=${options.expires.toUTCString()}`);
   }
-  parts.push(`Path=${attribute(name, 'path', options.path ?? '/')}`);
-  if (options.domain !== undefined) {
-    parts.push(`Domain=${attribute(name, 'domain', options.domain)}`);
-  }
-  if (options.httpOnly ?? true) {
-    parts.push('HttpOnly');
-  }
-  if (secure) {
-    parts.push('Secure');
-  }
-  parts.push(`SameSite=${sameSite[0]?.toUpperCase()}${sameSite.slice(1)}`);
-  if (options.partitioned === true) {
-    parts.push('Partitioned');
-  }
-  return parts.join('; ');
+  return parts;
 }
 
 function attribute(cookie: string, name: string, value: string): string {
@@ -85,10 +93,8 @@ function attribute(cookie: string, name: string, value: string): string {
 export function parseCookies(
   header: string | undefined,
 ): Record<string, string> {
-  const cookies: Record<string, string> = Object.create(null) as Record<
-    string,
-    string
-  >;
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- an empty object fits any record; no prototype keeps keys such as __proto__ plain data.
+  const cookies = Object.create(null) as Record<string, string>;
   if (header === undefined || header === '') {
     return cookies;
   }
@@ -116,6 +122,7 @@ function decode(value: string): string {
   }
   try {
     return decodeURIComponent(value);
+    // eslint-disable-next-line tessellation/require-error-cause -- a cookie that is not valid percent-encoding is kept as sent.
   } catch {
     return value;
   }

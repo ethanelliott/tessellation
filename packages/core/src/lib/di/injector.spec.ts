@@ -538,8 +538,9 @@ describe('Injector', () => {
       const log: string[] = [];
 
       class Connection implements AsyncDisposable {
-        async [Symbol.asyncDispose](): Promise<void> {
+        [Symbol.asyncDispose](): Promise<void> {
           log.push('connection');
+          return Promise.resolve();
         }
       }
       class Repository implements Disposable {
@@ -631,11 +632,11 @@ describe('Injector', () => {
         throw new Error('first');
       });
       ref.onDestroy(ran);
-      ref.onDestroy(async () => {
-        throw new Error('second');
-      });
+      ref.onDestroy(() => Promise.reject(new Error('second')));
 
-      const error: unknown = await injector.destroy().catch((e: unknown) => e);
+      const error: unknown = await injector
+        .destroy()
+        .catch((caughtError: unknown) => caughtError);
 
       expect(ran).toHaveBeenCalled();
       expect(error).toBeInstanceOf(AggregateError);

@@ -7,8 +7,12 @@ const client = new ReleaseClient({ version: { preVersionCommand: '' } });
 const { workspaceVersion, projectsVersionData, releaseGraph } =
   await client.releaseVersion({ dryRun: true });
 
+function isPresent(value: string | null | undefined): value is string {
+  return value !== undefined && value !== null && value !== '';
+}
+
 let markdown: string;
-if (!workspaceVersion) {
+if (!isPresent(workspaceVersion)) {
   markdown = [
     '## Nothing to release',
     '',
@@ -41,13 +45,13 @@ if (!workspaceVersion) {
 function workflowUrl(): string {
   const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repository } =
     process.env;
-  return server && repository
+  return isPresent(server) && isPresent(repository)
     ? `${server}/${repository}/actions/workflows/release.yml`
     : '.github/workflows/release.yml';
 }
 
-const output = process.argv[2];
-if (output) {
+const output = process.argv.at(2);
+if (isPresent(output)) {
   appendFileSync(output, `${markdown}\n`);
 } else {
   console.log(`\n${markdown}`);

@@ -74,7 +74,7 @@ function healthCheck(
   options: HealthCheckOptions,
 ): HealthCheck {
   const cache = options.cache ?? 0;
-  if (!(cache >= 0)) {
+  if (Number.isNaN(cache) || cache < 0) {
     throw new Error(
       `Health check "${name}" needs a cache of 0 or more milliseconds.`,
     );
@@ -151,7 +151,7 @@ export class HealthService {
     const report: HealthReport = { status: 'up', state, checks: {} };
 
     checks.forEach((check, index) => {
-      const result = results[index] as HealthCheckResult;
+      const result = results[index];
       report.checks[check.name] = result;
       if (result.status === 'down') {
         report.status = 'down';

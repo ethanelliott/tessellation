@@ -49,7 +49,7 @@ describe('CorsPolicy', () => {
 
   it('matches subdomain patterns without matching look-alikes', () => {
     const policy = new CorsPolicy({ origins: ['https://*.example.com'] });
-    const allowed = (origin: string) =>
+    const allowed = (origin: string): boolean =>
       headersFor(policy, origin)['access-control-allow-origin'] === origin;
 
     expect(allowed('https://app.example.com')).toBe(true);

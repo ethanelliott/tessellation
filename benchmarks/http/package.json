@@ -14,6 +14,9 @@
   },
   "nx": {
     "name": "http-benchmarks",
+    "tags": [
+      "type:app"
+    ],
     "targets": {
       "bench": {
         "command": "node run.mjs",

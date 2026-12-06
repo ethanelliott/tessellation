@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import { type CompiledRoute, compileRoutes, joinPaths } from './compile.js';
-import { weakEtag } from './etag.js';
 import { notFound } from './errors.js';
+import { weakEtag } from './etag.js';
 import { buildOpenApi, type OpenApiInfo } from './openapi.js';
 import { reply } from './reply.js';
 import { routes } from './routes.js';

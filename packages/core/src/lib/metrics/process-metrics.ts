@@ -4,10 +4,13 @@ import type { MetricsRegistry } from './registry.js';
 
 /** Registers process and runtime metrics. Returns a function that stops them. */
 export function registerProcessMetrics(registry: MetricsRegistry): () => void {
-  const startTime = Date.now() / 1000 - process.uptime();
-  const loop = monitorEventLoopDelay({ resolution: 10 });
-  loop.enable();
+  registerProcessUsage(registry);
+  registerHeapUsage(registry);
+  return registerEventLoopDelay(registry);
+}
 
+function registerProcessUsage(registry: MetricsRegistry): void {
+  const startTime = Date.now() / 1000 - process.uptime();
   registry.counter(
     'process_cpu_user_seconds_total',
     'User CPU time spent, in seconds.',
@@ -36,6 +39,9 @@ export function registerProcessMetrics(registry: MetricsRegistry): () => void {
       collect: (metric) => metric.set(Math.round(startTime)),
     },
   );
+}
+
+function registerHeapUsage(registry: MetricsRegistry): void {
   registry.gauge('nodejs_heap_size_used_bytes', 'V8 heap used, in bytes.', {
     collect: (metric) => metric.set(process.memoryUsage().heapUsed),
   });
@@ -46,6 +52,15 @@ export function registerProcessMetrics(registry: MetricsRegistry): () => void {
       collect: (metric) => metric.set(process.memoryUsage().heapTotal),
     },
   );
+  registry.gauge('nodejs_version_info', 'Node.js version.', {
+    labels: ['version'],
+    collect: (metric) => metric.set(1, { version: process.version }),
+  });
+}
+
+function registerEventLoopDelay(registry: MetricsRegistry): () => void {
+  const loop = monitorEventLoopDelay({ resolution: 10 });
+  loop.enable();
   registry.gauge(
     'nodejs_eventloop_delay_seconds',
     'Event loop delay since the last scrape.',
@@ -60,10 +75,5 @@ export function registerProcessMetrics(registry: MetricsRegistry): () => void {
       },
     },
   );
-  registry.gauge('nodejs_version_info', 'Node.js version.', {
-    labels: ['version'],
-    collect: (metric) => metric.set(1, { version: process.version }),
-  });
-
   return () => loop.disable();
 }

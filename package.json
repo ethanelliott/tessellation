@@ -11,20 +11,29 @@
   ],
   "dependencies": {},
   "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@eslint/js": "^10.0.1",
     "@nx/eslint": "24.1.0",
     "@nx/eslint-plugin": "24.1.0",
     "@nx/js": "24.1.0",
-    "@nx/vite": "24.1.0",
     "@nx/vitest": "24.1.0",
     "@redocly/cli": "2.84.0",
     "@swc-node/register": "1.11.1",
     "@swc/core": "1.15.8",
     "@swc/helpers": "0.5.18",
     "@types/node": "^26.6.11",
+    "@typescript-eslint/rule-tester": "^8.74.0",
+    "@typescript-eslint/utils": "^8.74.0",
     "@vitest/coverage-v8": "~5.0.1",
+    "@vitest/eslint-plugin": "^1.6.28",
     "eslint": "^10.16.0",
+    "eslint-import-resolver-typescript": "^4.4.6",
+    "eslint-plugin-import-x": "^4.19.0",
+    "eslint-plugin-perfectionist": "^5.14.0",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "eslint-plugin-unicorn": "^80.0.0",
     "jsonc-eslint-parser": "^3.3.2",
+    "knip": "^6.53.0",
     "nx": "24.1.0",
     "tslib": "^2.3.0",
     "typescript": "~6.0.3",
@@ -35,8 +44,63 @@
   },
   "packageManager": "bun@1.4.4",
   "nx": {
+    "tags": [
+      "type:tooling"
+    ],
     "includedScripts": [],
     "targets": {
+      "lint": {
+        "command": "eslint tools eslint.config.mjs",
+        "inputs": [
+          "{workspaceRoot}/tools/**/*",
+          "{workspaceRoot}/eslint.config.mjs",
+          {
+            "externalDependencies": [
+              "eslint"
+            ]
+          }
+        ],
+        "cache": true
+      },
+      "test": {
+        "command": "vitest run --config tools/vitest.config.mts",
+        "inputs": [
+          "{workspaceRoot}/tools/**/*",
+          {
+            "externalDependencies": [
+              "vitest"
+            ]
+          }
+        ],
+        "cache": true
+      },
+      "typecheck": {
+        "command": "tsc -p tools/tsconfig.json",
+        "inputs": [
+          "{workspaceRoot}/tools/**/*",
+          "{workspaceRoot}/packages/*/src/**/*",
+          "{workspaceRoot}/tsconfig.base.json",
+          {
+            "externalDependencies": [
+              "typescript"
+            ]
+          }
+        ],
+        "cache": true
+      },
+      "knip": {
+        "command": "knip",
+        "inputs": [
+          "{workspaceRoot}/**/*.{ts,mts,mjs,json}",
+          "!{workspaceRoot}/**/dist/**/*",
+          {
+            "externalDependencies": [
+              "knip"
+            ]
+          }
+        ],
+        "cache": true
+      },
       "check-packages": {
         "command": "node tools/check-packages/check-packages.mts",
         "dependsOn": [

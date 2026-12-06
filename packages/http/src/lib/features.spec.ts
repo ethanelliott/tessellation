@@ -1,7 +1,8 @@
+import assert from 'node:assert/strict';
 import { get as httpGet } from 'node:http';
 import {
-  gunzipSync,
   brotliDecompressSync,
+  gunzipSync,
   zstdDecompressSync,
 } from 'node:zlib';
 
@@ -14,8 +15,8 @@ import {
   Logger,
   type LogRecord,
   provide,
-  type ProvidedIn,
   provideConfigValues,
+  type ProvidedIn,
   type Provider,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,14 +35,9 @@ import {
   routes,
   type RouteTree,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 
-const UWS_MODULE = 'uWebSockets.js';
-const TRANSPORTS = (await import(UWS_MODULE).then(
-  () => true,
-  () => false,
-))
-  ? ['node', 'uws']
-  : ['node'];
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 
@@ -218,7 +214,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
   describe('signals and timeouts', () => {
     it('aborts the signal when the client disconnects', async () => {
       const aborted = Promise.withResolvers<string>();
-      const entered = Promise.withResolvers<void>();
+      const entered: PromiseWithResolvers<void> = Promise.withResolvers();
       const slow = routes('/slow', (r) => [
         r.get('/', {
           handler: async ({ signal }) => {
@@ -235,11 +231,11 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const client = new AbortController();
 
       const request = fetch(`${url}/slow`, { signal: client.signal }).catch(
-        () => undefined,
+        (error: unknown) => error,
       );
       await entered.promise;
       client.abort();
-      await request;
+      expect(await request).toMatchObject({ name: 'AbortError' });
 
       expect(await aborted.promise).toBe('AbortError');
     });
@@ -255,7 +251,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
           });
         }
       }
-      const finish = Promise.withResolvers<void>();
+      const finish: PromiseWithResolvers<void> = Promise.withResolvers();
       const slow = routes('/slow', { providers: [Scoped] }, (r) => [
         r.get('/', {
           handler: async ({ signal }) => {
@@ -435,7 +431,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const { url } = await start(transport, [tree], {
         config: { rateLimit: { limit: 1, keyHeader: 'X-Api-Key' } },
       });
-      const as = (key: string) =>
+      const as = (key: string): Promise<Response> =>
         fetch(`${url}/hello`, { headers: { 'x-api-key': key } });
 
       expect((await as('a')).status).toBe(200);
@@ -455,7 +451,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const { url, app } = await start(transport, [tree, login], {
         config: { trustProxy: 1 },
       });
-      const from = (ip: string) =>
+      const from = (ip: string): Promise<Response> =>
         fetch(`${url}/login`, {
           method: 'POST',
           headers: { 'x-forwarded-for': `spoofed, ${ip}` },
@@ -466,7 +462,8 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       expect((await from('203.0.113.2')).status).toBe(200);
       expect((await fetch(`${url}/hello`)).status).toBe(200);
 
-      const store = app.injector.get(RATE_LIMIT_STORE) as MemoryRateLimitStore;
+      const store = app.injector.get(RATE_LIMIT_STORE);
+      assert(store instanceof MemoryRateLimitStore);
       expect(store.size).toBe(2);
       await app.stop();
       expect(store.size).toBe(0);

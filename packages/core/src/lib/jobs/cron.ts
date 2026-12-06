@@ -29,6 +29,88 @@ interface Field {
   readonly any: boolean;
 }
 
+interface FieldSpec {
+  readonly label: string;
+  readonly min: number;
+  readonly max: number;
+  readonly names?: readonly string[];
+}
+
+const MINUTE: FieldSpec = { label: 'minute', min: 0, max: 59 };
+const HOUR: FieldSpec = { label: 'hour', min: 0, max: 23 };
+const DAY_OF_MONTH: FieldSpec = { label: 'day of month', min: 1, max: 31 };
+const MONTH: FieldSpec = { label: 'month', min: 1, max: 12, names: MONTHS };
+const DAY_OF_WEEK: FieldSpec = {
+  label: 'day of week',
+  min: 0,
+  max: 7,
+  names: DAYS,
+};
+
+interface TimeParts {
+  readonly month: number;
+  readonly date: number;
+  readonly weekday: number;
+  readonly hour: number;
+  readonly minute: number;
+}
+
+interface Calendar {
+  readonly parts: (time: Date) => TimeParts;
+  readonly nextMonth: (time: Date) => void;
+  readonly nextDay: (time: Date) => void;
+  readonly nextHour: (time: Date) => void;
+  readonly nextMinute: (time: Date) => void;
+}
+
+const UTC_CALENDAR: Calendar = {
+  parts: (time) => ({
+    month: time.getUTCMonth() + 1,
+    date: time.getUTCDate(),
+    weekday: time.getUTCDay(),
+    hour: time.getUTCHours(),
+    minute: time.getUTCMinutes(),
+  }),
+  nextMonth: (time) => {
+    time.setUTCMonth(time.getUTCMonth() + 1, 1);
+    time.setUTCHours(0, 0, 0, 0);
+  },
+  nextDay: (time) => {
+    time.setUTCDate(time.getUTCDate() + 1);
+    time.setUTCHours(0, 0, 0, 0);
+  },
+  nextHour: (time) => {
+    time.setUTCHours(time.getUTCHours() + 1, 0, 0, 0);
+  },
+  nextMinute: (time) => {
+    time.setUTCMinutes(time.getUTCMinutes() + 1, 0, 0);
+  },
+};
+
+const LOCAL_CALENDAR: Calendar = {
+  parts: (time) => ({
+    month: time.getMonth() + 1,
+    date: time.getDate(),
+    weekday: time.getDay(),
+    hour: time.getHours(),
+    minute: time.getMinutes(),
+  }),
+  nextMonth: (time) => {
+    time.setMonth(time.getMonth() + 1, 1);
+    time.setHours(0, 0, 0, 0);
+  },
+  nextDay: (time) => {
+    time.setDate(time.getDate() + 1);
+    time.setHours(0, 0, 0, 0);
+  },
+  nextHour: (time) => {
+    time.setHours(time.getHours() + 1, 0, 0, 0);
+  },
+  nextMinute: (time) => {
+    time.setMinutes(time.getMinutes() + 1, 0, 0);
+  },
+};
+
 /** A standard five-field cron schedule, with names, steps and `@hourly`-style macros. */
 export class CronSchedule {
   private readonly minute: Field;
@@ -48,18 +130,12 @@ export class CronSchedule {
         `Invalid cron expression "${expression}": expected 5 fields.`,
       );
     }
-    const [minute, hour, dayOfMonth, month, dayOfWeek] = parts as [
-      string,
-      string,
-      string,
-      string,
-      string,
-    ];
-    this.minute = parseField(minute, 0, 59, expression, 'minute');
-    this.hour = parseField(hour, 0, 23, expression, 'hour');
-    this.dayOfMonth = parseField(dayOfMonth, 1, 31, expression, 'day of month');
-    this.month = parseField(month, 1, 12, expression, 'month', MONTHS);
-    const days = parseField(dayOfWeek, 0, 7, expression, 'day of week', DAYS);
+    const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
+    this.minute = parseField(minute, MINUTE, expression);
+    this.hour = parseField(hour, HOUR, expression);
+    this.dayOfMonth = parseField(dayOfMonth, DAY_OF_MONTH, expression);
+    this.month = parseField(month, MONTH, expression);
+    const days = parseField(dayOfWeek, DAY_OF_WEEK, expression);
     this.dayOfWeek = days.values.has(7)
       ? { ...days, values: new Set([...days.values, 0]) }
       : days;
@@ -67,56 +143,36 @@ export class CronSchedule {
 
   /** The first matching minute strictly after `after`. */
   next(after: Date): Date {
-    const utc = this.timezone === 'utc';
+    const calendar = this.timezone === 'utc' ? UTC_CALENDAR : LOCAL_CALENDAR;
     const time = new Date(after.getTime());
-    if (utc) {
-      time.setUTCSeconds(0, 0);
-      time.setUTCMinutes(time.getUTCMinutes() + 1);
-    } else {
-      time.setSeconds(0, 0);
-      time.setMinutes(time.getMinutes() + 1);
-    }
-
+    calendar.nextMinute(time);
     for (let step = 0; step < 100_000; step += 1) {
-      const month = (utc ? time.getUTCMonth() : time.getMonth()) + 1;
-      const date = utc ? time.getUTCDate() : time.getDate();
-      const weekday = utc ? time.getUTCDay() : time.getDay();
-      const hour = utc ? time.getUTCHours() : time.getHours();
-      const minute = utc ? time.getUTCMinutes() : time.getMinutes();
-
-      if (!this.month.values.has(month)) {
-        if (utc) {
-          time.setUTCMonth(time.getUTCMonth() + 1, 1);
-          time.setUTCHours(0, 0, 0, 0);
-        } else {
-          time.setMonth(time.getMonth() + 1, 1);
-          time.setHours(0, 0, 0, 0);
-        }
-      } else if (!this.dayMatches(date, weekday)) {
-        if (utc) {
-          time.setUTCDate(date + 1);
-          time.setUTCHours(0, 0, 0, 0);
-        } else {
-          time.setDate(date + 1);
-          time.setHours(0, 0, 0, 0);
-        }
-      } else if (!this.hour.values.has(hour)) {
-        if (utc) {
-          time.setUTCHours(hour + 1, 0, 0, 0);
-        } else {
-          time.setHours(hour + 1, 0, 0, 0);
-        }
-      } else if (!this.minute.values.has(minute)) {
-        if (utc) {
-          time.setUTCMinutes(minute + 1, 0, 0);
-        } else {
-          time.setMinutes(minute + 1, 0, 0);
-        }
-      } else {
+      const advance = this.advance(calendar.parts(time), calendar);
+      if (advance === undefined) {
         return time;
       }
+      advance(time);
     }
     throw new Error(`The cron expression "${this.expression}" never matches.`);
+  }
+
+  private advance(
+    parts: TimeParts,
+    calendar: Calendar,
+  ): ((time: Date) => void) | undefined {
+    if (!this.month.values.has(parts.month)) {
+      return calendar.nextMonth;
+    }
+    if (!this.dayMatches(parts.date, parts.weekday)) {
+      return calendar.nextDay;
+    }
+    if (!this.hour.values.has(parts.hour)) {
+      return calendar.nextHour;
+    }
+    if (!this.minute.values.has(parts.minute)) {
+      return calendar.nextMinute;
+    }
+    return undefined;
   }
 
   private dayMatches(date: number, weekday: number): boolean {
@@ -129,60 +185,62 @@ export class CronSchedule {
   }
 }
 
-function parseField(
-  text: string,
-  min: number,
-  max: number,
-  expression: string,
-  label: string,
-  names?: readonly string[],
-): Field {
-  const values = new Set<number>();
-  const fail = (): never => {
-    throw new Error(
-      `Invalid cron expression "${expression}": bad ${label} "${text}".`,
-    );
-  };
-  const value = (token: string): number => {
-    const named = names?.indexOf(token.toLowerCase()) ?? -1;
-    const number =
-      named >= 0
-        ? named + (min === 1 ? 1 : 0)
-        : /^\d+$/.test(token)
-          ? Number(token)
-          : Number.NaN;
-    if (!(number >= min && number <= max)) {
-      fail();
-    }
-    return number;
-  };
+interface Range {
+  readonly start: number;
+  readonly end: number;
+  readonly step: number;
+}
 
+function parseField(text: string, spec: FieldSpec, expression: string): Field {
+  const values = new Set<number>();
   for (const part of text.split(',')) {
-    const [range = '', stepText] = part.split('/');
-    const step = stepText === undefined ? 1 : Number(stepText);
-    if (!Number.isInteger(step) || step < 1) {
-      fail();
+    const range = parseRange(part, spec);
+    if (range === undefined) {
+      throw new Error(
+        `Invalid cron expression "${expression}": bad ${spec.label} "${text}".`,
+      );
     }
-    let start: number;
-    let end: number;
-    if (range === '*') {
-      start = min;
-      end = max;
-    } else if (range.includes('-')) {
-      const [from = '', to = ''] = range.split('-');
-      start = value(from);
-      end = value(to);
-      if (start > end) {
-        fail();
-      }
-    } else {
-      start = value(range);
-      end = stepText === undefined ? start : max;
-    }
-    for (let current = start; current <= end; current += step) {
-      values.add(current);
+    for (let value = range.start; value <= range.end; value += range.step) {
+      values.add(value);
     }
   }
-
   return { values, any: text.startsWith('*') };
+}
+
+function parseRange(part: string, spec: FieldSpec): Range | undefined {
+  const [bounds = ''] = part.split('/');
+  const stepText = part.split('/').at(1);
+  const step = stepText === undefined ? 1 : Number(stepText);
+  if (!Number.isInteger(step) || step < 1) {
+    return undefined;
+  }
+  if (bounds === '*') {
+    return { start: spec.min, end: spec.max, step };
+  }
+  if (bounds.includes('-')) {
+    const [from = '', to = ''] = bounds.split('-');
+    const start = parseValue(from, spec);
+    const end = parseValue(to, spec);
+    return start === undefined || end === undefined || start > end
+      ? undefined
+      : { start, end, step };
+  }
+  const start = parseValue(bounds, spec);
+  if (start === undefined) {
+    return undefined;
+  }
+  return { start, end: stepText === undefined ? start : spec.max, step };
+}
+
+function parseValue(token: string, spec: FieldSpec): number | undefined {
+  const named = spec.names?.indexOf(token.toLowerCase()) ?? -1;
+  let number: number;
+  if (named >= 0) {
+    number = named + spec.min;
+  } else if (/^\d+$/.test(token)) {
+    number = Number(token);
+  } else {
+    return undefined;
+  }
+  return number >= spec.min && number <= spec.max ? number : undefined;
 }

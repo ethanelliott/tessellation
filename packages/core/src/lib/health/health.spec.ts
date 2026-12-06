@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   type Application,
-  ConfigError,
+  type ConfigError,
   createApplication,
   HealthServer,
   HealthService,
@@ -32,8 +32,8 @@ afterEach(async () => {
 
 describe('HealthService', () => {
   it('is ready only while running', async () => {
-    const gate = Promise.withResolvers<void>();
-    const shutdownGate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+    const shutdownGate: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
       onStart(() => gate.promise),
       onShutdown(() => shutdownGate.promise),
@@ -61,8 +61,8 @@ describe('HealthService', () => {
   });
 
   it('is alive while starting and stopping, but not once stopped', async () => {
-    const gate = Promise.withResolvers<void>();
-    const shutdownGate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+    const shutdownGate: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
       onStart(() => gate.promise),
       onShutdown(() => shutdownGate.promise),
@@ -94,7 +94,7 @@ describe('HealthService', () => {
     );
     const health = application.injector.get(HealthService);
 
-    await application.start().catch(() => undefined);
+    await expect(application.start()).rejects.toThrow('boom');
 
     expect(await health.liveness()).toMatchObject({
       status: 'down',
@@ -119,7 +119,7 @@ describe('HealthService', () => {
     expect(readiness.status).toBe('up');
     expect(Object.keys(readiness.checks)).toEqual(['database', 'cache']);
     expect(readiness.checks['database']).toMatchObject({ status: 'up' });
-    expect(readiness.checks['database']?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(readiness.checks['database'].durationMs).toBeGreaterThanOrEqual(0);
 
     const liveness = await health.liveness();
     expect(Object.keys(liveness.checks)).toEqual(['event loop']);
@@ -142,16 +142,16 @@ describe('HealthService', () => {
     const report = await application.injector.get(HealthService).readiness();
 
     expect(report.status).toBe('down');
-    expect(report.checks['ok']?.status).toBe('up');
-    expect(report.checks['false']?.error).toBe('Check returned false.');
-    expect(report.checks['throws']?.error).toBe('no connection');
-    expect(report.checks['rejects']?.error).toBe('refused');
-    expect(report.checks['slow']?.error).toBe('Timed out after 10ms.');
+    expect(report.checks['ok'].status).toBe('up');
+    expect(report.checks['false'].error).toBe('Check returned false.');
+    expect(report.checks['throws'].error).toBe('no connection');
+    expect(report.checks['rejects'].error).toBe('refused');
+    expect(report.checks['slow'].error).toBe('Timed out after 10ms.');
   });
 
   it('shares one run between concurrent probes', async () => {
     let runs = 0;
-    const gate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
       readinessCheck('database', async () => {
         runs += 1;
@@ -280,8 +280,8 @@ describe('provideHealthServer', () => {
   });
 
   it('reports not ready during shutdown hooks, then closes', async () => {
-    const draining = Promise.withResolvers<void>();
-    const finishDrain = Promise.withResolvers<void>();
+    const draining: PromiseWithResolvers<void> = Promise.withResolvers();
+    const finishDrain: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
       provideHealthServer({ port: 0, host: '127.0.0.1' }),
       onShutdown(async () => {
@@ -327,7 +327,7 @@ describe('provideHealthServer', () => {
 
     const error = (await application
       .start()
-      .catch((e: unknown) => e)) as ConfigError;
+      .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
     expect(error.issues.map((i) => `${i.path}: ${i.message}`)).toEqual([
       'health.port: Expected an integer from 0 to 65535.',
@@ -341,7 +341,7 @@ describe('provideHealthServer', () => {
 
     const error = (await application
       .start()
-      .catch((e: unknown) => e)) as ConfigError;
+      .catch((caughtError: unknown) => caughtError)) as ConfigError;
 
     expect(error.issues[0]?.message).toBe('Unknown config section.');
   });

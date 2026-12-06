@@ -17,23 +17,23 @@ export interface WebSocket<Data = unknown> {
   readonly data: Data;
   readonly remoteAddress: string;
   /** Sends a message. False if the socket is closed or backed up. */
-  send(message: string | Uint8Array): boolean;
-  close(code?: number, reason?: string): void;
+  send: (message: string | Uint8Array) => boolean;
+  close: (code?: number, reason?: string) => void;
   /** Receives messages published to `topic`. */
-  subscribe(topic: string): void;
-  unsubscribe(topic: string): void;
+  subscribe: (topic: string) => void;
+  unsubscribe: (topic: string) => void;
   /** Sends to every other subscriber of `topic`. */
-  publish(topic: string, message: string | Uint8Array): void;
+  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 /** What a transport provides for one upgraded connection. */
 export interface TransportSocket {
   readonly remoteAddress: string;
-  send(message: string | Uint8Array): boolean;
-  close(code?: number, reason?: string): void;
-  subscribe(topic: string): void;
-  unsubscribe(topic: string): void;
-  publish(topic: string, message: string | Uint8Array): void;
+  send: (message: string | Uint8Array) => boolean;
+  close: (code?: number, reason?: string) => void;
+  subscribe: (topic: string) => void;
+  unsubscribe: (topic: string) => void;
+  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 export interface WebSocketHandlers<Data> {
@@ -58,34 +58,54 @@ export function captureContext(): <R>(fn: () => R) => R {
   return AsyncLocalStorage.snapshot();
 }
 
+export interface SessionLifecycle {
+  readonly opened: (session: WebSocketSession) => void;
+  readonly closed: (session: WebSocketSession) => void;
+}
+
+export interface SessionOptions {
+  readonly route: string;
+  readonly handlers: WebSocketHandlers<unknown>;
+  readonly reply: UpgradeReply;
+  readonly injector: Injector;
+  readonly logger: Logger;
+  readonly lifecycle: SessionLifecycle;
+  readonly release?: (() => void) | undefined;
+}
+
 /** One accepted WebSocket connection. */
 export class WebSocketSession {
   readonly id = randomHex(8);
   private socket: WebSocketFacade | undefined;
   private ended = false;
 
-  constructor(
-    readonly route: string,
-    private readonly handlers: WebSocketHandlers<unknown>,
-    private readonly reply: UpgradeReply,
-    private readonly injector: Injector,
-    private readonly logger: Logger,
-    private readonly lifecycle: {
-      opened(session: WebSocketSession): void;
-      closed(session: WebSocketSession): void;
-    },
-    private readonly release: (() => void) | undefined = undefined,
-  ) {}
+  readonly route: string;
+  private readonly handlers: WebSocketHandlers<unknown>;
+  private readonly reply: UpgradeReply;
+  private readonly injector: Injector;
+  private readonly logger: Logger;
+  private readonly lifecycle: SessionLifecycle;
+  private readonly release: (() => void) | undefined;
+
+  constructor(options: SessionOptions) {
+    this.route = options.route;
+    this.handlers = options.handlers;
+    this.reply = options.reply;
+    this.injector = options.injector;
+    this.logger = options.logger;
+    this.lifecycle = options.lifecycle;
+    this.release = options.release;
+  }
 
   /** Called by the transport once the handshake completes. */
   opened(transport: TransportSocket): void {
     this.socket = new WebSocketFacade(this.id, this.reply.data, transport);
     this.lifecycle.opened(this);
-    this.call('open', (handlers, socket) => handlers.open?.(socket));
+    void this.call('open', (handlers, socket) => handlers.open?.(socket));
   }
 
   received(message: string | Uint8Array): void {
-    this.call('message', (handlers, socket) =>
+    void this.call('message', (handlers, socket) =>
       handlers.message?.(socket, message),
     );
   }
@@ -177,25 +197,31 @@ class WebSocketFacade implements WebSocket {
   }
 
   send(message: string | Uint8Array): boolean {
-    return !this.closed && this.transport.send(message);
+    return this.closed === false && this.transport.send(message);
   }
 
   close(code = 1000, reason = ''): void {
-    if (!this.closed) {
+    if (this.closed === false) {
       this.closed = true;
       this.transport.close(code, reason);
     }
   }
 
   subscribe(topic: string): void {
-    if (!this.closed) this.transport.subscribe(topic);
+    if (this.closed === false) {
+      this.transport.subscribe(topic);
+    }
   }
 
   unsubscribe(topic: string): void {
-    if (!this.closed) this.transport.unsubscribe(topic);
+    if (this.closed === false) {
+      this.transport.unsubscribe(topic);
+    }
   }
 
   publish(topic: string, message: string | Uint8Array): void {
-    if (!this.closed) this.transport.publish(topic, message);
+    if (this.closed === false) {
+      this.transport.publish(topic, message);
+    }
   }
 }

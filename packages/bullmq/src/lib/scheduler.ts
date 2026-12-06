@@ -22,6 +22,12 @@ export type JobSchedule =
       every: string | number;
     };
 
+/** A schedule, and the job it adds. */
+export type JobSchedulerOptions<Data> = JobSchedule & {
+  /** The job to add. Defaults to one named after the scheduler, with no data. */
+  job?: JobTemplate<Data>;
+};
+
 export interface JobTemplate<Data> {
   /** Job name. Defaults to the scheduler id. */
   name?: string;
@@ -38,15 +44,15 @@ export interface JobTemplate<Data> {
  * ```
  */
 export function provideJobScheduler<Data>(
-  queue: QueueDefinition<Data, unknown>,
+  queue: QueueDefinition<Data>,
   id: string,
-  schedule: JobSchedule,
-  template: JobTemplate<Data> = {},
+  options: JobSchedulerOptions<Data>,
 ): Provider {
+  const template = options.job ?? {};
   const repeat =
-    'pattern' in schedule
-      ? { pattern: schedule.pattern, tz: schedule.tz ?? 'UTC' }
-      : { every: toMilliseconds(schedule.every, id) };
+    'pattern' in options
+      ? { pattern: options.pattern, tz: options.tz ?? 'UTC' }
+      : { every: toMilliseconds(options.every, id) };
   return onStart(async () => {
     const log = inject(Logger).child('bullmq');
     await inject(queue).upsertJobScheduler(id, repeat, {

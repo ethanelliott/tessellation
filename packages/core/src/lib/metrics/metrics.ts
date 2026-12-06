@@ -19,18 +19,21 @@ export interface MetricOptions<M> {
 /** A Prometheus metric: a family of series, one per combination of labels. */
 export abstract class Metric<V = number> {
   abstract readonly type: 'counter' | 'gauge' | 'histogram';
+  readonly labelNames: readonly string[];
   protected readonly series = new Map<string, Series<V>>();
+  private readonly collectHook: MetricOptions<never>['collect'];
 
   constructor(
     readonly name: string,
     readonly help: string,
-    readonly labelNames: readonly string[],
-    private readonly collectHook?: (metric: never) => void | Promise<void>,
+    options: MetricOptions<never> = {},
   ) {
+    this.labelNames = options.labels ?? [];
+    this.collectHook = options.collect;
     if (!METRIC_NAME.test(name)) {
       throw new Error(`Invalid metric name "${name}".`);
     }
-    for (const label of labelNames) {
+    for (const label of this.labelNames) {
       if (!LABEL_NAME.test(label) || label.startsWith('__')) {
         throw new Error(`Invalid label name "${label}" on metric "${name}".`);
       }
@@ -39,6 +42,7 @@ export abstract class Metric<V = number> {
 
   /** Runs the collect hook, if any. */
   collect(): void | Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each subclass's constructor takes a hook for its own type.
     return this.collectHook?.(this as never);
   }
 
@@ -53,7 +57,7 @@ export abstract class Metric<V = number> {
     if (names.length > 0 || labels !== undefined) {
       const given = labels ?? {};
       for (const name of names) {
-        const value = given[name];
+        const value = given[name] as string | number | undefined;
         if (value === undefined) {
           throw new Error(`Metric "${this.name}" needs the label "${name}".`);
         }
@@ -80,6 +84,16 @@ export abstract class Metric<V = number> {
   /** Lines of the Prometheus text format for this metric. */
   abstract render(defaultLabels: Labels): string[];
 
+  protected renderValues(this: Metric, defaultLabels: Labels): string[] {
+    const lines = this.header();
+    for (const { labels, value } of this.series.values()) {
+      lines.push(
+        `${this.name}${formatLabels(defaultLabels, labels)} ${formatValue(value)}`,
+      );
+    }
+    return lines;
+  }
+
   protected header(): string[] {
     return [
       `# HELP ${this.name} ${escapeHelp(this.help)}`,
@@ -93,7 +107,7 @@ export class Counter extends Metric {
   readonly type = 'counter';
 
   inc(labels?: Labels, value = 1): void {
-    if (!(value >= 0)) {
+    if (Number.isNaN(value) || value < 0) {
       throw new Error(`Counter "${this.name}" can only increase.`);
     }
     this.entry(labels, () => 0).value += value;
@@ -109,13 +123,7 @@ export class Counter extends Metric {
   }
 
   render(defaultLabels: Labels): string[] {
-    const lines = this.header();
-    for (const { labels, value } of this.series.values()) {
-      lines.push(
-        `${this.name}${formatLabels(defaultLabels, labels)} ${formatValue(value)}`,
-      );
-    }
-    return lines;
+    return this.renderValues(defaultLabels);
   }
 }
 
@@ -140,13 +148,7 @@ export class Gauge extends Metric {
   }
 
   render(defaultLabels: Labels): string[] {
-    const lines = this.header();
-    for (const { labels, value } of this.series.values()) {
-      lines.push(
-        `${this.name}${formatLabels(defaultLabels, labels)} ${formatValue(value)}`,
-      );
-    }
-    return lines;
+    return this.renderValues(defaultLabels);
   }
 }
 
@@ -161,23 +163,24 @@ export const DEFAULT_BUCKETS: readonly number[] = [
   0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
 ];
 
+export interface HistogramOptions extends MetricOptions<Histogram> {
+  /** Upper bounds of the buckets, in the unit observed. */
+  buckets?: readonly number[];
+}
+
 /** The distribution of observed values, such as request durations in seconds. */
 export class Histogram extends Metric<HistogramValue> {
   readonly type = 'histogram';
   readonly buckets: readonly number[];
 
-  constructor(
-    name: string,
-    help: string,
-    labelNames: readonly string[],
-    buckets: readonly number[] = DEFAULT_BUCKETS,
-    collect?: (metric: Histogram) => void | Promise<void>,
-  ) {
-    super(name, help, labelNames, collect);
-    if (labelNames.includes('le')) {
+  constructor(name: string, help: string, options: HistogramOptions = {}) {
+    super(name, help, options);
+    if (this.labelNames.includes('le')) {
       throw new Error(`Histogram "${name}" cannot use the label "le".`);
     }
-    this.buckets = [...new Set(buckets)].sort((a, b) => a - b);
+    this.buckets = [...new Set(options.buckets ?? DEFAULT_BUCKETS)].sort(
+      (a, b) => a - b,
+    );
   }
 
   observe(value: number, labels?: Labels): void {
@@ -189,10 +192,10 @@ export class Histogram extends Metric<HistogramValue> {
 
     const { buckets } = this;
     let index = 0;
-    while (index < buckets.length && value > (buckets[index] as number)) {
+    while (index < buckets.length && value > buckets[index]) {
       index += 1;
     }
-    series.counts[index] = (series.counts[index] as number) + 1;
+    series.counts[index] = series.counts[index] + 1;
     series.sum += value;
     series.count += 1;
   }
@@ -215,7 +218,7 @@ export class Histogram extends Metric<HistogramValue> {
     for (const { labels, value } of this.series.values()) {
       let cumulative = 0;
       this.buckets.forEach((bound, index) => {
-        cumulative += value.counts[index] as number;
+        cumulative += value.counts[index];
         lines.push(
           `${this.name}_bucket${formatLabels(defaultLabels, labels, formatValue(bound))} ${cumulative}`,
         );
@@ -246,9 +249,15 @@ function formatLabels(defaults: Labels, labels: Labels, le?: string): string {
 }
 
 function formatValue(value: number): string {
-  if (Number.isNaN(value)) return 'NaN';
-  if (value === Number.POSITIVE_INFINITY) return '+Inf';
-  if (value === Number.NEGATIVE_INFINITY) return '-Inf';
+  if (Number.isNaN(value)) {
+    return 'NaN';
+  }
+  if (value === Number.POSITIVE_INFINITY) {
+    return '+Inf';
+  }
+  if (value === Number.NEGATIVE_INFINITY) {
+    return '-Inf';
+  }
   return String(value);
 }
 

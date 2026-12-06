@@ -1,4 +1,5 @@
 import { STATUS_CODES } from 'node:http';
+import { inspect } from 'node:util';
 
 import { InjectionToken, provide, type Provider } from '@tessellation/core';
 
@@ -57,36 +58,56 @@ export class HttpError extends Error {
   }
 }
 
-export const badRequest = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(400, message, options);
-export const unauthorized = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(401, message, options);
-export const forbidden = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(403, message, options);
-export const notFound = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(404, message, options);
+export const badRequest = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(400, message, options);
+export const unauthorized = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(401, message, options);
+export const forbidden = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(403, message, options);
+export const notFound = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(404, message, options);
 export const methodNotAllowed = (
   message?: string,
   options?: HttpErrorOptions,
-) => new HttpError(405, message, options);
-export const conflict = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(409, message, options);
-export const gone = (message?: string, options?: HttpErrorOptions) =>
+): HttpError => new HttpError(405, message, options);
+export const conflict = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(409, message, options);
+export const gone = (message?: string, options?: HttpErrorOptions): HttpError =>
   new HttpError(410, message, options);
-export const unprocessable = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(422, message, options);
-export const tooManyRequests = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(429, message, options);
-export const internalError = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(500, message, options);
-export const badGateway = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(502, message, options);
+export const unprocessable = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(422, message, options);
+export const tooManyRequests = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(429, message, options);
+export const internalError = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(500, message, options);
+export const badGateway = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(502, message, options);
 export const serviceUnavailable = (
   message?: string,
   options?: HttpErrorOptions,
-) => new HttpError(503, message, options);
-export const gatewayTimeout = (message?: string, options?: HttpErrorOptions) =>
-  new HttpError(504, message, options);
+): HttpError => new HttpError(503, message, options);
+export const gatewayTimeout = (
+  message?: string,
+  options?: HttpErrorOptions,
+): HttpError => new HttpError(504, message, options);
 
 export function statusText(status: number): string {
   return STATUS_CODES[status] ?? 'Unknown Status';
@@ -145,7 +166,12 @@ const STANDARD_MEMBERS = new Set([
   'causes',
 ]);
 
-const problems = new WeakMap<Reply, HttpError>();
+interface ProblemEntry {
+  readonly error: HttpError;
+  readonly body: ProblemDetails;
+}
+
+const problems = new WeakMap<Reply, ProblemEntry>();
 
 /** Whether `reply` is a problem details reply (made from an `HttpError`). */
 export function isProblem(reply: Reply): boolean {
@@ -154,22 +180,16 @@ export function isProblem(reply: Reply): boolean {
 
 /** The `HttpError` an error reply was made from. */
 export function replyError(reply: Reply): HttpError | undefined {
-  return problems.get(reply);
+  return problems.get(reply)?.error;
 }
 
 /** The problem details reply for an error status. */
 export function problem(
   status: number,
   detail?: string,
-  extra?: Record<string, unknown>,
-  headers?: Record<string, string>,
+  options?: HttpErrorOptions,
 ): Reply<ProblemDetails> {
-  return errorReply(
-    new HttpError(status, detail, {
-      ...(extra === undefined ? {} : { details: extra }),
-      ...(headers === undefined ? {} : { headers }),
-    }),
-  );
+  return errorReply(new HttpError(status, detail, options));
 }
 
 /** The problem details reply for an error. */
@@ -200,7 +220,7 @@ export function errorReply(
   for (const [name, value] of Object.entries(error.headers ?? {})) {
     reply.header(name, value);
   }
-  problems.set(reply, error);
+  problems.set(reply, { error, body });
   return reply;
 }
 
@@ -209,10 +229,10 @@ export function identifyProblem(
   request: HttpRequest,
   traceId: string | undefined,
 ): void {
-  if (!problems.has(reply)) {
+  const body = problems.get(reply)?.body;
+  if (body === undefined) {
     return;
   }
-  const body = reply.body as ProblemDetails;
   body.instance ??= request.path;
   if (request.id !== undefined) {
     body.requestId ??= request.id;
@@ -237,24 +257,33 @@ function causeChain(error: HttpError, exposeInternal: boolean): ProblemCause[] {
       break;
     }
     seen.add(current);
-    if (current instanceof HttpError) {
-      causes.push({
-        status: current.status,
-        code: current.code,
-        detail: current.message,
-      });
-    } else if (exposeInternal) {
-      causes.push(
-        current instanceof Error
-          ? { name: current.name, detail: current.message }
-          : { name: typeof current, detail: String(current) },
-      );
-    } else {
+    const cause = describeCause(current, exposeInternal);
+    if (cause === undefined) {
       break;
     }
+    causes.push(cause);
     current = current instanceof Error ? current.cause : undefined;
   }
   return causes;
+}
+
+function describeCause(
+  cause: unknown,
+  exposeInternal: boolean,
+): ProblemCause | undefined {
+  if (cause instanceof HttpError) {
+    return { status: cause.status, code: cause.code, detail: cause.message };
+  }
+  if (!exposeInternal) {
+    return undefined;
+  }
+  if (cause instanceof Error) {
+    return { name: cause.name, detail: cause.message };
+  }
+  return {
+    name: typeof cause,
+    detail: typeof cause === 'string' ? cause : inspect(cause),
+  };
 }
 
 /** Converts a thrown error to an `HttpError`, or returns undefined to pass. */
@@ -303,9 +332,12 @@ export function toHttpError(
     let mapped: HttpError | undefined;
     try {
       mapped = mapper(error, request);
-    } catch (failure) {
+    } catch (caughtError) {
       return new HttpError(500, 'An error mapper failed.', {
-        cause: new AggregateError([failure, error], 'An error mapper failed.'),
+        cause: new AggregateError(
+          [caughtError, error],
+          'An error mapper failed.',
+        ),
         code: 'internal_error',
       });
     }

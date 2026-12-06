@@ -14,7 +14,7 @@ export type Type<T> = new () => T;
  * ```
  */
 export class InjectionToken<T> {
-  declare private readonly __type?: T;
+  declare private readonly phantomType?: T;
 
   /** Creates the default value in the root injector, if set. */
   readonly factory: (() => T) | undefined;
@@ -46,7 +46,7 @@ export function tokenName(token: unknown): string {
   }
 
   if (typeof token === 'function') {
-    return token.name || '<anonymous class>';
+    return token.name === '' ? '<anonymous class>' : token.name;
   }
 
   return String(token);

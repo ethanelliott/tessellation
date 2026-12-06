@@ -57,13 +57,30 @@ class BenchSink {
   onAbort() {
     return undefined;
   }
-  send(status) {
-    if (status !== 200) throw new Error(`Unexpected status ${status}`);
+  send({ status }) {
+    if (status !== 200) {
+      throw new Error(`Unexpected status ${status}`);
+    }
     this.done();
   }
 }
 
 async function run(name, options) {
+  const app = await startApp(options);
+  const engine = app.injector.get(HttpServer).engine;
+
+  await measure(engine, 1);
+  const started = performance.now();
+  const completed = await measure(engine, SECONDS);
+  const rate = completed / ((performance.now() - started) / 1000);
+  await app.stop();
+  console.log(
+    `${name.padEnd(12)} ${Math.round(rate).toLocaleString('en-US').padStart(10)} requests/s`,
+  );
+  return rate;
+}
+
+async function startApp(options) {
   const tree = routes('/', (r) => [
     ...filler.map((path) => r.get(path, { handler: () => null })),
     options.validate
@@ -93,39 +110,33 @@ async function run(name, options) {
     ],
   });
   await app.start();
-  const engine = app.injector.get(HttpServer).engine;
+  return app;
+}
 
-  let completed = 0;
-  const measure = (seconds) =>
-    new Promise((resolve) => {
-      const deadline = performance.now() + seconds * 1000;
-      let open = 0;
-      const start = () => {
-        if (performance.now() >= deadline) {
-          if (open === 0) resolve();
-          return;
+function measure(engine, seconds) {
+  return new Promise((resolve) => {
+    const deadline = performance.now() + seconds * 1000;
+    let open = 0;
+    let completed = 0;
+    const start = () => {
+      if (performance.now() >= deadline) {
+        if (open === 0) {
+          resolve(completed);
         }
-        open += 1;
-        engine.handle(new BenchRequest(), new BenchSink(finish));
-      };
-      const finish = () => {
-        open -= 1;
-        completed += 1;
-        start();
-      };
-      for (let i = 0; i < IN_FLIGHT; i += 1) start();
-    });
-
-  await measure(1);
-  completed = 0;
-  const started = performance.now();
-  await measure(SECONDS);
-  const rate = completed / ((performance.now() - started) / 1000);
-  await app.stop();
-  console.log(
-    `${name.padEnd(12)} ${Math.round(rate).toLocaleString('en-US').padStart(10)} requests/s`,
-  );
-  return rate;
+        return;
+      }
+      open += 1;
+      engine.handle(new BenchRequest(), new BenchSink(finish));
+    };
+    const finish = () => {
+      open -= 1;
+      completed += 1;
+      start();
+    };
+    for (let i = 0; i < IN_FLIGHT; i += 1) {
+      start();
+    }
+  });
 }
 
 const only = process.env.ENGINE_ONLY?.split(',');

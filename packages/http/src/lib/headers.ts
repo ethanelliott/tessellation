@@ -2,7 +2,7 @@ export function appendVary(
   headers: Record<string, string>,
   value: string,
 ): void {
-  const existing = headers['vary'];
+  const existing = headers['vary'] as string | undefined;
   if (existing === undefined || existing === '') {
     headers['vary'] = value;
   } else if (

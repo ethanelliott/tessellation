@@ -64,17 +64,26 @@ export function defineQueue<Data = unknown, Result = unknown>(
       return bullmq.queue(
         name,
         () =>
-          new TracedQueue<Data, Result>(name, tracer, bullmq.keyName(name), {
-            connection: bullmq.redis,
-            prefix: bullmq.prefix,
-            ...(options.defaultJobOptions === undefined
-              ? {}
-              : { defaultJobOptions: options.defaultJobOptions }),
-          }),
+          new TracedQueue<Data, Result>(
+            { queueName: name, keyName: bullmq.keyName(name) },
+            tracer,
+            {
+              connection: bullmq.redis,
+              prefix: bullmq.prefix,
+              ...(options.defaultJobOptions === undefined
+                ? {}
+                : { defaultJobOptions: options.defaultJobOptions }),
+            },
+          ),
       );
     },
   });
   return Object.assign(token, { queueName: name, options });
+}
+
+interface QueueNames {
+  readonly queueName: string;
+  readonly keyName: string;
 }
 
 class TracedQueue<Data, Result> extends Queue<
@@ -85,20 +94,22 @@ class TracedQueue<Data, Result> extends Queue<
   Result,
   string
 > {
+  private readonly queueName: string;
+
   constructor(
-    private readonly queueName: string,
+    names: QueueNames,
     private readonly tracer: Tracer,
-    keyName: string,
     options: QueueOptions,
   ) {
-    super(keyName, options);
+    super(names.keyName, options);
+    this.queueName = names.queueName;
   }
 
   protected override addJob(
     name: string,
     data: Data,
     opts?: JobsOptions,
-  ): Promise<Job<Data, Result, string>> {
+  ): Promise<Job<Data, Result>> {
     return this.tracer.span(
       `queue add ${this.queueName}`,
       async (span) => {
@@ -115,7 +126,7 @@ class TracedQueue<Data, Result> extends Queue<
 
   override addBulk(
     jobs: { name: string; data: Data; opts?: BulkJobOptions }[],
-  ): Promise<Job<Data, Result, string>[]> {
+  ): Promise<Job<Data, Result>[]> {
     return this.tracer.span(
       `queue add ${this.queueName}`,
       (span) => {
@@ -138,16 +149,16 @@ class TracedQueue<Data, Result> extends Queue<
     }
   }
 
-  private withTrace<O extends JobsOptions>(
+  private withTrace(
     span: Span,
-    opts: O | undefined,
-  ): O | undefined {
+    opts: JobsOptions | undefined,
+  ): JobsOptions | undefined {
     if (!this.tracer.enabled || opts?.telemetry?.metadata !== undefined) {
       return opts;
     }
     return {
       ...opts,
       telemetry: { ...opts?.telemetry, metadata: formatTraceparent(span) },
-    } as O;
+    };
   }
 }

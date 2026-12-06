@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import { ProjectStore } from './project-store.ts';
 
-export const Task = z
+const Task = z
   .object({
     id: z.uuid(),
     title: z.string(),

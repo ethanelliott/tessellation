@@ -56,8 +56,8 @@ is at least once, so make processors safe to run twice.
 
 ## Scheduled jobs
 
-`provideJobScheduler(queue, id, schedule, template)` adds a job on a cron
-`pattern` or an `every` interval, once per occurrence across instances.
+`provideJobScheduler(queue, id, { pattern | every, job })` adds a job on a
+cron `pattern` or an `every` interval, once per occurrence across instances.
 Removing it from the code does not remove it from Redis: call
 `inject(Queue).removeJobScheduler(id)` once.
 
