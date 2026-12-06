@@ -12,6 +12,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 
+import { z } from 'zod';
+
 const PACKAGES = ['core', 'http', 'postgres', 'bullmq'];
 const REQUIRED_FILES = [
   'package.json',
@@ -35,7 +37,22 @@ mkdirSync(consumer);
 
 const problems: string[] = [];
 
-function check(condition: unknown, problem: string): void {
+const Dependencies = z.record(z.string(), z.string()).optional();
+
+const Manifest = z.object({
+  name: z.string(),
+  version: z.string(),
+  license: z.string().optional(),
+  publishConfig: z.object({ access: z.string().optional() }).optional(),
+  repository: z.object({ url: z.string().optional() }).optional(),
+  dependencies: Dependencies,
+  optionalDependencies: Dependencies,
+  peerDependencies: Dependencies,
+});
+
+const SourceMap = z.object({ sources: z.array(z.string()) });
+
+function check(condition: boolean, problem: string): void {
   if (!condition) {
     problems.push(problem);
   }
@@ -78,7 +95,9 @@ function checkTarball(tarball: string): void {
       .filter(Boolean)
       .map((entry) => entry.replace(/^package\//, '')),
   );
-  const manifest = JSON.parse(readFromTarball(tarball, 'package.json'));
+  const manifest = Manifest.parse(
+    JSON.parse(readFromTarball(tarball, 'package.json')),
+  );
   const label = `${manifest.name}@${manifest.version}`;
 
   for (const file of REQUIRED_FILES) {
@@ -95,8 +114,8 @@ function checkTarball(tarball: string): void {
     if (!file.endsWith('.d.ts.map')) {
       continue;
     }
-    const map = JSON.parse(readFromTarball(tarball, file));
-    for (const source of map.sources as string[]) {
+    const map = SourceMap.parse(JSON.parse(readFromTarball(tarball, file)));
+    for (const source of map.sources) {
       const target = posix.normalize(posix.join(posix.dirname(file), source));
       check(
         files.has(target),
@@ -109,8 +128,8 @@ function checkTarball(tarball: string): void {
     'dependencies',
     'optionalDependencies',
     'peerDependencies',
-  ]) {
-    const ranges: Record<string, string> = manifest[field] ?? {};
+  ] as const) {
+    const ranges = manifest[field] ?? {};
     for (const [dependency, range] of Object.entries(ranges)) {
       check(
         !range.startsWith('workspace:'),

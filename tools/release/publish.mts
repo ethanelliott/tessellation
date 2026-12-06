@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { z } from 'zod';
+
 const { values } = parseArgs({
   options: {
     tag: { type: 'string' },
@@ -12,13 +14,19 @@ const { values } = parseArgs({
 });
 const tag = values.tag;
 const dryRun = values['dry-run'];
-if (!tag) {
+if (tag === undefined || tag === '') {
   throw new Error('Pass the dist-tag to publish under: --tag latest');
 }
 
 const root = resolve(import.meta.dirname, '../..');
-const nxJson = JSON.parse(readFileSync(join(root, 'nx.json'), 'utf8'));
-const projects: string[] = nxJson.release.projects;
+const NxJson = z.object({
+  release: z.object({ projects: z.array(z.string()) }),
+});
+const Manifest = z.object({ name: z.string(), version: z.string() });
+
+const { projects } = NxJson.parse(
+  JSON.parse(readFileSync(join(root, 'nx.json'), 'utf8')),
+).release;
 
 function isPublished(name: string, version: string): boolean {
   try {
@@ -29,7 +37,8 @@ function isPublished(name: string, version: string): boolean {
     );
     return output.trim() !== '';
   } catch (error) {
-    const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+    const stderr =
+      error instanceof Error && 'stderr' in error ? String(error.stderr) : '';
     if (stderr.includes('E404')) {
       return false;
     }
@@ -57,8 +66,8 @@ let failed = false;
 try {
   for (const project of projects) {
     const directory = join(root, 'packages', project);
-    const { name, version } = JSON.parse(
-      readFileSync(join(directory, 'package.json'), 'utf8'),
+    const { name, version } = Manifest.parse(
+      JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')),
     );
 
     if (!dryRun && isPublished(name, version)) {

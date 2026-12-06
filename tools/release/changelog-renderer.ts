@@ -4,7 +4,8 @@ import nxRenderer, {
 
 const DefaultChangelogRenderer: typeof nxRenderer =
   'default' in nxRenderer
-    ? (nxRenderer as unknown as { default: typeof nxRenderer }).default
+    ? // eslint-disable-next-line no-restricted-syntax, @typescript-eslint/no-unsafe-type-assertion -- nx ships CommonJS, so the class can arrive wrapped in a namespace.
+      (nxRenderer as unknown as { default: typeof nxRenderer }).default
     : nxRenderer;
 
 const RELEASED_PROJECTS = new Set(['core', 'http', 'postgres', 'bullmq']);
@@ -23,7 +24,7 @@ export default class PackagesChangelogRenderer extends DefaultChangelogRenderer 
       .filterChanges(changes, project)
       .filter(
         (change) =>
-          !(change.scope && UNPUBLISHED_SCOPES.has(change.scope)) &&
+          !UNPUBLISHED_SCOPES.has(change.scope) &&
           (change.affectedProjects === '*' ||
             change.affectedProjects.some((name) =>
               RELEASED_PROJECTS.has(name),

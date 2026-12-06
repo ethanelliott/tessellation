@@ -40,6 +40,17 @@ function reads(variable: TSESLint.Scope.Variable): TSESLint.Scope.Reference[] {
   return variable.references.filter((reference) => reference.isRead());
 }
 
+/** The argument a `.catch()` or `.then()` call passes as its rejection handler. */
+function handlerArgument(
+  node: TSESTree.CallExpression,
+  method: string,
+): TSESTree.CallExpressionArgument | undefined {
+  if (method === 'catch') {
+    return node.arguments.at(0);
+  }
+  return method === 'then' ? node.arguments.at(1) : undefined;
+}
+
 function rejectionHandler(node: TSESTree.CallExpression): Handler | undefined {
   if (
     node.callee.type !== AST_NODE_TYPES.MemberExpression ||
@@ -48,12 +59,7 @@ function rejectionHandler(node: TSESTree.CallExpression): Handler | undefined {
     return undefined;
   }
   const method = node.callee.property.name;
-  const handler =
-    method === 'catch'
-      ? node.arguments[0]
-      : method === 'then'
-        ? node.arguments[1]
-        : undefined;
+  const handler = handlerArgument(node, method);
   if (
     handler?.type === AST_NODE_TYPES.ArrowFunctionExpression ||
     handler?.type === AST_NODE_TYPES.FunctionExpression
@@ -77,6 +83,7 @@ export const requireErrorCause = createRule<[], MessageId>({
         'Require caught errors to be handled, rethrown or chained as the cause of a new error.',
     },
     schema: [],
+    defaultOptions: [],
     messages: {
       unnamed:
         'Name the caught error and handle it: log it, rethrow it, or pass it on as the `cause` of a new error.',
@@ -88,7 +95,6 @@ export const requireErrorCause = createRule<[], MessageId>({
         'This rejection handler ignores the error. Log it, rethrow it, or pass it on as the `cause` of a new error.',
     },
   },
-  defaultOptions: [],
   create(context) {
     const caught = (
       clause: TSESTree.CatchClause,
@@ -135,7 +141,7 @@ export const requireErrorCause = createRule<[], MessageId>({
         if (handler === undefined) {
           return;
         }
-        const [param] = handler.params;
+        const param = handler.params.at(0);
         if (param === undefined) {
           context.report({ node: handler, messageId: 'swallowedRejection' });
           return;

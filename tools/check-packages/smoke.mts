@@ -42,8 +42,12 @@ try {
   }
 
   const response = await fetch(`http://127.0.0.1:${server.port}/hello/world`);
-  const body = (await response.json()) as { message?: string };
-  if (response.status !== 200 || body.message !== 'Hello, world') {
+  const body: unknown = await response.json();
+  const message =
+    typeof body === 'object' && body !== null && 'message' in body
+      ? body.message
+      : undefined;
+  if (response.status !== 200 || message !== 'Hello, world') {
     throw new Error(
       `Unexpected response: ${response.status} ${JSON.stringify(body)}`,
     );
