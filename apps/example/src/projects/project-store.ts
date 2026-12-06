@@ -70,7 +70,10 @@ export class ProjectStore {
       insert into projects (name, owner, audit_trail)
       values (${name}, ${owner}, array[${`created by ${owner}`}::text])
       returning id, name, owner, created_at, audit_trail, 0 as task_count`);
-    const project = toProject(row as ProjectRow);
+    if (row === undefined) {
+      throw new Error('Inserting the project returned no row.');
+    }
+    const project = toProject(row);
     this.log.debug('Project created', { id: project.id, owner });
     return project;
   }
@@ -114,7 +117,10 @@ export class ProjectStore {
         update projects
         set audit_trail = array_append(audit_trail, ${`task added by ${user}`}::text)
         where id = ${projectId}`);
-      return toTask(row as TaskRow);
+      if (row === undefined) {
+        throw new Error('Inserting the task returned no row.');
+      }
+      return toTask(row);
     });
   }
 
