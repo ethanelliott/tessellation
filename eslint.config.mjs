@@ -1,12 +1,12 @@
 import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import nx from '@nx/eslint-plugin';
-import { defineConfig } from 'eslint/config';
 import vitest from '@vitest/eslint-plugin';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { importX } from 'eslint-plugin-import-x';
 import perfectionist from 'eslint-plugin-perfectionist';
 import sonarjs from 'eslint-plugin-sonarjs';
 import unicorn from 'eslint-plugin-unicorn';
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 import { tessellation } from './tools/eslint-plugin/index.mts';
@@ -172,6 +172,8 @@ export default defineConfig(
         { ignoreArrowShorthand: true },
       ],
       '@typescript-eslint/no-import-type-side-effects': 'error',
+      // Conflicts with no-non-null-assertion, from the strict preset.
+      '@typescript-eslint/non-nullable-type-assertion-style': 'off',
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
       '@typescript-eslint/prefer-promise-reject-errors': [
         'error',

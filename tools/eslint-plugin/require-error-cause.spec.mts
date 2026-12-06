@@ -1,10 +1,9 @@
-import { after, describe, it } from 'node:test';
-
 import { RuleTester } from '@typescript-eslint/rule-tester';
+import { afterAll, describe, it } from 'vitest';
 
 import { requireErrorCause } from './require-error-cause.mts';
 
-RuleTester.afterAll = after;
+RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
 RuleTester.it = it;
 

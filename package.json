@@ -63,9 +63,14 @@
         "cache": true
       },
       "test": {
-        "command": "node --test tools/eslint-plugin/*.spec.mts",
+        "command": "vitest run --config tools/vitest.config.mts",
         "inputs": [
-          "{workspaceRoot}/tools/eslint-plugin/**/*"
+          "{workspaceRoot}/tools/**/*",
+          {
+            "externalDependencies": [
+              "vitest"
+            ]
+          }
         ],
         "cache": true
       },
