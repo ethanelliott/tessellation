@@ -1,4 +1,4 @@
-# Lints the example's generated OpenAPI document (`pnpm nx lint-openapi
+# Lints the example's generated OpenAPI document (`bun nx lint-openapi
 # example`). The recommended set checks it against the specification and for
 # semantic mistakes; the style rules below are off because they don't fit this
 # API.

@@ -66,6 +66,6 @@
     "provenance": true
   },
   "optionalDependencies": {
-    "uWebSockets.js": "github:uNetworking/uWebSockets.js#v20.72.0"
+    "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712"
   }
 }

@@ -9,7 +9,7 @@ Where the v2 rewrite stands, and what to pick up next.
       uWebSockets.js binary is kept, and the app serves requests and shuts
       down cleanly. The Docker workflow now checks this in CI with
       `apps/example/deploy/smoke-test.sh`.
-- [x] **OpenAPI validation.** `pnpm nx lint-openapi example` generates the
+- [x] **OpenAPI validation.** `bun nx lint-openapi example` generates the
       example's document and lints it with a pinned Redocly CLI
       (`apps/example/redocly.yaml`), in CI and before every release.
 
@@ -52,7 +52,7 @@ Where the v2 rewrite stands, and what to pick up next.
       `node:http` to about 72%.
 - [ ] **Re-measure against raw uWebSockets.js** (it was 85% with request ids
       and security headers off, 74% with the defaults) with
-      `pnpm nx bench http-benchmarks`, where uWebSockets.js installs, and
+      `bun nx bench http-benchmarks`, where uWebSockets.js installs, and
       update the numbers in the http README. Remaining candidates: cheaper
       request-id log scopes (`AsyncLocalStorage.run` is now the largest
       cost of the defaults), fewer header copies in the transports.
@@ -70,7 +70,7 @@ Where the v2 rewrite stands, and what to pick up next.
       on `@tessellation/http` and `@tessellation/postgres` (optional, needs an
       npm login): `npm deprecate @tessellation/http@0.0.0-stage "Placeholder; use 2.x"`.
 - [x] **Move to ESLint 10** and update Nx to 24.1.
-- [x] **Remove `.verdaccio/`.** `pnpm nx check-packages` packs, installs and
+- [x] **Remove `.verdaccio/`.** `bun nx check-packages` packs, installs and
       runs the packages instead.
 
 ## Housekeeping

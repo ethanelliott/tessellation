@@ -2,7 +2,7 @@
  * Shows what the next release would contain, without changing anything:
  * the version that conventional commits since the last tag lead to, and the
  * workspace changelog entry. CI writes it to the job summary of each push to
- * main; locally, `pnpm nx release-preview`.
+ * main; locally, `bun nx release-preview`.
  *
  * Usage: node tools/release/preview.mts [output.md]
  * Without a file, the Markdown is printed last, after Nx's dry-run output.
