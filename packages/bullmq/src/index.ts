@@ -8,6 +8,7 @@ export {
 } from './lib/queue.js';
 export {
   type JobSchedule,
+  type JobSchedulerOptions,
   type JobTemplate,
   provideJobScheduler,
 } from './lib/scheduler.js';

@@ -298,12 +298,10 @@ describe('provideJobScheduler', () => {
     const Ticks = defineQueue<{ source: string }>('ticks');
     const processed: { id: string; data: { source: string } }[] = [];
     const replica = (): Provider[] => [
-      provideJobScheduler(
-        Ticks,
-        'tick',
-        { every: 200 },
-        { data: { source: 'scheduler' } },
-      ),
+      provideJobScheduler(Ticks, 'tick', {
+        every: 200,
+        job: { data: { source: 'scheduler' } },
+      }),
       provideWorker(Ticks, (job) => {
         processed.push({ id: job.id ?? '', data: job.data });
       }),

@@ -64,17 +64,27 @@ export function defineQueue<Data = unknown, Result = unknown>(
       return bullmq.queue(
         name,
         () =>
-          new TracedQueue<Data, Result>(name, tracer, bullmq.keyName(name), {
-            connection: bullmq.redis,
-            prefix: bullmq.prefix,
-            ...(options.defaultJobOptions === undefined
-              ? {}
-              : { defaultJobOptions: options.defaultJobOptions }),
-          }),
+          new TracedQueue<Data, Result>(
+            { queueName: name, keyName: bullmq.keyName(name) },
+            tracer,
+            {
+              connection: bullmq.redis,
+              prefix: bullmq.prefix,
+              ...(options.defaultJobOptions === undefined
+                ? {}
+                : { defaultJobOptions: options.defaultJobOptions }),
+            },
+          ),
       );
     },
   });
   return Object.assign(token, { queueName: name, options });
+}
+
+/** A queue's own name, and the Redis key name BullMQ knows it by. */
+interface QueueNames {
+  readonly queueName: string;
+  readonly keyName: string;
 }
 
 class TracedQueue<Data, Result> extends Queue<
@@ -85,13 +95,15 @@ class TracedQueue<Data, Result> extends Queue<
   Result,
   string
 > {
+  private readonly queueName: string;
+
   constructor(
-    private readonly queueName: string,
+    names: QueueNames,
     private readonly tracer: Tracer,
-    keyName: string,
     options: QueueOptions,
   ) {
-    super(keyName, options);
+    super(names.keyName, options);
+    this.queueName = names.queueName;
   }
 
   protected override addJob(

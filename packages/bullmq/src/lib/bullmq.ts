@@ -1,4 +1,5 @@
 import {
+  type Gauge,
   inject,
   InjectionToken,
   Logger,
@@ -28,6 +29,21 @@ const BULLMQ_OPTIONS = new InjectionToken<BullMQSettings>('BULLMQ_OPTIONS', {
   factory: () => ({}),
 });
 
+function redisOptions(s: BullMQSettings, timeout: number): RedisOptions {
+  return {
+    ...(s.host === undefined ? {} : { host: s.host }),
+    ...(s.port === undefined ? {} : { port: s.port }),
+    ...(s.username === undefined ? {} : { username: s.username }),
+    ...(s.password === undefined ? {} : { password: s.password }),
+    ...(s.db === undefined ? {} : { db: s.db }),
+    ...(s.tls === true ? { tls: {} } : {}),
+    connectTimeout: timeout,
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+  };
+}
+
 /** The Redis connection that queues and workers share. */
 export class BullMQ implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
@@ -44,21 +60,20 @@ export class BullMQ implements AsyncDisposable {
       ...inject(BULLMQ_OPTIONS),
       ...inject(BullMQConfig, { optional: true }),
     };
-    const s = this.settings;
-    const options: RedisOptions = {
-      ...(s.host === undefined ? {} : { host: s.host }),
-      ...(s.port === undefined ? {} : { port: s.port }),
-      ...(s.username === undefined ? {} : { username: s.username }),
-      ...(s.password === undefined ? {} : { password: s.password }),
-      ...(s.db === undefined ? {} : { db: s.db }),
-      ...(s.tls === true ? { tls: {} } : {}),
-      connectTimeout: this.timeout,
-      lazyConnect: true,
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-    };
+    const { url } = this.settings;
+    const options = redisOptions(this.settings, this.timeout);
     this.redis =
-      s.url === undefined ? new Redis(options) : new Redis(s.url, options);
+      url === undefined ? new Redis(options) : new Redis(url, options);
+    this.watchConnection();
+    inject(METRICS, { optional: true })?.gauge(
+      'queue_jobs',
+      'Jobs in each queue by state. The same on every instance: aggregate with max, not sum.',
+      { labels: ['queue', 'state'], collect: (gauge) => this.countJobs(gauge) },
+    );
+  }
+
+  /** Logs the first of repeated connection errors, and the reconnect. */
+  private watchConnection(): void {
     this.redis.on('error', (error: Error) => {
       if (error.message !== this.lastError) {
         this.lastError = error.message;
@@ -71,31 +86,21 @@ export class BullMQ implements AsyncDisposable {
         this.log.info('Reconnected');
       }
     });
+  }
 
-    inject(METRICS, { optional: true })?.gauge(
-      'queue_jobs',
-      'Jobs in each queue by state. The same on every instance: aggregate with max, not sum.',
-      {
-        labels: ['queue', 'state'],
-        collect: async (gauge) => {
-          gauge.reset();
-          await Promise.all(
-            [...this.queues].map(async ([name, queue]) => {
-              try {
-                const counts = await queue.getJobCounts(...JOB_STATES);
-                for (const state of JOB_STATES) {
-                  gauge.set(counts[state] ?? 0, { queue: name, state });
-                }
-              } catch (error) {
-                this.log.warn('Could not count jobs', {
-                  queue: name,
-                  err: error,
-                });
-              }
-            }),
-          );
-        },
-      },
+  private async countJobs(gauge: Gauge): Promise<void> {
+    gauge.reset();
+    await Promise.all(
+      [...this.queues].map(async ([name, queue]) => {
+        try {
+          const counts = await queue.getJobCounts(...JOB_STATES);
+          for (const state of JOB_STATES) {
+            gauge.set(counts[state] ?? 0, { queue: name, state });
+          }
+        } catch (error) {
+          this.log.warn('Could not count jobs', { queue: name, err: error });
+        }
+      }),
     );
   }
 
