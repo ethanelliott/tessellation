@@ -316,7 +316,6 @@ function listening(
   };
 }
 
-/** The port a TCP server listens on; `fallback` for a pipe or socket path. */
 function boundPort(
   address: AddressInfo | string | null,
   fallback: number,

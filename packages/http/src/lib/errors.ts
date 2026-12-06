@@ -267,7 +267,6 @@ function causeChain(error: HttpError, exposeInternal: boolean): ProblemCause[] {
   return causes;
 }
 
-/** A cause as listed to clients; internal causes only when exposed. */
 function describeCause(
   cause: unknown,
   exposeInternal: boolean,

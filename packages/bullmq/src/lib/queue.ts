@@ -81,7 +81,6 @@ export function defineQueue<Data = unknown, Result = unknown>(
   return Object.assign(token, { queueName: name, options });
 }
 
-/** A queue's own name, and the Redis key name BullMQ knows it by. */
 interface QueueNames {
   readonly queueName: string;
   readonly keyName: string;

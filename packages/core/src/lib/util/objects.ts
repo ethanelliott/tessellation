@@ -1,4 +1,3 @@
-/** Whether `value` is a plain object: made by `{}`, or with a null prototype. */
 export function isPlainObject(
   value: unknown,
 ): value is Record<string, unknown> {

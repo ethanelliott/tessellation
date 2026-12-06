@@ -48,7 +48,6 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
     return this.windows.size;
   }
 
-  /** Drops expired keys, then the oldest, when the store is full. */
   private makeRoom(): void {
     if (this.windows.size < this.maxKeys) {
       return;
@@ -174,7 +173,6 @@ const RATE_LIMITED = {
   },
 };
 
-/** Whether `value` is above 0; NaN is not. */
 function isPositive(value: number): boolean {
   return !Number.isNaN(value) && value > 0;
 }

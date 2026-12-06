@@ -84,7 +84,6 @@ export abstract class Metric<V = number> {
   /** Lines of the Prometheus text format for this metric. */
   abstract render(defaultLabels: Labels): string[];
 
-  /** One line per series, for metrics whose values are plain numbers. */
   protected renderValues(this: Metric, defaultLabels: Labels): string[] {
     const lines = this.header();
     for (const { labels, value } of this.series.values()) {

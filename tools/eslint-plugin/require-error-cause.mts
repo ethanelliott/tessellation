@@ -40,7 +40,6 @@ function reads(variable: TSESLint.Scope.Variable): TSESLint.Scope.Reference[] {
   return variable.references.filter((reference) => reference.isRead());
 }
 
-/** The argument a `.catch()` or `.then()` call passes as its rejection handler. */
 function handlerArgument(
   node: TSESTree.CallExpression,
   method: string,
@@ -69,11 +68,6 @@ function rejectionHandler(node: TSESTree.CallExpression): Handler | undefined {
   return undefined;
 }
 
-/**
- * Errors must be loud or chained: a caught error is named and used, a
- * throw inside a catch carries the caught error (usually as `cause`), and a
- * promise rejection handler looks at the error it receives.
- */
 export const requireErrorCause = createRule<[], MessageId>({
   name: 'require-error-cause',
   meta: {
@@ -119,7 +113,6 @@ function caught(
   return context.sourceCode.getDeclaredVariables(clause).at(0);
 }
 
-/** A catch clause must name the error and read it. */
 function checkCatch(context: Context, node: TSESTree.CatchClause): void {
   if (node.param === null) {
     context.report({ node, messageId: 'unnamed' });
@@ -135,7 +128,6 @@ function checkCatch(context: Context, node: TSESTree.CatchClause): void {
   }
 }
 
-/** A throw inside a catch must carry the caught error. */
 function checkThrow(context: Context, node: TSESTree.ThrowStatement): void {
   const clause = enclosingCatch(node);
   if (clause?.param == null) {
@@ -157,7 +149,6 @@ function checkThrow(context: Context, node: TSESTree.ThrowStatement): void {
   }
 }
 
-/** A rejection handler must take the error and read it. */
 function checkRejection(context: Context, node: TSESTree.CallExpression): void {
   const handler = rejectionHandler(node);
   if (handler === undefined) {

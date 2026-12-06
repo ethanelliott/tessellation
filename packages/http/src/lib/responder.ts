@@ -19,7 +19,6 @@ export interface ResponderOptions {
   readonly writer: ResponseWriter;
 }
 
-/** Finishes replies (problem ids, CORS, request id) and sends them, falling back to a 500. */
 export class Responder {
   private readonly logger: Logger;
   private readonly cors: CorsPolicy | undefined;
@@ -33,7 +32,6 @@ export class Responder {
     this.writer = options.writer;
   }
 
-  /** Adds the span status, problem identifiers, CORS headers and request id. */
   annotate(
     request: HttpRequest,
     response: Reply,
@@ -50,7 +48,6 @@ export class Responder {
     this.addRequestId(request, response);
   }
 
-  /** Sends the reply, or a 500 if it cannot be sent. Resolves to what was sent. */
   deliver(delivery: Delivery, response: Reply): Reply | Promise<Reply> {
     delivery.request.responded = true;
     let sent: Promise<void> | undefined;
@@ -67,7 +64,6 @@ export class Responder {
         );
   }
 
-  /** Answers a request whose handling failed outside the pipeline, if it can. */
   lastResort(error: unknown, request: HttpRequest, sink: ResponseSink): void {
     this.logger.error('Request failed outside the pipeline', {
       method: request.method,

@@ -17,7 +17,6 @@ export interface ErrorResponderOptions {
   readonly exposeInternalErrors: boolean;
 }
 
-/** Turns errors into problem replies, logging server errors loudly and mapped ones quietly. */
 export class ErrorResponder {
   private readonly logger: Logger;
   private readonly errorMappers: readonly ErrorMapper[];

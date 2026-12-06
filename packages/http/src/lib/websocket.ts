@@ -58,21 +58,18 @@ export function captureContext(): <R>(fn: () => R) => R {
   return AsyncLocalStorage.snapshot();
 }
 
-/** Tells the engine which sessions are open. */
 export interface SessionLifecycle {
   readonly opened: (session: WebSocketSession) => void;
   readonly closed: (session: WebSocketSession) => void;
 }
 
 export interface SessionOptions {
-  /** The route pattern, for logs. */
   readonly route: string;
   readonly handlers: WebSocketHandlers<unknown>;
   readonly reply: UpgradeReply;
   readonly injector: Injector;
   readonly logger: Logger;
   readonly lifecycle: SessionLifecycle;
-  /** Releases the request's providers once the connection ends. */
   readonly release?: (() => void) | undefined;
 }
 

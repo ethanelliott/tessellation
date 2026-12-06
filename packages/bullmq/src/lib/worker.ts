@@ -195,7 +195,6 @@ class QueueWorkers {
     }
   }
 
-  /** Failures that will be retried are warnings; the last one is an error. */
   private logFailure(job: Job, error: unknown, started: number): void {
     const willRetry =
       !(error instanceof UnrecoverableError) &&
@@ -213,7 +212,6 @@ class QueueWorkers {
   }
 }
 
-/** A job being processed, from one queue's processor. */
 interface Processing<Data, Result> {
   readonly queue: string;
   readonly process: JobProcessor<Data, Result>;

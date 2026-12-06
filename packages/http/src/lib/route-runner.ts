@@ -23,12 +23,10 @@ import {
 export interface RunnerOptions {
   readonly errors: ErrorResponder;
   readonly logger: Logger;
-  /** Milliseconds; 0 for no timeout. */
   readonly requestTimeout: number;
   readonly bodyLimit: number;
 }
 
-/** Calls a matched route: its middleware, input validation and handler. */
 export class RouteRunner {
   private readonly errors: ErrorResponder;
   private readonly logger: Logger;
@@ -42,7 +40,6 @@ export class RouteRunner {
     this.bodyLimit = options.bodyLimit;
   }
 
-  /** Runs the middleware chain and handler. Errors become problem replies. */
   run(call: RouteCall): Promise<Reply> {
     const { middleware } = call.route;
     if (middleware.length === 0) {
@@ -82,12 +79,10 @@ export class RouteRunner {
     return step(0);
   }
 
-  /** Whether runs race the request timeout. */
   get timed(): boolean {
     return this.requestTimeout > 0;
   }
 
-  /** The reply to a run, or a 503 once the request timeout passes. */
   withTimeout(work: Promise<Reply>, call: RouteCall): Promise<Reply> {
     return this.timed ? this.race(work, call) : work;
   }
@@ -138,10 +133,6 @@ export class RouteRunner {
     }
   }
 
-  /**
-   * Validates the path parameters, then the query, then the body. Throws a
-   * 400 listing every issue. Synchronous unless a schema or the body is not.
-   */
   private inputs(call: RouteCall): HandlerInputs | Promise<HandlerInputs> {
     const issues: ValidationIssue[] = [];
     const params = validateParams(call.route, call.rawParams, issues);
@@ -186,7 +177,6 @@ export class RouteRunner {
   }
 }
 
-/** Inputs validated so far; the query may still be pending. */
 interface PartialInputs {
   readonly params: unknown;
   readonly query: unknown;

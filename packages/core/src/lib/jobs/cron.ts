@@ -33,7 +33,6 @@ interface FieldSpec {
   readonly label: string;
   readonly min: number;
   readonly max: number;
-  /** Names for the values from `min`, such as `jan` for 1. */
   readonly names?: readonly string[];
 }
 
@@ -56,7 +55,6 @@ interface TimeParts {
   readonly minute: number;
 }
 
-/** Reads and advances a date in one time zone. Each advance zeroes the smaller units. */
 interface Calendar {
   readonly parts: (time: Date) => TimeParts;
   readonly nextMonth: (time: Date) => void;
@@ -158,7 +156,6 @@ export class CronSchedule {
     throw new Error(`The cron expression "${this.expression}" never matches.`);
   }
 
-  /** How to move towards the next match, or undefined if `parts` matches. */
   private advance(
     parts: TimeParts,
     calendar: Calendar,
@@ -210,7 +207,6 @@ function parseField(text: string, spec: FieldSpec, expression: string): Field {
   return { values, any: text.startsWith('*') };
 }
 
-/** Parses `*`, `5`, `1-5` or `mon-fri`, each optionally with a `/step`. */
 function parseRange(part: string, spec: FieldSpec): Range | undefined {
   const [bounds = ''] = part.split('/');
   const stepText = part.split('/').at(1);

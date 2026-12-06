@@ -163,7 +163,6 @@ export interface WebSocketRouteOptions<
   ) => Data | Promise<Data>;
 }
 
-/** Route options with their types erased, as routes are stored and compiled. */
 interface ErasedRouteOptions extends RouteDocs {
   readonly params?: Schema;
   readonly query?: Schema;

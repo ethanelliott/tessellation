@@ -217,7 +217,6 @@ class StandardApplication extends Application {
     }
   }
 
-  /** Runs the shutdown hooks, then destroys the injector, collecting errors. */
   private async runShutdown(hooksStarted: boolean): Promise<void> {
     const errors: unknown[] = [];
 

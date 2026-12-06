@@ -53,9 +53,7 @@ export async function bootstrapApplication(
   return app;
 }
 
-/** Stops the application on signals and uncaught errors, then exits. */
 class ProcessGuard {
-  /** Whether a signal or a crash has started a shutdown. */
   signalled = false;
   private crashed = false;
 

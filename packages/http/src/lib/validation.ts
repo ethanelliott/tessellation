@@ -12,18 +12,15 @@ export interface ValidationIssue {
   message: string;
 }
 
-/** Where validation issues are collected, for one part of the request. */
 export interface IssueSink {
   readonly location: ValidationIssue['in'];
   readonly issues: ValidationIssue[];
 }
 
-/** The result of a schema that validates asynchronously. */
 export class Pending {
   constructor(readonly result: Promise<unknown>) {}
 }
 
-/** The validated value, `Pending` for an async schema, or undefined with issues added. */
 export function validate(
   schema: Schema,
   value: unknown,
@@ -35,7 +32,6 @@ export function validate(
     : outcome(result, sink);
 }
 
-/** Decodes and validates a route's path parameters, level by level. */
 export function validateParams(
   route: CompiledRoute,
   values: readonly string[],
@@ -121,7 +117,6 @@ function issuePath(issue: StandardSchemaIssue): string {
     .join('.');
 }
 
-/** The detail of a 400 for invalid input: the first issue, and how many more. */
 export function invalidRequestDetail(
   issues: readonly ValidationIssue[],
 ): string {

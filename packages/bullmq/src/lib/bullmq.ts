@@ -72,7 +72,6 @@ export class BullMQ implements AsyncDisposable {
     );
   }
 
-  /** Logs the first of repeated connection errors, and the reconnect. */
   private watchConnection(): void {
     this.redis.on('error', (error: Error) => {
       if (error.message !== this.lastError) {

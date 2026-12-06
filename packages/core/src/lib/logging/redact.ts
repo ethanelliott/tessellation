@@ -81,7 +81,6 @@ function redactObject(
   return copy ?? object;
 }
 
-/** Hides a sensitive value, keeping an empty one visible as empty. */
 function mask(value: unknown): unknown {
   return value === undefined || value === null || value === ''
     ? value

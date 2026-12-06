@@ -14,7 +14,6 @@ export type JsonSchema =
       [key: string]: unknown;
     };
 
-/** Whether `value` is a JSON Schema object. Checks the shape, not each keyword. */
 export function isJsonSchemaObject(
   value: unknown,
 ): value is Exclude<JsonSchema, boolean> {

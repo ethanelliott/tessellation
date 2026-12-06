@@ -17,7 +17,6 @@ export interface OtlpExporterOptions {
   logger?: Logger;
 }
 
-/** OTLP status codes: unset 0, ok 1, error 2. */
 const STATUS_CODES = { unset: 0, ok: 1, error: 2 } as const;
 
 const KINDS = {

@@ -80,7 +80,6 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
 
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
 
-/** Options from code, overridden by the `http` config section, one level deep. */
 function mergeOptions(
   code: HttpOptions,
   config: Partial<HttpSettings>,
@@ -188,7 +187,6 @@ export class HttpServer implements AsyncDisposable {
     });
   }
 
-  /** The application's routes, under the prefix and global middleware, and the docs routes. */
   private compile(): CompiledRoute[] {
     const { options } = this;
     const routes = compileRoutes(options.routes, {

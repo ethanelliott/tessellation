@@ -16,7 +16,6 @@ import {
  * ```
  */
 
-/** What a metric must match to be shared under one name. */
 interface MetricIdentity<M extends Metric<unknown>> {
   readonly name: string;
   readonly type: M['type'];

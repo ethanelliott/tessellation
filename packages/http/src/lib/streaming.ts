@@ -200,9 +200,7 @@ function singleLine(value: string, field: string): string {
 const KEEP_ALIVE = ':\n\n';
 
 interface StreamTiming {
-  /** Milliseconds between keep-alive comments; 0 for none. */
   readonly heartbeat: number;
-  /** The reconnection delay to send first, if any. */
   readonly retry: number | undefined;
 }
 
@@ -259,7 +257,6 @@ function raceHeartbeat<T>(
   });
 }
 
-/** Events from a `PushSource`, queued until the stream sends them. */
 class PushedEvents implements AsyncIterable<ServerSentEvent> {
   private readonly queue: ServerSentEvent[] = [];
   private readonly controller = new AbortController();

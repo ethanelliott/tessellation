@@ -50,26 +50,22 @@ export function parsePattern(pattern: string): PatternSegment[] {
   });
 }
 
-/** A route being added. */
 interface Registration<T> {
   readonly method: string;
   readonly pattern: string;
   readonly value: T;
 }
 
-/** The state of one lookup. */
 interface Search {
   readonly path: string;
   readonly method: string;
   readonly params: string[];
-  /** Methods that match the path, for a 405. */
   readonly allowed: Set<string>;
 }
 
 export class Router<T> {
   private readonly root = new Node<T>();
 
-  /** Adds a route. Returns its parameter names, in order. */
   add(method: string, pattern: string, value: T): string[] {
     const route = { method, pattern, value };
     const names: string[] = [];
@@ -115,7 +111,6 @@ export class Router<T> {
     return { kind: 'not-found' };
   }
 
-  /** Matches the path from `start`: static segments first, then parameters, then wildcards. */
   private walk(node: Node<T>, start: number, search: Search): T | undefined {
     const { path, params } = search;
     if (start >= path.length) {
@@ -149,7 +144,6 @@ export class Router<T> {
     return found;
   }
 
-  /** The route at the end of the path, or an empty wildcard. */
   private atEnd(node: Node<T>, search: Search): T | undefined {
     const found = pick(node.handlers, search);
     if (found !== undefined) {
@@ -209,7 +203,6 @@ function register<T>(
   handlers.set(method, value);
 }
 
-/** The handler for the method (GET serves HEAD). Records the methods there are otherwise. */
 function pick<T>(
   handlers: Map<string, T> | undefined,
   { method, allowed }: Search,

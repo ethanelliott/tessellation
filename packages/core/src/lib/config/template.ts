@@ -39,7 +39,6 @@ export function resolveTemplates(
   };
 }
 
-/** A placeholder with no value, which its fallback may stand in for. */
 class Missing {
   constructor(readonly message: string) {}
 }

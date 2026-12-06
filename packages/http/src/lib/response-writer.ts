@@ -26,9 +26,7 @@ interface ActiveStream {
   destroy: boolean;
 }
 
-/** Writes replies to transports: serializing, conditional requests, compression and streaming. */
 export class ResponseWriter {
-  /** Set when the server shuts down: responses ask clients to close the connection. */
   closing = false;
   private readonly logger: Logger;
   private readonly securityNames: readonly string[];
@@ -50,7 +48,6 @@ export class ResponseWriter {
     return this.streams.size;
   }
 
-  /** Aborts every stream; those that do not end on shutdown are cut off. */
   abortStreams(reason: unknown): void {
     for (const stream of this.streams) {
       stream.destroy = !stream.body.endOnShutdown;
@@ -58,7 +55,6 @@ export class ResponseWriter {
     }
   }
 
-  /** Ends the streams that end on shutdown, such as server-sent events. */
   endStreams(reason: unknown): void {
     for (const stream of this.streams) {
       if (stream.body.endOnShutdown) {
@@ -67,7 +63,6 @@ export class ResponseWriter {
     }
   }
 
-  /** Sends a reply. Returns a promise when sending continues asynchronously. */
   send(delivery: Delivery, response: Reply): Promise<void> | undefined {
     if (delivery.sink.aborted) {
       return undefined;
@@ -129,7 +124,6 @@ export class ResponseWriter {
     return undefined;
   }
 
-  /** Whether the client has this version already. Adds a weak ETag if enabled. */
   private notModified(
     request: HttpRequest,
     headers: Record<string, string>,
@@ -236,7 +230,6 @@ export class ResponseWriter {
   }
 }
 
-/** The body of a reply as text or bytes, setting a default content-type. */
 function serializePayload(
   response: Reply,
   route: CompiledRoute | undefined,
@@ -266,7 +259,6 @@ function serializePayload(
   return payload;
 }
 
-/** Copies chunks from `iterator` to `out` until it ends or `stopped` settles. */
 async function copy(
   iterator: AsyncIterator<StreamChunk>,
   out: ResponseStream,
@@ -313,7 +305,6 @@ function endStream(out: ResponseStream, destroy: boolean): void {
   }
 }
 
-/** A stream for transports that cannot stream: buffers the body and sends it whole. */
 function collect(sink: ResponseSink, response: Reply): ResponseStream {
   const chunks: Buffer[] = [];
   return {
@@ -344,7 +335,6 @@ function collect(sink: ResponseSink, response: Reply): ResponseStream {
   };
 }
 
-/** Throws a TypeError for a header name or value that cannot be sent. */
 function checkHeaders(headers: Readonly<Record<string, string>>): void {
   for (const name in headers) {
     const value = headers[name];

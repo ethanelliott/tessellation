@@ -3,7 +3,6 @@ import type { JobDefinition } from './jobs.js';
 
 const DURATION_WITH_UNIT = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|d)\s*$/;
 
-/** A job's timeout in milliseconds, or undefined for none. */
 export function timeoutFor(job: JobDefinition): number | undefined {
   if (job.timeout === undefined) {
     return undefined;
@@ -17,7 +16,6 @@ export function timeoutFor(job: JobDefinition): number | undefined {
   return timeout;
 }
 
-/** Aborts `controller` after `timeout` milliseconds, if there is a timeout. */
 export function abortAfter(
   controller: AbortController,
   timeout: number | undefined,
@@ -30,7 +28,6 @@ export function abortAfter(
   }, timeout);
 }
 
-/** The interval of an `{ every }` schedule or a duration such as `'5m'`, or undefined for a cron expression. */
 export function intervalOf(
   source: JobDefinition['schedule'],
 ): number | undefined {

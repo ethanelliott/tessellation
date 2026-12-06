@@ -88,7 +88,6 @@ function visit(node: RouteNode, parent: Scope, out: CompiledRoute[]): void {
   out.push(compileRoute(node, scope));
 }
 
-/** The scope inside a node: its path, parameter schemas, middleware, providers and tags added. */
 function nestedScope(node: RouteNode, scope: Scope): Scope {
   const path = joinPaths(scope.path, node.path);
   const paramLevels = [...scope.paramLevels];

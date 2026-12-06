@@ -55,7 +55,6 @@ afterAll(async () => {
   await pglite.close();
 });
 
-/** The response members these tests read, from any endpoint. */
 interface Body {
   id?: string;
   detail?: string;

@@ -58,7 +58,6 @@ function registerHeapUsage(registry: MetricsRegistry): void {
   });
 }
 
-/** Registers the event loop delay gauge. Returns a function that stops sampling. */
 function registerEventLoopDelay(registry: MetricsRegistry): () => void {
   const loop = monitorEventLoopDelay({ resolution: 10 });
   loop.enable();

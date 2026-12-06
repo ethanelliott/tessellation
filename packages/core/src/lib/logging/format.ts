@@ -144,7 +144,6 @@ function serializeError(error: Error): Record<string, unknown> {
   return serialized;
 }
 
-/** `JSON.stringify`, typed as it behaves: undefined for undefined, functions and symbols. */
 function stringify(
   value: unknown,
   replacer: (this: unknown, key: string, value: unknown) => unknown,

@@ -63,7 +63,6 @@ export function serializeCookie(
   return parts.join('; ');
 }
 
-/** The `Max-Age` and `Expires` attributes; none for a session cookie. */
 function lifetime(name: string, options: CookieOptions): string[] {
   const parts: string[] = [];
   if (options.maxAge !== undefined) {

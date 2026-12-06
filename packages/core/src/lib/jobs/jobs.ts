@@ -169,7 +169,6 @@ export class Scheduler {
     });
   }
 
-  /** Warns about names in the jobs config that match no job. */
   private warnAboutUnknownJobs(): void {
     const names = new Set(this.definitions.map((job) => job.name));
     for (const name of [
@@ -434,11 +433,9 @@ export class Scheduler {
   }
 }
 
-/** One run of a job. */
 interface JobRun {
   readonly state: JobState;
   readonly context: JobContext;
   readonly started: number;
-  /** Whether another instance held the lock, so this run was skipped. */
   lockedElsewhere: boolean;
 }

@@ -97,7 +97,6 @@ function loadFiles(
   }
 }
 
-/** Whether `entry` is a config file named `name`, in a known or likely format. */
 function isConfigFile(
   entry: string,
   name: string,
@@ -154,7 +153,6 @@ function loadFile(
   merge(loaded.tree, parsed, { path: [], origin: source, loaded });
 }
 
-/** Where merged values come from, and where they go in the tree. */
 interface MergeSource {
   readonly path: ConfigPath;
   readonly origin: string;

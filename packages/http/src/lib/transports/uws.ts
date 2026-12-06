@@ -19,14 +19,12 @@ import type {
 } from './transport.js';
 import { exchange, textDecoder } from './uws-http.js';
 
-/** The parts of the uWS module the transport uses. */
 interface UwsModule {
   readonly App: typeof App;
   readonly us_listen_socket_close: typeof us_listen_socket_close;
   readonly us_socket_local_port: typeof us_socket_local_port;
 }
 
-/** What uWS keeps for each WebSocket connection. */
 interface SocketState {
   readonly session: WebSocketSession;
   closed: boolean;
@@ -90,14 +88,12 @@ function webSocketBehavior(
   };
 }
 
-/** An upgrade request, as uWS hands it over. */
 interface UpgradeRequest {
   readonly response: HttpResponse;
   readonly request: UwsHttpRequest;
   readonly context: Parameters<HttpResponse['upgrade']>[4];
 }
 
-/** Lets the engine accept or refuse an upgrade request. */
 function upgrade(
   { response, request, context }: UpgradeRequest,
   options: TransportOptions,
@@ -124,7 +120,6 @@ function upgrade(
   sink.request.begin();
 }
 
-/** The socket a session sees. Calls after the connection closes do nothing. */
 function socketFacade(ws: WebSocket<SocketState>): TransportSocket {
   const state = ws.getUserData();
   return {

@@ -16,7 +16,6 @@ const BODY_FORMATS: Record<BodyType, string> = {
   multipart: 'multipart form data (content-type: multipart/form-data)',
 };
 
-/** Reads, parses and validates a request body, for a route with a body schema. */
 export async function readBody(
   route: CompiledRoute,
   request: HttpRequest,
@@ -35,7 +34,6 @@ export async function readBody(
   return output instanceof Pending ? output.result : output;
 }
 
-/** Parses a body in a format the route accepts. Throws a 415 for any other. */
 function parseBody(
   bytes: Uint8Array,
   type: string,
@@ -56,7 +54,6 @@ function parseBody(
     : parseForm(bytes, { contentType: type, format });
 }
 
-/** Checks an upload's type and declared length, then streams its body. */
 export function openUpload(
   spec: UploadBody,
   call: RouteCall,

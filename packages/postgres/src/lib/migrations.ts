@@ -8,11 +8,9 @@ import type pg from 'pg';
 export interface MigratorOptions {
   readonly pool: pg.Pool;
   readonly log: Logger;
-  /** Milliseconds to wait for another instance to finish migrating. */
   readonly lockTimeout: number;
 }
 
-/** Applies `.sql` migrations, one instance at a time, and reports their state. */
 export class Migrator {
   private readonly pool: pg.Pool;
   private readonly log: Logger;
@@ -24,7 +22,6 @@ export class Migrator {
     this.lockTimeout = options.lockTimeout;
   }
 
-  /** Applies pending migrations from `directory`. Returns the names applied. */
   async migrate(directory: string): Promise<string[]> {
     const migrations = await readMigrations(directory);
     const applied: string[] = [];
@@ -147,7 +144,6 @@ export class Migrator {
   }
 }
 
-/** Runs one migration and records it, in a transaction unless it opts out. */
 async function apply(
   client: pg.PoolClient,
   migration: Migration,

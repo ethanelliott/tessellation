@@ -114,7 +114,6 @@ export class Compressor {
   }
 }
 
-/** A `q=` weight; one that is not a number counts as 0. */
 function qualityValue(text: string): number {
   const value = Number(text);
   return Number.isNaN(value) ? 0 : value;

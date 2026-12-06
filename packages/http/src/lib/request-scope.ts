@@ -3,7 +3,6 @@ import { Injector, provide } from '@tessellation/core';
 import type { CompiledRoute } from './compile.js';
 import { HttpRequest, type ResponseSink } from './request.js';
 
-/** The cancellation of one request, and the stream of its upload, if any. */
 export class RequestScope {
   private controller: AbortController | undefined;
   private reason: unknown;
@@ -35,7 +34,6 @@ export class RequestScope {
   }
 }
 
-/** A matched route being called for a request. */
 export interface RouteCall {
   readonly route: CompiledRoute;
   readonly request: HttpRequest;
@@ -44,7 +42,6 @@ export interface RouteCall {
   readonly rawParams: readonly string[];
 }
 
-/** Where a reply goes, and what it is sent with. */
 export interface Delivery {
   readonly request: HttpRequest;
   readonly sink: ResponseSink;
@@ -53,7 +50,6 @@ export interface Delivery {
   readonly scope: RequestScope | undefined;
 }
 
-/** The validated inputs a handler receives. */
 export interface HandlerInputs {
   readonly params: unknown;
   readonly query: unknown;
@@ -95,7 +91,6 @@ export class MiddlewareContextImpl {
   }
 }
 
-/** An injector for the request's own providers, if the route has any. */
 export function requestInjector(
   route: CompiledRoute,
   request: HttpRequest,

@@ -2,11 +2,8 @@ import type { Logger } from '@tessellation/core';
 
 import type { HttpRequest } from './request.js';
 
-/** One handled request, for metrics. */
 interface RequestSample {
-  /** The method, or `OTHER` for a method the engine does not know. */
   readonly method: string;
-  /** The route pattern, `(unmatched)` or `(preflight)`. */
   readonly route: string;
   readonly status: number;
   readonly seconds: number;
@@ -20,12 +17,9 @@ export interface RecorderOptions {
   readonly observe: RequestObserver | undefined;
 }
 
-/** How a request ended. */
 export interface Finished {
-  /** The matched route pattern. */
   readonly route: string | undefined;
   readonly status: number;
-  /** When the request started, from `RequestRecorder.start`. */
   readonly started: number;
 }
 
@@ -39,7 +33,6 @@ const KNOWN_METHODS = new Set([
   'OPTIONS',
 ]);
 
-/** Reports finished requests to metrics and the access log. */
 export class RequestRecorder {
   private readonly logger: Logger;
   private readonly accessLog: boolean;
@@ -53,7 +46,6 @@ export class RequestRecorder {
     this.timed = this.accessLog || this.observe !== undefined;
   }
 
-  /** The time a request starts, when anything records durations. */
   start(): number {
     return this.timed ? performance.now() : 0;
   }
@@ -76,7 +68,6 @@ export class RequestRecorder {
     }
   }
 
-  /** CORS preflights go to metrics only, not the access log. */
   recordPreflight(request: HttpRequest, { status, started }: Finished): void {
     this.observe?.({
       method: methodLabel(request.method),

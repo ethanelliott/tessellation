@@ -84,7 +84,6 @@ export interface JwtAuthOptions {
   principal?: (claims: JwtClaims) => Omit<Principal, 'strategy'>;
 }
 
-/** Where signature keys come from: a shared secret, a public key or a JWKS endpoint. */
 type KeySource =
   | { readonly kind: 'jwks'; readonly jwks: Jwks }
   | { readonly kind: 'public'; readonly key: KeyObject }
@@ -410,7 +409,6 @@ function decodeJson(part: string): Record<string, unknown> {
   return value;
 }
 
-/** A claim as a list of strings: a string is a list of one, others are left out. */
 function stringList(value: unknown): string[] {
   if (typeof value === 'string') {
     return [value];

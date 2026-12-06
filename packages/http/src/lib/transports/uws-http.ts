@@ -155,13 +155,11 @@ export class UwsRequest extends HttpRequest {
 
 type Headers = Readonly<Record<string, string | undefined>>;
 
-/** The content-length, 0 if absent, NaN if not a number. */
 function declaredLength(headers: Headers): number {
   const length = headers['content-length'];
   return length === undefined ? 0 : Number(length);
 }
 
-/** Whether a body follows: chunked, or a positive content-length. */
 function expectsBody(headers: Headers, declared: number): boolean {
   return headers['transfer-encoding'] !== undefined || declared > 0;
 }
@@ -173,7 +171,6 @@ function rejected(error: Error): Promise<never> {
   return promise;
 }
 
-/** The response side of a uWS request, which the engine writes to. */
 export class UwsSink implements ResponseSink {
   aborted = false;
   ended = false;
@@ -226,7 +223,6 @@ export class UwsSink implements ResponseSink {
     });
   }
 
-  /** Writes the status line, headers and cookies. Returns whether the headers ask to close. */
   private writeHead({
     status,
     headers,
@@ -277,7 +273,6 @@ export class UwsSink implements ResponseSink {
     };
   }
 
-  /** Writes the head, and wakes a waiting writer when the socket drains. Returns whether to close. */
   private startStream(
     head: Omit<OutgoingResponse, 'body' | 'head'>,
     pressure: Backpressure,
@@ -300,7 +295,6 @@ export class UwsSink implements ResponseSink {
     return written.close;
   }
 
-  /** Writes a chunk. Returns a promise when the socket is backed up. */
   private writeChunk(
     chunk: string | Uint8Array,
     pressure: Backpressure,
@@ -322,12 +316,10 @@ export class UwsSink implements ResponseSink {
   }
 }
 
-/** A writer waiting for the socket to drain. */
 interface Backpressure {
   waiting: (() => void) | undefined;
 }
 
-/** The sink and request for a request uWS hands over. */
 export function exchange(
   request: UwsHttpRequest,
   response: HttpResponse,

@@ -120,7 +120,6 @@ function checkFiles(label: string, files: ReadonlySet<string>): void {
   }
 }
 
-/** Every declaration map must point at a source file that is published. */
 function checkSourceMaps(
   tarball: string,
   label: string,

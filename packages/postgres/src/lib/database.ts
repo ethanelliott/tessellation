@@ -323,8 +323,7 @@ export class Database implements AsyncDisposable {
       done: false,
     };
     try {
-      // Another savepoint may have ended the transaction while this one waited.
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- see above.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another savepoint may have ended the transaction while this one waited.
       if (outer.done) {
         throw ended();
       }

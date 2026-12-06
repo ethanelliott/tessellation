@@ -4,7 +4,6 @@ import { HttpError } from '../errors.js';
 import { isJsonObject } from '../json.js';
 import { invalidToken } from './invalid-token.js';
 
-/** A cached JWKS document, refreshed on rotation and when stale. */
 export class Jwks {
   private keys = new Map<string, KeyObject>();
   private fetched = 0;
@@ -80,7 +79,6 @@ export class Jwks {
   }
 }
 
-/** The signing keys of a JWKS document, by key id. */
 function importKeys(document: unknown): Map<string, KeyObject> {
   const keys = new Map<string, KeyObject>();
   const entries =

@@ -86,7 +86,6 @@ const resolutionPath: unknown[] = [];
 
 const claimed = new WeakSet<object>();
 
-/** A factory for a token, from one provider. */
 interface NewRecord {
   readonly token: unknown;
   readonly multi: boolean;
@@ -292,7 +291,6 @@ class StandardInjector extends Injector implements DestroyRef {
       return;
     }
 
-    // Checked as unknown: JavaScript callers can pass anything.
     const candidate: unknown = provider;
     if (
       candidate === null ||

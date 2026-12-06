@@ -113,7 +113,6 @@ async function startApp(options) {
   return app;
 }
 
-/** Keeps IN_FLIGHT requests going for `seconds`; resolves to how many completed. */
 function measure(engine, seconds) {
   return new Promise((resolve) => {
     const deadline = performance.now() + seconds * 1000;

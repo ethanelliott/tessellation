@@ -204,7 +204,6 @@ function successResponses(
   return responses;
 }
 
-/** The problem responses a route can give: validation, body limits, declared errors and a default. */
 function addErrorResponses(
   route: CompiledRoute,
   responses: Record<string, unknown>,

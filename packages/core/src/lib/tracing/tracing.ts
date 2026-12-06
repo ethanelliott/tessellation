@@ -55,7 +55,6 @@ export const TRACING = new InjectionToken<{ sampleRate: number }>('TRACING');
 /** The span the current code runs in. */
 export const ActiveSpan = new AsyncContext<Span>('span');
 
-/** Where a span sits in its trace. */
 interface SpanIds {
   readonly traceId: string;
   readonly spanId: string;
@@ -191,7 +190,6 @@ export class Tracer {
     }
   }
 
-  /** Exports a span, logging the first failure of each exporter. */
   private exportTo(exporter: SpanExporter, span: FinishedSpan): void {
     try {
       exporter.export(span);

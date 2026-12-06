@@ -55,7 +55,6 @@ export interface EngineOptions {
   exposeInternalErrors?: boolean;
 }
 
-/** The state of one request as it moves through the engine. */
 interface Exchange {
   readonly request: HttpRequest;
   readonly sink: ResponseSink;
@@ -71,7 +70,6 @@ type FoundRoute = Extract<RouteMatch<CompiledRoute>, { kind: 'found' }>;
 
 const REQUEST_ID = /^[\w.:-]{1,128}$/;
 
-/** Routes requests from a transport, and tracks them for graceful shutdown. */
 export class HttpEngine {
   private readonly router = new Router<CompiledRoute>();
   private readonly injector: Injector;
@@ -140,7 +138,6 @@ export class HttpEngine {
     }
   }
 
-  /** Set when the server shuts down: responses ask clients to close the connection. */
   get closing(): boolean {
     return this.writer.closing;
   }
@@ -316,7 +313,6 @@ export class HttpEngine {
     return this.errors.reply(noRoute(request), request, undefined);
   }
 
-  /** Calls the route. Its run never rejects: errors become problem replies. */
   private dispatch(
     exchange: Exchange,
     { value: route, params }: FoundRoute,
@@ -352,7 +348,6 @@ export class HttpEngine {
     }
   }
 
-  /** The reply within the request timeout. Forgets the scope once the work settles. */
   private settle(work: Promise<Reply>, call: RouteCall): Promise<Reply> {
     const forget = (): void => {
       this.scopes.delete(call.scope);
@@ -361,7 +356,6 @@ export class HttpEngine {
     return this.runner.withTimeout(work, call);
   }
 
-  /** Tracks the request's cancellation, and starts streaming its upload, if any. */
   private openScope(exchange: Exchange, route: CompiledRoute): RequestScope {
     const scope = new RequestScope(exchange.sink);
     exchange.scope = scope;
@@ -374,7 +368,6 @@ export class HttpEngine {
     return scope;
   }
 
-  /** Hands an accepted upgrade to the transport. False if it cannot upgrade. */
   private upgrade(exchange: Exchange, reply: UpgradeReply): boolean {
     const { route, sink, request, requestInjector } = exchange;
     if (route?.websocket === undefined || sink.upgrade === undefined) {

@@ -7,7 +7,6 @@ import type { OutgoingResponse, ResponseSink } from '../request.js';
 import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import type { TransportOptions } from './transport.js';
 
-/** An HTTP request asking to upgrade, as Node's `upgrade` event gives it. */
 export interface UpgradeRequest {
   readonly raw: IncomingMessage;
   readonly socket: Socket;
@@ -19,7 +18,6 @@ interface Heartbeat {
   readonly stop: () => void;
 }
 
-/** WebSocket connections for the node transport, on the `ws` package. */
 export class NodeWebSockets {
   private readonly server: WebSocketServer;
   private readonly topics = new Map<string, Set<NodeSocket>>();
@@ -33,7 +31,6 @@ export class NodeWebSockets {
     this.heartbeat = startHeartbeat(this.server, options.idleTimeout);
   }
 
-  /** The sink for an upgrade request. The engine accepts the upgrade through it, or answers. */
   sink(upgrade: UpgradeRequest): ResponseSink {
     const sink = new UpgradeSink(upgrade.socket);
     sink.upgrade = (session) => {

@@ -20,7 +20,6 @@ const CONFIG_FILES = [
   '**/vitest.global-setup.ts',
 ];
 
-// Core's areas, lowest first. An area may import only from earlier layers.
 const CORE_LAYERS = [
   ['util', 'context'],
   ['di'],
@@ -96,7 +95,6 @@ export default defineConfig(
     },
   },
 
-  // Type-aware TypeScript.
   {
     files: TS_FILES,
     extends: [
@@ -172,7 +170,6 @@ export default defineConfig(
         { ignoreArrowShorthand: true },
       ],
       '@typescript-eslint/no-import-type-side-effects': 'error',
-      // Conflicts with no-non-null-assertion, from the strict preset.
       '@typescript-eslint/non-nullable-type-assertion-style': 'off',
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
       '@typescript-eslint/prefer-promise-reject-errors': [
@@ -203,7 +200,6 @@ export default defineConfig(
     rules: { 'max-params': ['error', 3] },
   },
 
-  // Everything else, for TypeScript and JavaScript alike.
   {
     files: [...TS_FILES, ...JS_FILES],
     extends: [comments.recommended],
@@ -218,7 +214,6 @@ export default defineConfig(
       'import-x/resolver-next': [createTypeScriptImportResolver()],
     },
     rules: {
-      // Errors are loud, or chained by `cause`.
       'no-console': 'error',
       'no-empty': 'error',
       'preserve-caught-error': ['error', { requireCatchParameter: true }],
@@ -228,7 +223,6 @@ export default defineConfig(
       'unicorn/prefer-type-error': 'error',
       'unicorn/throw-new-error': 'error',
 
-      // Every escape hatch says why.
       '@eslint-community/eslint-comments/disable-enable-pair': [
         'error',
         { allowWholeFile: true },
@@ -236,7 +230,6 @@ export default defineConfig(
       '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
       '@eslint-community/eslint-comments/require-description': 'error',
 
-      // Size and complexity.
       'max-depth': ['error', 3],
       'max-lines': [
         'error',
@@ -248,7 +241,6 @@ export default defineConfig(
       ],
       'sonarjs/cognitive-complexity': ['error', 15],
 
-      // Plain correctness and consistency.
       curly: ['error', 'all'],
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'func-style': ['error', 'declaration', { allowArrowFunctions: true }],
@@ -264,7 +256,6 @@ export default defineConfig(
       'unicorn/filename-case': ['error', { case: 'kebabCase' }],
       'unicorn/prefer-node-protocol': 'error',
 
-      // Imports, exports and module structure.
       'import-x/first': 'error',
       'import-x/newline-after-import': 'error',
       'import-x/no-cycle': ['error', { ignoreExternal: true }],
@@ -338,7 +329,6 @@ export default defineConfig(
     },
   },
 
-  // Re-exports belong in the package entry point only.
   {
     files: ['**/src/lib/**'],
     rules: {
@@ -361,13 +351,11 @@ export default defineConfig(
     },
   },
 
-  // Command-line tools print to the console.
   {
     files: ['**/tools/**', '**/benchmarks/**', '**/scripts/**'],
     rules: { 'no-console': 'off' },
   },
 
-  // Tests.
   {
     files: TEST_FILES,
     extends: [vitest.configs.recommended],
@@ -375,16 +363,11 @@ export default defineConfig(
       'max-lines': 'off',
       'max-lines-per-function': 'off',
       'vitest/no-focused-tests': 'error',
-      // afterEach may assert that a test left no listeners or handles behind.
       'vitest/no-standalone-expect': [
         'error',
         { additionalTestBlockFunctions: ['afterEach'] },
       ],
-      // Tests import their package's entry point, to test the public API.
       'no-restricted-imports': ['error', { patterns: [DEEP_PACKAGE_IMPORT] }],
-      // Tests cast to inspect results their assertions then check at run
-      // time, and deliberately pass wrongly typed input, so casts (double
-      // casts included) are allowed. Re-exports stay banned.
       '@typescript-eslint/no-unsafe-type-assertion': 'off',
       'no-restricted-syntax': [
         'error',
@@ -394,23 +377,17 @@ export default defineConfig(
           message: 'Tests do not re-export.',
         },
       ],
-      // vitest types asymmetric matchers (expect.any, objectContaining) as
-      // `any`; reading members of `any` stays an error.
       '@typescript-eslint/no-unsafe-assignment': 'off',
-      // Empty classes are dependency-injection fixtures.
       '@typescript-eslint/no-extraneous-class': 'off',
-      // Async fakes stand in for async APIs without awaiting anything.
       '@typescript-eslint/require-await': 'off',
     },
   },
 
-  // Tools that must default-export.
   {
     files: [...CONFIG_FILES, '**/tools/release/changelog-renderer.ts'],
     rules: { 'import-x/no-default-export': 'off' },
   },
 
-  // Project lint configs extend the root one.
   {
     files: ['**/eslint.config.mjs'],
     rules: {

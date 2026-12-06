@@ -80,7 +80,6 @@ interface Received {
   readonly incomplete: boolean;
 }
 
-/** A sink that collects the whole response, streamed or not. */
 function testSink(resolve: (response: TestResponse) => void): ResponseSink {
   const finish = (received: Received): void => {
     resolve(testResponse(received));
