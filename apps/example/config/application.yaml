@@ -29,6 +29,11 @@ http:
     version: 0.1.0
     description: A small app showing what Tessellation does.
 
+postgres:
+  # Locally: docker run -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18
+  url: ${env:DATABASE_URL:-postgres://postgres:postgres@localhost:5432/postgres}
+  migrations: migrations
+
 auth:
   # User names and their API keys. Clients send the key as x-api-key.
   apiKeys:

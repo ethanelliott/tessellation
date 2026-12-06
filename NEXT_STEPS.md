@@ -24,8 +24,9 @@ Where the v2 rewrite stands, and what to pick up next.
       leases in a table, so a cron run happens once across instances.
 - [x] **Configurable JWKS refresh interval.** `jwtAuth()` takes `jwksCooldown`
       (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
-- [ ] **Postgres in the example app**, replacing the in-memory store, with
-      migrations and transactions (tested against PGlite).
+- [x] **Postgres in the example app**, replacing the in-memory store, with
+      migrations, a row-locking transaction and an exclusive job, tested
+      against PGlite and smoke-tested in Docker against PostgreSQL 18.
 - [x] **WebSocket idle timeout on `node:http`.** The `ws` transport pings
       quiet clients and closes those that stop answering, as uWebSockets.js
       does; `idleTimeout: 0` turns it off on both.

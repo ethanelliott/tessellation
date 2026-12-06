@@ -16,7 +16,7 @@ COPY benchmarks/http/package.json benchmarks/http/
 RUN pnpm install --frozen-lockfile
 
 COPY . .
-RUN pnpm nx run-many --target=build --projects=core,http \
+RUN pnpm nx run-many --target=build --projects=core,http,postgres \
  && pnpm --filter @tessellation/example deploy --prod /app
 
 # uWebSockets.js ships binaries for every platform: keep this one only.

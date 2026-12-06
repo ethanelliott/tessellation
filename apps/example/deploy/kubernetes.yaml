@@ -5,6 +5,9 @@
 # - probes: provideHealthServer() on port 8081 (/livez, /readyz)
 # - metrics: provideMetrics() at :8081/metrics (Prometheus annotations below)
 # - secrets: config/application-prod.yaml reads ${file:/var/run/secrets/api-keys/...}
+#   and the database URL from ${file:/var/run/secrets/database/url}
+# - database: provideDatabase() applies migrations/ on start (replicas take
+#   turns through an advisory lock) and adds a `postgres` readiness check
 # - shutdown: application.shutdownDelay (5s in prod) + shutdownTimeout (10s)
 #   must fit in terminationGracePeriodSeconds
 ---
@@ -17,6 +20,15 @@ stringData:
   # Replace with real keys (at least 8 characters), e.g. from your secret manager.
   ada: change-me-ada-key
   grace: change-me-grace-key
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: example-projects-database
+type: Opaque
+stringData:
+  # Replace with your database, e.g. from your secret manager.
+  url: postgres://example:change-me@postgres:5432/example
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -57,13 +69,18 @@ spec:
             - { name: CORS_ORIGINS, value: 'https://app.example.com' }
             # Send traces to an OpenTelemetry collector (leave empty to disable).
             - { name: OTLP_TRACES_URL, value: '' }
-            # Scheduled jobs run in every replica unless disabled; the example's
-            # report job is harmless to run twice.
+            # Scheduled jobs are enabled in every replica; the report job is
+            # exclusive, so a lease in PostgreSQL lets one replica run it.
             - { name: RUN_JOBS, value: 'true' }
           volumeMounts:
             - {
                 name: api-keys,
                 mountPath: /var/run/secrets/api-keys,
+                readOnly: true,
+              }
+            - {
+                name: database,
+                mountPath: /var/run/secrets/database,
                 readOnly: true,
               }
             - { name: tmp, mountPath: /tmp }
@@ -92,6 +109,8 @@ spec:
       volumes:
         - name: api-keys
           secret: { secretName: example-projects-api-keys }
+        - name: database
+          secret: { secretName: example-projects-database }
         - name: tmp
           emptyDir: {}
 ---

@@ -13,6 +13,10 @@ http:
   securityHeaders:
     hsts: 180d
 
+postgres:
+  # From a mounted secret, like the API keys.
+  url: ${file:/var/run/secrets/database/url}
+
 auth:
   apiKeys:
     ada: ${file:/var/run/secrets/api-keys/ada}

@@ -6,6 +6,7 @@
   "dependencies": {
     "@tessellation/core": "workspace:*",
     "@tessellation/http": "workspace:*",
+    "@tessellation/postgres": "workspace:*",
     "zod": "^4.6.7"
   },
   "nx": {
@@ -59,12 +60,15 @@
     }
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite-socket": "0.3.1",
     "@types/ws": "^8.18.2",
     "ws": "^8.23.1"
   },
   "files": [
     "src",
     "config",
+    "migrations",
     "!src/**/*.spec.ts"
   ]
 }

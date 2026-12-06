@@ -42,8 +42,8 @@ export const projectRoutes = routes(
       ],
       body: z.object({ name: z.string().trim().min(1).max(100) }),
       response: { 201: Project },
-      handler: ({ body }) => {
-        const project = inject(ProjectStore).create(
+      handler: async ({ body }) => {
+        const project = await inject(ProjectStore).create(
           body.name,
           requirePrincipal().id,
         );
@@ -65,8 +65,8 @@ export const projectRoutes = routes(
           summary: 'Delete a project',
           operationId: 'deleteProject',
           middleware: [authenticated()],
-          handler: ({ params }) => {
-            inject(ProjectStore).remove(params.projectId);
+          handler: async ({ params }) => {
+            await inject(ProjectStore).remove(params.projectId);
             return noContent();
           },
         }),
@@ -74,8 +74,8 @@ export const projectRoutes = routes(
 
         // Live updates: task events for this project, over a WebSocket.
         r.websocket('/live', {
-          upgrade: ({ params }) => {
-            inject(ProjectStore).get(params.projectId); // 404 before upgrading
+          upgrade: async ({ params }) => {
+            await inject(ProjectStore).get(params.projectId); // 404 before upgrading
             return { projectId: params.projectId };
           },
           open: (socket) =>
