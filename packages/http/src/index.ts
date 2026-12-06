@@ -85,6 +85,7 @@ export {
 } from './lib/reply.js';
 export {
   HttpRequest,
+  type OutgoingResponse,
   type ResponseSink,
   type ResponseStream,
 } from './lib/request.js';
