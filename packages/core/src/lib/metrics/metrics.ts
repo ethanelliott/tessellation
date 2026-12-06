@@ -9,6 +9,12 @@ interface Series<V> {
   value: V;
 }
 
+/** One series of a metric and its value. */
+export interface MetricSeries<V> {
+  readonly labels: Labels;
+  readonly value: V;
+}
+
 export interface MetricOptions<M> {
   /** Label names every observation must provide. */
   labels?: readonly string[];
@@ -79,6 +85,14 @@ export abstract class Metric<V = number> {
       this.series.set(key, series);
     }
     return series;
+  }
+
+  /** Every series, with a copy of its value. */
+  seriesValues(): MetricSeries<V>[] {
+    return [...this.series.values()].map(({ labels, value }) => ({
+      labels,
+      value: structuredClone(value),
+    }));
   }
 
   /** Lines of the Prometheus text format for this metric. */
@@ -152,7 +166,8 @@ export class Gauge extends Metric {
   }
 }
 
-interface HistogramValue {
+/** A histogram series: observations per bucket (the last for those above every bound), their sum and count. */
+export interface HistogramValue {
   counts: number[];
   sum: number;
   count: number;

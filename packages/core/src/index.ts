@@ -142,9 +142,11 @@ export {
   Gauge,
   Histogram,
   type HistogramOptions,
+  type HistogramValue,
   type Labels,
   Metric,
   type MetricOptions,
+  type MetricSeries,
 } from './lib/metrics/metrics.js';
 export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
 export {
