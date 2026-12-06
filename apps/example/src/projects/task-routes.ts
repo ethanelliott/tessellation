@@ -42,13 +42,15 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
       middleware: [authenticated()],
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
-      handler: ({ params, body }) => {
-        const task = inject(ProjectStore).addTask(
+      handler: async ({ params, body }) => {
+        // inject() works until the first await, so inject first.
+        const live = announcer(params.projectId);
+        const task = await inject(ProjectStore).addTask(
           params.projectId,
           body.title,
           requirePrincipal().id,
         );
-        announce(params.projectId, 'task.created', task);
+        live('task.created', task);
         return created(task);
       },
     }),
@@ -61,23 +63,23 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
         .object({ title: z.string().trim().min(1).max(200), done: z.boolean() })
         .partial(),
       response: Task,
-      handler: ({ params, body }) => {
-        const task = inject(ProjectStore).updateTask(
+      handler: async ({ params, body }) => {
+        const live = announcer(params.projectId);
+        const task = await inject(ProjectStore).updateTask(
           params.projectId,
           params.taskId,
           body,
         );
-        announce(params.projectId, 'task.updated', task);
+        live('task.updated', task);
         return task;
       },
     }),
   ],
 );
 
-/** Tells clients watching the project (see `/live`) about a change. */
-function announce(projectId: string, type: string, task: unknown): void {
-  inject(HttpServer).publish(
-    `project:${projectId}`,
-    JSON.stringify({ type, task }),
-  );
+/** Tells clients watching the project (see `/live`) about changes. */
+function announcer(projectId: string): (type: string, task: unknown) => void {
+  const server = inject(HttpServer);
+  return (type, task) =>
+    server.publish(`project:${projectId}`, JSON.stringify({ type, task }));
 }

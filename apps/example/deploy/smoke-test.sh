@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the example image the way kubernetes.yaml does (prod profile,
-# read-only root filesystem, no capabilities, API keys from mounted files)
-# and checks that it serves requests and shuts down cleanly.
+# read-only root filesystem, no capabilities, API keys and the database URL
+# from mounted files), next to a PostgreSQL container, and checks that it
+# migrates, serves requests and shuts down cleanly.
 #
 #   docker build -f apps/example/Dockerfile -t example-projects .
 #   apps/example/deploy/smoke-test.sh [image]
@@ -9,17 +10,22 @@ set -euo pipefail
 
 image="${1:-example-projects}"
 name="example-projects-smoke-$$"
+database="example-projects-db-$$"
+network="example-projects-net-$$"
 api="http://127.0.0.1:3000"
 management="http://127.0.0.1:8081"
 
 secrets="$(mktemp -d)"
 printf 'smoke-key-ada' > "$secrets/ada"
 printf 'smoke-key-grace' > "$secrets/grace"
-chmod 755 "$secrets"
-chmod 644 "$secrets"/*
+mkdir "$secrets/database"
+printf 'postgres://postgres:smoke@%s:5432/postgres' "$database" > "$secrets/database/url"
+chmod 755 "$secrets" "$secrets/database"
+chmod 644 "$secrets"/ada "$secrets"/grace "$secrets"/database/url
 
 cleanup() {
-  docker rm --force "$name" > /dev/null 2>&1 || true
+  docker rm --force "$name" "$database" > /dev/null 2>&1 || true
+  docker network rm "$network" > /dev/null 2>&1 || true
   rm -rf -- "$secrets"
 }
 trap cleanup EXIT
@@ -41,13 +47,26 @@ expect() {
   echo "✓ $status ${*: -1}"
 }
 
-docker run --detach --name "$name" \
+docker network create "$network" > /dev/null
+docker run --detach --name "$database" --network "$network" \
+  --env POSTGRES_PASSWORD=smoke postgres:18-alpine > /dev/null
+for _ in $(seq 1 30); do
+  docker exec "$database" pg_isready --username postgres --host 127.0.0.1 \
+    > /dev/null 2>&1 && break
+  sleep 1
+done
+docker exec "$database" pg_isready --username postgres --host 127.0.0.1 \
+  > /dev/null || fail 'PostgreSQL did not start'
+echo '✓ PostgreSQL ready'
+
+docker run --detach --name "$name" --network "$network" \
   --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges \
   --env PORT=3000 --env HEALTH_PORT=8081 \
   --env CORS_ORIGINS=https://app.example.com \
   --env OTLP_TRACES_URL= --env RUN_JOBS=true \
   --volume "$secrets:/var/run/secrets/api-keys:ro" \
+  --volume "$secrets/database:/var/run/secrets/database:ro" \
   --publish 127.0.0.1:3000:3000 --publish 127.0.0.1:8081:8081 \
   "$image" > /dev/null
 
@@ -67,6 +86,13 @@ expect 200 --header 'x-api-key: smoke-key-ada' "$api/api/me"
 expect 201 --header 'x-api-key: smoke-key-ada' \
   --header 'content-type: application/json' \
   --data '{"name":"Smoke test"}' "$api/api/projects"
+curl --silent "$api/api/projects" | grep --quiet '"name":"Smoke test"' ||
+  fail 'the new project is not listed'
+echo '✓ stored in PostgreSQL'
+docker exec "$database" psql --username postgres --tuples-only --command \
+  'select name from tessellation_migrations' | grep --quiet 0001_projects.sql ||
+  fail 'migrations were not recorded'
+echo '✓ migrations applied'
 
 logs=$(docker logs "$name" 2>&1)
 grep --quiet '"transport":"uws"' <<< "$logs" ||

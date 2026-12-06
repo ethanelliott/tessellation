@@ -1,3 +1,7 @@
+import { fileURLToPath } from 'node:url';
+
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import {
   type Application,
   createApplication,
@@ -9,8 +13,17 @@ import {
   Scheduler,
 } from '@tessellation/core';
 import { HttpServer } from '@tessellation/http';
+import { Database, sql } from '@tessellation/postgres';
 import { WebSocket as Client } from 'ws';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
 
 import { appProviders } from './app.ts';
 
@@ -20,6 +33,30 @@ const GRACE = 'grace-test-key';
 let app: Application;
 let health: string;
 let logs: LogRecord[];
+
+// A real PostgreSQL, compiled to WebAssembly and served over the Postgres
+// wire protocol, so the tests need no database server. It takes one
+// connection at a time, hence `max: 1`.
+let pglite: PGlite;
+let database: PGLiteSocketServer;
+let postgres: Record<string, unknown>;
+
+beforeAll(async () => {
+  pglite = await PGlite.create();
+  database = new PGLiteSocketServer({ db: pglite, port: 0, host: '127.0.0.1' });
+  await database.start();
+  const port = Number(database.getServerConn().split(':').at(-1));
+  postgres = {
+    url: `postgres://postgres@127.0.0.1:${port}/postgres`,
+    max: 1,
+    migrations: fileURLToPath(new URL('../migrations', import.meta.url)),
+  };
+});
+
+afterAll(async () => {
+  await database.stop();
+  await pglite.close();
+});
 
 interface Response {
   status: number;
@@ -61,48 +98,60 @@ const api = (
   options?: Parameters<typeof request>[2],
 ) => request(method, `/api${path}`, options);
 
-beforeEach(async () => {
-  logs = [];
-  app = createApplication({
-    providers: [
-      ...appProviders(),
-      // The whole configuration, instead of reading config/*.yaml.
-      provideConfigValues({
-        http: {
-          transport: 'none',
-          cors: { origins: ['https://app.example.com'] },
-          docs: { title: 'Example Projects API' },
-        },
-        health: { port: 0, host: '127.0.0.1' },
-        auth: { apiKeys: { ada: ADA, grace: GRACE } },
-        projects: { maxTasksPerProject: 2 },
-        logging: { levels: { projects: 'debug' } },
-      }),
-      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
-    ],
-  });
-  await app.start();
-  health = `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}`;
-});
-
-afterEach(async () => {
-  await app.stop();
-});
-
 async function createProject(name = 'Launch'): Promise<string> {
   const { body } = await api('POST', '/projects', { body: { name }, key: ADA });
   return body.id as string;
 }
 
 describe('example app', () => {
-  it('is ready once the store has connected', async () => {
+  beforeEach(async () => {
+    logs = [];
+    app = createApplication({
+      providers: [
+        ...appProviders(),
+        // The whole configuration, instead of reading config/*.yaml.
+        provideConfigValues({
+          http: {
+            transport: 'none',
+            cors: { origins: ['https://app.example.com'] },
+            docs: { title: 'Example Projects API' },
+          },
+          health: { port: 0, host: '127.0.0.1' },
+          postgres,
+          auth: { apiKeys: { ada: ADA, grace: GRACE } },
+          projects: { maxTasksPerProject: 2 },
+          logging: { levels: { projects: 'debug' } },
+        }),
+        provide(LOG_SINK, {
+          useValue: { write: (record) => logs.push(record) },
+        }),
+      ],
+    });
+    await app.start();
+    health = `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}`;
+  });
+
+  afterEach(async () => {
+    await app.stop();
+    // Each test starts with no data; the schema stays migrated.
+    await pglite.exec(
+      'truncate projects cascade; drop table if exists tessellation_job_locks;',
+    );
+  });
+
+  it('is ready once the database is connected and migrated', async () => {
     const response = await fetch(`${health}/readyz`);
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      checks: { store: { status: 'up' } },
+      checks: { postgres: { status: 'up' } },
     });
-    expect(logs.map((record) => record.message)).toContain('Store connected');
+    const status = await app.injector
+      .get(Database)
+      .migrationStatus(postgres['migrations'] as string);
+    expect(status).toEqual([
+      expect.objectContaining({ name: '0001_projects.sql', state: 'applied' }),
+    ]);
   });
 
   it('serves metrics on the health port, including request durations', async () => {
@@ -137,6 +186,14 @@ describe('example app', () => {
     expect(
       (await api('GET', `/projects/${created.body.id}`)).body,
     ).not.toHaveProperty('auditTrail');
+
+    // It is in the database all the same.
+    const row = await app.injector
+      .get(Database)
+      .one<{ audit_trail: string[] }>(
+        sql`select audit_trail from projects where id = ${created.body.id}`,
+      );
+    expect(row?.audit_trail).toEqual(['created by ada']);
   });
 
   it('requires an API key to make changes', async () => {
@@ -315,6 +372,7 @@ describe('live updates', () => {
         provideConfigValues({
           http: { port: 0, host: '127.0.0.1', transport: 'node' },
           health: { port: 0, host: '127.0.0.1' },
+          postgres,
           auth: { apiKeys: { ada: ADA } },
         }),
       ],
@@ -364,6 +422,7 @@ describe('live updates', () => {
       missing.terminate();
     } finally {
       await live.stop();
+      await pglite.exec('truncate projects cascade;');
     }
   });
 });

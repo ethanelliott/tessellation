@@ -1,6 +1,5 @@
 import {
   inject,
-  onStart,
   Logger,
   provideConfig,
   provideJob,
@@ -8,9 +7,9 @@ import {
   provideTracing,
   type Provider,
   provideHealthServer,
-  readinessCheck,
 } from '@tessellation/core';
 import { type Middleware, provideAuth, provideHttp } from '@tessellation/http';
+import { provideDatabase, provideJobLock } from '@tessellation/postgres';
 
 import { apiKeys } from './auth.ts';
 import { AuthConfig, ProjectsConfig } from './config.ts';
@@ -38,24 +37,25 @@ export function appProviders(): Provider[] {
     provideTracing(),
 
     provideConfig(AuthConfig, ProjectsConfig),
-    onStart(() => inject(ProjectStore).connect()),
-    readinessCheck('store', () => inject(ProjectStore).ping()),
 
-    // A scheduled job: logs, a span and metrics come with it.
+    // PostgreSQL: connects and applies migrations/ on start, adds a
+    // `postgres` readiness check, closes the pool after requests drain.
+    // Before provideHttp(), so migrations finish before traffic arrives.
+    provideDatabase(),
+    // Leases in a table, so exclusive jobs run on one replica at a time.
+    provideJobLock(),
+
+    // A scheduled job: logs, a span and metrics come with it. Exclusive:
+    // however many replicas run, each report is made once.
     provideJob({
       name: 'project-report',
       schedule: '*/5 * * * *',
-      run: () => {
-        const projects = inject(ProjectStore).list();
-        inject(Logger)
-          .child('report')
-          .info('Project report', {
-            projects: projects.length,
-            tasks: projects.reduce(
-              (sum, project) => sum + project.taskCount,
-              0,
-            ),
-          });
+      exclusive: true,
+      run: async () => {
+        // inject() works until the first await, so inject first.
+        const store = inject(ProjectStore);
+        const log = inject(Logger).child('report');
+        log.info('Project report', await store.totals());
       },
     }),
 
