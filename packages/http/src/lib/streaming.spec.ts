@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Application,
   createApplication,
+  defineTopic,
   inject,
   InjectionToken,
   LOG_SINK,
@@ -234,6 +235,47 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     await expect.poll(() => cleanedUp).toBe(true);
     await expect.poll(() => streams(server)).toBe(0);
     expect(events?.send({ data: 'too late' })).toBe(false);
+  });
+
+  it('streams a topic as server-sent events, and unsubscribes when the client leaves', async () => {
+    const Rides = defineTopic<{ rider: string; watts: number }, string>(
+      'rides',
+      { replay: true, key: (ride) => ride.rider },
+    );
+    const { app, url } = await start(
+      routes('/', (r) => [
+        r.get('/riders/:rider/ride', {
+          handler: ({ params }) =>
+            sse((events) =>
+              inject(Rides).subscribe((ride) => events.send({ data: ride }), {
+                key: params.rider,
+              }),
+            ),
+        }),
+      ]),
+      config,
+    );
+    const rides = app.injector.get(Rides);
+    rides.publish({ rider: 'sam', watts: 180 });
+
+    const controller = new AbortController();
+    const response = await fetch(`${url}/riders/sam/ride`, {
+      signal: controller.signal,
+    });
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    expect(await readUntil(reader, (text) => text.includes('180'))).toBe(
+      ':\n\ndata: {"rider":"sam","watts":180}\n\n',
+    );
+    expect(rides.subscriberCount).toBe(1);
+
+    rides.publish({ rider: 'alex', watts: 250 });
+    rides.publish({ rider: 'sam', watts: 210 });
+    expect(await readUntil(reader, (text) => text.includes('210'))).toBe(
+      'data: {"rider":"sam","watts":210}\n\n',
+    );
+
+    controller.abort();
+    await expect.poll(() => rides.subscriberCount).toBe(0);
   });
 
   it('ends event streams when the server shuts down', async () => {

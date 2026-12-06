@@ -179,6 +179,20 @@ r.get('/orders/events', {
 });
 ```
 
+A [topic](../core#topics) feeds a stream directly; its subscription ends with
+the stream:
+
+```ts
+r.get('/rides/:riderId', {
+  handler: ({ params }) =>
+    sse((events) =>
+      inject(RideState).subscribe((ride) => events.send({ data: ride }), {
+        key: params.riderId,
+      }),
+    ),
+});
+```
+
 ## Files and static assets
 
 ```ts
