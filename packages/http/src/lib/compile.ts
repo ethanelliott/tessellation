@@ -1,5 +1,6 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
+import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { SECURED } from './auth/provide-auth.js';
 import { parsePattern } from './router.js';
@@ -44,6 +45,8 @@ export interface CompiledRoute {
     readonly tags: readonly string[];
     /** Whether middleware on the route requires authentication. */
     readonly secured: boolean;
+    /** Error responses its middleware documents, by status. */
+    readonly errors: ReadonlyMap<number, DocumentedError>;
   };
   /** Compiled JSON serializers by status code. */
   readonly serializers: Map<number, Serializer>;
@@ -143,6 +146,7 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       hidden,
       tags: [...new Set(tags)],
       secured: middleware.some((entry) => SECURED in entry),
+      errors: documentedErrors(middleware),
     },
     serializers: serializersFor(responses),
     websocket: options.websocket,
