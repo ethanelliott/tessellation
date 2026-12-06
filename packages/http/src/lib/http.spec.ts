@@ -142,6 +142,55 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
     ]);
   });
 
+  it('waits for schemas that validate asynchronously', async () => {
+    const free = z.string().refine(async (value) => value !== 'taken', {
+      message: 'Already taken',
+    });
+    const tree = routes('/orgs', (r) => [
+      r.group(
+        '/:org',
+        { params: z.object({ org: z.string().min(2) }) },
+        (r) => [
+          r.group('/:team', { params: z.object({ team: free }) }, (r) => [
+            r.post('/:member', {
+              params: z.object({ member: z.coerce.number().int() }),
+              query: z.object({ tag: free.optional() }),
+              body: z.object({ handle: free }),
+              handler: ({ params, query, body }) => ({ params, query, body }),
+            }),
+          ]),
+        ],
+      ),
+    ]);
+    const { url } = await start(transport, [tree]);
+    const post = (path: string, handle: string) =>
+      fetch(`${url}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ handle }),
+      });
+
+    const ok = await post('/orgs/acme/core/7?tag=x', 'ada');
+    expect(await ok.json()).toEqual({
+      params: { org: 'acme', team: 'core', member: 7 },
+      query: { tag: 'x' },
+      body: { handle: 'ada' },
+    });
+
+    const invalid = await post('/orgs/acme/taken/x?tag=taken', 'taken');
+    expect(invalid.status).toBe(400);
+    const { issues } = (await invalid.json()) as {
+      issues: { in: string; path: string; message: string }[];
+    };
+    expect(issues.map((issue) => `${issue.in}:${issue.path}`)).toEqual([
+      'params:team',
+      'params:member',
+      'query:tag',
+      'body:handle',
+    ]);
+    expect(issues[0]?.message).toBe('Already taken');
+  });
+
   it('decodes params', async () => {
     const tree = routes('/echo', (r) => [
       r.get('/:value', { handler: ({ params }) => params }),

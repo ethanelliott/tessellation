@@ -44,11 +44,18 @@ Where the v2 rewrite stands, and what to pick up next.
 
 ## Performance
 
-- [ ] **Close the gap to raw uWebSockets.js.** We serve 85% of raw uWS with
-      request ids and security headers off, 74% with the defaults. Candidates:
-      skip async overhead when a handler and its middleware are synchronous,
-      copy fewer headers per request, cheaper request-id log scopes.
-      Measure each with `pnpm nx bench http-benchmarks`.
+- [x] **A faster request path.** The engine handles 50 to 100% more
+      requests per second in memory (`benchmarks/http/engine.mjs`): headers
+      the framework adds are checked once at startup instead of per
+      response, synchronous replies and schemas skip promises, and there is
+      no `WeakSet` entry per request. Over `node:http`, from about 63% of raw
+      `node:http` to about 72%.
+- [ ] **Re-measure against raw uWebSockets.js** (it was 85% with request ids
+      and security headers off, 74% with the defaults) with
+      `pnpm nx bench http-benchmarks`, where uWebSockets.js installs, and
+      update the numbers in the http README. Remaining candidates: cheaper
+      request-id log scopes (`AsyncLocalStorage.run` is now the largest
+      cost of the defaults), fewer header copies in the transports.
 
 ## Release
 

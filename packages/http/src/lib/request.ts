@@ -32,6 +32,9 @@ export abstract class HttpRequest {
   /** Proxies in front of the server whose `x-forwarded-for` entries are trusted. Set by the server. */
   trustedProxies = 0;
 
+  /** Set by the engine once a response has been handed to the transport. */
+  responded = false;
+
   /**
    * The client's address. With `http.trustProxy` set to the number of proxies
    * in front of the server, it is read from `x-forwarded-for`; otherwise it

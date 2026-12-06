@@ -20,3 +20,17 @@ The load generator runs on the same machine, so compare servers within one
 run rather than across machines. It needs several threads: a single
 autocannon thread saturates around 90k requests/s, below what
 uWebSockets.js can serve.
+
+## The engine alone
+
+`engine.mjs` hands requests to the engine in memory, with no sockets or
+transport, and reports requests per second for a few configurations
+(defaults, request ids and security headers off, validated params and
+response, two middleware). With no network or load generator in the way it
+is far steadier than a load test, so use it to compare changes to the
+request path: run it on both versions, interleaved, and compare medians.
+
+```sh
+pnpm nx build http && node engine.mjs
+ENGINE_ONLY=defaults ENGINE_SECONDS=5 node engine.mjs
+```
