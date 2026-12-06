@@ -328,6 +328,7 @@ export const nodeTransport: Transport = {
       maxPayload: options.websocket.maxPayload,
     });
     const topics = new Map<string, Set<NodeSocket>>();
+    const heartbeat = startHeartbeat(sockets, options.websocket.idleTimeout);
     server.on(
       'upgrade',
       (raw: IncomingMessage, socket: Socket, head: Buffer) => {
@@ -344,6 +345,7 @@ export const nodeTransport: Transport = {
             // over maxPayload, then closes the connection itself. Unhandled,
             // the event would crash the process.
             ws.on('error', () => undefined);
+            heartbeat?.track(ws);
             const transport = new NodeSocket(
               ws,
               topics,
@@ -376,6 +378,7 @@ export const nodeTransport: Transport = {
             server.closeIdleConnections();
           },
           close() {
+            heartbeat?.stop();
             for (const client of sockets.clients) {
               client.terminate();
             }
@@ -395,3 +398,51 @@ export const nodeTransport: Transport = {
     });
   },
 };
+
+/**
+ * Closes WebSockets that stay silent for `idleTimeout`, as uWebSockets.js
+ * does: every half period, a connection that sent nothing (not even a pong)
+ * since the last check is terminated, and the others are pinged. A client
+ * that is alive answers the ping, so only dead peers (a laptop that went to
+ * sleep, a dropped network) are closed, within one to one and a half periods.
+ * Undefined when `idleTimeout` is 0, which disables it.
+ */
+function startHeartbeat(
+  sockets: WebSocketServer,
+  idleTimeout: number,
+): { track(ws: WsSocket): void; stop(): void } | undefined {
+  if (!(idleTimeout > 0)) {
+    return undefined;
+  }
+  const alive = new WeakSet<WsSocket>();
+  const timer = setInterval(() => {
+    for (const ws of sockets.clients) {
+      if (!alive.has(ws)) {
+        // Closes at once; 'close' then runs with code 1006.
+        ws.terminate();
+        continue;
+      }
+      alive.delete(ws);
+      if (ws.readyState === ws.OPEN) {
+        ws.ping();
+      }
+    }
+  }, idleTimeout / 2);
+  // Never keep the process alive just for this.
+  timer.unref();
+
+  return {
+    track(ws) {
+      alive.add(ws);
+      const seen = (): void => {
+        alive.add(ws);
+      };
+      ws.on('message', seen);
+      ws.on('pong', seen);
+      ws.on('ping', seen);
+    },
+    stop() {
+      clearInterval(timer);
+    },
+  };
+}
