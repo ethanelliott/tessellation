@@ -9,11 +9,12 @@ bun nx check-packages   # pack, install and run the packages as users get them
 bun nx lint-openapi example   # lint the example's generated OpenAPI document
 bun nx serve example
 bun nx bench http-benchmarks
+bun fmt                  # format (config in bunfig.toml; CI runs bun fmt --check)
 ```
 
 [bun](https://bun.sh) (the version in `package.json`'s `packageManager`)
-installs the dependencies and starts Nx (`bun nx`); Node 26 runs Nx itself,
-the tests and the tools. bun runs
+installs the dependencies, starts Nx (`bun nx`) and formats (`bun fmt`, with
+Prettier's style); Node 26 runs Nx itself, the tests and the tools. bun runs
 the install scripts of `trustedDependencies` in `package.json` only, and
 `bunfig.toml` keeps pnpm's strict layout: a package sees only the dependencies
 it declares.

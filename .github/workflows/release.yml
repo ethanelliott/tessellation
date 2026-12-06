@@ -88,9 +88,9 @@ jobs:
       # No dependency cache: a cold bun install is quicker than restoring one.
       - run: bun install --frozen-lockfile
 
-      # uWebSockets.js is an optional dependency from GitHub, so bun only warns
-      # when it cannot download it (the GitHub API's limit on anonymous
-      # requests); fail here rather than with type errors in the build.
+      # uWebSockets.js is an optional dependency downloaded from GitHub, so
+      # bun only warns when it cannot install it; fail here rather than with
+      # type errors in the build.
       - name: Check that uWebSockets.js was installed
         run: |
           test -e packages/http/node_modules/uWebSockets.js/package.json || {
