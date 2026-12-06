@@ -46,7 +46,7 @@ jobs:
       - uses: nrwl/nx-set-shas@v4
 
       - run: bun fmt --check
-      - run: bun nx affected -t lint lint-openapi test build typecheck
+      - run: bun nx affected -t lint lint-openapi test build typecheck knip
 
       - run: bun nx check-packages
 

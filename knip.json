@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "tools/check-packages/smoke.mts",
+        "tools/release/*.{ts,mts}",
+        "tools/eslint-plugin/index.mts"
+      ],
+      "project": ["tools/**/*.{ts,mts}"]
+    },
+    "benchmarks/http": {
+      "entry": ["engine.mjs", "servers/*.mjs"],
+      "project": ["**/*.mjs"]
+    }
+  }
+}

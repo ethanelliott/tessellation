@@ -345,7 +345,7 @@ function collect(sink: ResponseSink, response: Reply): ResponseStream {
 }
 
 /** Throws a TypeError for a header name or value that cannot be sent. */
-export function checkHeaders(headers: Readonly<Record<string, string>>): void {
+function checkHeaders(headers: Readonly<Record<string, string>>): void {
   for (const name in headers) {
     const value = headers[name];
     if (!HEADER_NAME.test(name)) {

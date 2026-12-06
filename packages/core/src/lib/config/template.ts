@@ -3,7 +3,7 @@ import { isPlainObject } from '../util/objects.js';
 import { type ConfigPath, pathKey } from './config-error.js';
 import type { ConfigTree } from './loader.js';
 
-export interface TemplateIssue {
+interface TemplateIssue {
   path: ConfigPath;
   message: string;
 }

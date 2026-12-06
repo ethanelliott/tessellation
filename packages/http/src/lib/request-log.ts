@@ -3,7 +3,7 @@ import type { Logger } from '@tessellation/core';
 import type { HttpRequest } from './request.js';
 
 /** One handled request, for metrics. */
-export interface RequestSample {
+interface RequestSample {
   /** The method, or `OTHER` for a method the engine does not know. */
   readonly method: string;
   /** The route pattern, `(unmatched)` or `(preflight)`. */

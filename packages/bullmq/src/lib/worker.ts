@@ -73,7 +73,7 @@ interface RunningWorker {
   readonly connection: Redis;
 }
 
-export class QueueWorkers {
+class QueueWorkers {
   private readonly bullmq = inject(BullMQ);
   private readonly injector = inject(Injector);
   private readonly tracer = inject(Tracer);

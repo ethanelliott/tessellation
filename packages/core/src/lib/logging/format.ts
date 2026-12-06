@@ -95,7 +95,7 @@ function indent(text: string): string {
     .join('\n');
 }
 
-export function safeStringify(value: unknown): string {
+function safeStringify(value: unknown): string {
   const ancestors: object[] = [];
   const sources: unknown[] = [];
 

@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { ProjectStore } from './project-store.ts';
 import { taskRoutes } from './task-routes.ts';
 
-export const Project = z
+const Project = z
   .object({
     id: z.uuid(),
     name: z.string(),

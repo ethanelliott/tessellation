@@ -216,7 +216,7 @@ function responseSchemas(
   return result;
 }
 
-export function isSchema(value: unknown): value is Schema {
+function isSchema(value: unknown): value is Schema {
   if (typeof value !== 'object' || value === null || !('~standard' in value)) {
     return false;
   }
@@ -229,7 +229,7 @@ export function isSchema(value: unknown): value is Schema {
   );
 }
 
-export function normalizePath(path: string): string {
+function normalizePath(path: string): string {
   const trimmed = path.replace(/\/+$/, '');
   if (trimmed === '') {
     return '/';

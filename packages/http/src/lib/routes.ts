@@ -164,7 +164,7 @@ export interface WebSocketRouteOptions<
 }
 
 /** Route options with their types erased, as routes are stored and compiled. */
-export interface ErasedRouteOptions extends RouteDocs {
+interface ErasedRouteOptions extends RouteDocs {
   readonly params?: Schema;
   readonly query?: Schema;
   readonly body?: Schema | UploadBody;

@@ -3,7 +3,7 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly '~standard': StandardSchemaProps<Input, Output>;
 }
 
-export interface StandardSchemaProps<Input = unknown, Output = Input> {
+interface StandardSchemaProps<Input = unknown, Output = Input> {
   readonly version: 1;
   readonly vendor: string;
   readonly validate: (
@@ -12,15 +12,15 @@ export interface StandardSchemaProps<Input = unknown, Output = Input> {
   readonly types?: StandardSchemaTypes<Input, Output> | undefined;
 }
 
-export type StandardSchemaResult<Output> =
+type StandardSchemaResult<Output> =
   StandardSchemaSuccess<Output> | StandardSchemaFailure;
 
-export interface StandardSchemaSuccess<Output> {
+interface StandardSchemaSuccess<Output> {
   readonly value: Output;
   readonly issues?: undefined;
 }
 
-export interface StandardSchemaFailure {
+interface StandardSchemaFailure {
   readonly issues: readonly StandardSchemaIssue[];
 }
 
@@ -30,11 +30,11 @@ export interface StandardSchemaIssue {
     readonly (PropertyKey | StandardSchemaPathSegment)[] | undefined;
 }
 
-export interface StandardSchemaPathSegment {
+interface StandardSchemaPathSegment {
   readonly key: PropertyKey;
 }
 
-export interface StandardSchemaTypes<Input = unknown, Output = Input> {
+interface StandardSchemaTypes<Input = unknown, Output = Input> {
   readonly input: Input;
   readonly output: Output;
 }
