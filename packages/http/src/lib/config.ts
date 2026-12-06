@@ -97,7 +97,11 @@ const httpShape = {
   websocket: settings.nested({
     /** Largest accepted message. Defaults to 64kb. */
     maxPayload: settings.size(),
-    /** Close idle connections after this long (uws). Defaults to 2m. */
+    /**
+     * Close connections whose client stops answering (pings are sent, so
+     * live clients do) after about this long. Defaults to 2m; 0 disables.
+     * uWebSockets.js rounds it to whole seconds, at least 8.
+     */
     idleTimeout: settings.duration(),
   }),
   docs: settings.nested({

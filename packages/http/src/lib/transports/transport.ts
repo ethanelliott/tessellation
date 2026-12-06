@@ -15,7 +15,10 @@ export interface TransportOptions {
   websocket: {
     /** Largest accepted message, in bytes. */
     maxPayload: number;
-    /** Close connections idle this long, in milliseconds (uws only). */
+    /**
+     * Close connections that send nothing, not even a pong, for this long,
+     * in milliseconds. Live clients are pinged so they answer. 0 disables.
+     */
     idleTimeout: number;
   };
 }

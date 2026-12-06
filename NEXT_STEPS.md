@@ -26,9 +26,9 @@ Where the v2 rewrite stands, and what to pick up next.
       (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
 - [ ] **Postgres in the example app**, replacing the in-memory store, with
       migrations and transactions (tested against PGlite).
-- [ ] **WebSocket idle timeout on `node:http`.** `http.websocket.idleTimeout`
-      only applies on uWebSockets.js; add ping/pong heartbeats for the `ws`
-      transport.
+- [x] **WebSocket idle timeout on `node:http`.** The `ws` transport pings
+      quiet clients and closes those that stop answering, as uWebSockets.js
+      does; `idleTimeout: 0` turns it off on both.
 - [x] **Document 429 responses** on rate-limited routes (global or per
       route) in OpenAPI, along with 401, 403, 413 and 415, and
       `documentErrors()` for custom middleware. Redocly's
