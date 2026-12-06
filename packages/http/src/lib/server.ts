@@ -14,12 +14,12 @@ import {
 } from '@tessellation/core';
 
 import { AUTH_STRATEGIES } from './auth/strategy.js';
-import { compileRoutes } from './compile.js';
+import { type CompiledRoute, compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { CorsPolicy } from './cors.js';
 import { docsRoutes } from './docs.js';
-import { HttpEngine } from './engine.js';
+import { type EngineOptions, HttpEngine } from './engine.js';
 import { HTTP_ERROR_MAPPERS } from './errors.js';
 import { rateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
@@ -30,7 +30,11 @@ import {
   type TestResponse,
 } from './testing.js';
 import { nodeTransport } from './transports/node.js';
-import type { ListeningServer, Transport } from './transports/transport.js';
+import type {
+  ListeningServer,
+  Transport,
+  TransportOptions,
+} from './transports/transport.js';
 
 type NestedSettings =
   | 'websocket'
@@ -95,6 +99,11 @@ function mergeOptions(
   };
 }
 
+type DocsSettings = NonNullable<HttpSettings['docs']> & {
+  readonly path: string;
+  readonly enabled: boolean;
+};
+
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
 const ABORT_GRACE = 1000;
 
@@ -151,17 +160,46 @@ export class HttpServer implements AsyncDisposable {
     }
 
     const { options } = this;
+    const routes = this.compile();
+    const engine = this.createEngine(routes);
+    this.engine = engine;
+
+    if (options.transport === 'none') {
+      this.transportName = 'none';
+      this.log.info('HTTP server ready without a transport', {
+        routes: routes.length,
+      });
+      return;
+    }
+
+    const transport = await this.selectTransport();
+    this.transportName = transport.name;
+    this.server = await transport.listen(
+      this.transportOptions(),
+      engine.handle,
+    );
+
+    const docs = this.docsSettings();
+    this.log.info('HTTP server listening', {
+      port: this.server.port,
+      transport: transport.name,
+      routes: routes.length,
+      docs: docs.enabled ? docs.path : false,
+    });
+  }
+
+  /** The application's routes, under the prefix and global middleware, and the docs routes. */
+  private compile(): CompiledRoute[] {
+    const { options } = this;
     const routes = compileRoutes(options.routes, {
       prefix: options.prefix,
       middleware: this.globalMiddleware(),
     });
-    const docs = options.docs ?? {};
-    const docsPath = docs.path ?? '/docs';
-    const docsEnabled = docs.enabled ?? true;
-    if (docsEnabled) {
+    const docs = this.docsSettings();
+    if (docs.enabled) {
       routes.push(
         ...docsRoutes(routes, {
-          path: docsPath,
+          path: docs.path,
           securitySchemes: Object.fromEntries(
             this.authStrategies
               .filter((strategy) => strategy.scheme !== undefined)
@@ -175,13 +213,32 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
+    return routes;
+  }
+
+  private docsSettings(): DocsSettings {
+    const docs = this.options.docs ?? {};
+    return {
+      ...docs,
+      path: docs.path ?? '/docs',
+      enabled: docs.enabled ?? true,
+    };
+  }
+
+  private createEngine(routes: readonly CompiledRoute[]): HttpEngine {
+    const { options } = this;
     const cors = new CorsPolicy(options.cors ?? {});
     if (cors.allowsAnyOriginWithCredentials) {
       this.log.warn(
         "CORS allows any origin with credentials: any website can send requests with your users' cookies. List the allowed origins instead.",
       );
     }
-    this.engine = new HttpEngine(routes, {
+    if (options.errors?.exposeInternal === true) {
+      this.log.warn(
+        'Error responses list internal causes (http.errors.exposeInternal); do not enable this in production.',
+      );
+    }
+    return new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
       accessLog: options.accessLog ?? false,
@@ -207,49 +264,25 @@ export class HttpServer implements AsyncDisposable {
       errorMappers: this.errorMappers,
       exposeInternalErrors: options.errors?.exposeInternal ?? false,
     });
-    if (options.errors?.exposeInternal === true) {
-      this.log.warn(
-        'Error responses list internal causes (http.errors.exposeInternal); do not enable this in production.',
-      );
-    }
-
-    if (options.transport === 'none') {
-      this.transportName = 'none';
-      this.log.info('HTTP server ready without a transport', {
-        routes: routes.length,
-      });
-      return;
-    }
-
-    const transport = await this.selectTransport();
-    this.transportName = transport.name;
-    this.server = await transport.listen(
-      {
-        port: options.port ?? 8080,
-        host: options.host,
-        bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
-        keepAliveTimeout: options.keepAliveTimeout ?? 65_000,
-        headersTimeout: options.headersTimeout ?? 66_000,
-        receiveTimeout: options.receiveTimeout ?? 300_000,
-        websocket: {
-          maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
-          idleTimeout: options.websocket?.idleTimeout ?? 120_000,
-        },
-      },
-      this.engine.handle,
-    );
-
-    this.log.info('HTTP server listening', {
-      port: this.server.port,
-      transport: transport.name,
-      routes: routes.length,
-      docs: docsEnabled ? docsPath : false,
-    });
   }
 
-  private requestMetrics():
-    | ((method: string, route: string, status: number, seconds: number) => void)
-    | undefined {
+  private transportOptions(): TransportOptions {
+    const { options } = this;
+    return {
+      port: options.port ?? 8080,
+      host: options.host,
+      bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
+      keepAliveTimeout: options.keepAliveTimeout ?? 65_000,
+      headersTimeout: options.headersTimeout ?? 66_000,
+      receiveTimeout: options.receiveTimeout ?? 300_000,
+      websocket: {
+        maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
+        idleTimeout: options.websocket?.idleTimeout ?? 120_000,
+      },
+    };
+  }
+
+  private requestMetrics(): EngineOptions['observe'] {
     const { metrics } = this;
     if (metrics === null) {
       return undefined;
@@ -265,8 +298,9 @@ export class HttpServer implements AsyncDisposable {
     metrics.gauge('websocket_connections', 'Open WebSocket connections.', {
       collect: (gauge) => gauge.set(this.engine?.webSocketCount ?? 0),
     });
-    return (method, route, status, seconds) =>
+    return ({ method, route, status, seconds }) => {
       duration.observe(seconds, { method, route, status });
+    };
   }
 
   private globalMiddleware(): Middleware[] {

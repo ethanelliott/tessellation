@@ -4,6 +4,7 @@ import type * as UWS from 'uWebSockets.js';
 
 import {
   HttpRequest,
+  type OutgoingResponse,
   type ResponseSink,
   type ResponseStream,
 } from '../request.js';
@@ -185,13 +186,7 @@ class UwsSink implements ResponseSink {
     return !this.aborted && !this.ended;
   }
 
-  send(
-    status: number,
-    headers: Readonly<Record<string, string>>,
-    body: string | Uint8Array | undefined,
-    head: boolean,
-    cookies: readonly string[] = [],
-  ): void {
+  send({ status, headers, body, head, cookies = [] }: OutgoingResponse): void {
     if (this.aborted) {
       return;
     }

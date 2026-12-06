@@ -58,24 +58,47 @@ export function captureContext(): <R>(fn: () => R) => R {
   return AsyncLocalStorage.snapshot();
 }
 
+/** Tells the engine which sessions are open. */
+export interface SessionLifecycle {
+  readonly opened: (session: WebSocketSession) => void;
+  readonly closed: (session: WebSocketSession) => void;
+}
+
+export interface SessionOptions {
+  /** The route pattern, for logs. */
+  readonly route: string;
+  readonly handlers: WebSocketHandlers<unknown>;
+  readonly reply: UpgradeReply;
+  readonly injector: Injector;
+  readonly logger: Logger;
+  readonly lifecycle: SessionLifecycle;
+  /** Releases the request's providers once the connection ends. */
+  readonly release?: (() => void) | undefined;
+}
+
 /** One accepted WebSocket connection. */
 export class WebSocketSession {
   readonly id = randomHex(8);
   private socket: WebSocketFacade | undefined;
   private ended = false;
 
-  constructor(
-    readonly route: string,
-    private readonly handlers: WebSocketHandlers<unknown>,
-    private readonly reply: UpgradeReply,
-    private readonly injector: Injector,
-    private readonly logger: Logger,
-    private readonly lifecycle: {
-      opened: (session: WebSocketSession) => void;
-      closed: (session: WebSocketSession) => void;
-    },
-    private readonly release?: () => void,
-  ) {}
+  readonly route: string;
+  private readonly handlers: WebSocketHandlers<unknown>;
+  private readonly reply: UpgradeReply;
+  private readonly injector: Injector;
+  private readonly logger: Logger;
+  private readonly lifecycle: SessionLifecycle;
+  private readonly release: (() => void) | undefined;
+
+  constructor(options: SessionOptions) {
+    this.route = options.route;
+    this.handlers = options.handlers;
+    this.reply = options.reply;
+    this.injector = options.injector;
+    this.logger = options.logger;
+    this.lifecycle = options.lifecycle;
+    this.release = options.release;
+  }
 
   /** Called by the transport once the handshake completes. */
   opened(transport: TransportSocket): void {

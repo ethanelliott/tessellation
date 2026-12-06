@@ -50,57 +50,46 @@ export function parsePattern(pattern: string): PatternSegment[] {
   });
 }
 
+/** A route being added. */
+interface Registration<T> {
+  readonly method: string;
+  readonly pattern: string;
+  readonly value: T;
+}
+
+/** The state of one lookup. */
+interface Search {
+  readonly path: string;
+  readonly method: string;
+  readonly params: string[];
+  /** Methods that match the path, for a 405. */
+  readonly allowed: Set<string>;
+}
+
 export class Router<T> {
   private readonly root = new Node<T>();
 
+  /** Adds a route. Returns its parameter names, in order. */
   add(method: string, pattern: string, value: T): string[] {
+    const route = { method, pattern, value };
     const names: string[] = [];
     let node = this.root;
 
     for (const segment of parsePattern(pattern)) {
       if (segment.kind === 'static') {
-        node.statics ??= new Map();
-        let next = node.statics.get(segment.value);
-        if (next === undefined) {
-          next = new Node();
-          node.statics.set(segment.value, next);
-        }
-        node = next;
-      } else if (segment.kind === 'param') {
-        if (node.param !== undefined && node.paramName !== segment.value) {
-          throw new Error(
-            `Route "${pattern}" names a parameter ":${segment.value}" where another route uses ":${node.paramName}".`,
-          );
-        }
-        node.param ??= new Node();
-        node.paramName = segment.value;
-        names.push(segment.value);
-        node = node.param;
-      } else {
-        if (
-          node.wildcard !== undefined &&
-          node.wildcardName !== segment.value
-        ) {
-          throw new Error(
-            `Route "${pattern}" names a wildcard "*${segment.value}" where another route uses "*${node.wildcardName}".`,
-          );
-        }
-        node.wildcard ??= new Map();
-        node.wildcardName = segment.value;
-        names.push(segment.value);
-        if (node.wildcard.has(method)) {
-          throw new Error(`Duplicate route ${method} ${pattern}.`);
-        }
-        node.wildcard.set(method, value);
+        node = staticChild(node, segment.value);
+        continue;
+      }
+      names.push(segment.value);
+      if (segment.kind === 'wildcard') {
+        register(wildcardOf(node, segment.value, pattern), route);
         return names;
       }
+      node = paramChild(node, segment.value, pattern);
     }
 
     node.handlers ??= new Map();
-    if (node.handlers.has(method)) {
-      throw new Error(`Duplicate route ${method} ${pattern}.`);
-    }
-    node.handlers.set(method, value);
+    register(node.handlers, route);
     return names;
   }
 
@@ -110,13 +99,13 @@ export class Router<T> {
         ? requestPath.slice(0, -1)
         : requestPath;
 
-    const params: string[] = [];
-    const allowed = new Set<string>();
-    const value = this.walk(this.root, path, 1, method, params, allowed);
+    const search: Search = { path, method, params: [], allowed: new Set() };
+    const value = this.walk(this.root, 1, search);
 
     if (value !== undefined) {
-      return { kind: 'found', value, params };
+      return { kind: 'found', value, params: search.params };
     }
+    const { allowed } = search;
     if (allowed.size > 0) {
       if (allowed.has('GET')) {
         allowed.add('HEAD');
@@ -126,79 +115,115 @@ export class Router<T> {
     return { kind: 'not-found' };
   }
 
-  private walk(
-    node: Node<T>,
-    path: string,
-    start: number,
-    method: string,
-    params: string[],
-    allowed: Set<string>,
-  ): T | undefined {
+  /** Matches the path from `start`: static segments first, then parameters, then wildcards. */
+  private walk(node: Node<T>, start: number, search: Search): T | undefined {
+    const { path, params } = search;
     if (start >= path.length) {
-      const found = this.pick(node.handlers, method, allowed);
-      if (found !== undefined) {
-        return found;
-      }
-      if (node.wildcard !== undefined) {
-        const wildcard = this.pick(node.wildcard, method, allowed);
-        if (wildcard !== undefined) {
-          params.push('');
-          return wildcard;
-        }
-      }
-      return undefined;
+      return this.atEnd(node, search);
     }
 
     const slash = path.indexOf('/', start);
     const end = slash === -1 ? path.length : slash;
-    const next = end + 1;
 
-    if (node.statics !== undefined) {
-      const child = node.statics.get(path.slice(start, end));
-      if (child !== undefined) {
-        const found = this.walk(child, path, next, method, params, allowed);
-        if (found !== undefined) {
-          return found;
-        }
+    const child = node.statics?.get(path.slice(start, end));
+    if (child !== undefined) {
+      const found = this.walk(child, end + 1, search);
+      if (found !== undefined) {
+        return found;
       }
     }
 
     if (node.param !== undefined && end > start) {
       params.push(path.slice(start, end));
-      const found = this.walk(node.param, path, next, method, params, allowed);
+      const found = this.walk(node.param, end + 1, search);
       if (found !== undefined) {
         return found;
       }
       params.pop();
     }
 
-    if (node.wildcard !== undefined) {
-      const found = this.pick(node.wildcard, method, allowed);
-      if (found !== undefined) {
-        params.push(path.slice(start));
-        return found;
-      }
-    }
-
-    return undefined;
-  }
-
-  private pick(
-    handlers: Map<string, T> | undefined,
-    method: string,
-    allowed: Set<string>,
-  ): T | undefined {
-    if (handlers === undefined) {
-      return undefined;
-    }
-    const found =
-      handlers.get(method) ??
-      (method === 'HEAD' ? handlers.get('GET') : undefined);
-    if (found === undefined) {
-      for (const key of handlers.keys()) {
-        allowed.add(key);
-      }
+    const found = pick(node.wildcard, search);
+    if (found !== undefined) {
+      params.push(path.slice(start));
     }
     return found;
   }
+
+  /** The route at the end of the path, or an empty wildcard. */
+  private atEnd(node: Node<T>, search: Search): T | undefined {
+    const found = pick(node.handlers, search);
+    if (found !== undefined) {
+      return found;
+    }
+    const wildcard = pick(node.wildcard, search);
+    if (wildcard !== undefined) {
+      search.params.push('');
+    }
+    return wildcard;
+  }
+}
+
+function staticChild<T>(node: Node<T>, segment: string): Node<T> {
+  node.statics ??= new Map();
+  let next = node.statics.get(segment);
+  if (next === undefined) {
+    next = new Node();
+    node.statics.set(segment, next);
+  }
+  return next;
+}
+
+function paramChild<T>(node: Node<T>, name: string, pattern: string): Node<T> {
+  if (node.param !== undefined && node.paramName !== name) {
+    throw new Error(
+      `Route "${pattern}" names a parameter ":${name}" where another route uses ":${node.paramName}".`,
+    );
+  }
+  node.param ??= new Node();
+  node.paramName = name;
+  return node.param;
+}
+
+function wildcardOf<T>(
+  node: Node<T>,
+  name: string,
+  pattern: string,
+): Map<string, T> {
+  if (node.wildcard !== undefined && node.wildcardName !== name) {
+    throw new Error(
+      `Route "${pattern}" names a wildcard "*${name}" where another route uses "*${node.wildcardName}".`,
+    );
+  }
+  node.wildcard ??= new Map();
+  node.wildcardName = name;
+  return node.wildcard;
+}
+
+function register<T>(
+  handlers: Map<string, T>,
+  { method, pattern, value }: Registration<T>,
+): void {
+  if (handlers.has(method)) {
+    throw new Error(`Duplicate route ${method} ${pattern}.`);
+  }
+  handlers.set(method, value);
+}
+
+/** The handler for the method (GET serves HEAD). Records the methods there are otherwise. */
+function pick<T>(
+  handlers: Map<string, T> | undefined,
+  { method, allowed }: Search,
+): T | undefined {
+  if (handlers === undefined) {
+    return undefined;
+  }
+  const found =
+    handlers.get(method) ??
+    (method === 'HEAD' ? handlers.get('GET') : undefined);
+  if (found === undefined) {
+    for (const key of handlers.keys()) {
+      allowed.add(key);
+    }
+  }
+  return found;
 }

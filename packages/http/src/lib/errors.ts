@@ -187,15 +187,9 @@ export function replyError(reply: Reply): HttpError | undefined {
 export function problem(
   status: number,
   detail?: string,
-  extra?: Record<string, unknown>,
-  headers?: Record<string, string>,
+  options?: HttpErrorOptions,
 ): Reply<ProblemDetails> {
-  return errorReply(
-    new HttpError(status, detail, {
-      ...(extra === undefined ? {} : { details: extra }),
-      ...(headers === undefined ? {} : { headers }),
-    }),
-  );
+  return errorReply(new HttpError(status, detail, options));
 }
 
 /** The problem details reply for an error. */
@@ -263,27 +257,34 @@ function causeChain(error: HttpError, exposeInternal: boolean): ProblemCause[] {
       break;
     }
     seen.add(current);
-    if (current instanceof HttpError) {
-      causes.push({
-        status: current.status,
-        code: current.code,
-        detail: current.message,
-      });
-    } else if (exposeInternal) {
-      causes.push(
-        current instanceof Error
-          ? { name: current.name, detail: current.message }
-          : {
-              name: typeof current,
-              detail: typeof current === 'string' ? current : inspect(current),
-            },
-      );
-    } else {
+    const cause = describeCause(current, exposeInternal);
+    if (cause === undefined) {
       break;
     }
+    causes.push(cause);
     current = current instanceof Error ? current.cause : undefined;
   }
   return causes;
+}
+
+/** A cause as listed to clients; internal causes only when exposed. */
+function describeCause(
+  cause: unknown,
+  exposeInternal: boolean,
+): ProblemCause | undefined {
+  if (cause instanceof HttpError) {
+    return { status: cause.status, code: cause.code, detail: cause.message };
+  }
+  if (!exposeInternal) {
+    return undefined;
+  }
+  if (cause instanceof Error) {
+    return { name: cause.name, detail: cause.message };
+  }
+  return {
+    name: typeof cause,
+    detail: typeof cause === 'string' ? cause : inspect(cause),
+  };
 }
 
 /** Converts a thrown error to an `HttpError`, or returns undefined to pass. */

@@ -84,6 +84,17 @@ export abstract class HttpRequest {
   }
 }
 
+/** A whole response, as a transport sends it. */
+export interface OutgoingResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | Uint8Array | undefined;
+  /** Leave the body out, as for a HEAD request. */
+  readonly head: boolean;
+  /** `Set-Cookie` values, each sent as its own header. */
+  readonly cookies?: readonly string[];
+}
+
 /** Where a transport writes the response for one request. */
 export interface ResponseSink {
   /** True once the client has disconnected; sending is then a no-op. */
@@ -93,14 +104,7 @@ export interface ResponseSink {
   /** Completes a WebSocket handshake; present only for upgrade requests. */
   upgrade?: (session: WebSocketSession) => void;
   /** Sends the whole response; without the body when `head` is set. */
-  send: (
-    status: number,
-    headers: Readonly<Record<string, string>>,
-    body: string | Uint8Array | undefined,
-    head: boolean,
-    /** `Set-Cookie` values, each sent as its own header. */
-    cookies?: readonly string[],
-  ) => void;
+  send: (response: OutgoingResponse) => void;
   /** Sends the status and headers, and returns a stream for the body. */
   stream?: (
     status: number,

@@ -43,18 +43,7 @@ export function serializeCookie(
   }
 
   const parts = [`${name}=${encodeURIComponent(value)}`];
-  if (options.maxAge !== undefined) {
-    if (!Number.isFinite(options.maxAge)) {
-      throw new TypeError(`Cookie "${name}" needs a finite maxAge.`);
-    }
-    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge / 1000))}`);
-  }
-  if (options.expires !== undefined) {
-    if (Number.isNaN(options.expires.getTime())) {
-      throw new TypeError(`Cookie "${name}" has an invalid expires date.`);
-    }
-    parts.push(`Expires=${options.expires.toUTCString()}`);
-  }
+  parts.push(...lifetime(name, options));
   parts.push(`Path=${attribute(name, 'path', options.path ?? '/')}`);
   if (options.domain !== undefined) {
     parts.push(`Domain=${attribute(name, 'domain', options.domain)}`);
@@ -72,6 +61,24 @@ export function serializeCookie(
     parts.push('Partitioned');
   }
   return parts.join('; ');
+}
+
+/** The `Max-Age` and `Expires` attributes; none for a session cookie. */
+function lifetime(name: string, options: CookieOptions): string[] {
+  const parts: string[] = [];
+  if (options.maxAge !== undefined) {
+    if (!Number.isFinite(options.maxAge)) {
+      throw new TypeError(`Cookie "${name}" needs a finite maxAge.`);
+    }
+    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge / 1000))}`);
+  }
+  if (options.expires !== undefined) {
+    if (Number.isNaN(options.expires.getTime())) {
+      throw new TypeError(`Cookie "${name}" has an invalid expires date.`);
+    }
+    parts.push(`Expires=${options.expires.toUTCString()}`);
+  }
+  return parts;
 }
 
 function attribute(cookie: string, name: string, value: string): string {

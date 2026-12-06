@@ -36,65 +36,68 @@ class Compiler {
     if (typeof schema !== 'object') {
       return undefined;
     }
-
     if (typeof schema['$ref'] === 'string') {
       return this.reference(schema['$ref']);
     }
-
     const nullable = nullableInner(schema);
     if (nullable !== undefined) {
-      const inner = this.compile(nullable);
-      return inner === undefined
-        ? undefined
-        : this.define(
-            (name) =>
-              `function ${name}(v) { return v === null ? null : ${inner}(v); }`,
-          );
+      return this.nullable(nullable);
     }
-
     if (
       schema.type === 'array' &&
       schema.items !== undefined &&
       schema.prefixItems === undefined
     ) {
-      const item = this.compile(schema.items);
-      return item === undefined
-        ? undefined
-        : this.define(
-            (name) =>
-              `function ${name}(v) {\n` +
-              `  if (!Array.isArray(v)) return v;\n` +
-              `  const n = v.length, out = new Array(n);\n` +
-              `  for (let i = 0; i < n; i++) out[i] = ${item}(v[i]);\n` +
-              `  return out;\n}`,
-          );
+      return this.array(schema.items);
     }
-
     if (
       schema.type === 'object' &&
       schema.properties !== undefined &&
       !keepsExtraProperties(schema)
     ) {
-      const entries = Object.entries(schema.properties).map(
-        ([key, property]) => {
-          const access = `v[${JSON.stringify(key)}]`;
-          const fn = this.compile(property);
-          const literalKey =
-            key === '__proto__'
-              ? `[${JSON.stringify(key)}]`
-              : JSON.stringify(key);
-          return `${literalKey}: ${fn === undefined ? access : `${fn}(${access})`}`;
-        },
-      );
-      return this.define(
-        (name) =>
-          `function ${name}(v) {\n` +
-          `  if (typeof v !== 'object' || v === null || Array.isArray(v) || typeof v.toJSON === 'function') return v;\n` +
-          `  return { ${entries.join(', ')} };\n}`,
-      );
+      return this.object(schema.properties);
     }
-
     return undefined;
+  }
+
+  private nullable(schema: JsonSchema): string | undefined {
+    const inner = this.compile(schema);
+    return inner === undefined
+      ? undefined
+      : this.define(
+          (name) =>
+            `function ${name}(v) { return v === null ? null : ${inner}(v); }`,
+        );
+  }
+
+  private array(items: JsonSchema): string | undefined {
+    const item = this.compile(items);
+    return item === undefined
+      ? undefined
+      : this.define(
+          (name) =>
+            `function ${name}(v) {\n` +
+            `  if (!Array.isArray(v)) return v;\n` +
+            `  const n = v.length, out = new Array(n);\n` +
+            `  for (let i = 0; i < n; i++) out[i] = ${item}(v[i]);\n` +
+            `  return out;\n}`,
+        );
+  }
+
+  private object(properties: Readonly<Record<string, JsonSchema>>): string {
+    const entries = Object.entries(properties).map(([key, property]) => {
+      const access = `v[${JSON.stringify(key)}]`;
+      const fn = this.compile(property);
+      const literalKey =
+        key === '__proto__' ? `[${JSON.stringify(key)}]` : JSON.stringify(key);
+      return `${literalKey}: ${fn === undefined ? access : `${fn}(${access})`}`;
+    });
+    return this.define(
+      (name) =>
+        `function ${name}(v) {\n` +
+        `  if (typeof v !== 'object' || v === null || Array.isArray(v) || typeof v.toJSON === 'function') return v;\n` +
+        `  return { ${entries.join(', ')} };\n}`,
+    );
   }
 
   private reference(ref: string): string | undefined {

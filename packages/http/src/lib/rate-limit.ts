@@ -32,15 +32,7 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
     if (entry === undefined || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + windowMs };
       this.windows.delete(key);
-      if (this.windows.size >= this.maxKeys) {
-        this.sweep();
-        for (const oldest of this.windows.keys()) {
-          if (this.windows.size < this.maxKeys) {
-            break;
-          }
-          this.windows.delete(oldest);
-        }
-      }
+      this.makeRoom();
       this.windows.set(key, entry);
       this.sweeper ??= setInterval(
         () => this.sweep(),
@@ -54,6 +46,20 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
   /** Number of keys being tracked. */
   get size(): number {
     return this.windows.size;
+  }
+
+  /** Drops expired keys, then the oldest, when the store is full. */
+  private makeRoom(): void {
+    if (this.windows.size < this.maxKeys) {
+      return;
+    }
+    this.sweep();
+    for (const oldest of this.windows.keys()) {
+      if (this.windows.size < this.maxKeys) {
+        break;
+      }
+      this.windows.delete(oldest);
+    }
   }
 
   private sweep(): void {

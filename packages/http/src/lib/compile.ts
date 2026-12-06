@@ -77,44 +77,52 @@ export function compileRoutes(
   return compiled;
 }
 
-function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
+function visit(node: RouteNode, parent: Scope, out: CompiledRoute[]): void {
+  const scope = nestedScope(node, parent);
+  if (node.kind === 'group') {
+    for (const child of node.children) {
+      visit(child, scope, out);
+    }
+    return;
+  }
+  out.push(compileRoute(node, scope));
+}
+
+/** The scope inside a node: its path, parameter schemas, middleware, providers and tags added. */
+function nestedScope(node: RouteNode, scope: Scope): Scope {
   const path = joinPaths(scope.path, node.path);
-  const levels = [...scope.paramLevels];
+  const paramLevels = [...scope.paramLevels];
   const paramsSchema = node.options.params;
 
   if (paramsSchema !== undefined) {
-    const names = parsePattern(normalizePath(node.path))
-      .filter((segment) => segment.kind !== 'static')
-      .map((segment) => segment.value);
+    const names = parameterNames(normalizePath(node.path));
     if (names.length === 0) {
       throw new Error(
         `"${path}" declares a params schema but its own path "${node.path}" has no parameters.`,
       );
     }
-    levels.push({ names, schema: paramsSchema });
+    paramLevels.push({ names, schema: paramsSchema });
   }
 
-  const middleware = [...scope.middleware, ...(node.options.middleware ?? [])];
-  const providers = [...scope.providers, ...(node.options.providers ?? [])];
-  const tags = [...scope.tags, ...(node.options.tags ?? [])];
-  const hidden = scope.hidden || node.options.hidden === true;
+  return {
+    path,
+    paramLevels,
+    middleware: [...scope.middleware, ...(node.options.middleware ?? [])],
+    providers: [...scope.providers, ...(node.options.providers ?? [])],
+    tags: [...scope.tags, ...(node.options.tags ?? [])],
+    hidden: scope.hidden || node.options.hidden === true,
+  };
+}
 
-  if (node.kind === 'group') {
-    const child: Scope = {
-      path,
-      paramLevels: levels,
-      middleware,
-      providers,
-      tags,
-      hidden,
-    };
-    for (const childNode of node.children) {
-      visit(childNode, child, out);
-    }
-    return;
-  }
+function parameterNames(pattern: string): string[] {
+  return parsePattern(pattern)
+    .filter((segment) => segment.kind !== 'static')
+    .map((segment) => segment.value);
+}
 
+function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const { options } = node;
+  const { path, middleware } = scope;
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {
@@ -122,34 +130,32 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       `${node.method} ${path} streams its body with upload(), which takes content types itself: use upload({ types }) instead of accepts.`,
     );
   }
-  out.push({
+  return {
     method: node.method,
     path,
-    paramNames: parsePattern(path)
-      .filter((segment) => segment.kind !== 'static')
-      .map((segment) => segment.value),
-    paramLevels: levels,
+    paramNames: parameterNames(path),
+    paramLevels: scope.paramLevels,
     query: options.query,
     body: options.body instanceof UploadBody ? undefined : options.body,
     bodyTypes: upload === undefined ? bodyTypes(node) : [],
     upload,
     responses,
     middleware,
-    providers,
+    providers: scope.providers,
     handler: options.handler,
     docs: {
       summary: options.summary,
       description: options.description,
       operationId: options.operationId,
       deprecated: options.deprecated,
-      hidden,
-      tags: [...new Set(tags)],
+      hidden: scope.hidden,
+      tags: [...new Set(scope.tags)],
       secured: middleware.some((entry) => SECURED in entry),
       errors: documentedErrors(middleware),
     },
     serializers: serializersFor(responses),
     websocket: options.websocket,
-  });
+  };
 }
 
 const BODY_TYPES: ReadonlySet<string> = new Set(['json', 'form', 'multipart']);

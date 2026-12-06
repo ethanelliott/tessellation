@@ -84,14 +84,24 @@ export function upload(options: UploadOptions = {}): UploadBody {
 export class Upload implements AsyncIterable<Uint8Array> {
   private read = false;
 
+  /** The `content-type` header, as sent. */
+  readonly contentType: string | undefined;
+  /** The `content-length` header, if the client declared one. */
+  readonly length: number | undefined;
+  private readonly signal: AbortSignal;
+
   constructor(
     private readonly source: AsyncIterable<Uint8Array>,
-    /** The `content-type` header, as sent. */
-    readonly contentType: string | undefined,
-    /** The `content-length` header, if the client declared one. */
-    readonly length: number | undefined,
-    private readonly signal: AbortSignal,
-  ) {}
+    info: {
+      readonly contentType: string | undefined;
+      readonly length: number | undefined;
+      readonly signal: AbortSignal;
+    },
+  ) {
+    this.contentType = info.contentType;
+    this.length = info.length;
+    this.signal = info.signal;
+  }
 
   /** True once reading has started. */
   get consumed(): boolean {

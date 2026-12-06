@@ -57,7 +57,7 @@ class BenchSink {
   onAbort() {
     return undefined;
   }
-  send(status) {
+  send({ status }) {
     if (status !== 200) {
       throw new Error(`Unexpected status ${status}`);
     }

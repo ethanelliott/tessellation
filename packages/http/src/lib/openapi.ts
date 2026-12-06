@@ -122,9 +122,26 @@ function operation(
   route: CompiledRoute,
   components: Components,
 ): Record<string, unknown> {
-  const { docs } = route;
-  const op: Record<string, unknown> = {};
+  const op = metadata(route.docs);
+  const parameters = [
+    ...pathParameters(route, components),
+    ...queryParameters(route, components),
+  ];
+  if (parameters.length > 0) {
+    op['parameters'] = parameters;
+  }
+  const body = requestBody(route, components);
+  if (body !== undefined) {
+    op['requestBody'] = body;
+  }
+  const responses = successResponses(route, components);
+  addErrorResponses(route, responses, components);
+  op['responses'] = responses;
+  return op;
+}
 
+function metadata(docs: CompiledRoute['docs']): Record<string, unknown> {
+  const op: Record<string, unknown> = {};
   if (docs.operationId !== undefined) {
     op['operationId'] = docs.operationId;
   }
@@ -140,40 +157,40 @@ function operation(
   if (docs.deprecated === true) {
     op['deprecated'] = true;
   }
+  return op;
+}
 
-  const parameters = [
-    ...pathParameters(route, components),
-    ...queryParameters(route, components),
-  ];
-  if (parameters.length > 0) {
-    op['parameters'] = parameters;
-  }
-
+function requestBody(
+  route: CompiledRoute,
+  components: Components,
+): Record<string, unknown> | undefined {
   if (route.upload !== undefined) {
     const binary = { schema: { type: 'string', format: 'binary' } };
-    op['requestBody'] = {
+    const types = route.upload.types ?? ['application/octet-stream'];
+    return {
       required: true,
-      content: Object.fromEntries(
-        (route.upload.types ?? ['application/octet-stream']).map((type) => [
-          type,
-          binary,
-        ]),
-      ),
-    };
-  } else if (route.body !== undefined) {
-    const schema = components.embed(route.body, 'input');
-    op['requestBody'] = {
-      required: true,
-      content: Object.fromEntries(
-        route.bodyTypes.map((type) => [MEDIA_TYPES[type], { schema }]),
-      ),
+      content: Object.fromEntries(types.map((type) => [type, binary])),
     };
   }
+  if (route.body === undefined) {
+    return undefined;
+  }
+  const schema = components.embed(route.body, 'input');
+  return {
+    required: true,
+    content: Object.fromEntries(
+      route.bodyTypes.map((type) => [MEDIA_TYPES[type], { schema }]),
+    ),
+  };
+}
 
+function successResponses(
+  route: CompiledRoute,
+  components: Components,
+): Record<string, unknown> {
   const responses: Record<string, unknown> = {};
-  for (const [status, schema] of [...route.responses].sort(
-    ([a], [b]) => a - b,
-  )) {
+  const sorted = [...route.responses].sort(([a], [b]) => a - b);
+  for (const [status, schema] of sorted) {
     responses[String(status)] = {
       description: statusText(status),
       content: {
@@ -184,26 +201,31 @@ function operation(
   if (route.responses.size === 0) {
     responses['200'] = { description: statusText(200) };
   }
+  return responses;
+}
 
-  const validates =
-    route.paramLevels.length > 0 ||
-    route.query !== undefined ||
-    route.body !== undefined;
+/** The problem responses a route can give: validation, body limits, declared errors and a default. */
+function addErrorResponses(
+  route: CompiledRoute,
+  responses: Record<string, unknown>,
+  components: Components,
+): void {
   components.schemas['ProblemDetails'] ??= PROBLEM_SCHEMA;
-  const problemContent = {
+  const content = {
     'application/problem+json': { schema: { $ref: PROBLEM_REF } },
   };
   const problem = (description: string): Record<string, unknown> => ({
     description,
-    content: problemContent,
+    content,
   });
-  if (validates) {
+  const hasBody = route.body !== undefined;
+  if (hasBody || route.paramLevels.length > 0 || route.query !== undefined) {
     responses['400'] ??= problem('The request is invalid.');
   }
-  if (route.body !== undefined || route.upload !== undefined) {
+  if (hasBody || route.upload !== undefined) {
     responses['413'] ??= problem('The request body is too large.');
   }
-  if (route.body !== undefined || route.upload?.types !== undefined) {
+  if (hasBody || route.upload?.types !== undefined) {
     responses['415'] ??= problem(
       'The request body is not in a format this route accepts.',
     );
@@ -214,13 +236,7 @@ function operation(
       ...(error.headers === undefined ? {} : { headers: error.headers }),
     };
   }
-  responses['default'] ??= {
-    description: 'An error, as problem details.',
-    content: problemContent,
-  };
-  op['responses'] = responses;
-
-  return op;
+  responses['default'] ??= problem('An error, as problem details.');
 }
 
 function pathParameters(

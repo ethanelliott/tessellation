@@ -80,6 +80,14 @@ class Orders {
   }
 }
 
+interface ProblemCase {
+  readonly method: string;
+  readonly path: string;
+  readonly body?: unknown;
+  readonly status: number;
+  readonly code: string;
+}
+
 describe('error responses', () => {
   const tree = routes('/', (r) => [
     r.get('/thrown', {
@@ -119,21 +127,37 @@ describe('error responses', () => {
     }),
   ]);
 
-  it.each([
-    ['GET', '/thrown', undefined, 409, 'name_taken'],
-    ['GET', '/crash', undefined, 500, 'internal_error'],
-    ['GET', '/string', undefined, 500, 'internal_error'],
-    ['GET', '/missing', undefined, 404, 'route_not_found'],
-    ['DELETE', '/thrown', undefined, 405, 'method_not_allowed'],
-    ['POST', '/items', { name: 1 }, 400, 'validation_failed'],
-    ['GET', '/limited', undefined, 429, 'rate_limited'],
-    ['GET', '/private', undefined, 401, 'authentication_required'],
-    ['GET', '/socket', undefined, 426, 'websocket_required'],
-    ['GET', '/slow', undefined, 503, 'request_timeout'],
-    ['GET', '/docs/nope.js', undefined, 404, 'not_found'],
-  ] as const)(
-    '%s %s answers problem details',
-    async (method, path, body, status, code) => {
+  it.each<ProblemCase>([
+    { method: 'GET', path: '/thrown', status: 409, code: 'name_taken' },
+    { method: 'GET', path: '/crash', status: 500, code: 'internal_error' },
+    { method: 'GET', path: '/string', status: 500, code: 'internal_error' },
+    { method: 'GET', path: '/missing', status: 404, code: 'route_not_found' },
+    {
+      method: 'DELETE',
+      path: '/thrown',
+      status: 405,
+      code: 'method_not_allowed',
+    },
+    {
+      method: 'POST',
+      path: '/items',
+      body: { name: 1 },
+      status: 400,
+      code: 'validation_failed',
+    },
+    { method: 'GET', path: '/limited', status: 429, code: 'rate_limited' },
+    {
+      method: 'GET',
+      path: '/private',
+      status: 401,
+      code: 'authentication_required',
+    },
+    { method: 'GET', path: '/socket', status: 426, code: 'websocket_required' },
+    { method: 'GET', path: '/slow', status: 503, code: 'request_timeout' },
+    { method: 'GET', path: '/docs/nope.js', status: 404, code: 'not_found' },
+  ])(
+    '$method $path answers problem details',
+    async ({ method, path, body, status, code }) => {
       const { server } = await start(
         { routes: [tree] },
         {
