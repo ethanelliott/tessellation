@@ -82,13 +82,11 @@ const PROBLEM_SCHEMA: ObjectSchema = {
   required: ['type', 'title', 'status', 'code', 'detail'],
 };
 
-/** Builds an OpenAPI 3.1 document from compiled routes. */
 export function buildOpenApi(
   routes: readonly CompiledRoute[],
   info: OpenApiInfo,
   securitySchemes: Readonly<Record<string, unknown>> = {},
 ): OpenApiDocument {
-  // Secured routes accept any of the configured schemes.
   const security = Object.keys(securitySchemes).map((name) => ({ [name]: [] }));
   const components = new Components();
   const paths: OpenApiDocument['paths'] = {};
@@ -180,7 +178,6 @@ function operation(
     route.paramLevels.length > 0 ||
     route.query !== undefined ||
     route.body !== undefined;
-  // Every error, from any route, has the same shape.
   components.schemas['ProblemDetails'] ??= PROBLEM_SCHEMA;
   const problemContent = {
     'application/problem+json': { schema: { $ref: PROBLEM_REF } },
@@ -193,7 +190,6 @@ function operation(
     responses['400'] ??= problem('The request is invalid.');
   }
   if (route.body !== undefined || route.upload !== undefined) {
-    // Only routes with a body schema or upload() read the body.
     responses['413'] ??= problem('The request body is too large.');
   }
   if (route.body !== undefined || route.upload?.types !== undefined) {
@@ -268,7 +264,6 @@ function queryParameters(
   });
 }
 
-/** `/users/:id/*rest` → `/users/{id}/{rest}`. */
 function openApiPath(pattern: string): string {
   const segments = parsePattern(pattern).map((segment) =>
     segment.kind === 'static' ? segment.value : `{${segment.value}}`,
@@ -276,15 +271,9 @@ function openApiPath(pattern: string): string {
   return `/${segments.join('/')}`;
 }
 
-/**
- * Collects shared schemas. Definitions (`$defs`) inside a schema are moved to
- * `components.schemas` under unique names, and their `$ref`s rewritten, so
- * references resolve against the OpenAPI document.
- */
 class Components {
   readonly schemas: Record<string, unknown> = {};
 
-  /** A schema for use in the document, or `{}` if it cannot be expressed. */
   embed(schema: StandardSchemaV1, io: 'input' | 'output'): unknown {
     return this.inline(schema, io) ?? {};
   }
@@ -306,9 +295,6 @@ class Components {
       return rest;
     }
 
-    // Start by keeping each definition's own name. A name already used by an
-    // identical component is shared; a different schema with the same name
-    // gets a suffix. Renaming changes references, so repeat until stable.
     const renames = new Map(
       Object.keys($defs).map((name) => [name, sanitize(name)]),
     );
@@ -346,7 +332,6 @@ class Components {
     return rewrite(rest) as ObjectSchema;
   }
 
-  /** `base_2`, `base_3`, ...: the first not used by a component or another rename. */
   private freeName(base: string, renames: Map<string, string>): string {
     const taken = new Set([...Object.keys(this.schemas), ...renames.values()]);
     let suffix = 2;

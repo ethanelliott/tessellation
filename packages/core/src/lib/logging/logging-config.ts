@@ -29,22 +29,12 @@ const threshold = oneOf<LogThreshold>([...LOG_LEVELS, 'silent']);
 const loggingShape = {
   /** Minimum level for all loggers. Defaults to `info`. */
   level: threshold,
-  /**
-   * Minimum level per logger name. A name also applies to its children, so
-   * `database` covers `database.pool`. The most specific name wins.
-   */
+  /** Minimum level per logger name, including its children. */
   levels: record(threshold),
-  /**
-   * `json` (one object per line), `pretty` (readable, colored on a terminal),
-   * or `auto` (the default): `pretty` when stdout is a terminal, else `json`.
-   */
+  /** `json`, `pretty`, or `auto` (the default): `pretty` on a terminal. */
   format: oneOf(['auto', 'json', 'pretty']),
   redact: nested({
-    /**
-     * Replace the values of sensitive fields (authorization, cookie,
-     * password, token, api_key, ...) with `[Redacted]`, at any depth.
-     * Defaults to true.
-     */
+    /** Redact sensitive fields such as `authorization` and `password`. Defaults to true. */
     enabled: boolean(),
     /** More field names to redact, compared without case, `-` or `_`. */
     keys: list(string(/^[\w-]+$/, 'a field name')),
@@ -54,17 +44,7 @@ const loggingShape = {
 /** Settings under the `logging` config section. */
 export type LoggingSettings = Settings<typeof loggingShape>;
 
-/**
- * The `logging` config section, registered by every application.
- *
- * ```yaml
- * logging:
- *   level: info
- *   format: json
- *   levels:
- *     database: debug
- * ```
- */
+/** The `logging` config section, registered by every application. */
 export const LoggingConfig = defineConfig(
   'logging',
   settingsSchema(loggingShape),

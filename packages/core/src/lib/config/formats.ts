@@ -4,10 +4,7 @@ import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 
-/**
- * Parses config files with the given extensions. `parse` returns the file's
- * contents as plain data (a mapping at the top level) or throws.
- */
+/** Parses config files with the given extensions into a plain mapping. */
 export interface ConfigFormat {
   /** File extensions including the dot, such as `.toml`. */
   readonly extensions: readonly string[];
@@ -29,8 +26,7 @@ export const CONFIG_FORMATS = new InjectionToken<ConfigFormat[]>(
 );
 
 /**
- * Adds support for another config file format. A format registered for an
- * extension that is already handled replaces the earlier one.
+ * Adds a config file format, replacing any earlier one for its extensions.
  *
  * ```ts
  * import { parse } from 'smol-toml';
@@ -49,7 +45,6 @@ export function provideConfigFormat(format: ConfigFormat): Provider {
   return provide(CONFIG_FORMATS, { useValue: format, multi: true });
 }
 
-/** Maps lowercase extensions to formats; later formats win. */
 export function formatsByExtension(
   custom: readonly ConfigFormat[],
 ): Map<string, ConfigFormat> {

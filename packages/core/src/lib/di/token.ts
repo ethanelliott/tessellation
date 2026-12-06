@@ -1,21 +1,12 @@
-/**
- * A class that can be used as an injection token. It may be abstract, which
- * lets an abstract class act as an interface that concrete classes provide.
- */
+/** A class, possibly abstract, usable as an injection token. */
 export type AbstractType<T> = abstract new (...args: never[]) => T;
 
-/**
- * A class the injector can instantiate. Injectable classes take no
- * constructor arguments: they obtain their dependencies with `inject()`.
- */
+/** A class the injector can instantiate: no constructor arguments. */
 export type Type<T> = new () => T;
 
 /**
- * A token for a value that is not a class: configuration, primitives,
- * interfaces, functions, or collections of multi-providers.
- *
- * Give it a `factory` to make it available in the root injector without a
- * provider, like a class. The factory runs in an injection context.
+ * A token for a value that is not a class. With a `factory`, the root
+ * injector provides it without registration.
  *
  * ```ts
  * export const PORT = new InjectionToken<number>('PORT');
@@ -23,10 +14,6 @@ export type Type<T> = new () => T;
  * ```
  */
 export class InjectionToken<T> {
-  /**
-   * Phantom field that carries `T` so tokens for different types are not
-   * interchangeable. It never exists at runtime.
-   */
   declare private readonly __type?: T;
 
   /** Creates the default value in the root injector, if set. */
@@ -48,25 +35,11 @@ export class InjectionToken<T> {
 export type ProviderToken<T> = AbstractType<T> | InjectionToken<T>;
 
 /**
- * Where a class is available without being listed in `providers`. Set it as
- * a static property on the class. It is not inherited: a subclass of a class
- * marked `null` is root-provided unless it sets `providedIn` itself.
- *
- * - `'root'` (the default): the root injector creates it on first use.
- * - `null`: only available where explicitly provided. Use this for abstract
- *   classes used as interfaces, and for services that must be scoped to a
- *   child injector (such as per-request services).
- *
- * ```ts
- * abstract class Clock {
- *   static readonly providedIn: ProvidedIn = null;
- *   abstract now(): number;
- * }
- * ```
+ * A class's static `providedIn` (not inherited). `'root'` (the default): the
+ * root injector creates it on first use. `null`: only where provided.
  */
 export type ProvidedIn = 'root' | null;
 
-/** A readable name for a token, used in error messages. */
 export function tokenName(token: unknown): string {
   if (token instanceof InjectionToken) {
     return token.description;

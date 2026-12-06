@@ -27,8 +27,6 @@ import { compileRoutes } from './compile.js';
 import type { HttpEngine } from './engine.js';
 import { buildOpenApi } from './openapi.js';
 
-// uWebSockets.js is an optional dependency: where it is missing, run the
-// node:http variants only.
 const UWS_MODULE = 'uWebSockets.js';
 const TRANSPORTS = (await import(UWS_MODULE).then(
   () => true,
@@ -75,12 +73,10 @@ async function start(
   };
 }
 
-/** Responses the server is streaming. */
 function streams(server: HttpServer): number | undefined {
   return (server as unknown as { engine?: HttpEngine }).engine?.streamCount;
 }
 
-/** A promise that can be resolved from outside. */
 function gate(): { promise: Promise<void>; open: () => void } {
   const { promise, resolve } = Promise.withResolvers<void>();
   return { promise, open: () => resolve() };
@@ -88,7 +84,6 @@ function gate(): { promise: Promise<void>; open: () => void } {
 
 const decoder = new TextDecoder();
 
-/** Reads a fetch body until `done` says it has seen enough. */
 async function readUntil(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   done: (text: string) => boolean,
@@ -134,7 +129,6 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     expect(response.headers.get('transfer-encoding')).toBe('chunked');
 
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-    // The first chunk arrives before the second exists.
     expect(await readUntil(reader, (text) => text.includes('one'))).toBe(
       'one\n',
     );
@@ -160,7 +154,6 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     );
 
     const response = await fetch(`${url}/broken`);
-    // The client sees an error, not a complete (short) body.
     await expect(response.text()).rejects.toThrow();
     expect(
       logs.find((record) => record.message.startsWith('The response stream'))
@@ -192,7 +185,6 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     const response = await fetch(`${url}/firehose`, {
       signal: controller.signal,
     });
-    // Read nothing for a while: the producer must be held back.
     await sleep(300);
     expect(produced).toBeLessThan(100);
     controller.abort();
@@ -262,7 +254,6 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     const started = performance.now();
     await app.stop();
 
-    // Ended normally (not cut off), and without waiting for the drain timeout.
     expect(await reader.read()).toEqual({ done: true, value: undefined });
     expect(performance.now() - started).toBeLessThan(2000);
   });

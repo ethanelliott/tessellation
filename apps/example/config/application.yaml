@@ -1,5 +1,3 @@
-# Settings for every environment. Placeholders: ${env:NAME:-default},
-# ${file:path} for mounted secrets, ${other.key} for references.
 application:
   shutdownDelay: ${env:SHUTDOWN_DELAY:-0}
 
@@ -30,12 +28,10 @@ http:
     description: A small app showing what Tessellation does.
 
 postgres:
-  # Locally: docker run -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18
   url: ${env:DATABASE_URL:-postgres://postgres:postgres@localhost:5432/postgres}
   migrations: migrations
 
 auth:
-  # User names and their API keys. Clients send the key as x-api-key.
   apiKeys:
     ada: ${env:ADA_API_KEY:-dev-key-ada}
     grace: ${env:GRACE_API_KEY:-dev-key-grace}
@@ -49,5 +45,4 @@ tracing:
     url: ${env:OTLP_TRACES_URL:-}
 
 jobs:
-  # Set RUN_JOBS=false on replicas that should not run scheduled jobs.
   enabled: ${env:RUN_JOBS:-true}

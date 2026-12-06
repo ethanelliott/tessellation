@@ -1,9 +1,5 @@
 name: Docker
 
-# Builds the example app's image and runs it the way its Kubernetes manifest
-# does (read-only root filesystem, no capabilities), whenever something that
-# goes into the image changes.
-
 on:
   push:
     branches:
@@ -40,7 +36,6 @@ jobs:
 
       - name: Check the image
         run: |
-          # Only the uWebSockets.js binary for this platform is kept.
           docker run --rm --entrypoint sh example-projects -c \
             'find /app/node_modules -name "uws_*.node"' | tee binaries.txt
           [ "$(wc -l < binaries.txt)" = 1 ]

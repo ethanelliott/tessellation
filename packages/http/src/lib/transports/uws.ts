@@ -31,18 +31,11 @@ function statusLine(status: number): string {
   return line;
 }
 
-/**
- * uWebSockets.js only lets a request be read synchronously inside its
- * handler, so everything is copied out up front. How the body is read must
- * be settled before the handler returns too: `begin()`, called then, collects
- * it unless the engine asked to stream it (`stream()`) in the meantime.
- */
 class UwsRequest extends HttpRequest {
   readonly method: string;
   readonly path: string;
   readonly query: string;
   readonly headers: Record<string, string | undefined> = {};
-  /** Read up front: the response cannot be used once it is sent or aborted. */
   readonly remoteAddress: string;
   closeConnection = false;
   private bodyPromise: Promise<Uint8Array> | undefined;
@@ -67,7 +60,6 @@ class UwsRequest extends HttpRequest {
     this.remoteAddress = textDecoder.decode(response.getRemoteAddressAsText());
   }
 
-  /** Called when the handler returns: collects the body unless it is streamed. */
   begin(): void {
     this.begun = true;
     if (this.queue === undefined) {
@@ -87,7 +79,6 @@ class UwsRequest extends HttpRequest {
 
   override stream(limit: number): AsyncIterable<Uint8Array> {
     if (this.begun || this.bodyPromise !== undefined) {
-      // Too late to stream it: read what was collected.
       return super.stream(limit);
     }
     const { response, sink } = this;
@@ -108,8 +99,6 @@ class UwsRequest extends HttpRequest {
       queue.end();
       return queue;
     }
-    // Until the whole body has arrived, the connection cannot take another
-    // request: close it after replying, unless the body is read to the end.
     this.closeConnection = true;
     if (declared > limit) {
       queue.fail(bodyTooLarge(limit));
@@ -117,7 +106,6 @@ class UwsRequest extends HttpRequest {
     }
     sink.onAbort(() => queue.fail(clientDisconnected()));
     response.onData((chunk, isLast) => {
-      // Copy: the buffer may not outlive this callback.
       queue.push(new Uint8Array(chunk.slice(0)));
       if (isLast) {
         if (!queue.failed) {
@@ -129,7 +117,6 @@ class UwsRequest extends HttpRequest {
     return queue;
   }
 
-  /** Reading must not stay paused once the response is being sent. */
   resumeReading(): void {
     if (this.sink.open && this.queue !== undefined && !this.queue.complete) {
       this.response.resume();
@@ -156,7 +143,6 @@ class UwsRequest extends HttpRequest {
           this.closeConnection = true;
           reject(bodyTooLarge(limit));
         } else {
-          // Copy: the buffer may not outlive this callback.
           resolve(new Uint8Array(body.slice(0)));
         }
       });
@@ -164,7 +150,6 @@ class UwsRequest extends HttpRequest {
   }
 }
 
-/** A rejected promise that does not count as unhandled until someone awaits it. */
 function rejected(error: Error): Promise<never> {
   const promise = Promise.reject(error);
   promise.catch(() => undefined);
@@ -173,7 +158,6 @@ function rejected(error: Error): Promise<never> {
 
 class UwsSink implements ResponseSink {
   aborted = false;
-  /** Set once the response is complete. */
   ended = false;
   upgrade?: (session: WebSocketSession) => void;
   request!: UwsRequest;
@@ -192,7 +176,6 @@ class UwsSink implements ResponseSink {
     (this.abortHandlers ??= []).push(handler);
   }
 
-  /** Whether the response can still be used. */
   get open(): boolean {
     return !this.aborted && !this.ended;
   }
@@ -217,7 +200,6 @@ class UwsSink implements ResponseSink {
       response.writeStatus(statusLine(status));
       for (const name in headers) {
         if (name === 'connection') {
-          // uWebSockets.js writes this header itself when closing.
           close ||= headers[name] === 'close';
         } else if (name !== 'content-length') {
           response.writeHeader(name, headers[name] as string);
@@ -272,7 +254,6 @@ class UwsSink implements ResponseSink {
           response.writeHeader('set-cookie', cookie);
         }
       });
-      // Called when the socket drains after write() reported backpressure.
       response.onWritable(() => {
         release();
         return true;
@@ -286,7 +267,6 @@ class UwsSink implements ResponseSink {
           return undefined;
         }
         let drained = true;
-        // write() switches the response to chunked transfer encoding.
         response.cork(() => {
           drained = response.write(chunk);
         });
@@ -300,7 +280,6 @@ class UwsSink implements ResponseSink {
       end: () => {
         if (this.open) {
           this.ended = true;
-          // Read again: a body still arriving may have arrived since.
           close ||= this.request.closeConnection;
           response.cork(() => response.end(undefined, close));
         }
@@ -308,7 +287,6 @@ class UwsSink implements ResponseSink {
       destroy: () => {
         if (this.open) {
           this.ended = true;
-          // Closes the connection at once; onAborted then runs.
           response.close();
         }
       },
@@ -335,7 +313,6 @@ export async function uwsTransport(): Promise<Transport> {
 
       app.ws<{ session: WebSocketSession; closed: boolean }>('/*', {
         maxPayloadLength: options.websocket.maxPayload,
-        // uWebSockets.js accepts 0 (off) or at least 8 seconds.
         idleTimeout:
           options.websocket.idleTimeout > 0
             ? Math.max(8, Math.round(options.websocket.idleTimeout / 1000))
@@ -360,8 +337,6 @@ export async function uwsTransport(): Promise<Transport> {
               response.upgrade(
                 { session, closed: false },
                 headers['sec-websocket-key'] ?? '',
-                // Select one offered subprotocol (the first, as ws does):
-                // echoing the whole list makes browsers fail the handshake.
                 headers['sec-websocket-protocol']?.split(',')[0]?.trim() ?? '',
                 headers['sec-websocket-extensions'] ?? '',
                 context,
@@ -396,7 +371,6 @@ export async function uwsTransport(): Promise<Transport> {
           state.session.opened(socket);
         },
         message: (ws, message, isBinary) => {
-          // The buffer is only valid during this call: copy or decode it now.
           ws.getUserData().session.received(
             isBinary
               ? new Uint8Array(message.slice(0))

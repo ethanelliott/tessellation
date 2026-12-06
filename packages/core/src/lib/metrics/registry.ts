@@ -9,16 +9,10 @@ import {
 } from './metrics.js';
 
 /**
- * Holds the application's metrics, provided in root. Asking for a metric
- * that exists returns it, so modules can share one by name.
+ * The application's metrics. Asking for an existing metric returns it.
  *
  * ```ts
- * class Mailer {
- *   private readonly sent = inject(MetricsRegistry).counter(
- *     'mails_sent_total', 'Mails sent.', { labels: ['template'] },
- *   );
- *   send(template: string) { ...; this.sent.inc({ template }); }
- * }
+ * inject(MetricsRegistry).counter('mails_sent_total', 'Mails sent.').inc();
  * ```
  */
 export class MetricsRegistry {
@@ -81,7 +75,7 @@ export class MetricsRegistry {
     this.defaults = { ...labels };
   }
 
-  /** All metrics in the Prometheus text exposition format (version 0.0.4). */
+  /** All metrics in the Prometheus text format. */
   async render(): Promise<string> {
     const metrics = [...this.metrics.values()];
     await Promise.all(metrics.map((metric) => metric.collect()));

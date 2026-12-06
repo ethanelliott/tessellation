@@ -11,10 +11,6 @@ import type { ConfigFormat } from './formats.js';
 
 export type ConfigTree = Record<string, unknown>;
 
-/**
- * Extensions of common config formats. A file with one of these is reported
- * when no format is registered for it, rather than silently ignored.
- */
 const CONFIG_EXTENSIONS = new Set([
   '.toml',
   '.json5',
@@ -26,9 +22,7 @@ const CONFIG_EXTENSIONS = new Set([
 ]);
 
 export interface LoadOptions {
-  /** Directory to read, or null for no files. */
   directory: string | null;
-  /** Whether the directory was configured explicitly (so it must exist). */
   directoryRequired: boolean;
   profiles: readonly string[];
   values: ConfigTree | undefined;
@@ -37,18 +31,11 @@ export interface LoadOptions {
 
 export interface LoadedConfig {
   tree: ConfigTree;
-  /** Source of each value that was set, keyed by `pathKey`. */
   origins: Map<string, string>;
-  /** Files that were loaded, in order. */
   files: string[];
   issues: ConfigIssue[];
 }
 
-/**
- * Reads `application.<ext>` and then `application-<profile>.<ext>` for each
- * profile, merging each on top of the previous, then merges `values` on top.
- * Mappings merge recursively; everything else, including lists, is replaced.
- */
 export function loadConfig(options: LoadOptions): LoadedConfig {
   const loaded: LoadedConfig = {
     tree: {},
@@ -90,8 +77,6 @@ function loadFiles(
   ];
 
   for (const name of names) {
-    // Only config files are candidates, so notes (application.md) or backups
-    // (application.yaml.bak) next to them are ignored.
     const candidates = entries.filter((entry) => {
       const extension = extname(entry).toLowerCase();
       return (
@@ -194,7 +179,6 @@ function merge(
   }
 }
 
-/** Forgets the origins of a value and everything inside it. */
 function clearOrigins(path: ConfigPath, origins: Map<string, string>): void {
   const key = pathKey(path);
   const prefix = `${key.slice(0, -1)},`;

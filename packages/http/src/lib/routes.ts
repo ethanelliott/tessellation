@@ -17,7 +17,6 @@ type Schema = StandardSchemaV1;
 type Output<S> = S extends Schema ? InferSchemaOutput<S> : never;
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 type MaybePromise<T> = T | Promise<T>;
-/** An object type with no keys. */
 type Empty = Record<never, never>;
 
 /** Parameter names in a path, typed as strings: `/:id/*rest` → `{ id; rest }`. */
@@ -30,12 +29,10 @@ export type PathParams<Path extends string> =
         ? { [K in Name extends '' ? '*' : Name]: string }
         : Empty;
 
-/** Params introduced by a path segment, with a schema's output replacing strings. */
 type OwnParams<Path extends string, ParamsSchema> = ParamsSchema extends Schema
   ? Omit<PathParams<Path>, keyof Output<ParamsSchema>> & Output<ParamsSchema>
   : PathParams<Path>;
 
-/** One schema for 200, or schemas per status code. */
 export type ResponseSchemas = Schema | { readonly [status: number]: Schema };
 
 type ResponseBody<R> = R extends Schema
@@ -44,18 +41,11 @@ type ResponseBody<R> = R extends Schema
     ? Output<R[keyof R]>
     : unknown;
 
-/**
- * What a handler may return: a body (sent as 200), a `Reply` for another
- * status or headers, or `undefined` for 204.
- */
+/** A body (200), a `Reply`, or `undefined` (204). */
 export type HandlerResult<R> =
   ResponseBody<R> | Reply<ResponseBody<R>> | Reply<undefined> | undefined;
 
-/**
- * A request body format a route accepts: `json` (`application/json`),
- * `form` (`application/x-www-form-urlencoded`) or `multipart`
- * (`multipart/form-data`).
- */
+/** A request body format a route accepts. */
 export type BodyType = 'json' | 'form' | 'multipart';
 
 /** Query parameters without a schema: repeated keys become arrays. */
@@ -66,10 +56,7 @@ export interface RequestContext<Params, Query, Body> {
   readonly query: Query;
   readonly body: Body;
   readonly request: HttpRequest;
-  /**
-   * Aborted when the client disconnects or the request times out. Pass it
-   * to database calls and `fetch` so abandoned work stops.
-   */
+  /** Aborted when the client disconnects or the request times out. */
   readonly signal: AbortSignal;
 }
 
@@ -82,10 +69,8 @@ export interface MiddlewareContext {
 }
 
 /**
- * Runs around the handler. Call `next()` to continue; it resolves to the
- * reply (errors thrown later in the chain are already turned into error
- * replies). Return a reply without calling `next()` to answer early, or throw
- * an `HttpError`. Middleware runs in the request's injection context.
+ * Runs around the handler in the request's injection context. `next()`
+ * resolves to the reply; return a reply without calling it to answer early.
  */
 export type Middleware = (
   context: MiddlewareContext,
@@ -115,27 +100,14 @@ export interface RouteOptions<
   /** Validates (and may convert) this route's own path parameters. */
   params?: ParamsSchema;
   query?: QuerySchema;
-  /**
-   * Validates the body. It must be JSON unless `accepts` says otherwise;
-   * requests with another content type get 415. Or `upload()`, to stream
-   * the body to the handler instead of reading it into memory.
-   */
+  /** Validates the body, or `upload()` to stream it to the handler. */
   body?: BodySchema;
   /**
-   * Body formats the route accepts, `['json']` by default. Form and
-   * multipart bodies are validated as an object of their fields: text
-   * fields are strings, files (in multipart bodies) are `File`s, and
-   * repeated fields become arrays.
-   *
-   * Browsers send forms from any site without asking first (no CORS
-   * preflight), so a route that accepts them and authenticates with cookies
-   * needs CSRF protection.
+   * Body formats the route accepts. Defaults to `['json']`. Form fields are
+   * strings, files are `File`s, and repeated fields become arrays.
    */
   accepts?: readonly BodyType[];
-  /**
-   * Response schemas. They document the route and drive fast, compiled JSON
-   * serialization that only writes declared properties.
-   */
+  /** Response schemas. Only declared properties are serialized. */
   response?: Response;
   middleware?: readonly Middleware[];
   /** Providers created once per request, in a child of the app injector. */
@@ -177,13 +149,10 @@ export interface WebSocketRouteOptions<
 > extends WebSocketHandlers<Data> {
   params?: ParamsSchema;
   query?: QuerySchema;
-  /** Runs before the upgrade, like route middleware (authentication, rate limits). */
+  /** Runs before the upgrade. */
   middleware?: readonly Middleware[];
   providers?: readonly Provider[];
-  /**
-   * Accepts the connection and returns its `data`, or throws (such as
-   * `unauthorized()`) to refuse it with that response.
-   */
+  /** Returns the connection's `data`, or throws to refuse it. */
   upgrade?: (
     context: RequestContext<
       Simplify<Parent & OwnParams<Path, ParamsSchema>>,
@@ -213,10 +182,7 @@ export interface GroupDefinition {
 
 export type RouteNode = RouteDefinition | GroupDefinition;
 
-/**
- * A group of routes. `Expects` is the params it needs from where it is
- * included; `include()` checks that the enclosing groups provide them.
- */
+/** A group of routes, needing `Expects` params from where it is included. */
 export interface RouteTree<
   Expects extends object = Empty,
 > extends GroupDefinition {
@@ -226,11 +192,7 @@ export interface RouteTree<
 
 type Build<Params> = (r: RouteBuilder<Params>) => readonly RouteNode[];
 
-/**
- * Defines routes. Its type parameter is the params already available from
- * enclosing groups; the builder for a group's children carries the group's
- * params too, so handlers see every param on their path, typed.
- */
+/** Defines routes, typed with the params of enclosing groups. */
 export class RouteBuilder<Params> {
   get<
     const Path extends string,
@@ -309,9 +271,7 @@ export class RouteBuilder<Params> {
   }
 
   /**
-   * A WebSocket endpoint. The upgrade request goes through middleware and
-   * validation like any route; handlers then run in its async context, so
-   * `requirePrincipal()` and request log fields keep working.
+   * A WebSocket endpoint. Handlers run in the upgrade request's async context.
    *
    * ```ts
    * r.websocket('/rooms/:room', {
@@ -338,13 +298,12 @@ export class RouteBuilder<Params> {
       websocket: { open, message, close } as WebSocketHandlers<unknown>,
       handler: async (context: never) => {
         const data = upgrade === undefined ? undefined : await upgrade(context);
-        // Captured here, inside middleware, so handlers see what it set up.
         return new UpgradeReply(data, captureContext());
       },
     });
   }
 
-  /** A nested group: its path, params, middleware and providers apply to its children. */
+  /** A nested group whose settings apply to its children. */
   group<const Path extends string>(
     path: Path,
     build: Build<Simplify<Params & PathParams<Path>>>,
@@ -370,7 +329,6 @@ export class RouteBuilder<Params> {
 
 const builder = new RouteBuilder<never>();
 
-/** Builds a definition; typed options are erased here, once. */
 function route(
   method: HttpMethod,
   path: string,
@@ -431,8 +389,8 @@ function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
  * ]);
  * ```
  *
- * Use `routes.withParams<{ userId: string }>()` for routes that are included
- * under a group providing those params.
+ * `routes.withParams<{ userId: string }>()` defines routes included under a
+ * group with those params.
  */
 export const routes: RoutesFunction<Empty> & {
   withParams<Expects extends object>(): RoutesFunction<Expects>;

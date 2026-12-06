@@ -42,7 +42,6 @@ describe('CorsPolicy', () => {
       'access-control-allow-origin': 'https://app.example.com',
       vary: 'Origin',
     });
-    // Still varies: a cache must not hand this reply to an allowed origin.
     expect(headersFor(policy, 'https://evil.example.com')).toEqual({
       vary: 'Origin',
     });

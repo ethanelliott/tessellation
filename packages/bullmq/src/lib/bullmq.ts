@@ -15,7 +15,6 @@ import { Redis, type RedisOptions } from 'ioredis';
 
 import { BullMQConfig, type BullMQSettings } from './config.js';
 
-/** The states `queue_jobs` reports. */
 const JOB_STATES = [
   'waiting',
   'active',
@@ -29,11 +28,7 @@ const BULLMQ_OPTIONS = new InjectionToken<BullMQSettings>('BULLMQ_OPTIONS', {
   factory: () => ({}),
 });
 
-/**
- * The connection to Redis (or Valkey, Dragonfly) that queues and workers
- * share. Usually used through `defineQueue()` and `provideWorker()` rather
- * than directly.
- */
+/** The Redis connection that queues and workers share. */
 export class BullMQ implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
 
@@ -64,8 +59,6 @@ export class BullMQ implements AsyncDisposable {
     };
     this.redis =
       s.url === undefined ? new Redis(options) : new Redis(s.url, options);
-    // ioredis reconnects by itself; log each new problem once instead of on
-    // every attempt.
     this.redis.on('error', (error: Error) => {
       if (error.message !== this.lastError) {
         this.lastError = error.message;
@@ -93,9 +86,7 @@ export class BullMQ implements AsyncDisposable {
                 for (const state of JOB_STATES) {
                   gauge.set(counts[state] ?? 0, { queue: name, state });
                 }
-              } catch {
-                // Unreachable: leave the queue out rather than fail the scrape.
-              }
+              } catch {}
             }),
           );
         },
@@ -113,26 +104,20 @@ export class BullMQ implements AsyncDisposable {
     return this.settings.workers ?? true;
   }
 
-  /** @internal The queue name used in keys: hashtagged if configured. */
   keyName(name: string): string {
     return this.settings.hashtags === true ? `{${name}}` : name;
   }
 
-  /**
-   * @internal A new connection for a worker, which BullMQ requires to wait
-   * for commands indefinitely while reconnecting. The caller closes it.
-   */
   workerConnection(): Redis {
     const connection = this.redis.duplicate({
       enableOfflineQueue: true,
       maxRetriesPerRequest: null,
       lazyConnect: false,
     });
-    connection.on('error', () => undefined); // reported by the main connection
+    connection.on('error', () => undefined);
     return connection;
   }
 
-  /** @internal Queues are created once per name and closed with the connection. */
   queue<Q extends Queue>(name: string, create: () => Q): Q {
     let queue = this.queues.get(name);
     if (queue === undefined) {
@@ -145,7 +130,6 @@ export class BullMQ implements AsyncDisposable {
     return queue as Q;
   }
 
-  /** @internal Connects on start, retrying with backoff. */
   async connect(): Promise<void> {
     const attempts = this.settings.connectAttempts ?? 5;
     for (let attempt = 1; ; attempt += 1) {
@@ -190,14 +174,13 @@ export class BullMQ implements AsyncDisposable {
     return this.settings.connectTimeout ?? 5000;
   }
 
-  /** Waits until the connection is ready, connecting if it never has. */
   private async ready(): Promise<void> {
     const redis = this.redis;
     if (redis.status === 'ready') {
       return;
     }
     if (redis.status === 'wait' || redis.status === 'end') {
-      redis.connect().catch(() => undefined); // errors arrive as 'error' events
+      redis.connect().catch(() => undefined);
     }
     await withTimeout(
       new Promise<void>((resolve) => {
@@ -227,18 +210,7 @@ function withTimeout<T>(
   ]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Connects to Redis for BullMQ for the lifetime of the application: checks
- * the connection on start, adds a `redis` readiness check, and closes queues
- * and the connection on shutdown. Then define queues with `defineQueue()`
- * and process them with `provideWorker()`.
- *
- * ```ts
- * await bootstrapApplication({
- *   providers: [provideBullMQ(), provideWorker(EmailQueue, sendEmail)],
- * });
- * ```
- */
+/** Connects to Redis for BullMQ for the lifetime of the application, with a `redis` readiness check. */
 export function provideBullMQ(options: BullMQSettings = {}): Provider[] {
   return [
     provide(BULLMQ_OPTIONS, { useValue: options }),

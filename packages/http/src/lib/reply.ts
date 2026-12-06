@@ -1,13 +1,6 @@
 import { type CookieOptions, serializeCookie } from './cookies.js';
 
-/**
- * A response with an explicit status and headers. Handlers can return a
- * plain value instead, which is sent as 200 JSON (or 204 for `undefined`).
- *
- * The body is serialized when the response is sent: a string is sent as
- * text, a `Uint8Array` as bytes, `undefined` as no body, and anything else as
- * JSON (using the route's response schema for that status, if any).
- */
+/** A response with an explicit status and headers. */
 export class Reply<Body = unknown> {
   readonly headers: Record<string, string>;
   /** `Set-Cookie` values, each sent as its own header. */
@@ -27,14 +20,7 @@ export class Reply<Body = unknown> {
     return this;
   }
 
-  /**
-   * Sets a cookie. Defaults are `HttpOnly`, `Secure`, `SameSite=Lax` and
-   * `Path=/`; the value is percent-encoded.
-   *
-   * ```ts
-   * return ok(user).cookie('sid', session.id, { maxAge: 7 * 24 * 3600_000 });
-   * ```
-   */
+  /** Sets a cookie, `HttpOnly`, `Secure` and `SameSite=Lax` by default. */
   cookie(name: string, value: string, options?: CookieOptions): this {
     this.cookies.push(serializeCookie(name, value, options));
     return this;

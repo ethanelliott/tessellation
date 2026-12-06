@@ -1,9 +1,3 @@
-/**
- * Gives the tests a Redis-compatible server: `REDIS_URL` if it is set (CI
- * provides one), otherwise a throwaway `redis:8-alpine` container through
- * Docker. Set `BULLMQ_TEST_HASHTAGS=true` to run the tests with hashtagged
- * queue names, as Dragonfly and Redis Cluster need.
- */
 import { execFileSync } from 'node:child_process';
 
 import type { TestProject } from 'vitest/node';
@@ -52,9 +46,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
       if (docker('exec', container, 'redis-cli', 'ping') === 'PONG') {
         break;
       }
-    } catch {
-      // not up yet
-    }
+    } catch {}
     if (attempt > 50) {
       docker('rm', '--force', container);
       throw new Error('Redis did not start.');

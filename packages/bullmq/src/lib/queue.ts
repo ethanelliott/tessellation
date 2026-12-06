@@ -21,10 +21,7 @@ export interface QueueDefinitionOptions {
   defaultJobOptions?: DefaultJobOptions;
 }
 
-/**
- * A BullMQ `Queue` of jobs with `Data` that return `Result`. BullMQ's own
- * type parameters are spelled out so they stay exact for generic `Data`.
- */
+/** A BullMQ `Queue` of jobs with `Data` that return `Result`. */
 export type TypedQueue<Data = unknown, Result = unknown> = Queue<
   Data,
   Result,
@@ -34,10 +31,7 @@ export type TypedQueue<Data = unknown, Result = unknown> = Queue<
   string
 >;
 
-/**
- * A queue, defined once and injected wherever jobs are added or processed:
- * `inject(EmailQueue)` returns its BullMQ `Queue`.
- */
+/** A queue token: `inject(EmailQueue)` returns its BullMQ `Queue`. */
 export interface QueueDefinition<
   Data = unknown,
   Result = unknown,
@@ -47,16 +41,11 @@ export interface QueueDefinition<
 }
 
 /**
- * Defines a queue. Inject it to add jobs; `provideWorker()` processes them.
- * Needs `provideBullMQ()`.
+ * Defines a queue. Inject it to add jobs.
  *
  * ```ts
- * export const EmailQueue = defineQueue<{ to: string; subject: string }>(
- *   'emails',
- *   { defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 1000 } } },
- * );
- *
- * await inject(EmailQueue).add('welcome', { to, subject: 'Welcome!' });
+ * export const EmailQueue = defineQueue<{ to: string }>('emails');
+ * await inject(EmailQueue).add('welcome', { to });
  * ```
  */
 export function defineQueue<Data = unknown, Result = unknown>(
@@ -88,10 +77,6 @@ export function defineQueue<Data = unknown, Result = unknown>(
   return Object.assign(token, { queueName: name, options });
 }
 
-/**
- * Adds jobs in a producer span and records the span's `traceparent` on the
- * job, so the worker's span continues the trace.
- */
 class TracedQueue<Data, Result> extends Queue<
   Data,
   Result,

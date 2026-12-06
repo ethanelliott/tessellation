@@ -37,12 +37,12 @@ export abstract class Metric<V = number> {
     }
   }
 
-  /** Runs the collect hook, if any; the registry calls this before each scrape. */
+  /** Runs the collect hook, if any. */
   collect(): void | Promise<void> {
     return this.collectHook?.(this as never);
   }
 
-  /** Removes every series, for example before re-collecting a gauge. */
+  /** Removes every series. */
   reset(): void {
     this.series.clear();
   }
@@ -99,7 +99,7 @@ export class Counter extends Metric {
     this.entry(labels, () => 0).value += value;
   }
 
-  /** Sets the total, for mirroring a counter kept elsewhere (such as CPU time). */
+  /** Sets the total, mirroring a counter kept elsewhere. */
   set(value: number, labels?: Labels): void {
     this.entry(labels, () => 0).value = value;
   }
@@ -151,7 +151,6 @@ export class Gauge extends Metric {
 }
 
 interface HistogramValue {
-  /** Observations per bucket (not cumulative), plus one for +Inf. */
   counts: number[];
   sum: number;
   count: number;

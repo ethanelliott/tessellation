@@ -18,17 +18,10 @@ const ASSETS: Record<string, string> = {
 };
 
 export interface DocsOptions extends OpenApiInfo {
-  /** Where Swagger UI is served, such as `/docs`. */
   path: string;
-  /** OpenAPI security schemes by name, from the auth strategies. */
   securitySchemes?: Readonly<Record<string, unknown>>;
 }
 
-/**
- * Routes serving Swagger UI at `path` and the OpenAPI document at
- * `path/openapi.json`, built from `apiRoutes`. Assets come from the bundled
- * `swagger-ui-dist` package and are held in memory.
- */
 export function docsRoutes(
   apiRoutes: readonly CompiledRoute[],
   options: DocsOptions,

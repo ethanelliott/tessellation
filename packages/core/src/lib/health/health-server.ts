@@ -48,16 +48,7 @@ const healthShape = {
 /** Settings under the `health` config section. */
 export type HealthSettings = Settings<typeof healthShape>;
 
-/**
- * The `health` config section, registered by `provideHealthServer()`. Its
- * values take precedence over the options passed in code.
- *
- * ```yaml
- * health:
- *   port: 9000
- *   readinessPath: /health/ready
- * ```
- */
+/** The `health` config section. Overrides the options passed in code. */
 export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
 
 /** An extra endpoint on the health server, such as `/metrics`. */
@@ -73,20 +64,12 @@ export interface HealthServerResponse {
   body: string;
 }
 
-/**
- * Extra endpoints served on the health server's port next to the probes.
- * Modules contribute them as multi providers.
- */
+/** Extra endpoints on the health server, as multi providers. */
 export const HEALTH_SERVER_ROUTES = new InjectionToken<HealthServerRoute[]>(
   'HEALTH_SERVER_ROUTES',
 );
 
-/**
- * A small HTTP server for Kubernetes probes, separate from the application's
- * own HTTP server. Probes answer 200 when up and 503 when down, with the
- * health report as JSON. It closes after shutdown hooks have run, so
- * readiness keeps reporting 503 while the application drains.
- */
+/** An HTTP server for probes: 200 when up, 503 when down, with the report as JSON. */
 export class HealthServer implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
 
@@ -151,7 +134,6 @@ export class HealthServer implements AsyncDisposable {
 
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
-      // Probe requests are short; do not wait for keep-alive connections.
       server.closeAllConnections();
     });
   }
@@ -207,16 +189,8 @@ export class HealthServer implements AsyncDisposable {
 }
 
 /**
- * Serves liveness and readiness probes on their own port. List it first in
- * `providers` so probes answer while later start hooks are still running.
- * The `health` config section overrides `options`.
- *
- * ```yaml
- * livenessProbe:
- *   httpGet: { path: /livez, port: 8081 }
- * readinessProbe:
- *   httpGet: { path: /readyz, port: 8081 }
- * ```
+ * Serves liveness and readiness probes on their own port. List it first so
+ * probes answer during startup.
  */
 export function provideHealthServer(
   options: HealthServerOptions = {},

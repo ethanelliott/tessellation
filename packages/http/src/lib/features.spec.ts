@@ -35,8 +35,6 @@ import {
   type RouteTree,
 } from '../index.js';
 
-// uWebSockets.js is an optional dependency (installed from GitHub): where it
-// is missing, run the node:http variants only rather than fail.
 const UWS_MODULE = 'uWebSockets.js';
 const TRANSPORTS = (await import(UWS_MODULE).then(
   () => true,
@@ -80,7 +78,6 @@ async function start(
   };
 }
 
-/** GET without automatic decompression. */
 function rawGet(
   url: string,
   headers: Record<string, string> = {},
@@ -117,9 +114,9 @@ const tree = routes('/', (r) => [
   r.get('/big', { handler: () => big }),
   r.get('/log', {
     handler: async () => {
-      const log = inject(Logger).child('handler'); // inject before any await
+      const log = inject(Logger).child('handler');
       await Promise.resolve();
-      log.info('inside the handler'); // still tagged: the context follows awaits
+      log.info('inside the handler');
       return { ok: true };
     },
   }),
@@ -286,7 +283,6 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
         logs.some((record) => record.message === 'Request timed out'),
       ).toBe(true);
 
-      // Request-scoped providers outlive the timeout until the handler ends.
       expect(destroyed).toBe(false);
       finish.resolve();
       await expect.poll(() => destroyed).toBe(true);
@@ -445,8 +441,6 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       expect((await as('a')).status).toBe(200);
       expect((await as('b')).status).toBe(200);
       expect((await as('a')).status).toBe(429);
-      // Without the header, requests are counted by client IP: leaving the
-      // header out does not skip the limit.
       expect((await fetch(`${url}/hello`)).status).toBe(200);
       expect((await fetch(`${url}/hello`)).status).toBe(429);
     });

@@ -23,17 +23,13 @@ export interface InjectorOptions {
   name?: string;
 }
 
-/**
- * Registers cleanup work that runs when the owning injector is destroyed.
- * `inject(DestroyRef)` returns the injector that created the caller.
- */
+/** Cleanup for the injector that created the caller: `inject(DestroyRef)`. */
 export abstract class DestroyRef {
   static readonly providedIn: ProvidedIn = null;
 
   /**
-   * Registers a callback to run when the injector is destroyed. Callbacks and
-   * disposable instances are cleaned up together, in reverse order of
-   * registration. Returns a function that unregisters the callback.
+   * Runs `callback` when the injector is destroyed, in reverse order of
+   * registration. Returns a function that unregisters it.
    */
   abstract onDestroy(callback: () => void | Promise<void>): () => void;
 
@@ -42,12 +38,9 @@ export abstract class DestroyRef {
 }
 
 /**
- * Resolves tokens to values. Values are created lazily on first request and
- * cached for the lifetime of the injector that declares their provider.
- *
- * Tokens that no injector in the chain provides fall back to the root (the
- * injector without a parent): it creates classes and InjectionTokens with a
- * `factory` on demand. See {@link ProvidedIn}.
+ * Resolves tokens to values, created lazily and cached for the lifetime of
+ * the injector that provides them. Unprovided classes and `InjectionToken`s
+ * with a `factory` are created by the root injector. See {@link ProvidedIn}.
  */
 export abstract class Injector implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
@@ -65,9 +58,8 @@ export abstract class Injector implements AsyncDisposable {
   abstract get<T>(token: ProviderToken<T>, options?: InjectOptions): T;
 
   /**
-   * Destroys child injectors, then disposes every instance this injector
-   * created and runs `onDestroy` callbacks, in reverse order of creation.
-   * Calling it again returns the same promise.
+   * Destroys child injectors, then disposes created instances and runs
+   * `onDestroy` callbacks in reverse order. Idempotent.
    */
   abstract destroy(): Promise<void>;
 
@@ -89,18 +81,8 @@ interface ProviderRecord {
 
 type SingleProvider = Exclude<Provider, readonly Provider[]>;
 
-/**
- * Tokens currently being created, outermost first, across all injectors.
- * Used for circular dependency detection messages and error paths.
- */
 const resolutionPath: unknown[] = [];
 
-/**
- * Values some injector is responsible for, across all injectors. A factory may
- * return a value another injector created (`useFactory: () => inject(Pool)`)
- * or one given with `useValue`; only the injector that created a value
- * disposes it, so a short-lived child never disposes its parent's singletons.
- */
 const claimed = new WeakSet<object>();
 
 class StandardInjector extends Injector implements DestroyRef {
@@ -130,7 +112,6 @@ class StandardInjector extends Injector implements DestroyRef {
       this.register(provider);
     }
 
-    // Only attach to the parent once registration can no longer throw.
     if (parent instanceof StandardInjector) {
       parent.assertActive();
       parent.children.add(this);
@@ -170,7 +151,6 @@ class StandardInjector extends Injector implements DestroyRef {
         return this.parent.get(token, { optional: options.optional });
       }
     } else if (!options.skipSelf) {
-      // This is the root injector: create root-provided tokens on demand.
       const factory = this.rootFactory(token);
       if (factory !== undefined) {
         const record: ProviderRecord = {
@@ -197,7 +177,6 @@ class StandardInjector extends Injector implements DestroyRef {
   onDestroy(callback: () => void | Promise<void>): () => void {
     this.assertActive();
 
-    // Wrap so the same callback registered twice gets two distinct entries.
     const entry = (): unknown => callback();
     this.cleanups.push(entry);
 
@@ -312,7 +291,6 @@ class StandardInjector extends Injector implements DestroyRef {
 
     if ('useValue' in provider) {
       const { useValue } = provider;
-      // Never owned by any injector, including one whose factory returns it.
       if (
         (typeof useValue === 'object' && useValue !== null) ||
         typeof useValue === 'function'
@@ -362,8 +340,6 @@ class StandardInjector extends Injector implements DestroyRef {
     if (multi && existing !== undefined) {
       existing.factories.push(factory);
     } else {
-      // A later non-multi provider replaces an earlier one, which makes
-      // overriding a provider (e.g. in tests) a matter of listing it last.
       this.records.set(token, {
         factories: [factory],
         multi,
@@ -372,11 +348,6 @@ class StandardInjector extends Injector implements DestroyRef {
     }
   }
 
-  /**
-   * The factory for a token that is available in the root injector without a
-   * provider: an InjectionToken with a `factory`, or a class that takes no
-   * constructor arguments and has not opted out with `providedIn = null`.
-   */
   private rootFactory(token: unknown): (() => unknown) | undefined {
     if (token instanceof InjectionToken) {
       const { factory } = token;
@@ -404,7 +375,6 @@ class StandardInjector extends Injector implements DestroyRef {
     return () => this.own(new cls());
   }
 
-  /** Tracks a value the injector created so it is disposed on destroy. */
   private own<T>(value: T): T {
     if (
       (typeof value === 'object' && value !== null) ||
@@ -438,10 +408,6 @@ function* flatten(providers: readonly Provider[]): Generator<SingleProvider> {
   }
 }
 
-/**
- * A class's own `providedIn`. Not inherited: a concrete class extending an
- * abstract one marked `providedIn = null` is still root-provided.
- */
 function providedIn(cls: Type<unknown>): ProvidedIn | undefined {
   return Object.hasOwn(cls, 'providedIn')
     ? (cls as { providedIn?: ProvidedIn }).providedIn

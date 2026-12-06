@@ -26,17 +26,11 @@ type Documented = Middleware & {
 };
 
 /**
- * Records the error responses a middleware may send, so every route using
- * it lists them in the OpenAPI document (as problem details). Returns the
- * same middleware. `authenticated()`, `authorize()` and `rateLimit()` are
- * documented already.
+ * Documents the error responses a middleware may send in OpenAPI. Returns the
+ * same middleware.
  *
  * ```ts
- * export const requireTenant = (): Middleware =>
- *   documentErrors(
- *     (context, next) => { ...; return next(); },
- *     { 404: 'The tenant does not exist.' },
- *   );
+ * documentErrors(requireTenant, { 404: 'The tenant does not exist.' });
  * ```
  */
 export function documentErrors<M extends Middleware>(
@@ -59,7 +53,6 @@ export function documentErrors<M extends Middleware>(
   return Object.assign(middleware, { [ERRORS]: documented });
 }
 
-/** The error responses documented on any of `middleware`; the first wins. */
 export function documentedErrors(
   middleware: readonly Middleware[],
 ): ReadonlyMap<number, DocumentedError> {

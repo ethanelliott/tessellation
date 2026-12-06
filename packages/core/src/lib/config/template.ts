@@ -9,9 +9,7 @@ export interface TemplateIssue {
 export interface ResolvedTemplates {
   tree: ConfigTree;
   issues: TemplateIssue[];
-  /** Paths whose value could not be resolved, keyed by `pathKey`. */
   failed: Set<string>;
-  /** Placeholder sources used by each value, such as `env PORT`. */
   sources: Map<string, string[]>;
 }
 
@@ -24,20 +22,6 @@ const FAILED = Symbol('FAILED');
 
 type Part = string | { expression: string };
 
-/**
- * Placeholders inside string values:
- *
- * - `${env:NAME}`: environment variable.
- * - `${file:path}`: contents of a file, without a trailing newline. Use it
- *   for secrets mounted as files.
- * - `${a.b.c}`: another config value. Use numbers for list items: `${servers.0.host}`.
- * - `...:-default` after any of these: used when the value is missing. The
- *   default may itself contain placeholders.
- * - `$${` produces a literal `${`.
- *
- * Environment and file values are always strings. A reference that makes up
- * the whole value keeps the referenced value's type.
- */
 export function resolveTemplates(
   tree: ConfigTree,
   context: TemplateContext,
@@ -203,7 +187,6 @@ class TemplateResolver {
     return this.fail(path, missing);
   }
 
-  /** Finds `a.b.0.c` in the unresolved tree. */
   private lookup(
     reference: string,
   ): { node: unknown; path: ConfigPath } | undefined {
@@ -244,7 +227,6 @@ class TemplateResolver {
   }
 }
 
-/** Splits text into literal parts and `${...}` placeholders. */
 function parseTemplate(text: string): Part[] {
   const parts: Part[] = [];
   let literal = '';
@@ -300,7 +282,6 @@ function findClosingBrace(text: string, start: number): number {
   return -1;
 }
 
-/** Splits `body:-default` at the first `:-` outside nested placeholders. */
 function splitDefault(expression: string): {
   body: string;
   fallback?: string;

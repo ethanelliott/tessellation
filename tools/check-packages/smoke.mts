@@ -1,8 +1,3 @@
-/**
- * A tiny application written against the public API only. check-packages.mts
- * copies it into a project that installed the packed tarballs, type-checks it
- * against the published declarations and runs it once per HTTP transport.
- */
 import {
   createApplication,
   inject,
@@ -54,15 +49,11 @@ try {
     );
   }
 
-  // @tessellation/bullmq needs Redis to do much; check it loads, defines a
-  // typed queue and builds its providers.
   const Emails = defineQueue<{ to: string }>('emails');
   if (Emails.queueName !== 'emails' || provideBullMQ().length === 0) {
     throw new Error('@tessellation/bullmq did not define a queue.');
   }
 
-  // @tessellation/postgres needs a database to do much; check it loads and
-  // builds a query.
   if (typeof sql`select ${1}` !== 'object') {
     throw new Error('sql`…` did not build a query.');
   }

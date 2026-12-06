@@ -12,28 +12,15 @@ export interface BootstrapOptions extends ApplicationOptions {
   /** Signals that trigger a graceful shutdown. Defaults to SIGTERM and SIGINT. */
   signals?: readonly NodeJS.Signals[];
   /**
-   * Handle `uncaughtException` and `unhandledRejection`: log the error as
-   * fatal, shut down gracefully, then exit with code 1. Defaults to true.
-   * Without it, Node.js exits at once, without logs or cleanup.
+   * Log uncaught errors as fatal, shut down gracefully, then exit with code 1.
+   * Defaults to true.
    */
   handleUncaughtErrors?: boolean;
 }
 
 /**
- * Creates and starts an application, and wires it to the process:
- *
- * - SIGTERM or SIGINT stops the application gracefully. A second signal
- *   exits immediately.
- * - If startup or shutdown fails, `process.exitCode` is set to 1.
- * - If shutdown times out, the process exits with code 1, since whatever
- *   did not finish may keep it alive.
- * - An uncaught exception or unhandled rejection is logged as fatal, then
- *   the application stops gracefully and the process exits with code 1 (see
- *   `handleUncaughtErrors`). A second one exits immediately.
- *
- * Resolves once the application is running; rejects if it fails to start.
- * A signal during startup is a normal shutdown, not a failure: it resolves
- * with the stopped application and leaves the exit code at 0.
+ * Creates and starts an application, stopping it gracefully on a signal. A
+ * second signal exits immediately. Failed startup or shutdown sets exit code 1.
  *
  * ```ts
  * await bootstrapApplication({
@@ -82,9 +69,6 @@ export async function bootstrapApplication(
     signalled = true;
     process.exitCode = 1;
     log.fatal('Uncaught error; shutting down', { origin, err: error });
-    // The process may be in a broken state: stop (waiting for a shutdown a
-    // signal already started), then exit even if a socket or timer would
-    // keep it alive.
     app
       .stop()
       .catch((failure: unknown) => {
@@ -96,7 +80,6 @@ export async function bootstrapApplication(
     onUncaught(reason, 'unhandledRejection');
   };
   const handleErrors = options.handleUncaughtErrors ?? true;
-  /** Exits with code 1. Cleanup may not have finished, so remove listeners here. */
   const exit = (): void => {
     removeListeners();
     process.exit(1);
@@ -119,7 +102,6 @@ export async function bootstrapApplication(
     process.on('uncaughtException', onUncaught);
     process.on('unhandledRejection', onRejection);
   }
-  // Registered first, so it runs last: listeners stay until shutdown is done.
   app.injector.get(DestroyRef).onDestroy(removeListeners);
 
   try {
@@ -127,8 +109,6 @@ export async function bootstrapApplication(
   } catch (error) {
     removeListeners();
     if (signalled && error instanceof ApplicationStateError) {
-      // Stopped by a signal before it finished starting, such as a rollout
-      // replacing a pod that was still starting.
       return app;
     }
     process.exitCode = 1;
@@ -138,7 +118,6 @@ export async function bootstrapApplication(
   return app;
 }
 
-/** The application logger, or a stand-in if logging cannot be set up. */
 function logger(app: Application): Pick<Logger, 'info' | 'error' | 'fatal'> {
   try {
     return app.injector.get(Logger).child('application');

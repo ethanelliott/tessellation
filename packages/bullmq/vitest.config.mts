@@ -9,7 +9,6 @@ export default defineConfig(() => ({
     globals: true,
     environment: 'node',
     globalSetup: ['./vitest.global-setup.ts'],
-    // Tests share one server; each uses its own key prefix.
     testTimeout: 15_000,
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     reporters: ['default'],

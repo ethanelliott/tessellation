@@ -1,10 +1,3 @@
-/**
- * A segment trie router. Patterns are made of static segments, `:name`
- * parameters (one segment) and a final `*` or `*name` wildcard (the rest of
- * the path). Matching prefers static segments, then parameters, then
- * wildcards, and backtracks so a more specific route never hides another.
- */
-
 const PARAM_NAME = /^[A-Za-z_]\w*$/;
 
 class Node<T> {
@@ -26,7 +19,6 @@ export interface PatternSegment {
   value: string;
 }
 
-/** Splits a pattern such as `/users/:id/*rest` into segments. */
 export function parsePattern(pattern: string): PatternSegment[] {
   if (!pattern.startsWith('/')) {
     throw new Error(`Route path "${pattern}" must start with "/".`);
@@ -61,7 +53,6 @@ export function parsePattern(pattern: string): PatternSegment[] {
 export class Router<T> {
   private readonly root = new Node<T>();
 
-  /** Registers a route. Returns its parameter names in match order. */
   add(method: string, pattern: string, value: T): string[] {
     const names: string[] = [];
     let node = this.root;
@@ -113,10 +104,6 @@ export class Router<T> {
     return names;
   }
 
-  /**
-   * Finds the route for a method and path. HEAD falls back to GET. A trailing
-   * slash is ignored. Parameter values are returned undecoded.
-   */
   find(method: string, path: string): RouteMatch<T> {
     if (path.length > 1 && path.endsWith('/')) {
       path = path.slice(0, -1);
@@ -151,7 +138,6 @@ export class Router<T> {
       if (found !== undefined) {
         return found;
       }
-      // "/docs/*" also matches "/docs" with an empty wildcard.
       if (node.wildcard !== undefined) {
         const wildcard = this.pick(node.wildcard, method, allowed);
         if (wildcard !== undefined) {

@@ -7,13 +7,6 @@ interface JsonSchemaConverter {
   output?: (options: { target: string }) => unknown;
 }
 
-/**
- * The JSON Schema of a Standard Schema, via the Standard JSON Schema
- * extension (`~standard.jsonSchema`, implemented by Zod 4, Valibot, ArkType).
- * `input` describes what clients send (fields with defaults are optional);
- * `output` describes what the schema produces. Undefined when the library
- * does not support it or the schema cannot be expressed (e.g. transforms).
- */
 export function jsonSchemaOf(
   schema: StandardSchemaV1,
   io: 'input' | 'output',

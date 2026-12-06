@@ -35,22 +35,14 @@ export const MetricsConfig = defineConfig(
   settingsSchema(metricsShape),
 );
 
-/**
- * The metrics registry, when metrics are enabled with `provideMetrics()`.
- * Modules inject it optionally to record metrics only when someone collects
- * them (the HTTP layer does this for request metrics).
- */
+/** The metrics registry, when `provideMetrics()` is used. Inject it optionally. */
 export const METRICS = new InjectionToken<MetricsRegistry>('METRICS');
 
 const METRICS_OPTIONS = new InjectionToken<MetricsSettings>('METRICS_OPTIONS', {
   factory: () => ({}),
 });
 
-/**
- * Collects metrics and serves them in the Prometheus format on the health
- * server (`/metrics` by default). Settings in the `metrics` config section
- * override `options`.
- */
+/** Serves metrics in the Prometheus format on the health server. */
 export function provideMetrics(options: MetricsSettings = {}): Provider[] {
   return [
     provide(METRICS_OPTIONS, { useValue: options }),

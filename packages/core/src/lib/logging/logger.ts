@@ -20,15 +20,7 @@ export interface LogSink {
   write(record: LogRecord): void;
 }
 
-/**
- * Where log records go. The default writes to stdout in the format chosen by
- * `logging.format`. Provide your own to send logs elsewhere or to capture
- * them in tests:
- *
- * ```ts
- * provide(LOG_SINK, { useValue: { write: (record) => records.push(record) } })
- * ```
- */
+/** Where log records go. Defaults to stdout, formatted per `logging.format`. */
 export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
   factory: () => {
     const format = settingsOrDefaults().format ?? 'auto';
@@ -36,8 +28,6 @@ export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
     const pretty = format === 'pretty' || (format === 'auto' && stream.isTTY);
     const colors = pretty && stream.isTTY && stream.hasColors();
 
-    // console.log rather than stream.write, so test runners can attribute
-    // and silence log output.
     return {
       write: (record) => {
         console.log(
@@ -69,28 +59,15 @@ interface LoggerState {
 }
 
 /**
- * Structured logging. Inject it, give it a name for the part of the
- * application doing the logging, and pass data as fields rather than
- * building it into the message:
+ * Structured logging. Pass an `Error` as the fields to log it under `err`.
  *
  * ```ts
- * class Database {
- *   private readonly log = inject(Logger).child('database');
- *
- *   async connect() {
- *     this.log.info('Connected', { host, poolSize });
- *   }
- * }
+ * inject(Logger).child('database').info('Connected', { host });
  * ```
- *
- * Levels come from the `logging` config section, per logger name. Pass an
- * `Error` as the fields to log it under `err`.
  */
 export class Logger {
   private readonly state: LoggerState;
 
-  // `init` is internal, used by child(). The default value keeps the
-  // constructor's arity at 0, which root-provided classes require.
   constructor(init: LoggerState | undefined = undefined) {
     this.state = init ?? rootState();
   }
@@ -100,10 +77,7 @@ export class Logger {
     return this.state.name;
   }
 
-  /**
-   * A logger whose records carry `bindings`. With a name, the child's name is
-   * appended to this logger's name and its level is looked up for the result.
-   */
+  /** A logger named `<this>.<name>` whose records carry `bindings`. */
   child(name: string, bindings?: LogFields): Logger;
   child(bindings: LogFields): Logger;
   child(nameOrBindings: string | LogFields, bindings: LogFields = {}): Logger {
@@ -207,12 +181,10 @@ function rootState(): LoggerState {
   };
 }
 
-/** The logging settings, or defaults when the section is not registered. */
 function settingsOrDefaults(): LoggingSettings {
   return inject(LoggingConfig, { optional: true }) ?? {};
 }
 
-/** The level of the most specific configured name that covers `name`. */
 function thresholdFor(name: string, settings: LoggingSettings): number {
   const levels = settings.levels ?? {};
   const segments = name === '' ? [] : name.split('.');

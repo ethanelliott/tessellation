@@ -1,4 +1,3 @@
-// The ceiling for pure-JavaScript servers: node:http with no framework.
 import { createServer } from 'node:http';
 
 import { PORT, user } from './common.mjs';

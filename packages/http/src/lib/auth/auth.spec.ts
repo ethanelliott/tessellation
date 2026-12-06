@@ -325,7 +325,6 @@ describe('jwtAuth', () => {
   it('is not fooled by algorithm confusion', async () => {
     const [publicKey] = rsa();
     const { url } = await start([provideAuth(jwtAuth({ publicKey }))]);
-    // An attacker signs with HS256, using the public key as the HMAC secret.
     const pem = publicKey.export({ type: 'spki', format: 'pem' });
     const forged = token({ alg: 'HS256' }, { sub: 'admin' }, (data) =>
       createHmac('sha256', pem).update(data).digest(),
@@ -377,7 +376,6 @@ describe('jwtAuth', () => {
         ),
       );
 
-    /** A JWKS endpoint publishing key a, counting fetches. */
     async function provider() {
       const state = {
         published: [['a', publicA]] as [string, KeyObject][],
@@ -424,8 +422,6 @@ describe('jwtAuth', () => {
       expect((await get(`${url}/me`, signed('a', privateA))).body.id).toBe('a');
       expect(jwks.fetches).toBe(1);
 
-      // The provider rotates to key b. Within the default 30 second
-      // cooldown, the unknown key id does not trigger a fetch.
       jwks.published = [['b', publicB]];
       vi.setSystemTime(Date.now() + 29_000);
       const early = await get(`${url}/me`, signed('b', privateB));
@@ -449,7 +445,6 @@ describe('jwtAuth', () => {
 
       jwks.published = [['b', publicB]];
       expect((await get(`${url}/me`, signed('b', privateB))).body.id).toBe('b');
-      // A key id the provider does not publish fetches again every time.
       await get(`${url}/me`, signed('c', privateB));
       await get(`${url}/me`, signed('c', privateB));
       expect(jwks.fetches).toBe(4);
@@ -486,7 +481,6 @@ describe('jwtAuth', () => {
       expect(stale.status).toBe(200);
       expect(jwks.fetches).toBe(2);
 
-      // Within the cooldown after a failure, no request fetches again.
       await get(`${url}/me`, signed('a', privateA));
       await get(`${url}/me`, signed('b', privateB));
       expect(jwks.fetches).toBe(2);
@@ -538,7 +532,6 @@ describe('jwtAuth', () => {
 
 describe('custom strategies and contexts', () => {
   it('plugs a custom strategy and an AsyncContext into the same pipeline', async () => {
-    // A team's own auth: a signed session header, checked by their code.
     const sessionAuth: AuthStrategy = {
       name: 'session',
       scheme: { type: 'apiKey', in: 'header', name: 'x-session' },
@@ -555,7 +548,6 @@ describe('custom strategies and contexts', () => {
         };
       },
     };
-    // And their own per-request context, set by middleware.
     const Tenant = new AsyncContext<string>('tenant');
     const resolveTenant: Middleware = (context, next) =>
       Tenant.run(context.request.header('x-tenant') ?? 'default', next);
@@ -596,7 +588,6 @@ describe('custom strategies and contexts', () => {
         })
       ).body,
     ).toEqual({ tenant: 'acme', user: 'sam' });
-    // Strategies are tried in order; the API key still works.
     expect(
       (await get(`${url}/me`, { 'x-api-key': 'key-for-ada-0001' })).body.id,
     ).toBe('ada');
@@ -604,7 +595,6 @@ describe('custom strategies and contexts', () => {
       'Session expired.',
     );
 
-    // Both schemes are documented, and secured routes require one of them.
     const spec = (await (
       await fetch(`${url}/docs/openapi.json`)
     )

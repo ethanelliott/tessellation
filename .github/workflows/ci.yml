@@ -13,7 +13,6 @@ permissions:
 jobs:
   main:
     runs-on: ubuntu-latest
-    # For the @tessellation/bullmq tests.
     services:
       redis:
         image: redis:8-alpine
@@ -27,7 +26,6 @@ jobs:
           filter: tree:0
           fetch-depth: 0
 
-      # bun installs the dependencies; Node runs Nx, the tests and the tools.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -36,12 +34,8 @@ jobs:
         with:
           node-version: 26
 
-      # No dependency cache: a cold bun install is quicker than restoring one.
       - run: bun install --frozen-lockfile
 
-      # uWebSockets.js is an optional dependency downloaded from GitHub, so
-      # bun only warns when it cannot install it; fail here rather than with
-      # type errors in the build.
       - name: Check that uWebSockets.js was installed
         run: |
           test -e packages/http/node_modules/uWebSockets.js/package.json || {
@@ -54,18 +48,12 @@ jobs:
       - run: bun fmt --check
       - run: bun nx affected -t lint lint-openapi test build typecheck
 
-      # Packs the packages, installs them into an empty project and runs an
-      # app from them, as the release workflow does before publishing.
       - run: bun nx check-packages
 
-      # Releases are started by hand (release.yml). On main, show in the run's
-      # summary what the next one would hold.
       - name: Preview the next release
         if: github.event_name == 'push'
         run: node tools/release/preview.mts "$GITHUB_STEP_SUMMARY"
 
-  # The @tessellation/bullmq tests again, on Dragonfly with hashtagged queue
-  # names, when the package is affected.
   bullmq-dragonfly:
     runs-on: ubuntu-latest
     steps:
@@ -74,7 +62,6 @@ jobs:
           filter: tree:0
           fetch-depth: 0
 
-      # bun installs the dependencies; Node runs Nx, the tests and the tools.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -83,12 +70,8 @@ jobs:
         with:
           node-version: 26
 
-      # No dependency cache: a cold bun install is quicker than restoring one.
       - run: bun install --frozen-lockfile
 
-      # uWebSockets.js is an optional dependency downloaded from GitHub, so
-      # bun only warns when it cannot install it; fail here rather than with
-      # type errors in the build.
       - name: Check that uWebSockets.js was installed
         run: |
           test -e packages/http/node_modules/uWebSockets.js/package.json || {

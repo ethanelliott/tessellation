@@ -1,14 +1,3 @@
-/**
- * Writes the example's OpenAPI document, as served at /docs/openapi.json, to
- * a file (default dist/openapi.json), so tools can check it without a
- * running server:
- *
- *   node scripts/openapi.ts [file]
- *
- * The app reads its real configuration (config/application.yaml) with no
- * HTTP transport, the health server on a free local port, jobs off, and an
- * in-memory PostgreSQL (PGlite) instead of a database server.
- */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 

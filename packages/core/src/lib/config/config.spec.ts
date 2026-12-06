@@ -74,7 +74,6 @@ function setup(
   });
 }
 
-/** Runs full validation and returns the reported issues. */
 function issues(injector: Injector): ConfigIssue[] {
   try {
     injector

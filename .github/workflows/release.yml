@@ -1,24 +1,5 @@
 name: Release
 
-# Releases run only when started by hand, from the Actions tab (or
-# `gh workflow run release.yml -f dry-run=false`). Merging to main releases
-# nothing; CI's job summary on each push to main shows what the next release
-# would hold (`bun nx release-preview` locally).
-#
-# A run uses Nx Release (`release` in nx.json):
-#
-# 1. The version comes from the conventional commits since the last v* tag
-#    (feat → minor, fix/perf → patch, a breaking change → major), unless the
-#    `bump` input names one. The four packages share one version.
-# 2. Nx updates the package versions, the workspace CHANGELOG.md and each
-#    package's CHANGELOG.md, commits, tags, pushes and creates a GitHub
-#    release.
-# 3. Each package version that npm does not have yet is published:
-#    prereleases under the `next` dist-tag, others under `latest`. Publishing
-#    is idempotent, so running the workflow again retries a failed publish.
-#
-# See CONTRIBUTING.md.
-
 on:
   workflow_dispatch:
     inputs:
@@ -44,7 +25,6 @@ on:
         type: boolean
         default: true
 
-# One release at a time.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -57,9 +37,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # release commit, tag and GitHub release
-      id-token: write # npm trusted publishing and provenance
-    # For the @tessellation/bullmq tests.
+      contents: write
+      id-token: write
     services:
       redis:
         image: redis:8-alpine
@@ -76,7 +55,6 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      # bun installs the dependencies; Node runs Nx, the tests and the tools.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -85,12 +63,8 @@ jobs:
         with:
           node-version: 26
 
-      # No dependency cache: a cold bun install is quicker than restoring one.
       - run: bun install --frozen-lockfile
 
-      # uWebSockets.js is an optional dependency downloaded from GitHub, so
-      # bun only warns when it cannot install it; fail here rather than with
-      # type errors in the build.
       - name: Check that uWebSockets.js was installed
         run: |
           test -e packages/http/node_modules/uWebSockets.js/package.json || {
@@ -109,8 +83,6 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-      # The checks take minutes. If main moved on meanwhile, the release
-      # commit could not be pushed, and the new commits have not been checked.
       - name: Check that main has not moved on
         run: |
           git fetch --quiet origin main
@@ -151,14 +123,9 @@ jobs:
             echo "::notice::Released v$after."
           fi
 
-      # No npm token: each package trusts this workflow on npmjs.com (trusted
-      # publishing), and npm exchanges the job's OIDC token (id-token: write)
-      # for a short-lived publish token. Provenance is generated automatically.
-      # bun packs the tarballs; npm publishes them (see publish.mts).
       - name: Publish to npm
         run: |
           dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
           version=$(node -p "require('./packages/core/package.json').version")
-          # Prereleases must not become what `npm install` picks by default.
           tag=$([[ "$version" = *-* ]] && echo next || echo latest)
           node tools/release/publish.mts --tag "$tag" $dry_run_flag

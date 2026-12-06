@@ -1,4 +1,3 @@
-/** Adds a value to a comma-separated `vary` header without duplicating it. */
 export function appendVary(
   headers: Record<string, string>,
   value: string,

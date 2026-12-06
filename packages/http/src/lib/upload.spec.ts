@@ -27,8 +27,6 @@ import { compileRoutes } from './compile.js';
 import { buildOpenApi } from './openapi.js';
 import { BodyQueue } from './transports/transport.js';
 
-// uWebSockets.js is an optional dependency: where it is missing, run the
-// node:http variants only.
 const UWS_MODULE = 'uWebSockets.js';
 const TRANSPORTS = (await import(UWS_MODULE).then(
   () => true,
@@ -69,7 +67,6 @@ async function start(
   };
 }
 
-/** Bytes of a repeating pattern, so corruption or reordering shows. */
 function pattern(size: number): Uint8Array {
   const bytes = new Uint8Array(size);
   for (let index = 0; index < size; index += 1) {
@@ -82,7 +79,6 @@ function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** Reads an upload, hashing it and counting its chunks. */
 async function digest(
   body: Upload,
 ): Promise<{ bytes: number; sha256: string; chunks: number }> {
@@ -97,7 +93,6 @@ async function digest(
   return { bytes, sha256: hash.digest('hex'), chunks };
 }
 
-/** A request body sent in pieces, with chunked transfer encoding. */
 function chunked(
   pieces: number,
   size: number,
@@ -117,7 +112,6 @@ function chunked(
   });
 }
 
-/** A raw request with node:http, to control exactly what is sent. */
 function rawRequest(
   port: number,
   options: {
@@ -155,7 +149,6 @@ function rawRequest(
         );
       },
     );
-    // The server may answer and close before the whole body is sent.
     client.on('error', (error: NodeJS.ErrnoException) => {
       if (error.code !== 'EPIPE' && error.code !== 'ECONNRESET') {
         reject(error);
@@ -205,10 +198,8 @@ describe.each(TRANSPORTS)('Uploads over %s', (transport) => {
       bytes: data.byteLength,
       sha256: sha256(data),
     });
-    // It arrived in pieces, not as one buffer.
     expect(result['chunks']).toBeGreaterThan(1);
 
-    // Chunked transfer encoding, with no length declared.
     const streamed = await fetch(`${url}/files/two.bin`, {
       method: 'PUT',
       body: chunked(40, 64 * 1024),
@@ -246,8 +237,6 @@ describe.each(TRANSPORTS)('Uploads over %s', (transport) => {
     await started.promise;
     await sleep(500);
 
-    // Socket buffers hold some, but the client is held back long before
-    // the whole body is sent.
     expect(produced.bytes).toBeLessThan(64 * 1024 * 1024);
     release.resolve();
     const result = await response;

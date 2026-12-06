@@ -34,9 +34,6 @@ let app: Application;
 let health: string;
 let logs: LogRecord[];
 
-// A real PostgreSQL, compiled to WebAssembly and served over the Postgres
-// wire protocol, so the tests need no database server. It takes one
-// connection at a time, hence `max: 1`.
 let pglite: PGlite;
 let database: PGLiteSocketServer;
 let postgres: Record<string, unknown>;
@@ -65,7 +62,6 @@ interface Response {
   headers: Record<string, string>;
 }
 
-/** Requests go through the whole HTTP pipeline in memory, without a socket. */
 async function request(
   method: string,
   path: string,
@@ -109,7 +105,6 @@ describe('example app', () => {
     app = createApplication({
       providers: [
         ...appProviders(),
-        // The whole configuration, instead of reading config/*.yaml.
         provideConfigValues({
           http: {
             transport: 'none',
@@ -133,7 +128,6 @@ describe('example app', () => {
 
   afterEach(async () => {
     await app.stop();
-    // Each test starts with no data; the schema stays migrated.
     await pglite.exec(
       'truncate projects cascade; drop table if exists tessellation_job_locks;',
     );
@@ -187,7 +181,6 @@ describe('example app', () => {
       (await api('GET', `/projects/${created.body.id}`)).body,
     ).not.toHaveProperty('auditTrail');
 
-    // It is in the database all the same.
     const row = await app.injector
       .get(Database)
       .one<{ audit_trail: string[] }>(
@@ -418,7 +411,7 @@ describe('live updates', () => {
         ),
       );
       expect(status).toBe(404);
-      missing.on('error', () => undefined); // the refused handshake reports one
+      missing.on('error', () => undefined);
       missing.terminate();
     } finally {
       await live.stop();

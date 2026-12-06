@@ -28,7 +28,6 @@ type Algorithm =
   | 'ES512'
   | 'EdDSA';
 
-/** Each algorithm, the key type it needs and its hash. */
 const ALGORITHMS: Record<
   Algorithm,
   { kind: 'secret' | 'rsa' | 'rsa-pss' | 'ec' | 'ed'; hash: string | null }
@@ -59,20 +58,11 @@ export interface JwtAuthOptions {
   secret?: string | Uint8Array;
   /** Public key (PEM, JWK or KeyObject) for RS*, PS*, ES* or EdDSA. */
   publicKey?: string | JsonWebKey | KeyObject;
-  /** A JWKS endpoint (as published by OIDC providers); keys are cached and refreshed on rotation. */
+  /** A JWKS endpoint; keys are cached and refreshed on rotation. */
   jwksUrl?: string;
-  /**
-   * With `jwksUrl`: how long a token signed with an unknown key id waits
-   * before it may fetch the JWKS again, in milliseconds. Unknown ids normally
-   * mean the provider rotated its keys; the wait stops forged key ids from
-   * making every request fetch. Defaults to 30 seconds; 0 fetches every time.
-   */
+  /** Minimum milliseconds between JWKS fetches for unknown key ids. Defaults to 30s. */
   jwksCooldown?: number;
-  /**
-   * With `jwksUrl`: how long fetched keys are used before they are fetched
-   * again, in milliseconds. Defaults to 10 minutes; `Infinity` keeps them
-   * until an unknown key id appears.
-   */
+  /** Milliseconds fetched JWKS keys are used before refetching. Defaults to 10m. */
   jwksMaxAge?: number;
   /** Accepted algorithms. Defaults to HS256 with a secret, otherwise RS256, PS256, ES256 and EdDSA. */
   algorithms?: readonly Algorithm[];
@@ -82,10 +72,7 @@ export interface JwtAuthOptions {
   audience?: string | readonly string[];
   /** Allowed clock skew for `exp`/`nbf`, in milliseconds. Defaults to 5 seconds. */
   clockTolerance?: number;
-  /**
-   * Turns verified claims into a principal. Defaults to `sub` as the id and
-   * roles from a `roles` array claim or a space-separated `scope`.
-   */
+  /** Turns verified claims into a principal. Defaults to `sub` and `roles` or `scope`. */
   principal?: (claims: JwtClaims) => Omit<Principal, 'strategy'>;
 }
 
@@ -123,7 +110,6 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
   const secret =
     options.secret === undefined ? undefined : Buffer.from(options.secret);
   if (secret !== undefined) {
-    // RFC 7518 §3.2: an HMAC key at least as long as the hash output.
     for (const algorithm of algorithms) {
       const bytes = HMAC_KEY_BYTES[algorithm as 'HS256' | 'HS384' | 'HS512'];
       if (secret.byteLength < bytes) {
@@ -181,7 +167,6 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
         string,
       ];
       const header = decodeJson(encodedHeader);
-      // RFC 7515 §4.1.11: critical extensions we do not implement must fail.
       if (header['crit'] !== undefined) {
         throw invalid(
           'The token uses critical extensions that are not supported.',
@@ -291,9 +276,7 @@ function decodeJson(part: string): Record<string, unknown> {
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
       return value as Record<string, unknown>;
     }
-  } catch {
-    // reported below
-  }
+  } catch {}
   throw invalid('The token is malformed.');
 }
 
@@ -332,17 +315,9 @@ function toList(
       : value;
 }
 
-/**
- * Keys from a JWKS endpoint, cached and refreshed when an unknown key id
- * appears. If a refresh fails, the cached keys stay in use, and the endpoint
- * is not asked again before the cooldown, so an outage of the identity
- * provider neither takes authentication down nor floods the provider.
- */
 class Jwks {
   private keys = new Map<string, KeyObject>();
-  /** When keys were last fetched successfully. */
   private fetched = 0;
-  /** When a fetch was last tried, successfully or not. */
   private attempted = 0;
   private failed = false;
   private pending: Promise<void> | undefined;
@@ -356,10 +331,8 @@ class Jwks {
     const now = Date.now();
     const sinceAttempt = now - this.attempted;
     const coolingDown = sinceAttempt < this.timing.cooldown;
-    // Refresh stale keys, but after a failure only once per cooldown.
     const stale =
       now - this.fetched > this.timing.maxAge && !(this.failed && coolingDown);
-    // Refresh for unknown ids (key rotation), at most once per cooldown.
     const unknown = kid !== undefined && !this.keys.has(kid) && !coolingDown;
     let failure: unknown;
     if (stale || unknown) {
@@ -380,7 +353,6 @@ class Jwks {
           : undefined
         : this.keys.get(kid);
     if (key === undefined) {
-      // Without a working endpoint we cannot tell a rotated key from a forged one.
       if (failure !== undefined) {
         throw new HttpError(503, 'The signing keys could not be loaded.', {
           cause: failure,
@@ -416,10 +388,7 @@ class Jwks {
             jwk.kid ?? '',
             createPublicKey({ key: jwk as never, format: 'jwk' }),
           );
-        } catch {
-          // A key this runtime cannot use (an unsupported curve or type) must
-          // not stop the others from working.
-        }
+        } catch {}
       }
       this.keys = next;
       this.fetched = Date.now();

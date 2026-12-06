@@ -50,7 +50,6 @@ describe('provide', () => {
   });
 
   it('type-checks values against the token', () => {
-    // These lines only need to fail to compile; `typecheck` verifies that.
     // @ts-expect-error a string is not a number
     provide(PORT, { useValue: '8080' });
     // @ts-expect-error the factory returns the wrong type
@@ -64,7 +63,6 @@ describe('provide', () => {
     // @ts-expect-error a non-array token cannot be multi
     provide(PORT, { useValue: 1, multi: true });
 
-    // Abstract class tokens accept structurally compatible values.
     provide(Clock, { useValue: { now: () => 2 } });
   });
 });

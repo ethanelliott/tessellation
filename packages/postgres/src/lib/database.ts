@@ -36,19 +36,14 @@ export interface TransactionOptions {
   isolation?: IsolationLevel;
   readOnly?: boolean;
   /**
-   * How many times to run the transaction again when it fails with a
-   * serialization failure (40001) or a deadlock (40P01), after a short,
-   * jittered backoff. `fn` runs again from the start, so it must not have
-   * effects outside the database. Defaults to `postgres.transactionRetries`
-   * (0). Ignored for nested transactions: the outermost one retries.
+   * Times to rerun the transaction after a serialization failure or deadlock.
+   * Defaults to `postgres.transactionRetries`.
    */
   retries?: number;
 }
 
-/** SQLSTATEs where running the whole transaction again can succeed. */
 const RETRYABLE = new Set(['40001', '40P01']);
 
-/** The SQLSTATE of a PostgreSQL error, also when wrapped as a cause. */
 function sqlState(error: unknown): string | undefined {
   for (let current = error, depth = 0; depth < 5; depth += 1) {
     if (typeof current !== 'object' || current === null) {
@@ -65,22 +60,17 @@ function sqlState(error: unknown): string | undefined {
 
 interface Transaction {
   readonly client: pg.PoolClient;
-  /** Shared by a transaction and its savepoints, so names never repeat. */
   readonly savepoints: { count: number };
-  /** Settles when the last nested transaction started in this one ends. */
   lock: Promise<void>;
-  /** Set once the transaction or savepoint has committed or rolled back. */
   done: boolean;
 }
 
-/** Thrown for queries in work that outlived its transaction. */
 function ended(): Error {
   return new Error(
     'This query belongs to a transaction that has already ended. Await all work inside transaction() before it returns.',
   );
 }
 
-/** The transaction the current code runs in, if any. */
 const CurrentTransaction = new AsyncContext<Transaction>('transaction');
 
 const DATABASE_OPTIONS = new InjectionToken<PostgresSettings>(
@@ -91,18 +81,10 @@ const DATABASE_OPTIONS = new InjectionToken<PostgresSettings>(
 );
 
 /**
- * A PostgreSQL connection pool. Queries take `sql` templates, so values are
- * always parameters. Inside `transaction()`, every query (from any service)
- * runs on the transaction's connection automatically.
+ * A PostgreSQL connection pool, queried with `sql` templates.
  *
  * ```ts
- * class Projects {
- *   private readonly db = inject(Database);
- *
- *   find(id: string) {
- *     return this.db.one<Project>(sql`select * from projects where id = ${id}`);
- *   }
- * }
+ * inject(Database).one<Project>(sql`select * from projects where id = ${id}`);
  * ```
  */
 export class Database implements AsyncDisposable {
@@ -136,7 +118,6 @@ export class Database implements AsyncDisposable {
       idleTimeoutMillis: s.idleTimeout ?? 30_000,
       connectionTimeoutMillis: s.connectionTimeout ?? 5000,
     });
-    // An idle client can fail (e.g. the server restarted); log instead of crashing.
     this.pool.on('error', (error) =>
       this.log.error('Idle connection failed', { err: error }),
     );
@@ -233,13 +214,8 @@ export class Database implements AsyncDisposable {
   }
 
   /**
-   * Runs `fn` in a transaction: committed if it resolves, rolled back if it
-   * throws. Every query inside, from any service, uses the transaction.
-   * Nested calls create savepoints; nested calls started in parallel run one
-   * after another, since they share one connection. Queries from work that
-   * is still running after `fn` settles are refused rather than run outside
-   * (or in a later use of) the connection. With `retries`, serialization
-   * failures and deadlocks run the whole transaction again.
+   * Runs `fn` in a transaction, committed if it resolves and rolled back if
+   * it throws. Every query inside uses it; nested calls create savepoints.
    */
   async transaction<R>(
     fn: () => Promise<R>,
@@ -268,8 +244,6 @@ export class Database implements AsyncDisposable {
         ) {
           throw error;
         }
-        // Jittered exponential backoff, so the conflicting transactions do
-        // not collide again in lockstep.
         const delay = Math.min(10 * 2 ** attempt, 1000) * (0.5 + Math.random());
         this.log.warn('Retrying transaction', {
           sqlState: state,
@@ -334,7 +308,6 @@ export class Database implements AsyncDisposable {
     if (outer.done) {
       throw ended();
     }
-    // Savepoints on one connection nest; siblings must not interleave.
     const previous = outer.lock;
     const turn = Promise.withResolvers<void>();
     outer.lock = turn.promise;
@@ -368,7 +341,6 @@ export class Database implements AsyncDisposable {
     }
   }
 
-  /** @internal Connects on start, retrying with backoff. */
   async connect(log: Logger): Promise<void> {
     const attempts = this.settings.connectAttempts ?? 5;
     for (let attempt = 1; ; attempt += 1) {
@@ -398,17 +370,13 @@ export class Database implements AsyncDisposable {
   }
 
   /**
-   * Applies `.sql` files from `directory` that have not been applied yet, in
-   * name order, each in its own transaction (unless it starts with
-   * `-- tessellation: no-transaction`). Refuses to run if an applied file
-   * was changed since: add a new migration instead.
+   * Applies pending `.sql` files from `directory` in name order, each in a
+   * transaction unless it starts with `-- tessellation: no-transaction`.
    */
   async migrate(directory: string): Promise<string[]> {
     const migrations = await readMigrations(directory);
     const applied: string[] = [];
 
-    // A dedicated connection holds an advisory lock, so replicas starting
-    // together apply each migration once.
     const client = await this.pool.connect();
     let locked = false;
     try {
@@ -439,9 +407,6 @@ export class Database implements AsyncDisposable {
               throw error;
             }
           } else {
-            // Statements such as CREATE INDEX CONCURRENTLY cannot run in a
-            // transaction. If one fails, it is not recorded and runs again
-            // on the next start, so write it to be repeatable.
             await client.query(migration.text);
             await record();
           }
@@ -467,10 +432,7 @@ export class Database implements AsyncDisposable {
     return applied;
   }
 
-  /**
-   * Which migrations in `directory` are applied, pending or changed since
-   * they were applied, without applying anything (a dry run).
-   */
+  /** The state of each migration in `directory`, without applying any. */
   async migrationStatus(directory: string): Promise<MigrationStatus[]> {
     const migrations = await readMigrations(directory);
     const client = await this.pool.connect();
@@ -508,7 +470,6 @@ export class Database implements AsyncDisposable {
     }
   }
 
-  /** Waits for the migration lock, up to `migrationLockTimeout`. */
   private async lockMigrations(client: pg.PoolClient): Promise<void> {
     const timeout = this.settings.migrationLockTimeout ?? 300_000;
     const deadline = Date.now() + timeout;
@@ -533,7 +494,6 @@ export class Database implements AsyncDisposable {
     }
   }
 
-  /** Throws if an applied migration was changed; records missing checksums. */
   private async verifyApplied(
     client: pg.PoolClient,
     migrations: readonly Migration[],
@@ -546,7 +506,6 @@ export class Database implements AsyncDisposable {
         continue;
       }
       if (applied.checksum === null) {
-        // Applied before checksums were recorded.
         await client.query(
           'update tessellation_migrations set checksum = $2 where name = $1',
           [migration.name, migration.checksum],
@@ -570,13 +529,11 @@ export class Database implements AsyncDisposable {
     await this.pool.end();
   }
 
-  /** @internal */
   get migrationsDirectory(): string | undefined {
     return this.settings.migrations;
   }
 }
 
-/** The advisory lock key that serializes migrations across instances. */
 const MIGRATION_LOCK = "hashtext('tessellation_migrations')";
 const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
 
@@ -594,11 +551,7 @@ interface AppliedMigration {
 
 export interface MigrationStatus {
   name: string;
-  /**
-   * `applied`; `pending` (not applied yet); `changed` (the file differs from
-   * what was applied, so `migrate()` refuses to run); `missing` (applied, but
-   * no longer in the directory).
-   */
+  /** `changed`: differs from what was applied. `missing`: applied but no longer in the directory. */
   state: 'applied' | 'pending' | 'changed' | 'missing';
   appliedAt?: Date;
 }
@@ -610,7 +563,6 @@ async function readMigrations(directory: string): Promise<Migration[]> {
   return Promise.all(
     files.map(async (name) => {
       const text = await readFile(join(directory, name), 'utf8');
-      // Line endings depend on checkouts (git autocrlf), not on content.
       const normalized = text.replaceAll('\r\n', '\n');
       return {
         name,
@@ -622,7 +574,6 @@ async function readMigrations(directory: string): Promise<Migration[]> {
   );
 }
 
-/** The comment lines before the first statement. */
 function leadingComments(text: string): string {
   const lines: string[] = [];
   for (const line of text.split('\n')) {
@@ -661,11 +612,8 @@ async function appliedMigrations(
 }
 
 /**
- * Connects to PostgreSQL for the lifetime of the application: checks the
- * connection and applies migrations on start, adds a `postgres` readiness
- * check, records metrics and spans when those are enabled, and closes the
- * pool on shutdown. List it before `provideHttp()`, so migrations finish
- * before requests arrive.
+ * Connects to PostgreSQL for the lifetime of the application, applying
+ * migrations on start and adding a `postgres` readiness check.
  */
 export function provideDatabase(options: PostgresSettings = {}): Provider[] {
   return [
@@ -680,7 +628,6 @@ export function provideDatabase(options: PostgresSettings = {}): Provider[] {
         await database.migrate(database.migrationsDirectory);
       }
     }),
-    // Cached briefly, so probes from several sources do not each query.
     readinessCheck('postgres', () => inject(Database).ping(), {
       timeout: 2000,
       cache: 1000,

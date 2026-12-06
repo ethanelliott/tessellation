@@ -1,10 +1,3 @@
-// Measures the engine alone, without sockets or a transport: requests are
-// handed to it in memory and answered into a sink that discards them. It
-// shows what the framework itself costs per request, with far less noise
-// than a load test, so changes to the request path can be compared.
-//
-//   node engine.mjs                      # every scenario
-//   ENGINE_ONLY=defaults ENGINE_SECONDS=5 node engine.mjs
 import { createApplication, provideConfigValues } from '@tessellation/core';
 import {
   HttpRequest,
@@ -62,7 +55,7 @@ class BenchSink {
     this.done = done;
   }
   onAbort() {
-    // Nothing disconnects in memory.
+    return undefined;
   }
   send(status) {
     if (status !== 200) throw new Error(`Unexpected status ${status}`);
@@ -123,7 +116,7 @@ async function run(name, options) {
       for (let i = 0; i < IN_FLIGHT; i += 1) start();
     });
 
-  await measure(1); // warm-up
+  await measure(1);
   completed = 0;
   const started = performance.now();
   await measure(SECONDS);

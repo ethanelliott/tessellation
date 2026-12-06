@@ -3,7 +3,7 @@ import { randomFillSync } from 'node:crypto';
 const pool = Buffer.alloc(4096);
 let offset = pool.length;
 
-/** Random lower-case hex of `bytes` bytes, drawn from a refilled pool. */
+/** Random lower-case hex of `bytes` bytes. */
 export function randomHex(bytes: number): string {
   if (offset + bytes > pool.length) {
     randomFillSync(pool);

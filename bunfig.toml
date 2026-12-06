@@ -1,12 +1,6 @@
 [install]
-# Each package sees only the dependencies it declares, as with pnpm.
 linker = "isolated"
 
 [fmt]
 singleQuote = true
-# On top of .gitignore.
-ignorePatterns = [
-  "bun.lock",
-  # Written by nx release.
-  "CHANGELOG.md",
-]
+ignorePatterns = ["bun.lock", "CHANGELOG.md"]

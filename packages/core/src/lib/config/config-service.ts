@@ -16,10 +16,7 @@ import { type ConfigTree, isPlainObject, loadConfig } from './loader.js';
 import type { StandardSchemaIssue } from './standard-schema.js';
 import { resolveTemplates, type ResolvedTemplates } from './template.js';
 
-/**
- * Loads, resolves and validates configuration. Files are read once, when the
- * service is created.
- */
+/** Loads, resolves and validates configuration. */
 export class ConfigService {
   /** Active profiles, lowest precedence first. */
   readonly profiles: readonly string[];
@@ -29,7 +26,6 @@ export class ConfigService {
   private readonly tree: ConfigTree;
   private readonly origins: Map<string, string>;
   private readonly templates: ResolvedTemplates;
-  /** Problems that affect the whole configuration, such as unreadable files. */
   private readonly globalIssues: ConfigIssue[];
   private readonly cache = new Map<ConfigSection<unknown>, unknown>();
 
@@ -74,16 +70,10 @@ export class ConfigService {
       readFile: (file) => readFileSync(file, 'utf8'),
     });
     this.tree = this.templates.tree;
-    // Loading problems (unreadable files, rejected keys) make every section
-    // suspect, so they are reported whichever section is requested.
     this.globalIssues = [...globalIssues, ...loaded.issues];
   }
 
-  /**
-   * Returns the validated value of a section, validating it on first use.
-   * Throws a `ConfigError` if the section or the configuration as a whole is
-   * invalid.
-   */
+  /** The validated value of a section. Throws a `ConfigError` if invalid. */
   section<T>(section: ConfigSection<T>): T {
     if (this.cache.has(section)) {
       return this.cache.get(section) as T;
@@ -97,10 +87,7 @@ export class ConfigService {
     return this.cache.get(section) as T;
   }
 
-  /**
-   * Validates every section and reports top-level keys that no section
-   * claims. Throws a single `ConfigError` listing every problem.
-   */
+  /** Validates every section and rejects unknown top-level keys, throwing one `ConfigError`. */
   validate(sections: readonly ConfigSection<unknown>[]): void {
     const issues = [...this.globalIssues];
     const byKey = new Map<string, ConfigSection<unknown>>();
@@ -149,7 +136,6 @@ export class ConfigService {
     const result = section.schema['~standard'].validate(this.tree[section.key]);
 
     if (result instanceof Promise) {
-      // Avoid an unhandled rejection from the discarded promise.
       result.catch(() => undefined);
       issues.push({
         path: section.key,
@@ -163,7 +149,7 @@ export class ConfigService {
       for (const schemaIssue of result.issues) {
         const path: ConfigPath = [section.key, ...normalizePath(schemaIssue)];
         if (this.isFailedTemplate(path)) {
-          continue; // Already reported as a template issue.
+          continue;
         }
         issues.push({
           path: formatPath(path),
@@ -187,10 +173,6 @@ export class ConfigService {
     return false;
   }
 
-  /**
-   * When a number- or boolean-like string from an env/file placeholder fails
-   * validation, the schema most likely expects the converted type.
-   */
   private templateHint(path: ConfigPath): string {
     const sources = this.templates.sources.get(pathKey(path)) ?? [];
     const fromPlaceholder = sources.some(
@@ -218,7 +200,6 @@ export class ConfigService {
     return node;
   }
 
-  /** Where a value came from: the file that set it and any placeholders. */
   private describeSource(path: ConfigPath): string | undefined {
     let origin: string | undefined;
     for (
@@ -250,7 +231,6 @@ function normalizePath(issue: StandardSchemaIssue): (string | number)[] {
   });
 }
 
-/** The candidate within edit distance 2 of `key`, if any. */
 function closest(
   key: string,
   candidates: readonly string[],

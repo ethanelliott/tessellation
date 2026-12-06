@@ -11,16 +11,7 @@ import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
 import { type LifecycleHook, SHUTDOWN_HOOKS, START_HOOKS } from './hooks.js';
 
-/**
- * - `created`: constructed, not started.
- * - `starting`: configuration is validated, then start hooks run.
- * - `running`: every start hook finished. The application is ready.
- * - `stopping`: waiting out the shutdown delay, then running shutdown hooks
- *   and cleanup.
- * - `stopped`: shut down after `stop()`.
- * - `failed`: the configuration was invalid or a start hook threw; the
- *   application has been shut down.
- */
+/** `failed`: invalid configuration or a start hook threw; it has been shut down. */
 export type ApplicationState =
   'created' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 
@@ -30,17 +21,13 @@ export interface ApplicationOptions {
   /** Used for the root injector and in error messages. */
   name?: string;
   /**
-   * Maximum time shutdown hooks and cleanup may take, in milliseconds, before
-   * `stop()` rejects with a `ShutdownTimeoutError`. Does not include the
-   * shutdown delay. Defaults to 10 seconds; `Infinity` disables it.
-   * `application.shutdownTimeout` in the configuration takes precedence.
+   * Milliseconds shutdown hooks and cleanup may take before `stop()` rejects
+   * with `ShutdownTimeoutError`. Defaults to 10s; `Infinity` disables it.
    */
   shutdownTimeout?: number;
   /**
-   * Time to wait, in milliseconds, after a running application stops being
-   * ready and before shutdown hooks run. Gives load balancers (such as a
-   * Kubernetes Service) time to stop sending requests. Defaults to 0.
-   * `application.shutdownDelay` in the configuration takes precedence.
+   * Milliseconds between no longer being ready and running shutdown hooks,
+   * so load balancers stop sending traffic. Defaults to 0.
    */
   shutdownDelay?: number;
 }
@@ -59,11 +46,7 @@ export class ApplicationStateError extends Error {
   override readonly name = 'ApplicationStateError';
 }
 
-/**
- * A running unit of providers with a lifecycle. Create one with
- * `createApplication()` or `bootstrapApplication()`; inject it with
- * `inject(Application)`.
- */
+/** A set of providers with a lifecycle. Inject it with `inject(Application)`. */
 export abstract class Application implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
 
@@ -72,19 +55,14 @@ export abstract class Application implements AsyncDisposable {
   abstract readonly state: ApplicationState;
 
   /**
-   * Validates every registered config section, then runs start hooks in
-   * order. If either fails, the application shuts down
-   * (shutdown hooks, then the injector) and `start()` rejects with that error.
-   * Calling it again returns the same promise.
+   * Validates config sections, then runs start hooks in order. On failure it
+   * shuts down and rejects. Idempotent.
    */
   abstract start(): Promise<void>;
 
   /**
-   * Stops being ready, waits for the shutdown delay if it was running, runs
-   * shutdown hooks in reverse order, then destroys the injector. If
-   * called during startup, remaining start hooks are skipped and shutdown
-   * begins once the current one finishes. Calling it again returns the same
-   * promise.
+   * Stops being ready, waits out the shutdown delay, runs shutdown hooks in
+   * reverse order, then destroys the injector. Idempotent.
    */
   abstract stop(): Promise<void>;
 
@@ -107,11 +85,9 @@ class StandardApplication extends Application {
   private stopRequested = false;
   private startPromise?: Promise<void>;
   private stopPromise?: Promise<void>;
-  /** Whether any start hook has begun, so shutdown hooks should run. */
   private hooksStarted = false;
   private shutdownTimeout: number;
   private shutdownDelay: number;
-  /** Set once the configuration is valid, so logging is configured. */
   private log?: Logger;
 
   constructor(options: ApplicationOptions) {
@@ -140,7 +116,6 @@ class StandardApplication extends Application {
   override stop(): Promise<void> {
     if (this.stopPromise === undefined) {
       if (this.currentState === 'starting') {
-        // Let the current start hook finish; runStart then skips the rest.
         this.stopRequested = true;
         this.stopPromise = (this.startPromise ?? Promise.resolve())
           .catch(() => undefined)
@@ -189,7 +164,6 @@ class StandardApplication extends Application {
       }
     } catch (startError) {
       if (!this.stopRequested) {
-        // stop() was not called, so clean up here.
         this.stopPromise = this.shutDown('failed');
         try {
           await this.stopPromise;
@@ -208,7 +182,6 @@ class StandardApplication extends Application {
     this.log?.info('Started', { durationMs: elapsed(startedAt) });
   }
 
-  /** Validates all config sections and applies the `application` section. */
   private loadConfiguration(): void {
     this.injector
       .get(ConfigService)

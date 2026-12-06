@@ -1,12 +1,3 @@
-/**
- * Starts each server in its own process, loads it with autocannon, and
- * prints a table. BENCH_DURATION (seconds, default 10), BENCH_CONNECTIONS
- * (default 100), BENCH_WORKERS (load generator threads, default 4) and
- * BENCH_ONLY (comma-separated names) adjust the run.
- *
- * The load generator needs several threads: a single autocannon thread
- * saturates around 90k requests/s, below what uWebSockets.js can serve.
- */
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -25,7 +16,6 @@ const servers = [
     file: 'tessellation.mjs',
     env: { TRANSPORT: 'uws' },
   },
-  // Variants switching single defaults off; they only run when BENCH_ONLY names them.
   {
     name: 'tessellation (uws, no request id)',
     file: 'tessellation.mjs',
@@ -67,9 +57,7 @@ async function waitUntilReady() {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try {
       if ((await fetch(`http://127.0.0.1:${PORT}/users/1`)).ok) return;
-    } catch {
-      // not listening yet
-    }
+    } catch {}
     await sleep(50);
   }
   throw new Error('Server did not start.');

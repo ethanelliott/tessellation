@@ -4,11 +4,7 @@ import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 
 export interface CorsOptions {
-  /**
-   * Origins allowed to call the API: exact origins such as
-   * `https://app.example.com`, subdomain patterns such as
-   * `https://*.example.com`, or `*` for any origin. CORS is off when empty.
-   */
+  /** Allowed origins: exact, `https://*.example.com` or `*`. CORS is off when empty. */
   origins?: readonly string[];
   /** Methods allowed in preflight responses. Defaults to the methods the path supports. */
   methods?: readonly string[];
@@ -22,15 +18,11 @@ export interface CorsOptions {
   maxAge?: number;
 }
 
-/**
- * Cross-origin resource sharing, applied by the engine to every response
- * (including errors) and answering preflight requests for any route.
- */
+/** Cross-origin resource sharing for every response and preflight request. */
 export class CorsPolicy {
   private readonly any: boolean;
   private readonly exact: Set<string>;
   private readonly patterns: RegExp[];
-  /** Whether the reply depends on the request's origin (anything but a plain `*`). */
   private readonly variesByOrigin: boolean;
 
   constructor(private readonly options: CorsOptions) {
@@ -43,7 +35,7 @@ export class CorsPolicy {
     this.variesByOrigin = !(this.any && options.credentials !== true);
   }
 
-  /** Whether `*` is combined with credentials, which lets any site send credentialed requests. */
+  /** Whether `*` is combined with credentials. */
   get allowsAnyOriginWithCredentials(): boolean {
     return this.any && this.options.credentials === true;
   }
@@ -100,8 +92,6 @@ export class CorsPolicy {
 
   /** Adds CORS headers to a response for an allowed origin. */
   apply(request: HttpRequest, response: Reply): void {
-    // Set even when the origin is missing or refused: a shared cache must
-    // not serve this reply to a request from another origin.
     if (this.variesByOrigin) {
       appendVary(response, 'Origin');
     }
@@ -125,7 +115,6 @@ export class CorsPolicy {
     }
   }
 
-  /** The `access-control-allow-origin` value for an origin, or undefined if it is not allowed. */
   private allowedOrigin(origin: string): string | undefined {
     if (
       this.exact.has(origin) ||
@@ -134,7 +123,6 @@ export class CorsPolicy {
       return origin;
     }
     if (this.any) {
-      // Browsers reject `*` for credentialed requests, so echo the origin.
       return this.options.credentials ? origin : '*';
     }
     return undefined;
@@ -151,7 +139,6 @@ export class CorsPolicy {
   }
 }
 
-/** `https://*.example.com` matches one or more subdomain labels. */
 function originPattern(pattern: string): RegExp {
   const source = pattern
     .split('*')

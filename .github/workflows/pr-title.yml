@@ -1,9 +1,5 @@
 name: PR title
 
-# Pull requests are squash-merged with their title as the commit message, and
-# the release workflow reads those messages to pick the next version. So the
-# title must be a conventional commit: `feat(http): add streaming responses`.
-
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
@@ -23,5 +19,5 @@ jobs:
             echo "✓ $TITLE"
             exit 0
           fi
-          echo "::error::The title must be a conventional commit, like 'feat(http): add streaming responses' or 'fix(core)!: ...' for a breaking change. Types: ${types//|/, }. See CONTRIBUTING.md."
+          echo "::error::The title must be a conventional commit, like 'feat(http): add streaming responses' or 'fix(core)!: ...' for a breaking change. Types: ${types//|/, }."
           exit 1

@@ -99,21 +99,16 @@ export interface SpanOptions {
 }
 
 /**
- * Creates spans. Provided in root; without `provideTracing()` it runs
- * functions without creating spans, so instrumented code costs nothing.
+ * Creates spans; a no-op without `provideTracing()`.
  *
  * ```ts
- * const total = await inject(Tracer).span('price order', async (span) => {
- *   span.setAttribute('order.lines', lines.length);
- *   return price(lines);
- * });
+ * await inject(Tracer).span('price order', (span) => price(lines));
  * ```
  */
 export class Tracer {
   private readonly settings = inject(TRACING, { optional: true });
   private readonly exporters = inject(SPAN_EXPORTERS, { optional: true }) ?? [];
   private readonly log = inject(Logger).child('tracing');
-  /** Exporters whose failure was already logged, so a broken one logs once. */
   private readonly failing = new WeakSet<SpanExporter>();
 
   /** Whether tracing is on. */
@@ -121,12 +116,7 @@ export class Tracer {
     return this.settings !== null;
   }
 
-  /**
-   * Runs `fn` in a new span: a child of `options.parent`, else of the active
-   * span, else the root of a new trace. The span ends when `fn` returns or
-   * its promise settles, and fails if it throws. Logs inside carry
-   * `traceId` and `spanId`.
-   */
+  /** Runs `fn` in a new span, which ends when `fn` returns or settles. */
   span<R>(name: string, fn: (span: Span) => R, options: SpanOptions = {}): R {
     const { settings } = this;
     if (settings === null) {
@@ -182,7 +172,6 @@ export class Tracer {
     if (span.sampled && this.exporters.length > 0) {
       const finished = span.finish();
       for (const exporter of this.exporters) {
-        // An exporter's failure must not fail the work that was traced.
         try {
           exporter.export(finished);
         } catch (error) {
@@ -201,10 +190,6 @@ export class Tracer {
   }
 }
 
-/**
- * A span that records nothing. A fresh one per call: callers may assign its
- * name or status, and that must not leak into other callers.
- */
 function noopSpan(): Span {
   return {
     name: '',
@@ -249,10 +234,7 @@ export function currentSpan(): Span | undefined {
   return ActiveSpan.get();
 }
 
-/**
- * Headers continuing the current trace in an outgoing request:
- * `fetch(url, { headers: { ...traceHeaders() } })`.
- */
+/** Headers continuing the current trace in an outgoing request. */
 export function traceHeaders(): Record<string, string> {
   const span = ActiveSpan.get();
   return span === undefined ? {} : { traceparent: formatTraceparent(span) };

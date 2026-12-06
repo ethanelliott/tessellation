@@ -16,8 +16,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { Database, provideDatabase, provideJobLock, sql } from '../index.js';
 
-// One PGlite connection, as in database.spec.ts. Every acquire gets its own
-// holder, so leases taken through one lock stand in for other instances.
 let pglite: PGlite;
 let server: PGLiteSocketServer;
 let port: number;
@@ -74,15 +72,12 @@ describe('provideJobLock', () => {
 
     const first = await lock.acquire('report', at(0));
     expect(first).toBeDefined();
-    // Held: another instance's run for the same time, or the next, waits.
     expect(await lock.acquire('report', at(0))).toBeUndefined();
     expect(await lock.acquire('report', at(1))).toBeUndefined();
-    // Other jobs have their own lock.
     const other = await lock.acquire('cleanup', at(0));
     expect(other).toBeDefined();
 
     await first?.release();
-    // A replica that fires late for 6:00 finds the run already done.
     expect(await lock.acquire('report', at(0))).toBeUndefined();
     const next = await lock.acquire('report', at(1));
     expect(next).toBeDefined();

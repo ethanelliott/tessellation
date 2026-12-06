@@ -22,8 +22,6 @@ import {
   routes,
 } from '../index.js';
 
-// uWebSockets.js is an optional dependency (installed from GitHub): where it
-// is missing, run the node:http variants only rather than fail.
 const UWS_MODULE = 'uWebSockets.js';
 const TRANSPORTS = (await import(UWS_MODULE).then(
   () => true,
@@ -65,7 +63,6 @@ const tree = routes('/ws', (r) => [
       );
     },
     message: (socket, message) => {
-      // The upgrade's async context is restored: principal, log fields, ...
       inject(Logger)
         .child('chat')
         .info('message', { by: requirePrincipal().id });
@@ -110,8 +107,6 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     };
   }
 
-  /** Messages received per client, buffered from the start: uWebSockets.js
-   * can deliver the first message in the same packet as the handshake. */
   const inboxes = new WeakMap<
     Client,
     { queue: string[]; waiting: ((m: string) => void)[] }
@@ -226,8 +221,6 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
       principal: 'ada',
     });
 
-    // The server can publish to a topic too, reaching everyone. Ada did not
-    // get her own message, so the announcement is the next one she sees.
     const both = Promise.all([nextMessage(ada), nextMessage(grace)]);
     app.injector.get(HttpServer).publish('lobby', 'announcement');
     expect(await both).toEqual(['announcement', 'announcement']);
@@ -264,7 +257,6 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     expect(await closed).toBe(1001);
   });
 
-  // uWebSockets.js has its own timer, of at least 8 seconds: too slow here.
   it.runIf(transport === 'node')(
     'closes connections whose client stops answering pings',
     async () => {
@@ -281,7 +273,6 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
       expect(await closed).toBe(1006);
       expect(Date.now() - started).toBeLessThan(1000);
 
-      // The client that answers is kept, however long it stays quiet.
       await new Promise((resolve) => setTimeout(resolve, 500));
       expect(pings).toBeGreaterThanOrEqual(2);
       expect(live.readyState).toBe(Client.OPEN);

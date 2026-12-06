@@ -1,4 +1,3 @@
-/** A location in the config tree: object keys and array indices. */
 export type ConfigPath = readonly (string | number)[];
 
 /** One problem with the configuration. */
@@ -19,7 +18,6 @@ export class ConfigError extends Error {
 
   constructor(issues: readonly ConfigIssue[], profiles: readonly string[]) {
     super(formatIssues(issues, profiles));
-    // Non-enumerable, so printing the error shows the formatted message only.
     Object.defineProperties(this, {
       issues: { value: issues, enumerable: false },
       profiles: { value: profiles, enumerable: false },
@@ -39,12 +37,10 @@ export function formatPath(path: ConfigPath): string {
   return result;
 }
 
-/** A string key for a path, safe for keys containing dots. */
 export function pathKey(path: ConfigPath): string {
   return JSON.stringify(path);
 }
 
-/** Whether `path` is `ancestor` or inside it. */
 export function isWithin(path: ConfigPath, ancestor: ConfigPath): boolean {
   return (
     ancestor.length <= path.length &&

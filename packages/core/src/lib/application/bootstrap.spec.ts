@@ -46,7 +46,6 @@ describe('bootstrapApplication', () => {
     );
   });
 
-  /** The listener bootstrapApplication added (the test runner has its own). */
   function lastListener(event: 'uncaughtException' | 'unhandledRejection') {
     return process.listeners(event).at(-1) as (
       error: unknown,
@@ -136,7 +135,6 @@ describe('bootstrapApplication', () => {
     const failure = logs.records.find((r) => r.level === 'error');
     expect(failure?.message).toBe('Application did not shut down cleanly');
     expect(failure?.fields['err']).toBeInstanceOf(Error);
-    // The timed-out shutdown never reaches the injector, so clean up here.
     process.removeAllListeners(SIGNAL);
   });
 

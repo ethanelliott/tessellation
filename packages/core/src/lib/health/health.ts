@@ -8,21 +8,13 @@ import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { withTimeout } from '../util/timeout.js';
 
-/**
- * Checks one aspect of health. It passes unless it returns `false`, throws,
- * rejects, or times out. It runs in the application's injection context, so
- * it can call `inject()` before its first `await`.
- */
+/** Passes unless it returns `false`, throws or times out. Runs in an injection context. */
 export type HealthCheckFn = () => unknown;
 
 export interface HealthCheckOptions {
   /** Milliseconds before the check counts as failed. Defaults to 1000. */
   timeout?: number;
-  /**
-   * Milliseconds to reuse a result (passed or failed) for, so frequent
-   * probes from several sources do not each hit a dependency. Defaults to 0.
-   * Probes arriving while the check runs always share that run.
-   */
+  /** Milliseconds to reuse a result for. Defaults to 0. */
   cache?: number;
 }
 
@@ -44,9 +36,7 @@ export const LIVENESS_CHECKS = new InjectionToken<HealthCheck[]>(
 const DEFAULT_CHECK_TIMEOUT = 1000;
 
 /**
- * Adds a check that must pass for the application to receive traffic, such
- * as a database ping. A failing readiness check takes the instance out of
- * load balancing without restarting it.
+ * Adds a check that must pass to receive traffic, such as a database ping.
  *
  * ```ts
  * readinessCheck('database', () => inject(Database).ping())
@@ -64,10 +54,8 @@ export function readinessCheck(
 }
 
 /**
- * Adds a check that must pass for the process to be considered alive. A
- * failing liveness check gets the instance restarted, so only check for
- * states the process cannot recover from on its own, such as a deadlock.
- * Do not check external dependencies here; use `readinessCheck` for those.
+ * Adds a check that must pass for the process to be alive. A failure restarts
+ * the instance, so do not check external dependencies here.
  */
 export function livenessCheck(
   name: string,
@@ -116,16 +104,8 @@ export interface HealthReport {
 }
 
 /**
- * Reports readiness and liveness from the application state and the
- * registered checks.
- *
- * - Ready: the application is `running` and every readiness check passes.
- *   It stops being ready as soon as shutdown begins.
- * - Alive: the application has not `stopped` or `failed`, and every liveness
- *   check passes. It stays alive while starting and stopping, so a slow
- *   startup or graceful shutdown is not interrupted.
- *
- * Checks are skipped when the state alone decides the result.
+ * Ready: `running` and every readiness check passes. Alive: not `stopped` or
+ * `failed`, and every liveness check passes.
  */
 export class HealthService {
   private readonly app = inject(Application);
@@ -137,9 +117,7 @@ export class HealthService {
     inject(LIVENESS_CHECKS, { optional: true }),
     'liveness',
   );
-  /** Runs in progress, shared by concurrent probes. */
   private readonly running = new Map<HealthCheck, Promise<HealthCheckResult>>();
-  /** Recent results of checks with a cache, and when they finished. */
   private readonly recent = new Map<
     HealthCheck,
     { result: HealthCheckResult; at: number }
@@ -183,7 +161,6 @@ export class HealthService {
     return report;
   }
 
-  /** A cached result, the run in progress, or a new run. */
   private result(check: HealthCheck): Promise<HealthCheckResult> {
     const recent = this.recent.get(check);
     if (

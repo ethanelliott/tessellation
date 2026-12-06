@@ -16,7 +16,7 @@ export interface WebSocket<Data = unknown> {
   /** What the route's `upgrade` returned. */
   readonly data: Data;
   readonly remoteAddress: string;
-  /** Sends a text (string) or binary message. False if the socket is closed or backed up. */
+  /** Sends a message. False if the socket is closed or backed up. */
   send(message: string | Uint8Array): boolean;
   close(code?: number, reason?: string): void;
   /** Receives messages published to `topic`. */
@@ -54,15 +54,11 @@ export class UpgradeReply extends Reply<undefined> {
   }
 }
 
-/** Captures the current async context (principal, log fields, span, ...). */
 export function captureContext(): <R>(fn: () => R) => R {
   return AsyncLocalStorage.snapshot();
 }
 
-/**
- * One accepted connection: runs its handlers in the upgrade request's async
- * context and the application's injection context, and reports errors.
- */
+/** One accepted WebSocket connection. */
 export class WebSocketSession {
   readonly id = randomHex(8);
   private socket: WebSocketFacade | undefined;
@@ -78,11 +74,10 @@ export class WebSocketSession {
       opened(session: WebSocketSession): void;
       closed(session: WebSocketSession): void;
     },
-    /** Releases what the connection holds, such as its request's providers. */
     private readonly release: (() => void) | undefined = undefined,
   ) {}
 
-  /** Called by the transport once the handshake is complete. */
+  /** Called by the transport once the handshake completes. */
   opened(transport: TransportSocket): void {
     this.socket = new WebSocketFacade(this.id, this.reply.data, transport);
     this.lifecycle.opened(this);
@@ -107,10 +102,7 @@ export class WebSocketSession {
     void Promise.resolve(result).finally(() => this.end());
   }
 
-  /**
-   * Called by the transport when the handshake did not complete (the client
-   * left first), so the connection never opened.
-   */
+  /** Called by the transport when the handshake did not complete. */
   abandon(): void {
     if (this.socket === undefined) {
       this.end();
@@ -124,7 +116,7 @@ export class WebSocketSession {
     }
   }
 
-  /** Closes the connection, such as on shutdown. */
+  /** Closes the connection. */
   close(code: number, reason: string): void {
     this.socket?.close(code, reason);
   }
@@ -172,7 +164,6 @@ export class WebSocketSession {
 }
 
 class WebSocketFacade implements WebSocket {
-  /** `true` once closing; `reported` once the close handler was called. */
   closed: boolean | 'reported' = false;
 
   constructor(
