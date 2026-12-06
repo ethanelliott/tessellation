@@ -584,10 +584,12 @@ middleware (in provider order), then `provideHttp({ middleware })`.
 
 ## Cost of the defaults
 
-Measured with `benchmarks/http` (uWebSockets.js transport, relative to raw
-uWebSockets.js): 85% with request ids and security headers off, 74% with both
-on (the defaults). Request ids cost about 8% (mostly `AsyncLocalStorage`),
-security headers about 5%.
+Request ids cost an `AsyncLocalStorage` scope and a UUID per request;
+security headers, a few header writes. Measured in memory with
+`benchmarks/http/engine.mjs`, the engine handles about 60% as many requests
+with both on (the defaults) as with both off. Against raw uWebSockets.js over
+the network, where the transport takes its share, the difference is smaller:
+see `benchmarks/http` to measure on your hardware.
 
 ## CORS
 

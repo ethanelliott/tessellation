@@ -13,7 +13,7 @@ import {
   withLogFields,
 } from '@tessellation/core';
 
-import type { CompiledRoute } from './compile.js';
+import type { CompiledRoute, ParamLevel } from './compile.js';
 import type { Compressor } from './compression.js';
 import type { CorsPolicy } from './cors.js';
 import {
@@ -186,6 +186,9 @@ export class HttpEngine {
   private readonly requestTimeout: number;
   private readonly trustProxy: number;
   private readonly securityHeaders: readonly (readonly [string, string])[];
+  /** The security headers' names and values, for a plain indexed loop. */
+  private readonly securityNames: readonly string[];
+  private readonly securityValues: readonly string[];
   private readonly compressor: Compressor | undefined;
   private readonly observe: EngineOptions['observe'];
   private readonly etag: boolean;
@@ -193,7 +196,6 @@ export class HttpEngine {
   private readonly errorMappers: readonly ErrorMapper[];
   private readonly exposeInternalErrors: boolean;
   /** Sinks a response (or an upgrade) has been handed to. */
-  private readonly answered = new WeakSet<ResponseSink>();
   private inFlight = 0;
   private readonly webSockets = new Set<WebSocketSession>();
   /** Scopes of requests whose handlers are still running. */
@@ -220,6 +222,10 @@ export class HttpEngine {
     this.requestTimeout = options.requestTimeout ?? 0;
     this.trustProxy = options.trustProxy ?? 0;
     this.securityHeaders = options.securityHeaders ?? [];
+    // Checked once here, since send() adds them without checking.
+    checkHeaders(Object.fromEntries(this.securityHeaders));
+    this.securityNames = this.securityHeaders.map(([name]) => name);
+    this.securityValues = this.securityHeaders.map(([, value]) => value);
     this.compressor = options.compressor;
     this.observe = options.observe;
     this.etag = options.etag ?? false;
@@ -256,15 +262,19 @@ export class HttpEngine {
       work = withLogFields({ requestId: id }, () => this.traced(request, sink));
     }
 
-    work
-      .catch((error: unknown) => this.lastResort(error, request, sink))
-      .finally(() => {
-        this.inFlight -= 1;
-        if (this.inFlight === 0) {
-          this.idle?.resolve();
-          this.idle = undefined;
-        }
-      });
+    work.then(this.settled, (error: unknown) => {
+      this.lastResort(error, request, sink);
+      this.settled();
+    });
+  };
+
+  /** Counts a request as finished. */
+  private readonly settled = (): void => {
+    this.inFlight -= 1;
+    if (this.inFlight === 0) {
+      this.idle?.resolve();
+      this.idle = undefined;
+    }
   };
 
   /**
@@ -282,10 +292,10 @@ export class HttpEngine {
       path: request.path,
       err: error,
     });
-    if (this.answered.has(sink) || sink.aborted) {
+    if (request.responded || sink.aborted) {
       return;
     }
-    this.answered.add(sink);
+    request.responded = true;
     try {
       const response = errorReply(HttpError.from(error));
       identifyProblem(response, request, undefined);
@@ -400,7 +410,7 @@ export class HttpEngine {
           ? cors.preflight(request, methods.allowed)
           : this.errorResponse(noRoute(request), request, undefined);
       identifyProblem(response, request, span?.traceId);
-      response = await this.deliver(
+      const delivered = this.deliver(
         response,
         undefined,
         request,
@@ -408,6 +418,7 @@ export class HttpEngine {
         this.injector,
         undefined,
       );
+      response = delivered instanceof Reply ? delivered : await delivered;
       this.observe?.(
         methodLabel(request.method),
         '(preflight)',
@@ -452,14 +463,20 @@ export class HttpEngine {
           requestInjector ?? this.injector,
           current,
         );
-        const settled = (): void => {
-          this.scopes.delete(current);
-        };
-        pending.then(settled, settled);
-        response =
-          this.requestTimeout > 0
-            ? await this.withTimeout(pending, current, request, route)
-            : await pending;
+        if (this.requestTimeout > 0) {
+          // After a timeout, the handler may still be running.
+          const settled = (): void => {
+            this.scopes.delete(current);
+          };
+          pending.then(settled, settled);
+          response = await this.withTimeout(pending, current, request, route);
+        } else {
+          try {
+            response = await pending;
+          } finally {
+            this.scopes.delete(current);
+          }
+        }
       } catch (error) {
         response = this.errorResponse(error, request, route);
       }
@@ -496,7 +513,7 @@ export class HttpEngine {
           ),
         );
         upgraded = true;
-        this.answered.add(sink);
+        request.responded = true;
       } else {
         response = this.errorResponse(websocketRequired(), request, route);
       }
@@ -515,7 +532,7 @@ export class HttpEngine {
       response.header(this.requestIdHeader, request.id);
     }
     if (!upgraded) {
-      response = await this.deliver(
+      const delivered = this.deliver(
         response,
         route,
         request,
@@ -523,6 +540,7 @@ export class HttpEngine {
         requestInjector ?? this.injector,
         scope,
       );
+      response = delivered instanceof Reply ? delivered : await delivered;
       if (requestInjector !== undefined) {
         this.releaseInjector(requestInjector, pending);
       }
@@ -569,51 +587,68 @@ export class HttpEngine {
    * header, a failing serializer), sends a 500 instead, so the client always
    * gets an answer. Returns the reply that was sent.
    */
-  private async deliver(
+  private deliver(
     response: Reply,
     route: CompiledRoute | undefined,
     request: HttpRequest,
     sink: ResponseSink,
     injector: Injector,
     scope: RequestScope | undefined,
-  ): Promise<Reply> {
-    this.answered.add(sink);
+  ): Reply | Promise<Reply> {
+    request.responded = true;
+    let sent: Promise<void> | undefined;
     try {
-      const sent = this.send(response, route, request, sink, injector, scope);
-      if (sent !== undefined) {
-        await sent;
-      }
-      return response;
+      sent = this.send(response, route, request, sink, injector, scope);
     } catch (error) {
-      this.logger.error('Could not send the response; sent a 500 instead', {
-        method: request.method,
-        route: route?.path,
-        status: response.status,
-        err: error,
-      });
-      const fallback = errorReply(
-        internalError('The response could not be sent.', {
-          code: 'response_failed',
-        }),
-      );
-      identifyProblem(fallback, request, undefined);
-      this.cors?.apply(request, fallback);
-      if (request.id !== undefined && this.requestIdHeader !== undefined) {
-        fallback.header(this.requestIdHeader, request.id);
-      }
-      const sent = this.send(
-        fallback,
-        undefined,
-        request,
-        sink,
-        injector,
-        undefined,
-      );
-      if (sent !== undefined) {
-        await sent;
-      }
-      return fallback;
+      return this.sendFailed(error, response, route, request, sink, injector);
     }
+    // Most replies go out synchronously: no promise to wait for.
+    return sent === undefined
+      ? response
+      : sent.then(
+          () => response,
+          (error: unknown) =>
+            this.sendFailed(error, response, route, request, sink, injector),
+        );
+  }
+
+  /** Sends a 500 instead of a reply that could not be sent. */
+  private async sendFailed(
+    error: unknown,
+    response: Reply,
+    route: CompiledRoute | undefined,
+    request: HttpRequest,
+    sink: ResponseSink,
+    injector: Injector,
+  ): Promise<Reply> {
+    this.logger.error('Could not send the response; sent a 500 instead', {
+      method: request.method,
+      route: route?.path,
+      status: response.status,
+      err: error,
+    });
+    const fallback = errorReply(
+      internalError('The response could not be sent.', {
+        code: 'response_failed',
+      }),
+    );
+    identifyProblem(fallback, request, undefined);
+    this.cors?.apply(request, fallback);
+    if (request.id !== undefined && this.requestIdHeader !== undefined) {
+      fallback.header(this.requestIdHeader, request.id);
+    }
+    const sent = this.send(
+      fallback,
+      undefined,
+      request,
+      sink,
+      injector,
+      undefined,
+    );
+    if (sent !== undefined) {
+      await sent;
+    }
+    return fallback;
   }
 
   /** Answers 503 and aborts the request's signal if it takes too long. */
@@ -707,11 +742,19 @@ export class HttpEngine {
   ): Promise<Reply> {
     try {
       const issues: ValidationIssue[] = [];
-      const params = await this.params(route, rawParams, issues);
+      // Schemas usually validate synchronously: await only when they do not.
+      let params = this.params(route, rawParams, issues);
+      if (params instanceof Promise) {
+        params = await params;
+      }
       const rawQuery = parseQuery(request.query);
-      const query = route.query
-        ? await validate(route.query, rawQuery, 'query', issues)
-        : rawQuery;
+      let query: unknown = rawQuery;
+      if (route.query !== undefined) {
+        query = validate(route.query, rawQuery, 'query', issues);
+        if (query instanceof Pending) {
+          query = await query.result;
+        }
+      }
       const body = route.body
         ? await this.body(route.body, route.bodyTypes, request, issues)
         : undefined;
@@ -741,30 +784,48 @@ export class HttpEngine {
     }
   }
 
-  private async params(
+  /** Path parameters, decoded and validated; a promise only if a schema is asynchronous. */
+  private params(
     route: CompiledRoute,
     values: string[],
     issues: ValidationIssue[],
-  ): Promise<Record<string, unknown>> {
-    const params: Record<string, unknown> = {};
-    const names = route.paramNames;
-
-    for (let index = 0; index < names.length; index += 1) {
-      params[names[index] as string] = decodeComponent(values[index] as string);
-    }
-
-    for (const level of route.paramLevels) {
-      const input: Record<string, unknown> = {};
-      for (const name of level.names) {
-        input[name] = params[name];
+  ): Record<string, unknown> | Promise<Record<string, unknown>> {
+    const params = decodeParams(route.paramNames, values);
+    const levels = route.paramLevels;
+    for (let index = 0; index < levels.length; index += 1) {
+      const output = validateLevel(levels[index] as ParamLevel, params, issues);
+      if (output instanceof Pending) {
+        return this.paramsLater(levels, index, output, params, issues);
       }
-      const output = await validate(level.schema, input, 'params', issues);
       if (output !== undefined) {
         Object.assign(params, output);
       }
     }
-
     return params;
+  }
+
+  /** The rest of `params()`, from a level whose schema is asynchronous. */
+  private async paramsLater(
+    levels: readonly ParamLevel[],
+    from: number,
+    pending: Pending,
+    params: Record<string, unknown>,
+    issues: ValidationIssue[],
+  ): Promise<Record<string, unknown>> {
+    let output = await pending.result;
+    for (let index = from; ;) {
+      if (output !== undefined) {
+        Object.assign(params, output);
+      }
+      index += 1;
+      if (index >= levels.length) {
+        return params;
+      }
+      output = validateLevel(levels[index] as ParamLevel, params, issues);
+      if (output instanceof Pending) {
+        output = await output.result;
+      }
+    }
   }
 
   private async body(
@@ -793,7 +854,8 @@ export class HttpEngine {
           : await parseForm(bytes, type, format);
     }
 
-    return validate(schema, value, 'body', issues);
+    const output = validate(schema, value, 'body', issues);
+    return output instanceof Pending ? output.result : output;
   }
 
   /**
@@ -854,19 +916,19 @@ export class HttpEngine {
 
     const { headers, body, status } = response;
     let payload: string | Uint8Array | undefined;
+    // Only what the reply brings: the headers added below are known to be
+    // valid (constants, configuration checked at startup, computed tags).
+    checkHeaders(headers);
 
     if (body instanceof StreamBody) {
       headers['content-type'] ??= 'application/octet-stream';
-      for (const [name, value] of this.securityHeaders) {
-        headers[name] ??= value;
-      }
+      this.addSecurityHeaders(headers);
       if (this.closing) {
         headers['connection'] = 'close';
       }
       // No ETag or compression: the body is not known up front, and
       // compressing would hold chunks back.
       delete headers['content-length'];
-      checkHeaders(headers);
       if (request.method === 'HEAD') {
         sink.send(status, headers, undefined, true, response.cookies);
         return undefined;
@@ -895,9 +957,7 @@ export class HttpEngine {
       headers['content-type'] ??= 'application/json';
     }
 
-    for (const [name, value] of this.securityHeaders) {
-      headers[name] ??= value;
-    }
+    this.addSecurityHeaders(headers);
     if (this.closing) {
       headers['connection'] = 'close';
     }
@@ -919,13 +979,11 @@ export class HttpEngine {
         tag !== undefined &&
         etagMatches(request.headers['if-none-match'], tag)
       ) {
-        checkHeaders(headers);
         delete headers['content-type'];
         sink.send(304, headers, undefined, head, response.cookies);
         return undefined;
       }
     }
-    checkHeaders(headers);
     if (
       this.compressor !== undefined &&
       payload !== undefined &&
@@ -944,6 +1002,14 @@ export class HttpEngine {
 
     sink.send(status, headers, payload, head, response.cookies);
     return undefined;
+  }
+
+  private addSecurityHeaders(headers: Record<string, string>): void {
+    const names = this.securityNames;
+    const values = this.securityValues;
+    for (let index = 0; index < names.length; index += 1) {
+      headers[names[index] as string] ??= values[index] as string;
+    }
   }
 
   /**
@@ -1161,16 +1227,44 @@ function invalidRequestDetail(issues: readonly ValidationIssue[]): string {
   return `The request is invalid: ${where}: ${message}${more}.`;
 }
 
-async function validate(
+/** A validation still running: the schema validates asynchronously. */
+class Pending {
+  constructor(readonly result: Promise<unknown>) {}
+}
+
+/**
+ * The validated value (undefined when invalid, with `issues` added), or a
+ * `Pending` when the schema is asynchronous.
+ */
+function validate(
   schema: Schema,
   value: unknown,
   location: ValidationIssue['in'],
   issues: ValidationIssue[],
-): Promise<unknown> {
-  let result = schema['~standard'].validate(value);
-  if (result instanceof Promise) {
-    result = await result;
+): unknown {
+  const result = schema['~standard'].validate(value);
+  return result instanceof Promise
+    ? new Pending(result.then((settled) => outcome(settled, location, issues)))
+    : outcome(result, location, issues);
+}
+
+function validateLevel(
+  level: ParamLevel,
+  params: Record<string, unknown>,
+  issues: ValidationIssue[],
+): unknown {
+  const input: Record<string, unknown> = {};
+  for (const name of level.names) {
+    input[name] = params[name];
   }
+  return validate(level.schema, input, 'params', issues);
+}
+
+function outcome(
+  result: Awaited<ReturnType<Schema['~standard']['validate']>>,
+  location: ValidationIssue['in'],
+  issues: ValidationIssue[],
+): unknown {
   if (result.issues === undefined) {
     return result.value;
   }
@@ -1252,6 +1346,18 @@ function decodeQueryComponent(value: string): string {
  * as they are (uWebSockets.js, a refused WebSocket upgrade), which would let
  * a value containing a line break inject headers.
  */
+/** Path parameters by name, percent-decoded. */
+function decodeParams(
+  names: readonly string[],
+  values: readonly string[],
+): Record<string, unknown> {
+  const params: Record<string, unknown> = {};
+  for (let index = 0; index < names.length; index += 1) {
+    params[names[index] as string] = decodeComponent(values[index] as string);
+  }
+  return params;
+}
+
 function checkHeaders(headers: Readonly<Record<string, string>>): void {
   for (const name in headers) {
     const value = headers[name];
