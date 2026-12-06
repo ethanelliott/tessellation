@@ -28,6 +28,12 @@ const httpShape = {
   keepAliveTimeout: settings.duration(),
   /** How long a client may take to send request headers (node transport). Defaults to 66s. */
   headersTimeout: settings.duration(),
+  /**
+   * How long a client may take to send a whole request, body included
+   * (node transport). Defaults to 5m, as in Node.js; raise it for large
+   * uploads on slow networks, or set 0 to turn it off.
+   */
+  receiveTimeout: settings.duration(),
   /** Proxies in front of the server (such as an ingress), for client IPs. Defaults to 0. */
   trustProxy: settings.integer(0, 10),
   /** Answer 503 and abort the request's signal after this long. Off by default. */

@@ -8,7 +8,6 @@ import type { AddressInfo, Socket } from 'node:net';
 
 import { type WebSocket as WsSocket, WebSocketServer } from 'ws';
 
-import { HttpError } from '../errors.js';
 import {
   HttpRequest,
   type ResponseSink,
@@ -16,6 +15,9 @@ import {
 } from '../request.js';
 import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
+  BodyQueue,
+  bodyTooLarge,
+  clientDisconnected,
   EMPTY_BODY,
   type ListeningServer,
   type RequestHandler,
@@ -31,6 +33,7 @@ class NodeRequest extends HttpRequest {
   /** Set when the body was rejected, so the connection is closed after replying. */
   closeConnection = false;
   private bodyPromise: Promise<Uint8Array> | undefined;
+  private streamed = false;
 
   constructor(
     private readonly raw: IncomingMessage,
@@ -50,8 +53,56 @@ class NodeRequest extends HttpRequest {
   }
 
   body(): Promise<Uint8Array> {
+    if (this.streamed) {
+      return Promise.reject(
+        new Error('This request body is streamed: read it from the upload.'),
+      );
+    }
     this.bodyPromise ??= this.readBody();
     return this.bodyPromise;
+  }
+
+  override stream(limit: number): AsyncIterable<Uint8Array> {
+    if (this.bodyPromise !== undefined) {
+      return super.stream(limit);
+    }
+    this.streamed = true;
+    const { raw } = this;
+    const queue = new BodyQueue(limit, {
+      pause: () => raw.pause(),
+      resume: () => raw.resume(),
+    });
+    const declared = Number(raw.headers['content-length'] ?? Number.NaN);
+    if (
+      declared === 0 ||
+      (Number.isNaN(declared) && raw.headers['transfer-encoding'] === undefined)
+    ) {
+      queue.end();
+      return queue;
+    }
+    // Until the whole body has arrived, the connection cannot take another
+    // request: close it after replying, unless the body is read to the end.
+    this.closeConnection = true;
+    if (declared > limit) {
+      queue.fail(bodyTooLarge(limit));
+      return queue;
+    }
+
+    raw.on('data', (chunk: Buffer) => {
+      if (!queue.push(chunk)) {
+        // Over the limit: stop reading; the connection closes after the 413.
+        raw.pause();
+      }
+    });
+    raw.on('end', () => {
+      if (!queue.failed) {
+        this.closeConnection = false;
+      }
+      queue.end();
+    });
+    raw.on('error', () => queue.fail(clientDisconnected()));
+    raw.on('close', () => queue.fail(clientDisconnected()));
+    return queue;
   }
 
   private readBody(): Promise<Uint8Array> {
@@ -60,7 +111,7 @@ class NodeRequest extends HttpRequest {
 
     if (declared > bodyLimit) {
       this.closeConnection = true;
-      return Promise.reject(tooLarge(bodyLimit));
+      return Promise.reject(bodyTooLarge(bodyLimit));
     }
     if (
       declared === 0 ||
@@ -83,7 +134,7 @@ class NodeRequest extends HttpRequest {
           rejected = true;
           this.closeConnection = true;
           chunks.length = 0;
-          reject(tooLarge(bodyLimit));
+          reject(bodyTooLarge(bodyLimit));
           return;
         }
         chunks.push(chunk);
@@ -105,14 +156,6 @@ class NodeRequest extends HttpRequest {
       });
     });
   }
-}
-
-function tooLarge(limit: number): HttpError {
-  return new HttpError(
-    413,
-    `The request body exceeds the limit of ${limit} bytes.`,
-    { code: 'body_too_large' },
-  );
 }
 
 class NodeSink implements ResponseSink {
@@ -322,6 +365,11 @@ export const nodeTransport: Transport = {
       options.headersTimeout,
       options.keepAliveTimeout + 1000,
     );
+    // Node.js wants it no shorter than the headers timeout, which it includes.
+    server.requestTimeout =
+      options.receiveTimeout > 0
+        ? Math.max(options.receiveTimeout, server.headersTimeout)
+        : 0;
 
     const sockets = new WebSocketServer({
       noServer: true,

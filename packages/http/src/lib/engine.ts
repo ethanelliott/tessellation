@@ -37,6 +37,7 @@ import {
   type ResponseStream,
 } from './request.js';
 import { type StreamChunk, StreamBody } from './streaming.js';
+import { Upload, type UploadBody } from './upload.js';
 import { UpgradeReply, WebSocketSession } from './websocket.js';
 import { Router } from './router.js';
 import type { BodyType, RawQuery } from './routes.js';
@@ -54,6 +55,8 @@ export interface EngineOptions {
   requestIdHeader?: string | undefined;
   /** Milliseconds before a request is answered with 503; 0 disables. */
   requestTimeout?: number;
+  /** The default limit for streamed bodies (`upload()`), in bytes. */
+  bodyLimit?: number;
   /** Proxies in front of the server, for `HttpRequest.clientIp`. */
   trustProxy?: number;
   /** Added to every response that does not set them. */
@@ -132,6 +135,8 @@ class MiddlewareContextImpl {
 class RequestScope {
   private controller: AbortController | undefined;
   private reason: unknown;
+  /** The body as it arrives, for routes that stream it. */
+  upload: AsyncIterable<Uint8Array> | undefined;
 
   constructor(private readonly sink: ResponseSink) {}
 
@@ -184,6 +189,7 @@ export class HttpEngine {
   private readonly cors: CorsPolicy | undefined;
   private readonly requestIdHeader: string | undefined;
   private readonly requestTimeout: number;
+  private readonly bodyLimit: number;
   private readonly trustProxy: number;
   private readonly securityHeaders: readonly (readonly [string, string])[];
   private readonly compressor: Compressor | undefined;
@@ -218,6 +224,7 @@ export class HttpEngine {
     this.cors = options.cors?.enabled === true ? options.cors : undefined;
     this.requestIdHeader = options.requestIdHeader;
     this.requestTimeout = options.requestTimeout ?? 0;
+    this.bodyLimit = options.bodyLimit ?? 1024 * 1024;
     this.trustProxy = options.trustProxy ?? 0;
     this.securityHeaders = options.securityHeaders ?? [];
     this.compressor = options.compressor;
@@ -445,6 +452,11 @@ export class HttpEngine {
         const current = new RequestScope(sink);
         scope = current;
         this.scopes.add(current);
+        if (route.upload !== undefined) {
+          // Before anything is awaited: uWebSockets.js settles how it reads
+          // the body when this synchronous part returns.
+          current.upload = request.stream(route.upload.limit ?? this.bodyLimit);
+        }
         pending = this.run(
           route,
           request,
@@ -712,9 +724,12 @@ export class HttpEngine {
       const query = route.query
         ? await validate(route.query, rawQuery, 'query', issues)
         : rawQuery;
-      const body = route.body
-        ? await this.body(route.body, route.bodyTypes, request, issues)
-        : undefined;
+      const body =
+        route.upload !== undefined
+          ? this.upload(route.upload, request, scope)
+          : route.body
+            ? await this.body(route.body, route.bodyTypes, request, issues)
+            : undefined;
 
       if (issues.length > 0) {
         throw badRequest(invalidRequestDetail(issues), {
@@ -765,6 +780,41 @@ export class HttpEngine {
     }
 
     return params;
+  }
+
+  /** The streamed body for an `upload()` route, once its headers are checked. */
+  private upload(
+    spec: UploadBody,
+    request: HttpRequest,
+    scope: RequestScope,
+  ): Upload {
+    const type = request.headers['content-type'];
+    if (!spec.accepts(type)) {
+      throw new HttpError(
+        415,
+        `The request body must be ${(spec.types ?? []).join(' or ')}, not ${type === undefined || type === '' ? 'untyped' : type}.`,
+        { code: 'unsupported_media_type' },
+      );
+    }
+    const limit = spec.limit ?? this.bodyLimit;
+    const declared = request.headers['content-length'];
+    const length =
+      declared !== undefined && /^\d+$/.test(declared)
+        ? Number(declared)
+        : undefined;
+    if (length !== undefined && length > limit) {
+      throw new HttpError(
+        413,
+        `The request body exceeds the limit of ${limit} bytes.`,
+        { code: 'body_too_large' },
+      );
+    }
+    return new Upload(
+      scope.upload ?? request.stream(limit),
+      type,
+      length,
+      scope.signal,
+    );
   }
 
   private async body(

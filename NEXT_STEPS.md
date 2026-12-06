@@ -36,8 +36,10 @@ Where the v2 rewrite stands, and what to pick up next.
 - [x] **Body parsers** for forms and multipart uploads: routes opt in with
       `accepts: ['form', 'multipart']`.
 - [x] **Streaming responses**: `stream()` and `sse()`, with backpressure.
-- [ ] **Streaming request bodies**, so uploads larger than `http.bodyLimit`
-      can go to storage without being held in memory.
+- [x] **Streaming request bodies**: `body: upload({ limit, types })` hands
+      the handler the body as it arrives, with backpressure, so uploads
+      larger than `http.bodyLimit` go to storage without being held in
+      memory.
 
 ## Performance
 
