@@ -116,6 +116,7 @@ function decode(value: string): string {
   }
   try {
     return decodeURIComponent(value);
+    // eslint-disable-next-line tessellation/require-error-cause -- a cookie that is not valid percent-encoding is kept as sent.
   } catch {
     return value;
   }

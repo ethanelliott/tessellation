@@ -21,14 +21,9 @@ import {
   requirePrincipal,
   routes,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 
-const UWS_MODULE = 'uWebSockets.js';
-const TRANSPORTS = (await import(UWS_MODULE).then(
-  () => true,
-  () => false,
-))
-  ? ['node', 'uws']
-  : ['node'];
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 const clients: Client[] = [];

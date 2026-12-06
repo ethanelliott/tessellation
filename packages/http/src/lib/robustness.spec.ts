@@ -277,7 +277,7 @@ describe('over a socket', () => {
       }),
     ]);
     const { app, base, logs } = await listen(tree, { drainTimeout: '50ms' });
-    const request = fetch(`http://${base}/slow`).catch(() => undefined);
+    const request = Promise.allSettled([fetch(`http://${base}/slow`)]);
     await handling;
 
     const began = Date.now();

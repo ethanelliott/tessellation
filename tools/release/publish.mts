@@ -74,8 +74,8 @@ try {
     console.log(`\n▸ npm ${args.join(' ')}`);
     try {
       execFileSync('npm', args, { stdio: 'inherit' });
-    } catch {
-      console.error(`✗ Publishing ${name}@${version} failed.`);
+    } catch (error) {
+      console.error(`✗ Publishing ${name}@${version} failed.`, error);
       failed = true;
     }
   }

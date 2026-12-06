@@ -136,6 +136,7 @@ export class ConfigService {
     const result = section.schema['~standard'].validate(this.tree[section.key]);
 
     if (result instanceof Promise) {
+      // eslint-disable-next-line tessellation/require-error-cause -- reported as a config issue below; this only marks the rejection handled.
       result.catch(() => undefined);
       issues.push({
         path: section.key,

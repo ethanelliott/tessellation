@@ -158,12 +158,12 @@ describe('Database', () => {
     await db.transaction(
       async () => {
         await db.query(sql`insert into items values ('outer')`);
-        await db
-          .transaction(async () => {
+        await expect(
+          db.transaction(async () => {
             await db.query(sql`insert into items values ('inner')`);
             throw new Error('inner fails');
-          })
-          .catch(() => undefined);
+          }),
+        ).rejects.toThrow('inner fails');
       },
       { isolation: 'serializable' },
     );

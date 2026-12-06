@@ -41,15 +41,18 @@ export default async function setup(project: TestProject): Promise<() => void> {
     );
   }
   const port = docker('port', container, '6379/tcp').split(':').at(-1);
+  let lastError: unknown;
   for (let attempt = 0; ; attempt += 1) {
     try {
       if (docker('exec', container, 'redis-cli', 'ping') === 'PONG') {
         break;
       }
-    } catch {}
+    } catch (error) {
+      lastError = error;
+    }
     if (attempt > 50) {
       docker('rm', '--force', container);
-      throw new Error('Redis did not start.');
+      throw new Error('Redis did not start.', { cause: lastError });
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }

@@ -261,22 +261,24 @@ function defaultPrincipal(claims: JwtClaims): Omit<Principal, 'strategy'> {
   return { id: claims['sub'], roles, claims };
 }
 
-function invalid(message: string): HttpError {
+function invalid(message: string, cause?: unknown): HttpError {
   return new HttpError(401, message, {
+    cause,
     code: 'invalid_token',
     headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
   });
 }
 
 function decodeJson(part: string): Record<string, unknown> {
+  let value: unknown;
   try {
-    const value: unknown = JSON.parse(
-      Buffer.from(part, 'base64url').toString('utf8'),
-    );
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      return value as Record<string, unknown>;
-    }
-  } catch {}
+    value = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+  } catch (error) {
+    throw invalid('The token is malformed.', error);
+  }
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
   throw invalid('The token is malformed.');
 }
 
@@ -385,7 +387,10 @@ class Jwks {
         }
         try {
           next.set(jwk.kid ?? '', createPublicKey({ key: jwk, format: 'jwk' }));
-        } catch {}
+          // eslint-disable-next-line tessellation/require-error-cause -- a key this runtime cannot import is skipped; a token signed with it fails as an unknown key.
+        } catch {
+          continue;
+        }
       }
       this.keys = next;
       this.fetched = Date.now();

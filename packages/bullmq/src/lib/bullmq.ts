@@ -86,7 +86,12 @@ export class BullMQ implements AsyncDisposable {
                 for (const state of JOB_STATES) {
                   gauge.set(counts[state] ?? 0, { queue: name, state });
                 }
-              } catch {}
+              } catch (error) {
+                this.log.warn('Could not count jobs', {
+                  queue: name,
+                  err: error,
+                });
+              }
             }),
           );
         },
@@ -165,7 +170,10 @@ export class BullMQ implements AsyncDisposable {
     this.queues.clear();
     try {
       await this.redis.quit();
-    } catch {
+    } catch (error) {
+      this.log.warn('Redis did not quit cleanly; disconnecting', {
+        err: error,
+      });
       this.redis.disconnect();
     }
   }
@@ -180,6 +188,7 @@ export class BullMQ implements AsyncDisposable {
       return;
     }
     if (redis.status === 'wait' || redis.status === 'end') {
+      // eslint-disable-next-line tessellation/require-error-cause -- the 'error' listener logs connection failures.
       redis.connect().catch(() => undefined);
     }
     await withTimeout(

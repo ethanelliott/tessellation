@@ -128,7 +128,7 @@ describe('bootstrapApplication', () => {
     });
 
     process.emit(SIGNAL, SIGNAL);
-    await app.stop().catch(() => undefined);
+    await expect(app.stop()).rejects.toThrow();
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
 
     expect(process.exitCode).toBe(1);

@@ -94,6 +94,7 @@ describe('error responses', () => {
     }),
     r.get('/string', {
       handler: () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- tests a thrown non-Error.
         throw 'not an error';
       },
     }),

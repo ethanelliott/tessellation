@@ -156,6 +156,7 @@ class UwsRequest extends HttpRequest {
 
 function rejected(error: Error): Promise<never> {
   const promise = Promise.reject(error);
+  // eslint-disable-next-line tessellation/require-error-cause -- marks the rejection handled; callers still receive it.
   promise.catch(() => undefined);
   return promise;
 }

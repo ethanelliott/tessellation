@@ -110,6 +110,7 @@ export class Upload implements AsyncIterable<Uint8Array> {
       onAbort = () => reject(signal.reason as Error);
       signal.addEventListener('abort', onAbort, { once: true });
     });
+    // eslint-disable-next-line tessellation/require-error-cause -- marks the rejection handled; the race below still receives it.
     aborted.catch(() => undefined);
     try {
       for (;;) {

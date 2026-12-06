@@ -171,7 +171,7 @@ export interface RouteDefinition {
     websocket?: WebSocketHandlers<any>;
   };
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
+/* eslint-enable @typescript-eslint/no-explicit-any -- end of the erased route types */
 
 export interface GroupDefinition {
   readonly kind: 'group';

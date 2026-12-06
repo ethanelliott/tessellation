@@ -30,6 +30,7 @@ export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
 
     return {
       write: (record) => {
+        // eslint-disable-next-line no-console -- the default log sink.
         console.log(
           pretty ? formatPretty(record, { colors }) : formatJson(record),
         );

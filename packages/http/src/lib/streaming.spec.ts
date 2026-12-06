@@ -23,17 +23,12 @@ import {
   sse,
   stream,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 import { compileRoutes } from './compile.js';
 import type { HttpEngine } from './engine.js';
 import { buildOpenApi } from './openapi.js';
 
-const UWS_MODULE = 'uWebSockets.js';
-const TRANSPORTS = (await import(UWS_MODULE).then(
-  () => true,
-  () => false,
-))
-  ? ['node', 'uws']
-  : ['node'];
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 
@@ -188,7 +183,7 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     await sleep(300);
     expect(produced).toBeLessThan(100);
     controller.abort();
-    await response.body?.cancel().catch(() => undefined);
+    await Promise.allSettled([response.body?.cancel()]);
   });
 
   it('streams server-sent events, and cleans up when the client leaves', async () => {
@@ -521,7 +516,7 @@ describe('form bodies', () => {
   it('validates files like any other field', async () => {
     const { server } = await start(tree);
 
-    const body = await new Response(
+    const body = new Response(
       (() => {
         const form = new FormData();
         form.append('file', 'just text');

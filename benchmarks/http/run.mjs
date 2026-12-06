@@ -54,15 +54,18 @@ const servers = [
 );
 
 async function waitUntilReady() {
+  let lastError;
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try {
       if ((await fetch(`http://127.0.0.1:${PORT}/users/1`)).ok) {
         return;
       }
-    } catch {}
+    } catch (error) {
+      lastError = error;
+    }
     await sleep(50);
   }
-  throw new Error('Server did not start.');
+  throw new Error('Server did not start.', { cause: lastError });
 }
 
 const results = [];

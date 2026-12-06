@@ -99,7 +99,8 @@ export class HealthServer implements AsyncDisposable {
     }
 
     const server = createServer((request, response) => {
-      this.handle(request, response).catch(() => {
+      this.handle(request, response).catch((error: unknown) => {
+        this.log.error('Health request failed', { err: error });
         if (!response.headersSent) {
           response.writeHead(500);
         }

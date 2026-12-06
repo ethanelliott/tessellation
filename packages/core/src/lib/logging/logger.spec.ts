@@ -147,7 +147,7 @@ describe('Logger', () => {
     await withLogFields({ requestId: 'r1', worker: 0 }, async () => {
       await Promise.resolve();
       child.info('inside', { step: 2 });
-      await withLogFields({ step: 1 }, () => child.info('nested'));
+      withLogFields({ step: 1 }, () => child.info('nested'));
     });
     child.info('outside');
 
@@ -164,7 +164,7 @@ describe('Logger', () => {
 
     expect(addLogFields({ ignored: true })).toBe(false);
     await withLogFields({ requestId: 'r1' }, async () => {
-      await withLogFields({}, () => addLogFields({ inner: true }));
+      withLogFields({}, () => addLogFields({ inner: true }));
       await Promise.resolve();
       addLogFields({ user: 'ada' });
       logger.info('after');

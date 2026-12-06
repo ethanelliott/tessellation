@@ -94,7 +94,7 @@ describe('HealthService', () => {
     );
     const health = application.injector.get(HealthService);
 
-    await application.start().catch(() => undefined);
+    await expect(application.start()).rejects.toThrow('boom');
 
     expect(await health.liveness()).toMatchObject({
       status: 'down',

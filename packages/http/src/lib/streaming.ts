@@ -210,7 +210,7 @@ async function* eventStream(
       yield encodeEvent(result.value);
     }
   } finally {
-    void Promise.resolve(iterator.return?.()).catch(() => undefined);
+    await iterator.return?.();
   }
 }
 
@@ -256,7 +256,9 @@ function pushed(
       wake?.();
       try {
         cleanup?.();
-      } catch {}
+      } catch (error) {
+        failure ??= { error };
+      }
     }
   };
   if (signal.aborted) {

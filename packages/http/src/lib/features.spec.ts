@@ -34,14 +34,9 @@ import {
   routes,
   type RouteTree,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 
-const UWS_MODULE = 'uWebSockets.js';
-const TRANSPORTS = (await import(UWS_MODULE).then(
-  () => true,
-  () => false,
-))
-  ? ['node', 'uws']
-  : ['node'];
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 
@@ -235,11 +230,11 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const client = new AbortController();
 
       const request = fetch(`${url}/slow`, { signal: client.signal }).catch(
-        () => undefined,
+        (error: unknown) => error,
       );
       await entered.promise;
       client.abort();
-      await request;
+      expect(await request).toMatchObject({ name: 'AbortError' });
 
       expect(await aborted.promise).toBe('AbortError');
     });

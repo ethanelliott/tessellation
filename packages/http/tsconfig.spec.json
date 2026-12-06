@@ -13,6 +13,7 @@
     "importHelpers": true
   },
   "include": [
+    "src/test-support/**/*.ts",
     "vite.config.ts",
     "vite.config.mts",
     "vitest.config.ts",

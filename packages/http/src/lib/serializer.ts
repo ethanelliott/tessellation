@@ -163,6 +163,7 @@ export function compileProjection(schema: JsonSchema): Projection | undefined {
   if (entry === undefined) {
     return undefined;
   }
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- compiles the generated serializer, built only from the route's schema.
   return new Function(compiler.source(entry))() as Projection;
 }
 

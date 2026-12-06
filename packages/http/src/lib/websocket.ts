@@ -81,11 +81,11 @@ export class WebSocketSession {
   opened(transport: TransportSocket): void {
     this.socket = new WebSocketFacade(this.id, this.reply.data, transport);
     this.lifecycle.opened(this);
-    this.call('open', (handlers, socket) => handlers.open?.(socket));
+    void this.call('open', (handlers, socket) => handlers.open?.(socket));
   }
 
   received(message: string | Uint8Array): void {
-    this.call('message', (handlers, socket) =>
+    void this.call('message', (handlers, socket) =>
       handlers.message?.(socket, message),
     );
   }

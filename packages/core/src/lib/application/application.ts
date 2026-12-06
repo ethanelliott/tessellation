@@ -117,9 +117,9 @@ class StandardApplication extends Application {
     if (this.stopPromise === undefined) {
       if (this.currentState === 'starting') {
         this.stopRequested = true;
-        this.stopPromise = (this.startPromise ?? Promise.resolve())
-          .catch(() => undefined)
-          .then(() => this.shutDown('stopped'));
+        this.stopPromise = Promise.allSettled([this.startPromise]).then(() =>
+          this.shutDown('stopped'),
+        );
       } else {
         this.stopPromise = this.shutDown('stopped');
       }

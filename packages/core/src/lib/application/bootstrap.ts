@@ -123,8 +123,10 @@ export async function bootstrapApplication(
 function logger(app: Application): Pick<Logger, 'info' | 'error' | 'fatal'> {
   try {
     return app.injector.get(Logger).child('application');
+    // eslint-disable-next-line tessellation/require-error-cause -- with no Logger, the application failed before providing one; that failure is what gets reported.
   } catch {
     const write = (message: string, fields?: object | Error): void =>
+      // eslint-disable-next-line no-console -- the fallback when there is no Logger.
       console.error(message, fields);
     return { info: write, error: write, fatal: write };
   }

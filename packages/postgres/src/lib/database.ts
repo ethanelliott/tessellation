@@ -289,7 +289,10 @@ export class Database implements AsyncDisposable {
         } catch (error) {
           try {
             await this.query(sql`rollback`);
-          } catch {
+          } catch (rollbackError) {
+            this.log.warn('Rollback failed; discarding the connection', {
+              err: rollbackError,
+            });
             broken = true;
           }
           throw error;
@@ -425,7 +428,11 @@ export class Database implements AsyncDisposable {
       if (locked) {
         await client
           .query(`select pg_advisory_unlock(${MIGRATION_LOCK})`)
-          .catch(() => undefined);
+          .catch((error: unknown) => {
+            this.log.warn('Could not release the migration lock', {
+              err: error,
+            });
+          });
       }
       client.release();
     }

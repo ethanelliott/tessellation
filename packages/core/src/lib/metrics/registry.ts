@@ -78,7 +78,7 @@ export class MetricsRegistry {
   /** All metrics in the Prometheus text format. */
   async render(): Promise<string> {
     const metrics = [...this.metrics.values()];
-    await Promise.all(metrics.map((metric) => metric.collect()));
+    await Promise.all(metrics.map(async (metric) => metric.collect()));
     return `${metrics.flatMap((metric) => metric.render(this.defaults)).join('\n')}\n`;
   }
 

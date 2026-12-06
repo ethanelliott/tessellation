@@ -522,8 +522,7 @@ export class HttpEngine {
     injector: Injector,
     pending: Promise<unknown> | undefined,
   ): void {
-    void (pending ?? Promise.resolve())
-      .catch(() => undefined)
+    void Promise.allSettled([pending])
       .then(() => injector.destroy())
       .catch((error: unknown) => {
         this.logger.error('Failed to clean up request providers', {
@@ -1046,7 +1045,9 @@ export class HttpEngine {
         new DOMException('The response ended.', 'AbortError'),
       );
       scope?.abort(signal.reason);
-      void Promise.resolve(iterator?.return?.()).catch(() => undefined);
+      void Promise.resolve(iterator?.return?.()).catch((error: unknown) => {
+        this.logger.warn('A response body failed to close', { err: error });
+      });
       if (!sink.aborted) {
         if (failed || active.destroy) {
           out.destroy();
@@ -1125,12 +1126,12 @@ async function parseForm(
     form = await new Response(bytes as Uint8Array<ArrayBuffer>, {
       headers: { 'content-type': contentType },
     }).formData();
-  } catch {
+  } catch (error) {
     throw badRequest(
       format === 'multipart'
         ? 'The request body is not valid multipart/form-data (check the boundary in its content-type).'
         : 'The request body is not a valid form.',
-      { code: 'invalid_form' },
+      { cause: error, code: 'invalid_form' },
     );
   }
   const fields: Record<string, unknown> = Object.create(null) as Record<
@@ -1232,8 +1233,9 @@ function decodeComponent(value: string): string {
   }
   try {
     return decodeURIComponent(value);
-  } catch {
+  } catch (error) {
     throw badRequest('The request path is not correctly URL-encoded.', {
+      cause: error,
       code: 'invalid_path_encoding',
     });
   }
@@ -1275,8 +1277,10 @@ function decodeQueryComponent(value: string): string {
   }
   try {
     return decodeURIComponent(spaced);
-  } catch {
-    throw badRequest('The query string is not correctly URL-encoded.');
+  } catch (error) {
+    throw badRequest('The query string is not correctly URL-encoded.', {
+      cause: error,
+    });
   }
 }
 
