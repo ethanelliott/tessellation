@@ -65,7 +65,9 @@ export function serializeCookie(
   if (secure) {
     parts.push('Secure');
   }
-  parts.push(`SameSite=${sameSite[0]?.toUpperCase()}${sameSite.slice(1)}`);
+  parts.push(
+    `SameSite=${sameSite.charAt(0).toUpperCase()}${sameSite.slice(1)}`,
+  );
   if (options.partitioned === true) {
     parts.push('Partitioned');
   }
@@ -85,10 +87,8 @@ function attribute(cookie: string, name: string, value: string): string {
 export function parseCookies(
   header: string | undefined,
 ): Record<string, string> {
-  const cookies: Record<string, string> = Object.create(null) as Record<
-    string,
-    string
-  >;
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- an empty object fits any record; no prototype keeps keys such as __proto__ plain data.
+  const cookies = Object.create(null) as Record<string, string>;
   if (header === undefined || header === '') {
     return cookies;
   }

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { get as httpGet } from 'node:http';
 import {
   brotliDecompressSync,
@@ -213,7 +214,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
   describe('signals and timeouts', () => {
     it('aborts the signal when the client disconnects', async () => {
       const aborted = Promise.withResolvers<string>();
-      const entered = Promise.withResolvers<void>();
+      const entered: PromiseWithResolvers<void> = Promise.withResolvers();
       const slow = routes('/slow', (r) => [
         r.get('/', {
           handler: async ({ signal }) => {
@@ -250,7 +251,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
           });
         }
       }
-      const finish = Promise.withResolvers<void>();
+      const finish: PromiseWithResolvers<void> = Promise.withResolvers();
       const slow = routes('/slow', { providers: [Scoped] }, (r) => [
         r.get('/', {
           handler: async ({ signal }) => {
@@ -430,7 +431,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const { url } = await start(transport, [tree], {
         config: { rateLimit: { limit: 1, keyHeader: 'X-Api-Key' } },
       });
-      const as = (key: string) =>
+      const as = (key: string): Promise<Response> =>
         fetch(`${url}/hello`, { headers: { 'x-api-key': key } });
 
       expect((await as('a')).status).toBe(200);
@@ -450,7 +451,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const { url, app } = await start(transport, [tree, login], {
         config: { trustProxy: 1 },
       });
-      const from = (ip: string) =>
+      const from = (ip: string): Promise<Response> =>
         fetch(`${url}/login`, {
           method: 'POST',
           headers: { 'x-forwarded-for': `spoofed, ${ip}` },
@@ -461,7 +462,8 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       expect((await from('203.0.113.2')).status).toBe(200);
       expect((await fetch(`${url}/hello`)).status).toBe(200);
 
-      const store = app.injector.get(RATE_LIMIT_STORE) as MemoryRateLimitStore;
+      const store = app.injector.get(RATE_LIMIT_STORE);
+      assert(store instanceof MemoryRateLimitStore);
       expect(store.size).toBe(2);
       await app.stop();
       expect(store.size).toBe(0);

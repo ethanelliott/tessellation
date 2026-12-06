@@ -98,7 +98,7 @@ describe('parseCookies', () => {
     ).toEqual({ sid: 'abc 123;=', theme: 'dark' });
     expect(parseCookies('bad=%E0%A4%A')).toEqual({ bad: '%E0%A4%A' });
     expect(parseCookies(undefined)).toEqual({});
-    expect(parseCookies('a=1').toString).toBeUndefined();
+    expect(Object.getPrototypeOf(parseCookies('a=1'))).toBeNull();
   });
 });
 

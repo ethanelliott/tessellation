@@ -37,7 +37,7 @@ export function parsePattern(pattern: string): PatternSegment[] {
       if (index !== parts.length - 1) {
         throw new Error(`A wildcard must be the last segment of "${pattern}".`);
       }
-      const name = part.slice(1) || '*';
+      const name = part.length > 1 ? part.slice(1) : '*';
       if (name !== '*' && !PARAM_NAME.test(name)) {
         throw new Error(`Invalid wildcard name "${name}" in "${pattern}".`);
       }
@@ -104,10 +104,11 @@ export class Router<T> {
     return names;
   }
 
-  find(method: string, path: string): RouteMatch<T> {
-    if (path.length > 1 && path.endsWith('/')) {
-      path = path.slice(0, -1);
-    }
+  find(method: string, requestPath: string): RouteMatch<T> {
+    const path =
+      requestPath.length > 1 && requestPath.endsWith('/')
+        ? requestPath.slice(0, -1)
+        : requestPath;
 
     const params: string[] = [];
     const allowed = new Set<string>();

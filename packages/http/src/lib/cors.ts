@@ -123,7 +123,7 @@ export class CorsPolicy {
       return origin;
     }
     if (this.any) {
-      return this.options.credentials ? origin : '*';
+      return this.options.credentials === true ? origin : '*';
     }
     return undefined;
   }
@@ -133,7 +133,7 @@ export class CorsPolicy {
     if (allowed !== '*') {
       appendVary(response, 'Origin');
     }
-    if (this.options.credentials) {
+    if (this.options.credentials === true) {
       response.header('access-control-allow-credentials', 'true');
     }
   }

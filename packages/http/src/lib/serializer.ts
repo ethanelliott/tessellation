@@ -1,3 +1,5 @@
+import { isJsonObject } from './json.js';
+
 export type JsonSchema =
   | boolean
   | {
@@ -12,6 +14,13 @@ export type JsonSchema =
       [key: string]: unknown;
     };
 
+/** Whether `value` is a JSON Schema object. Checks the shape, not each keyword. */
+export function isJsonSchemaObject(
+  value: unknown,
+): value is Exclude<JsonSchema, boolean> {
+  return isJsonObject(value);
+}
+
 export type Serializer = (value: unknown) => string;
 type Projection = (value: unknown) => unknown;
 
@@ -21,7 +30,7 @@ class Compiler {
   private readonly functions: string[] = [];
   private readonly definitions = new Map<string, string | undefined>();
 
-  constructor(private readonly defs: Record<string, JsonSchema>) {}
+  constructor(private readonly defs: Readonly<Record<string, unknown>>) {}
 
   compile(schema: JsonSchema): string | undefined {
     if (typeof schema !== 'object') {
@@ -91,7 +100,10 @@ class Compiler {
   private reference(ref: string): string | undefined {
     const name = LOCAL_REF.exec(ref)?.[1];
     const definition = name === undefined ? undefined : this.defs[name];
-    if (name === undefined || definition === undefined) {
+    if (
+      name === undefined ||
+      (typeof definition !== 'boolean' && !isJsonSchemaObject(definition))
+    ) {
       return undefined;
     }
     if (this.definitions.has(name)) {
@@ -153,17 +165,15 @@ function nullableInner(
 
 export function compileProjection(schema: JsonSchema): Projection | undefined {
   const defs =
-    typeof schema === 'object' &&
-    typeof schema['$defs'] === 'object' &&
-    schema['$defs'] !== null
-      ? (schema['$defs'] as Record<string, JsonSchema>)
+    typeof schema === 'object' && isJsonObject(schema['$defs'])
+      ? schema['$defs']
       : {};
   const compiler = new Compiler(defs);
   const entry = compiler.compile(schema);
   if (entry === undefined) {
     return undefined;
   }
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- compiles the generated serializer, built only from the route's schema.
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-type-assertion -- compiles the generated serializer, built only from the route's schema.
   return new Function(compiler.source(entry))() as Projection;
 }
 

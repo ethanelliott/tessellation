@@ -44,6 +44,7 @@ class NodeRequest extends HttpRequest {
     this.method = raw.method ?? 'GET';
     this.path = queryStart === -1 ? url : url.slice(0, queryStart);
     this.query = queryStart === -1 ? '' : url.slice(queryStart + 1);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Node joins repeated request headers into one string; only set-cookie, a response header, is an array.
     this.headers = raw.headers as Record<string, string | undefined>;
   }
 
@@ -400,7 +401,7 @@ export const nodeTransport: Transport = {
       server.listen(options.port, options.host, () => {
         server.off('error', reject);
         resolve({
-          port: (server.address() as AddressInfo).port,
+          port: boundPort(server.address(), options.port),
           stopAccepting() {
             server.close();
             server.closeIdleConnections();
@@ -431,7 +432,7 @@ function startHeartbeat(
   sockets: WebSocketServer,
   idleTimeout: number,
 ): { track: (ws: WsSocket) => void; stop: () => void } | undefined {
-  if (!(idleTimeout > 0)) {
+  if (Number.isNaN(idleTimeout) || idleTimeout <= 0) {
     return undefined;
   }
   const alive = new WeakSet<WsSocket>();
@@ -463,4 +464,14 @@ function startHeartbeat(
       clearInterval(timer);
     },
   };
+}
+
+/** The port a TCP server listens on; `fallback` for a pipe or socket path. */
+function boundPort(
+  address: AddressInfo | string | null,
+  fallback: number,
+): number {
+  return typeof address === 'object' && address !== null
+    ? address.port
+    : fallback;
 }

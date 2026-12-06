@@ -15,9 +15,10 @@ import {
 
 type Schema = StandardSchemaV1;
 type Output<S> = S extends Schema ? InferSchemaOutput<S> : never;
-type Simplify<T> = { [K in keyof T]: T[K] } & {};
 type MaybePromise<T> = T | Promise<T>;
+// eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- the params of a path with no parameters.
 type Empty = Record<never, never>;
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /** Parameter names in a path, typed as strings: `/:id/*rest` → `{ id; rest }`. */
 export type PathParams<Path extends string> =
@@ -162,16 +163,27 @@ export interface WebSocketRouteOptions<
   ) => Data | Promise<Data>;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- erased route types */
+/** Route options with their types erased, as routes are stored and compiled. */
+export interface ErasedRouteOptions extends RouteDocs {
+  readonly params?: Schema;
+  readonly query?: Schema;
+  readonly body?: Schema | UploadBody;
+  readonly accepts?: readonly BodyType[];
+  readonly response?: ResponseSchemas;
+  readonly middleware?: readonly Middleware[];
+  readonly providers?: readonly Provider[];
+  readonly handler: (
+    context: RequestContext<unknown, unknown, unknown>,
+  ) => MaybePromise<unknown>;
+  readonly websocket?: WebSocketHandlers<unknown>;
+}
+
 export interface RouteDefinition {
   readonly kind: 'route';
   readonly method: HttpMethod;
   readonly path: string;
-  readonly options: RouteOptions<any, string, any, any, any, any> & {
-    websocket?: WebSocketHandlers<any>;
-  };
+  readonly options: ErasedRouteOptions;
 }
-/* eslint-enable @typescript-eslint/no-explicit-any -- end of the erased route types */
 
 export interface GroupDefinition {
   readonly kind: 'group';
@@ -295,6 +307,7 @@ export class RouteBuilder<Params> {
     return route('GET', path, {
       ...rest,
       hidden: true,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the engine passes each connection the data its upgrade() returned.
       websocket: { open, message, close } as WebSocketHandlers<unknown>,
       handler: async (context: never) => {
         const data = upgrade === undefined ? undefined : await upgrade(context);
@@ -334,7 +347,8 @@ function route(
   path: string,
   options: object,
 ): RouteDefinition {
-  const erased = options as RouteDefinition['options'];
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the builder's overloads type the options; the router stores them erased.
+  const erased = options as ErasedRouteOptions;
   if (typeof erased.handler !== 'function') {
     throw new TypeError(`Route ${method} ${path} needs a handler function.`);
   }

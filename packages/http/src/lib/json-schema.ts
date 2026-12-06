@@ -1,28 +1,22 @@
 import type { StandardSchemaV1 } from '@tessellation/core';
 
-import type { JsonSchema } from './serializer.js';
-
-interface JsonSchemaConverter {
-  input?: (options: { target: string }) => unknown;
-  output?: (options: { target: string }) => unknown;
-}
+import { isJsonObject } from './json.js';
+import { isJsonSchemaObject, type JsonSchema } from './serializer.js';
 
 export function jsonSchemaOf(
   schema: StandardSchemaV1,
   io: 'input' | 'output',
 ): Exclude<JsonSchema, boolean> | undefined {
-  const converter = (
-    schema['~standard'] as { jsonSchema?: JsonSchemaConverter }
-  ).jsonSchema;
-  const convert = converter?.[io];
+  const converter: unknown = Reflect.get(schema['~standard'], 'jsonSchema');
+  const convert = isJsonObject(converter) ? converter[io] : undefined;
   if (typeof convert !== 'function') {
     return undefined;
   }
   try {
-    const result = convert.call(converter, { target: 'draft-2020-12' });
-    return typeof result === 'object' && result !== null
-      ? (result as Exclude<JsonSchema, boolean>)
-      : undefined;
+    const result: unknown = Reflect.apply(convert, converter, [
+      { target: 'draft-2020-12' },
+    ]);
+    return isJsonSchemaObject(result) ? result : undefined;
     // eslint-disable-next-line tessellation/require-error-cause -- a schema with no JSON Schema form, such as a transform, is documented without one.
   } catch {
     return undefined;

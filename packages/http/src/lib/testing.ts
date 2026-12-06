@@ -21,6 +21,7 @@ export interface TestResponse {
   /** True when a streamed body failed part-way and the connection was closed. */
   incomplete: boolean;
   text: () => string;
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body type, as with a typed fetch.
   json: <T = unknown>() => T;
 }
 
@@ -74,18 +75,15 @@ export function dispatch(
       cookies: readonly string[],
       incomplete: boolean,
     ): void => {
+      const setCookie = headers['set-cookie'] as string | undefined;
       resolve({
         status,
         headers: { ...headers },
-        cookies: [
-          ...(headers['set-cookie'] === undefined
-            ? []
-            : [headers['set-cookie']]),
-          ...cookies,
-        ],
+        cookies: [...(setCookie === undefined ? [] : [setCookie]), ...cookies],
         body: bytes,
         incomplete,
         text: () => bytes.toString('utf8'),
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters, @typescript-eslint/no-unsafe-type-assertion -- the caller names the body type.
         json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
       });
     };
@@ -93,13 +91,13 @@ export function dispatch(
       aborted: false,
       onAbort: () => undefined,
       send(status, headers, body, head, cookies = []) {
-        const bytes =
-          head || body === undefined
-            ? Buffer.alloc(0)
-            : typeof body === 'string'
-              ? Buffer.from(body)
-              : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
-        finish(status, headers, bytes, cookies, false);
+        finish(
+          status,
+          headers,
+          toBuffer(head ? undefined : body),
+          cookies,
+          false,
+        );
       },
       stream(status, headers, cookies = []) {
         const chunks: Buffer[] = [];
@@ -117,4 +115,13 @@ export function dispatch(
     };
     engine.handle(new TestRequest(init), sink);
   });
+}
+
+function toBuffer(body: string | Uint8Array | undefined): Buffer {
+  if (body === undefined) {
+    return Buffer.alloc(0);
+  }
+  return typeof body === 'string'
+    ? Buffer.from(body)
+    : Buffer.from(body.buffer, body.byteOffset, body.byteLength);
 }

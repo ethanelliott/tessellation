@@ -79,7 +79,7 @@ export interface SseOptions {
 type Cleanup = () => void;
 type PushSource = (
   events: EventSink,
-) => Cleanup | void | Promise<Cleanup | void>;
+) => Cleanup | Promise<Cleanup | undefined> | undefined;
 
 /**
  * A stream of server-sent events, from an async iterable of events or a
@@ -102,12 +102,12 @@ export function sse(
 ): Reply<StreamBody> {
   const heartbeat = options.heartbeat ?? 15_000;
   const maxQueue = options.maxQueue ?? 1000;
-  if (!(heartbeat >= 0) || !Number.isFinite(heartbeat)) {
+  if (heartbeat < 0 || !Number.isFinite(heartbeat)) {
     throw new TypeError(
       `sse() needs a heartbeat of 0 or more milliseconds, not ${heartbeat}.`,
     );
   }
-  if (!(maxQueue >= 1)) {
+  if (Number.isNaN(maxQueue) || maxQueue < 1) {
     throw new TypeError(
       `sse() needs a maxQueue of at least 1, not ${maxQueue}.`,
     );

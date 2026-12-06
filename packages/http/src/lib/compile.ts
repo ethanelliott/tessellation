@@ -9,6 +9,7 @@ import type {
   GroupDefinition,
   HttpMethod,
   Middleware,
+  ResponseSchemas,
   RouteDefinition,
   RouteDocs,
   RouteNode,
@@ -79,7 +80,7 @@ export function compileRoutes(
 function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
   const path = joinPaths(scope.path, node.path);
   const levels = [...scope.paramLevels];
-  const paramsSchema = node.options.params as Schema | undefined;
+  const paramsSchema = node.options.params;
 
   if (paramsSchema !== undefined) {
     const names = parsePattern(normalizePath(node.path))
@@ -128,9 +129,8 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       .filter((segment) => segment.kind !== 'static')
       .map((segment) => segment.value),
     paramLevels: levels,
-    query: options.query as Schema | undefined,
-    body:
-      upload === undefined ? (options.body as Schema | undefined) : undefined,
+    query: options.query,
+    body: options.body instanceof UploadBody ? undefined : options.body,
     bodyTypes: upload === undefined ? bodyTypes(node) : [],
     upload,
     responses,
@@ -189,7 +189,9 @@ function serializersFor(
   return serializers;
 }
 
-function responseSchemas(response: unknown): Map<number, Schema> {
+function responseSchemas(
+  response: ResponseSchemas | undefined,
+): Map<number, Schema> {
   const result = new Map<number, Schema>();
   if (response === undefined) {
     return result;
@@ -198,9 +200,7 @@ function responseSchemas(response: unknown): Map<number, Schema> {
     result.set(200, response);
     return result;
   }
-  for (const [status, schema] of Object.entries(
-    response as Record<string, Schema>,
-  )) {
+  for (const [status, schema] of Object.entries(response)) {
     const code = Number(status);
     if (!Number.isInteger(code) || code < 100 || code > 599) {
       throw new Error(`Invalid response status "${status}".`);
@@ -211,11 +211,15 @@ function responseSchemas(response: unknown): Map<number, Schema> {
 }
 
 export function isSchema(value: unknown): value is Schema {
+  if (typeof value !== 'object' || value === null || !('~standard' in value)) {
+    return false;
+  }
+  const standard: unknown = value['~standard'];
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    '~standard' in value &&
-    typeof (value as Schema)['~standard'].validate === 'function'
+    typeof standard === 'object' &&
+    standard !== null &&
+    'validate' in standard &&
+    typeof standard.validate === 'function'
   );
 }
 

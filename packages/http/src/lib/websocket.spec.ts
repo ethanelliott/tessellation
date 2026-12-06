@@ -123,7 +123,9 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
       if (isBinary) {
         return;
       }
-      const message = data.toString();
+      const message = new TextDecoder().decode(
+        Array.isArray(data) ? Buffer.concat(data) : data,
+      );
       const waiter = inbox.waiting.shift();
       if (waiter === undefined) {
         inbox.queue.push(message);

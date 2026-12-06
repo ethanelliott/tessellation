@@ -210,8 +210,8 @@ describe.each(TRANSPORTS)('Uploads over %s', (transport) => {
   });
 
   it('slows the client down while the handler falls behind', async () => {
-    const started = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const started: PromiseWithResolvers<void> = Promise.withResolvers();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
     const tree = routes('/slow', (r) => [
       r.post('/', {
         body: upload({ limit: '1gb' }),
@@ -502,7 +502,7 @@ describe('upload()', () => {
     };
     const binary = { schema: { type: 'string', format: 'binary' } };
 
-    const any = doc.paths['/files/any']?.put;
+    const any = doc.paths['/files/any'].put;
     expect(any['requestBody']).toEqual({
       required: true,
       content: { 'application/octet-stream': binary },
@@ -512,7 +512,7 @@ describe('upload()', () => {
     );
     expect(Object.keys(any['responses'] as object)).not.toContain('415');
 
-    const images = doc.paths['/files/images']?.put;
+    const images = doc.paths['/files/images'].put;
     expect(images['requestBody']).toEqual({
       required: true,
       content: { 'image/png': binary, 'image/webp': binary },

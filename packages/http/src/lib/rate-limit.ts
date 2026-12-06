@@ -93,7 +93,7 @@ export interface RateLimitOptions {
 /** Limits how often a client may call the routes it wraps, answering 429 past the limit. */
 export function rateLimit(options: RateLimitOptions): Middleware {
   const { limit, window } = options;
-  if (!(limit > 0) || !(window > 0)) {
+  if (!isPositive(limit) || !isPositive(window)) {
     throw new Error('rateLimit() needs a positive limit and window.');
   }
   const prefix = `${options.name ?? 'default'}:`;
@@ -132,7 +132,7 @@ export function rateLimit(options: RateLimitOptions): Middleware {
     }
 
     const response = await next();
-    const inner = response.headers['ratelimit-remaining'];
+    const inner = response.headers['ratelimit-remaining'] as string | undefined;
     if (inner === undefined || Number(inner) > limit - hit.count) {
       for (const [name, value] of Object.entries(headers)) {
         response.header(name, value);
@@ -167,3 +167,8 @@ const RATE_LIMITED = {
     },
   },
 };
+
+/** Whether `value` is above 0; NaN is not. */
+function isPositive(value: number): boolean {
+  return !Number.isNaN(value) && value > 0;
+}

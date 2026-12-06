@@ -354,7 +354,7 @@ export class HttpEngine {
     let scope: RequestScope | undefined;
     let response: Reply;
 
-    if (cors !== undefined && cors.isPreflight(request)) {
+    if (cors?.isPreflight(request) === true) {
       const methods = this.router.find('\0', request.path);
       response =
         methods.kind === 'method-not-allowed'
@@ -640,7 +640,7 @@ export class HttpEngine {
 
     const context = new MiddlewareContextImpl(request, route, scope);
     const dispatch = async (index: number): Promise<Reply> => {
-      const current = middleware[index];
+      const current = middleware.at(index);
       if (current === undefined) {
         return this.endpoint(route, request, rawParams, injector, scope);
       }
@@ -660,7 +660,7 @@ export class HttpEngine {
         );
         if (!(result instanceof Reply)) {
           throw new TypeError(
-            `Middleware must return a Reply (the one next() resolves to, or its own), but ${current.name || 'a middleware'} returned ${describeValue(result)}.`,
+            `Middleware must return a Reply (the one next() resolves to, or its own), but ${current.name === '' ? 'a middleware' : current.name} returned ${describeValue(result)}.`,
           );
         }
         return result;
@@ -692,12 +692,12 @@ export class HttpEngine {
           query = await query.result;
         }
       }
-      const body =
-        route.upload !== undefined
-          ? this.upload(route.upload, request, scope)
-          : route.body
-            ? await this.body(route.body, route.bodyTypes, request, issues)
-            : undefined;
+      let body: unknown;
+      if (route.upload !== undefined) {
+        body = this.upload(route.upload, request, scope);
+      } else if (route.body !== undefined) {
+        body = await this.body(route.body, route.bodyTypes, request, issues);
+      }
 
       if (issues.length > 0) {
         throw badRequest(invalidRequestDetail(issues), {
@@ -707,9 +707,7 @@ export class HttpEngine {
       }
 
       const result = runInInjectionContext(injector, () =>
-        route.handler(
-          new HandlerContext(params, query, body, request, scope) as never,
-        ),
+        route.handler(new HandlerContext(params, query, body, request, scope)),
       );
       const value: unknown = result instanceof Promise ? await result : result;
 
@@ -925,7 +923,7 @@ export class HttpEngine {
       payload !== undefined &&
       (head || request.method === 'GET')
     ) {
-      let tag = headers['etag'];
+      let tag = headers['etag'] as string | undefined;
       if (tag === undefined && this.etag) {
         tag = weakEtag(payload);
         headers['etag'] = tag;
@@ -1110,8 +1108,8 @@ function parseJson(bytes: Uint8Array): unknown {
     return JSON.parse(decoder.decode(bytes));
   } catch (error) {
     throw badRequest(
-      `The request body is not valid JSON: ${(error as Error).message}`,
-      { code: 'invalid_json' },
+      `The request body is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error, code: 'invalid_json' },
     );
   }
 }
@@ -1123,8 +1121,10 @@ async function parseForm(
 ): Promise<Record<string, unknown>> {
   let form: FormData;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- request bodies are never backed by a SharedArrayBuffer.
     form = await new Response(bytes as Uint8Array<ArrayBuffer>, {
       headers: { 'content-type': contentType },
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the body is already read within bodyLimit, so parsing it in memory is bounded.
     }).formData();
   } catch (error) {
     throw badRequest(
@@ -1134,10 +1134,7 @@ async function parseForm(
       { cause: error, code: 'invalid_form' },
     );
   }
-  const fields: Record<string, unknown> = Object.create(null) as Record<
-    string,
-    unknown
-  >;
+  const fields: Record<string, unknown> = { __proto__: null };
   for (const [name, entry] of form) {
     const existing = fields[name];
     if (existing === undefined) {
@@ -1166,7 +1163,10 @@ function websocketRequired(): HttpError {
 }
 
 function invalidRequestDetail(issues: readonly ValidationIssue[]): string {
-  const [first] = issues as [ValidationIssue];
+  const first = issues.at(0);
+  if (first === undefined) {
+    return 'The request is not valid.';
+  }
   const where = first.path === '' ? first.in : `${first.in}.${first.path}`;
   const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
   const message = first.message.replace(/\.$/, '');
@@ -1242,7 +1242,8 @@ function decodeComponent(value: string): string {
 }
 
 export function parseQuery(query: string): RawQuery {
-  const result: RawQuery = Object.create(null) as RawQuery;
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- an empty object fits any record; no prototype keeps keys such as __proto__ plain data.
+  const result = Object.create(null) as RawQuery;
   if (query === '') {
     return result;
   }
@@ -1257,7 +1258,7 @@ export function parseQuery(query: string): RawQuery {
     );
     const value =
       equals === -1 ? '' : decodeQueryComponent(pair.slice(equals + 1));
-    const existing = result[key];
+    const existing = result[key] as RawQuery[string] | undefined;
     if (existing === undefined) {
       result[key] = value;
     } else if (Array.isArray(existing)) {
@@ -1316,7 +1317,8 @@ function describeValue(value: unknown): string {
     return String(value);
   }
   if (typeof value === 'object') {
-    return `an instance of ${value.constructor?.name ?? 'Object'}`;
+    const constructor: unknown = Reflect.get(value, 'constructor');
+    return `an instance of ${typeof constructor === 'function' ? constructor.name : 'Object'}`;
   }
   return `a ${typeof value}`;
 }

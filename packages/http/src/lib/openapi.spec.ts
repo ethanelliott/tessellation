@@ -43,7 +43,7 @@ type Operation = Record<string, unknown> & {
   parameters?: Record<string, unknown>[];
   responses: Record<string, Record<string, unknown>>;
 };
-const op = (path: string, method: string) =>
+const op = (path: string, method: string): Operation =>
   (doc.paths[path] as Record<string, Operation>)[method];
 
 describe('buildOpenApi', () => {
@@ -214,7 +214,7 @@ describe('buildOpenApi', () => {
       { title: 't', version: '1' },
       { bearer: { type: 'http', scheme: 'bearer' } },
     );
-    const responses = (path: string, method: string) =>
+    const responses = (path: string, method: string): Operation['responses'] =>
       (errors.paths[path] as Record<string, Operation>)[method].responses;
     const problem = {
       'application/problem+json': {
@@ -263,9 +263,7 @@ describe('buildOpenApi', () => {
       'default',
     ]);
     expect(
-      (errors.paths['/admin'] as Record<string, Operation>)['post']?.[
-        'security'
-      ],
+      (errors.paths['/admin'] as Record<string, Operation>)['post']['security'],
     ).toEqual([{ bearer: [] }]);
   });
 

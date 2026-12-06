@@ -51,8 +51,11 @@ export class UploadBody {
     if (this.types === undefined) {
       return true;
     }
-    const essence = (contentType ?? '').split(';', 1)[0]?.trim().toLowerCase();
-    if (essence === undefined || essence === '') {
+    const essence = (contentType ?? '')
+      .replace(/;.*$/s, '')
+      .trim()
+      .toLowerCase();
+    if (essence === '') {
       return false;
     }
     return this.types.some((type) =>
@@ -105,11 +108,11 @@ export class Upload implements AsyncIterable<Uint8Array> {
     const { signal } = this;
     signal.throwIfAborted();
     const iterator = this.source[Symbol.asyncIterator]();
-    let onAbort: (() => void) | undefined;
-    const aborted = new Promise<never>((_, reject) => {
-      onAbort = () => reject(signal.reason as Error);
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
+    const { promise: aborted, reject } = Promise.withResolvers<never>();
+    const onAbort = (): void => {
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
     // eslint-disable-next-line tessellation/require-error-cause -- marks the rejection handled; the race below still receives it.
     aborted.catch(() => undefined);
     try {
@@ -121,7 +124,7 @@ export class Upload implements AsyncIterable<Uint8Array> {
         yield result.value;
       }
     } finally {
-      signal.removeEventListener('abort', onAbort as () => void);
+      signal.removeEventListener('abort', onAbort);
     }
   }
 

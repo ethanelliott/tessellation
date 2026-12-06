@@ -73,7 +73,8 @@ function streams(server: HttpServer): number | undefined {
 }
 
 function gate(): { promise: Promise<void>; open: () => void } {
-  const { promise, resolve } = Promise.withResolvers<void>();
+  const { promise, resolve }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
   return { promise, open: () => resolve() };
 }
 
@@ -562,9 +563,9 @@ describe('form bodies', () => {
       title: 'Test',
       version: '1',
     });
-    const content = (method: string, path: string) =>
+    const content = (method: string, path: string): Record<string, unknown> =>
       (
-        (doc.paths[path] as Record<string, Record<string, unknown>>)[method]?.[
+        (doc.paths[path] as Record<string, Record<string, unknown>>)[method][
           'requestBody'
         ] as { content: Record<string, unknown> }
       ).content;

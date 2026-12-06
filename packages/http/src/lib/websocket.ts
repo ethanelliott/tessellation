@@ -74,7 +74,7 @@ export class WebSocketSession {
       opened: (session: WebSocketSession) => void;
       closed: (session: WebSocketSession) => void;
     },
-    private readonly release: (() => void) | undefined = undefined,
+    private readonly release?: () => void,
   ) {}
 
   /** Called by the transport once the handshake completes. */
@@ -177,30 +177,30 @@ class WebSocketFacade implements WebSocket {
   }
 
   send(message: string | Uint8Array): boolean {
-    return !this.closed && this.transport.send(message);
+    return this.closed === false && this.transport.send(message);
   }
 
   close(code = 1000, reason = ''): void {
-    if (!this.closed) {
+    if (this.closed === false) {
       this.closed = true;
       this.transport.close(code, reason);
     }
   }
 
   subscribe(topic: string): void {
-    if (!this.closed) {
+    if (this.closed === false) {
       this.transport.subscribe(topic);
     }
   }
 
   unsubscribe(topic: string): void {
-    if (!this.closed) {
+    if (this.closed === false) {
       this.transport.unsubscribe(topic);
     }
   }
 
   publish(topic: string, message: string | Uint8Array): void {
-    if (!this.closed) {
+    if (this.closed === false) {
       this.transport.publish(topic, message);
     }
   }

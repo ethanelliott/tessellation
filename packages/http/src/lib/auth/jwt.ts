@@ -2,39 +2,49 @@ import {
   constants,
   createHmac,
   createPublicKey,
-  type KeyObject,
+  KeyObject,
   timingSafeEqual,
   verify,
+  type VerifyKeyObjectInput,
 } from 'node:crypto';
 
-import { HttpError } from '../errors.js';
+import { isJsonObject } from '../json.js';
+import { invalidToken } from './invalid-token.js';
+import { Jwks } from './jwks.js';
 import type { AuthStrategy, Principal } from './strategy.js';
 
 /** A JSON Web Key, as found in JWKS documents. */
 export type JsonWebKey = Readonly<Record<string, unknown>>;
 
-type Algorithm =
-  | 'HS256'
-  | 'HS384'
-  | 'HS512'
-  | 'RS256'
-  | 'RS384'
-  | 'RS512'
-  | 'PS256'
-  | 'PS384'
-  | 'PS512'
+type HmacAlgorithm = 'HS256' | 'HS384' | 'HS512';
+
+type PublicKeyAlgorithm =
+  | 'EdDSA'
   | 'ES256'
   | 'ES384'
   | 'ES512'
-  | 'EdDSA';
+  | 'PS256'
+  | 'PS384'
+  | 'PS512'
+  | 'RS256'
+  | 'RS384'
+  | 'RS512';
 
-const ALGORITHMS: Record<
-  Algorithm,
-  { kind: 'secret' | 'rsa' | 'rsa-pss' | 'ec' | 'ed'; hash: string | null }
+type Algorithm = HmacAlgorithm | PublicKeyAlgorithm;
+
+type KeyKind = 'ec' | 'ed' | 'rsa-pss' | 'rsa';
+
+const HMAC_ALGORITHMS: Readonly<
+  Record<HmacAlgorithm, { hash: string; keyBytes: number }>
 > = {
-  HS256: { kind: 'secret', hash: 'sha256' },
-  HS384: { kind: 'secret', hash: 'sha384' },
-  HS512: { kind: 'secret', hash: 'sha512' },
+  HS256: { hash: 'sha256', keyBytes: 32 },
+  HS384: { hash: 'sha384', keyBytes: 48 },
+  HS512: { hash: 'sha512', keyBytes: 64 },
+};
+
+const PUBLIC_KEY_ALGORITHMS: Readonly<
+  Record<PublicKeyAlgorithm, { kind: KeyKind; hash: string | null }>
+> = {
   RS256: { kind: 'rsa', hash: 'sha256' },
   RS384: { kind: 'rsa', hash: 'sha384' },
   RS512: { kind: 'rsa', hash: 'sha512' },
@@ -46,8 +56,6 @@ const ALGORITHMS: Record<
   ES512: { kind: 'ec', hash: 'sha512' },
   EdDSA: { kind: 'ed', hash: null },
 };
-
-const HMAC_KEY_BYTES = { HS256: 32, HS384: 48, HS512: 64 } as const;
 
 export type JwtClaims = Readonly<Record<string, unknown>>;
 
@@ -76,51 +84,123 @@ export interface JwtAuthOptions {
   principal?: (claims: JwtClaims) => Omit<Principal, 'strategy'>;
 }
 
+/** Where signature keys come from: a shared secret, a public key or a JWKS endpoint. */
+type KeySource =
+  | { readonly kind: 'jwks'; readonly jwks: Jwks }
+  | { readonly kind: 'public'; readonly key: KeyObject }
+  | { readonly kind: 'secret'; readonly secret: Buffer };
+
+interface Verifier {
+  readonly algorithms: ReadonlySet<Algorithm>;
+  readonly keys: KeySource;
+  readonly issuers: readonly string[] | undefined;
+  readonly audiences: readonly string[] | undefined;
+  readonly tolerance: number;
+}
+
+interface SignedToken {
+  readonly algorithm: Algorithm;
+  readonly keyId: string | undefined;
+  readonly data: Buffer;
+  readonly signature: Buffer;
+  readonly encodedPayload: string;
+}
+
 /** Authenticates `Authorization: Bearer <JWT>` requests. */
 export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
   const name = options.name ?? 'bearer';
-  const sources = [options.secret, options.publicKey, options.jwksUrl].filter(
-    (s) => s !== undefined,
-  );
+  const verifier = createVerifier(options);
+  const toPrincipal = options.principal ?? defaultPrincipal;
+
+  return {
+    name,
+    scheme: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+    async authenticate(request) {
+      const token = bearerToken(request.headers['authorization']);
+      if (token === undefined) {
+        return undefined;
+      }
+      const claims = await verifyToken(token, verifier);
+      return { ...toPrincipal(claims), strategy: name };
+    },
+  };
+}
+
+function createVerifier(options: JwtAuthOptions): Verifier {
+  const keys = keySource(options);
+  const algorithms = acceptedAlgorithms(options, keys);
+  checkJwksTiming(options);
+  return {
+    algorithms,
+    keys,
+    issuers: toList(options.issuer),
+    audiences: toList(options.audience),
+    tolerance: options.clockTolerance ?? 5000,
+  };
+}
+
+function keySource(options: JwtAuthOptions): KeySource {
+  const { secret, publicKey, jwksUrl } = options;
+  const sources = [secret, publicKey, jwksUrl].filter((s) => s !== undefined);
   if (sources.length !== 1) {
     throw new Error(
       'jwtAuth() needs exactly one of secret, publicKey or jwksUrl.',
     );
   }
+  if (secret !== undefined) {
+    return { kind: 'secret', secret: Buffer.from(secret) };
+  }
+  if (publicKey !== undefined) {
+    return { kind: 'public', key: toKey(publicKey) };
+  }
+  return {
+    kind: 'jwks',
+    jwks: new Jwks(jwksUrl ?? '', {
+      cooldown: options.jwksCooldown ?? 30_000,
+      maxAge: options.jwksMaxAge ?? 10 * 60_000,
+    }),
+  };
+}
 
-  const algorithms = new Set<Algorithm>(
+function acceptedAlgorithms(
+  options: JwtAuthOptions,
+  keys: KeySource,
+): ReadonlySet<Algorithm> {
+  const usesSecret = keys.kind === 'secret';
+  const requested: readonly string[] =
     options.algorithms ??
-      (options.secret !== undefined
-        ? ['HS256']
-        : ['RS256', 'PS256', 'ES256', 'EdDSA']),
-  );
-  for (const algorithm of algorithms) {
-    const known = ALGORITHMS[algorithm] as
-      (typeof ALGORITHMS)[Algorithm] | undefined;
-    if (known === undefined) {
+    (usesSecret ? ['HS256'] : ['RS256', 'PS256', 'ES256', 'EdDSA']);
+  const algorithms = new Set<Algorithm>();
+  for (const algorithm of requested) {
+    if (!isAlgorithm(algorithm)) {
       throw new Error(`Unsupported JWT algorithm "${algorithm}".`);
     }
-    if ((known.kind === 'secret') !== (options.secret !== undefined)) {
+    if (isHmac(algorithm) !== usesSecret) {
       throw new Error(
-        `JWT algorithm ${algorithm} ${known.kind === 'secret' ? 'needs a secret' : 'needs a public key'}.`,
+        `JWT algorithm ${algorithm} ${isHmac(algorithm) ? 'needs a secret' : 'needs a public key'}.`,
       );
     }
-  }
-
-  const secret =
-    options.secret === undefined ? undefined : Buffer.from(options.secret);
-  if (secret !== undefined) {
-    for (const algorithm of algorithms) {
-      const bytes = HMAC_KEY_BYTES[algorithm as 'HS256' | 'HS384' | 'HS512'];
-      if (secret.byteLength < bytes) {
-        throw new Error(
-          `jwtAuth() needs a secret of at least ${bytes} bytes for ${algorithm}; this one has ${secret.byteLength}.`,
-        );
-      }
+    if (keys.kind === 'secret') {
+      checkSecretLength(keys.secret, algorithm);
     }
+    algorithms.add(algorithm);
   }
-  const publicKey =
-    options.publicKey === undefined ? undefined : toKey(options.publicKey);
+  return algorithms;
+}
+
+function checkSecretLength(secret: Buffer, algorithm: Algorithm): void {
+  if (!isHmac(algorithm)) {
+    return;
+  }
+  const bytes = HMAC_ALGORITHMS[algorithm].keyBytes;
+  if (secret.byteLength < bytes) {
+    throw new Error(
+      `jwtAuth() needs a secret of at least ${bytes} bytes for ${algorithm}; this one has ${secret.byteLength}.`,
+    );
+  }
+}
+
+function checkJwksTiming(options: JwtAuthOptions): void {
   for (const option of ['jwksCooldown', 'jwksMaxAge'] as const) {
     const value = options[option];
     if (value === undefined) {
@@ -135,138 +215,186 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
       );
     }
   }
-  const jwks =
-    options.jwksUrl === undefined
-      ? undefined
-      : new Jwks(options.jwksUrl, {
-          cooldown: options.jwksCooldown ?? 30_000,
-          maxAge: options.jwksMaxAge ?? 10 * 60_000,
-        });
-  const issuers = toList(options.issuer);
-  const audiences = toList(options.audience);
-  const tolerance = options.clockTolerance ?? 5000;
-  const toPrincipal = options.principal ?? defaultPrincipal;
+}
 
+function isAlgorithm(value: string): value is Algorithm {
+  return (
+    Object.hasOwn(HMAC_ALGORITHMS, value) ||
+    Object.hasOwn(PUBLIC_KEY_ALGORITHMS, value)
+  );
+}
+
+function isHmac(algorithm: Algorithm): algorithm is HmacAlgorithm {
+  return Object.hasOwn(HMAC_ALGORITHMS, algorithm);
+}
+
+function bearerToken(authorization: string | undefined): string | undefined {
+  if (authorization === undefined || !/^bearer\s/i.test(authorization)) {
+    return undefined;
+  }
+  return authorization.slice(7).trim();
+}
+
+async function verifyToken(
+  token: string,
+  verifier: Verifier,
+): Promise<JwtClaims> {
+  const signed = parseToken(token, verifier.algorithms);
+  if (!(await signatureValid(signed, verifier.keys))) {
+    throw invalidToken('The token signature is not valid.');
+  }
+  const claims = decodeJson(signed.encodedPayload);
+  checkTimes(claims, verifier.tolerance);
+  checkIssuer(claims, verifier.issuers);
+  checkAudience(claims, verifier.audiences);
+  return claims;
+}
+
+function parseToken(
+  token: string,
+  algorithms: ReadonlySet<Algorithm>,
+): SignedToken {
+  const parts = token.split('.');
+  if (!isTriple(parts)) {
+    throw invalidToken('The token is malformed.');
+  }
+  const [encodedHeader, encodedPayload, encodedSignature] = parts;
+  const header = decodeJson(encodedHeader);
+  if (header['crit'] !== undefined) {
+    throw invalidToken(
+      'The token uses critical extensions that are not supported.',
+    );
+  }
+  const algorithm = header['alg'];
+  if (
+    typeof algorithm !== 'string' ||
+    !isAlgorithm(algorithm) ||
+    !algorithms.has(algorithm)
+  ) {
+    throw invalidToken('The token algorithm is not accepted.');
+  }
+  const keyId = header['kid'];
   return {
-    name,
-    scheme: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
-    async authenticate(request) {
-      const authorization = request.headers['authorization'];
-      if (authorization === undefined || !/^bearer\s/i.test(authorization)) {
-        return undefined;
-      }
-      const token = authorization.slice(7).trim();
-
-      const parts = token.split('.');
-      if (parts.length !== 3) {
-        throw invalid('The token is malformed.');
-      }
-      const [encodedHeader, encodedPayload, encodedSignature] = parts as [
-        string,
-        string,
-        string,
-      ];
-      const header = decodeJson(encodedHeader);
-      if (header['crit'] !== undefined) {
-        throw invalid(
-          'The token uses critical extensions that are not supported.',
-        );
-      }
-      const algorithm = header['alg'] as Algorithm;
-      if (typeof algorithm !== 'string' || !algorithms.has(algorithm)) {
-        throw invalid('The token algorithm is not accepted.');
-      }
-
-      const { kind, hash } = ALGORITHMS[algorithm];
-      const data = Buffer.from(`${encodedHeader}.${encodedPayload}`);
-      const signature = Buffer.from(encodedSignature, 'base64url');
-
-      let valid: boolean;
-      if (kind === 'secret') {
-        const expected = createHmac(hash as string, secret as Buffer)
-          .update(data)
-          .digest();
-        valid =
-          expected.length === signature.length &&
-          timingSafeEqual(expected, signature);
-      } else {
-        const key =
-          publicKey ??
-          (await (jwks as Jwks).key(
-            typeof header['kid'] === 'string' ? header['kid'] : undefined,
-          ));
-        if (!keyMatches(key, kind)) {
-          throw invalid('The token algorithm does not match the key.');
-        }
-        valid = verify(
-          hash,
-          data,
-          kind === 'rsa-pss'
-            ? {
-                key,
-                padding: constants.RSA_PKCS1_PSS_PADDING,
-                saltLength: constants.RSA_PSS_SALTLEN_DIGEST,
-              }
-            : kind === 'ec'
-              ? { key, dsaEncoding: 'ieee-p1363' }
-              : key,
-          signature,
-        );
-      }
-      if (!valid) {
-        throw invalid('The token signature is not valid.');
-      }
-
-      const claims = decodeJson(encodedPayload);
-      const now = Date.now();
-      if (
-        claims['exp'] !== undefined &&
-        (typeof claims['exp'] !== 'number' ||
-          now > claims['exp'] * 1000 + tolerance)
-      ) {
-        throw invalid('The token has expired.');
-      }
-      if (
-        claims['nbf'] !== undefined &&
-        (typeof claims['nbf'] !== 'number' ||
-          now < claims['nbf'] * 1000 - tolerance)
-      ) {
-        throw invalid('The token is not valid yet.');
-      }
-      if (issuers !== undefined && !issuers.includes(claims['iss'] as string)) {
-        throw invalid('The token issuer is not accepted.');
-      }
-      if (audiences !== undefined) {
-        const audience =
-          toList(claims['aud'] as string | string[] | undefined) ?? [];
-        if (!audience.some((value) => audiences.includes(value))) {
-          throw invalid('The token audience is not accepted.');
-        }
-      }
-
-      return { ...toPrincipal(claims), strategy: name };
-    },
+    algorithm,
+    keyId: typeof keyId === 'string' ? keyId : undefined,
+    data: Buffer.from(`${encodedHeader}.${encodedPayload}`),
+    signature: Buffer.from(encodedSignature, 'base64url'),
+    encodedPayload,
   };
+}
+
+function isTriple(parts: string[]): parts is [string, string, string] {
+  return parts.length === 3;
+}
+
+async function signatureValid(
+  signed: SignedToken,
+  keys: KeySource,
+): Promise<boolean> {
+  const { algorithm } = signed;
+  if (isHmac(algorithm)) {
+    if (keys.kind !== 'secret') {
+      throw invalidToken('The token algorithm does not match the key.');
+    }
+    return hmacValid(signed, HMAC_ALGORITHMS[algorithm].hash, keys.secret);
+  }
+  if (keys.kind === 'secret') {
+    throw invalidToken('The token algorithm does not match the key.');
+  }
+  const key =
+    keys.kind === 'public' ? keys.key : await keys.jwks.key(signed.keyId);
+  const { kind, hash } = PUBLIC_KEY_ALGORITHMS[algorithm];
+  if (!keyMatches(key, kind)) {
+    throw invalidToken('The token algorithm does not match the key.');
+  }
+  return verify(hash, signed.data, verifyKey(key, kind), signed.signature);
+}
+
+function hmacValid(signed: SignedToken, hash: string, secret: Buffer): boolean {
+  const expected = createHmac(hash, secret).update(signed.data).digest();
+  return (
+    expected.length === signed.signature.length &&
+    timingSafeEqual(expected, signed.signature)
+  );
+}
+
+function verifyKey(
+  key: KeyObject,
+  kind: KeyKind,
+): KeyObject | VerifyKeyObjectInput {
+  switch (kind) {
+    case 'rsa-pss':
+      return {
+        key,
+        padding: constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: constants.RSA_PSS_SALTLEN_DIGEST,
+      };
+    case 'ec':
+      return { key, dsaEncoding: 'ieee-p1363' };
+    case 'ed':
+    case 'rsa':
+      return key;
+  }
+}
+
+function checkTimes(claims: JwtClaims, tolerance: number): void {
+  const now = Date.now();
+  const expires = claims['exp'];
+  if (
+    expires !== undefined &&
+    (typeof expires !== 'number' || now > expires * 1000 + tolerance)
+  ) {
+    throw invalidToken('The token has expired.');
+  }
+  const notBefore = claims['nbf'];
+  if (
+    notBefore !== undefined &&
+    (typeof notBefore !== 'number' || now < notBefore * 1000 - tolerance)
+  ) {
+    throw invalidToken('The token is not valid yet.');
+  }
+}
+
+function checkIssuer(
+  claims: JwtClaims,
+  issuers: readonly string[] | undefined,
+): void {
+  if (issuers === undefined) {
+    return;
+  }
+  const issuer = claims['iss'];
+  if (typeof issuer !== 'string' || !issuers.includes(issuer)) {
+    throw invalidToken('The token issuer is not accepted.');
+  }
+}
+
+function checkAudience(
+  claims: JwtClaims,
+  audiences: readonly string[] | undefined,
+): void {
+  if (audiences === undefined) {
+    return;
+  }
+  if (!stringList(claims['aud']).some((value) => audiences.includes(value))) {
+    throw invalidToken('The token audience is not accepted.');
+  }
 }
 
 function defaultPrincipal(claims: JwtClaims): Omit<Principal, 'strategy'> {
   if (typeof claims['sub'] !== 'string') {
-    throw invalid('The token has no subject.');
+    throw invalidToken('The token has no subject.');
   }
-  const roles = Array.isArray(claims['roles'])
-    ? claims['roles'].filter((role): role is string => typeof role === 'string')
-    : typeof claims['scope'] === 'string'
-      ? claims['scope'].split(' ').filter((scope) => scope !== '')
-      : [];
-  return { id: claims['sub'], roles, claims };
+  return { id: claims['sub'], roles: rolesOf(claims), claims };
 }
 
-function invalid(message: string, cause?: unknown): HttpError {
-  return new HttpError(401, message, {
-    cause,
-    code: 'invalid_token',
-    headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
-  });
+function rolesOf(claims: JwtClaims): string[] {
+  if (Array.isArray(claims['roles'])) {
+    return stringList(claims['roles']);
+  }
+  if (typeof claims['scope'] === 'string') {
+    return claims['scope'].split(' ').filter((scope) => scope !== '');
+  }
+  return [];
 }
 
 function decodeJson(part: string): Record<string, unknown> {
@@ -274,25 +402,36 @@ function decodeJson(part: string): Record<string, unknown> {
   try {
     value = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
   } catch (error) {
-    throw invalid('The token is malformed.', error);
+    throw invalidToken('The token is malformed.', error);
   }
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+  if (!isJsonObject(value)) {
+    throw invalidToken('The token is malformed.');
   }
-  throw invalid('The token is malformed.');
+  return value;
+}
+
+/** A claim as a list of strings: a string is a list of one, others are left out. */
+function stringList(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return [value];
+  }
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === 'string');
 }
 
 function toKey(key: string | JsonWebKey | KeyObject): KeyObject {
   if (typeof key === 'string') {
     return createPublicKey(key);
   }
-  if ('asymmetricKeyType' in key) {
-    return key as KeyObject;
+  if (key instanceof KeyObject) {
+    return key;
   }
-  return createPublicKey({ key: key as never, format: 'jwk' });
+  return createPublicKey({ key, format: 'jwk' });
 }
 
-function keyMatches(key: KeyObject, kind: string): boolean {
+function keyMatches(key: KeyObject, kind: KeyKind): boolean {
   const type = key.asymmetricKeyType;
   switch (kind) {
     case 'rsa':
@@ -302,102 +441,14 @@ function keyMatches(key: KeyObject, kind: string): boolean {
       return type === 'ec';
     case 'ed':
       return type === 'ed25519' || type === 'ed448';
-    default:
-      return false;
   }
 }
 
 function toList(
   value: string | readonly string[] | undefined,
 ): readonly string[] | undefined {
-  return value === undefined
-    ? undefined
-    : typeof value === 'string'
-      ? [value]
-      : value;
-}
-
-class Jwks {
-  private keys = new Map<string, KeyObject>();
-  private fetched = 0;
-  private attempted = 0;
-  private failed = false;
-  private pending: Promise<void> | undefined;
-
-  constructor(
-    private readonly url: string,
-    private readonly timing: { cooldown: number; maxAge: number },
-  ) {}
-
-  async key(kid: string | undefined): Promise<KeyObject> {
-    const now = Date.now();
-    const sinceAttempt = now - this.attempted;
-    const coolingDown = sinceAttempt < this.timing.cooldown;
-    const stale =
-      now - this.fetched > this.timing.maxAge && !(this.failed && coolingDown);
-    const unknown = kid !== undefined && !this.keys.has(kid) && !coolingDown;
-    let failure: unknown;
-    if (stale || unknown) {
-      this.pending ??= this.refresh().finally(() => {
-        this.pending = undefined;
-      });
-      try {
-        await this.pending;
-      } catch (error) {
-        failure = error;
-      }
-    }
-
-    const key =
-      kid === undefined
-        ? this.keys.size === 1
-          ? [...this.keys.values()][0]
-          : undefined
-        : this.keys.get(kid);
-    if (key === undefined) {
-      if (failure !== undefined) {
-        throw new HttpError(503, 'The signing keys could not be loaded.', {
-          cause: failure,
-          code: 'signing_keys_unavailable',
-        });
-      }
-      throw invalid('The token was signed with an unknown key.');
-    }
-    return key;
+  if (value === undefined) {
+    return undefined;
   }
-
-  private async refresh(): Promise<void> {
-    this.attempted = Date.now();
-    try {
-      const response = await fetch(this.url, {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) {
-        throw new Error(
-          `The JWKS endpoint answered ${response.status} ${response.statusText}.`,
-        );
-      }
-      const { keys = [] } = (await response.json()) as {
-        keys?: (JsonWebKey & { kid?: string; use?: string })[];
-      };
-      const next = new Map<string, KeyObject>();
-      for (const jwk of keys) {
-        if (jwk.use !== undefined && jwk.use !== 'sig') {
-          continue;
-        }
-        try {
-          next.set(jwk.kid ?? '', createPublicKey({ key: jwk, format: 'jwk' }));
-          // eslint-disable-next-line tessellation/require-error-cause -- a key this runtime cannot import is skipped; a token signed with it fails as an unknown key.
-        } catch {
-          continue;
-        }
-      }
-      this.keys = next;
-      this.fetched = Date.now();
-      this.failed = false;
-    } catch (error) {
-      this.failed = true;
-      throw error;
-    }
-  }
+  return typeof value === 'string' ? [value] : value;
 }

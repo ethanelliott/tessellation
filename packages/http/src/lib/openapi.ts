@@ -3,9 +3,10 @@ import type { StandardSchemaV1 } from '@tessellation/core';
 import type { CompiledRoute } from './compile.js';
 import { statusText } from './errors.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { isJsonObject } from './json.js';
 import { parsePattern } from './router.js';
 import type { BodyType } from './routes.js';
-import type { JsonSchema } from './serializer.js';
+import { isJsonSchemaObject, type JsonSchema } from './serializer.js';
 
 type ObjectSchema = Exclude<JsonSchema, boolean>;
 
@@ -92,7 +93,7 @@ export function buildOpenApi(
   const paths: OpenApiDocument['paths'] = {};
 
   for (const route of routes) {
-    if (route.docs.hidden) {
+    if (route.docs.hidden === true) {
       continue;
     }
     const path = openApiPath(route.path);
@@ -136,7 +137,7 @@ function operation(
   if (docs.tags.length > 0) {
     op['tags'] = docs.tags;
   }
-  if (docs.deprecated) {
+  if (docs.deprecated === true) {
     op['deprecated'] = true;
   }
 
@@ -253,8 +254,11 @@ function queryParameters(
     return [];
   }
   const json = components.inline(route.query, 'input');
+  const listed = json?.['required'];
   const required = new Set(
-    Array.isArray(json?.['required']) ? (json['required'] as string[]) : [],
+    Array.isArray(listed)
+      ? listed.filter((name: unknown) => typeof name === 'string')
+      : [],
   );
 
   return Object.entries(json?.properties ?? {}).map(([name, schema]) => {
@@ -298,7 +302,7 @@ class Components {
     }
 
     const rest: ObjectSchema = { ...json };
-    const $defs = rest['$defs'] as Record<string, unknown> | undefined;
+    const $defs = isJsonObject(rest['$defs']) ? rest['$defs'] : undefined;
     delete rest['$schema'];
     delete rest['$defs'];
     if ($defs === undefined) {
@@ -324,7 +328,7 @@ class Components {
         Object.entries($defs).map(([name, def]) => [name, rewrite(def)]),
       );
       for (const [name, definition] of rewritten) {
-        const target = renames.get(name) as string;
+        const target = renames.get(name) ?? name;
         const existing = this.schemas[target];
         if (
           existing !== undefined &&
@@ -337,9 +341,10 @@ class Components {
     }
 
     for (const [name, definition] of rewritten) {
-      this.schemas[renames.get(name) as string] = definition;
+      this.schemas[renames.get(name) ?? name] = definition;
     }
-    return rewrite(rest) as ObjectSchema;
+    const result = rewrite(rest);
+    return isJsonSchemaObject(result) ? result : rest;
   }
 
   private freeName(base: string, renames: Map<string, string>): string {

@@ -50,7 +50,7 @@ export class Compressor {
     const type = headers['content-type'] ?? '';
     if (
       !COMPRESSIBLE.test(type) ||
-      headers['content-encoding'] !== undefined ||
+      Object.hasOwn(headers, 'content-encoding') ||
       /\bno-transform\b/i.test(headers['cache-control'] ?? '')
     ) {
       return body;
@@ -98,7 +98,7 @@ export class Compressor {
       const q = params
         .map((param) => param.trim())
         .find((param) => param.startsWith('q='));
-      quality.set(name.trim(), q === undefined ? 1 : Number(q.slice(2)) || 0);
+      quality.set(name.trim(), q === undefined ? 1 : qualityValue(q.slice(2)));
     }
 
     let best: Encoding | undefined;
@@ -112,4 +112,10 @@ export class Compressor {
     }
     return best;
   }
+}
+
+/** A `q=` weight; one that is not a number counts as 0. */
+function qualityValue(text: string): number {
+  const value = Number(text);
+  return Number.isNaN(value) ? 0 : value;
 }

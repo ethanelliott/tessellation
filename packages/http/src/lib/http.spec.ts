@@ -137,7 +137,7 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
 
   it('waits for schemas that validate asynchronously', async () => {
     const free = z.string().refine(async (value) => value !== 'taken', {
-      message: 'Already taken',
+      error: 'Already taken',
     });
     const tree = routes('/orgs', (r) => [
       r.group(
@@ -156,7 +156,7 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
       ),
     ]);
     const { url } = await start(transport, [tree]);
-    const post = (path: string, handle: string) =>
+    const post = (path: string, handle: string): Promise<Response> =>
       fetch(`${url}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -218,7 +218,7 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
 
   it('validates JSON bodies', async () => {
     const { url } = await start(transport, [userRoutes]);
-    const post = (body: string, type = 'application/json') =>
+    const post = (body: string, type = 'application/json'): Promise<Response> =>
       fetch(`${url}/users`, {
         method: 'POST',
         body,
@@ -493,8 +493,8 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
   });
 
   it('lets in-flight requests finish on shutdown', async () => {
-    const gate = Promise.withResolvers<void>();
-    const entered = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+    const entered: PromiseWithResolvers<void> = Promise.withResolvers();
     const tree = routes('/slow', (r) => [
       r.get('/', {
         handler: async () => {
@@ -667,6 +667,7 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
 });
 
 describe('route types', () => {
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
   it('types params from paths, schemas and enclosing groups', () => {
     routes('/a/:a', (r) => [
       r.group('/b/:b', { params: z.object({ b: z.coerce.number() }) }, (r) => [
@@ -690,6 +691,7 @@ describe('route types', () => {
     ]);
   });
 
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
   it('types query, body and response', () => {
     routes('/x', (r) => [
       r.post('/', {
@@ -719,6 +721,7 @@ describe('route types', () => {
     ]);
   });
 
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
   it('checks that included routes get the params they expect', () => {
     const posts = routes.withParams<{ userId: string }>()('/posts', (r) => [
       r.get('/', { handler: ({ params }) => params.userId }),

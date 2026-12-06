@@ -41,16 +41,6 @@ type NestedSettings =
   | 'securityHeaders'
   | 'rateLimit'
   | 'errors';
-const NESTED: readonly NestedSettings[] = [
-  'errors',
-  'websocket',
-  'docs',
-  'cors',
-  'requestId',
-  'compression',
-  'securityHeaders',
-  'rateLimit',
-];
 
 export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
   /** Route trees to serve. */
@@ -85,6 +75,25 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
 }
 
 export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
+
+/** Options from code, overridden by the `http` config section, one level deep. */
+function mergeOptions(
+  code: HttpOptions,
+  config: Partial<HttpSettings>,
+): HttpOptions {
+  return {
+    ...code,
+    ...config,
+    errors: { ...code.errors, ...config.errors },
+    websocket: { ...code.websocket, ...config.websocket },
+    docs: { ...code.docs, ...config.docs },
+    cors: { ...code.cors, ...config.cors },
+    requestId: { ...code.requestId, ...config.requestId },
+    compression: { ...code.compression, ...config.compression },
+    securityHeaders: { ...code.securityHeaders, ...config.securityHeaders },
+    rateLimit: { ...code.rateLimit, ...config.rateLimit },
+  };
+}
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
 const ABORT_GRACE = 1000;
@@ -123,11 +132,7 @@ export class HttpServer implements AsyncDisposable {
   constructor() {
     const code = inject(HTTP_OPTIONS);
     const config = inject(HttpConfig, { optional: true }) ?? {};
-    const merged: Record<string, unknown> = { ...code, ...config };
-    for (const key of NESTED) {
-      merged[key] = { ...code[key], ...config[key] };
-    }
-    this.options = merged as unknown as HttpOptions;
+    this.options = mergeOptions(code, config);
   }
 
   /** The bound port, once listening. */
