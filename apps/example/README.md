@@ -9,7 +9,7 @@ app).
 
 ```sh
 docker run -d -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18
-pnpm nx serve example        # builds the packages, then runs src/main.ts
+bun nx serve example        # builds the packages, then runs src/main.ts
 ```
 
 It connects to `postgres://postgres:postgres@localhost:5432/postgres` unless
@@ -58,7 +58,7 @@ database server; so does `scripts/openapi.ts`.
 
 ## Profiles
 
-`TESSELLATION_PROFILES=prod pnpm nx serve example` merges
+`TESSELLATION_PROFILES=prod bun nx serve example` merges
 `application-prod.yaml` over `application.yaml`. Locally the secret files it
 names do not exist, so the app refuses to start and says which keys are
 missing; that is the point of validating configuration up front.

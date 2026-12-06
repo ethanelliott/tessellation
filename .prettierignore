@@ -5,8 +5,8 @@
 /.nx/workspace-data
 .nx/self-healing
 
-# Written by pnpm
-pnpm-lock.yaml
+# Written by bun
+bun.lock
 
 # Written by nx release
 CHANGELOG.md

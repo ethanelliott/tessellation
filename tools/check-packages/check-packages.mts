@@ -1,7 +1,8 @@
 /**
  * Checks the packages as they will be published, before they are:
  *
- * 1. Packs each package with `pnpm pack`, which rewrites `workspace:*`.
+ * 1. Packs each package with `bun pm pack`, which rewrites `workspace:*`.
+ *    tools/release/publish.mts publishes these same tarballs.
  * 2. Checks each tarball: required files are there, tests and build info are
  *    not, declaration maps point at shipped sources, and the manifest has no
  *    `workspace:` ranges and the metadata publishing needs.
@@ -9,7 +10,7 @@
  * 4. Type-checks smoke.mts against the published declarations.
  * 5. Runs smoke.mts on both HTTP transports.
  *
- * Run with `pnpm nx check-packages`, which builds the packages first.
+ * Run with `bun nx check-packages`, which builds the packages first.
  * Pass `--keep` to keep the temporary directory for inspection.
  */
 import { execFileSync } from 'node:child_process';
@@ -70,13 +71,13 @@ function step(title: string): void {
 function pack(name: string): string {
   const before = new Set(readdirSync(tarballDir));
   run(
-    'pnpm',
-    ['pack', '--pack-destination', tarballDir],
+    'bun',
+    ['pm', 'pack', '--quiet', '--destination', tarballDir],
     join(root, 'packages', name),
   );
   const created = readdirSync(tarballDir).filter((file) => !before.has(file));
   if (created.length !== 1) {
-    throw new Error(`pnpm pack created ${created.length} files for ${name}.`);
+    throw new Error(`bun pm pack created ${created.length} files for ${name}.`);
   }
   return join(tarballDir, created[0]);
 }

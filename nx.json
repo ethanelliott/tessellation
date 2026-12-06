@@ -55,7 +55,7 @@
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "pnpm nx run-many -t build -p core http postgres bullmq"
+      "preVersionCommand": "bun nx run-many -t build -p core http postgres bullmq"
     },
     "changelog": {
       "workspaceChangelog": {

@@ -12,8 +12,8 @@ on:
       - 'apps/example/**'
       - 'packages/**'
       - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
+      - 'bun.lock'
+      - 'bunfig.toml'
       - '.dockerignore'
       - '.github/workflows/docker.yml'
   pull_request:
@@ -21,8 +21,8 @@ on:
       - 'apps/example/**'
       - 'packages/**'
       - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
+      - 'bun.lock'
+      - 'bunfig.toml'
       - '.dockerignore'
       - '.github/workflows/docker.yml'
 
@@ -42,7 +42,7 @@ jobs:
         run: |
           # Only the uWebSockets.js binary for this platform is kept.
           docker run --rm --entrypoint sh example-projects -c \
-            'find node_modules -name "uws_*.node"' | tee binaries.txt
+            'find /app/node_modules -name "uws_*.node"' | tee binaries.txt
           [ "$(wc -l < binaries.txt)" = 1 ]
           grep --quiet uws_linux_x64_ binaries.txt
           docker image ls example-projects --format 'Size: {{.Size}}'
