@@ -37,6 +37,20 @@
   "nx": {
     "includedScripts": [],
     "targets": {
+      "typecheck": {
+        "command": "tsc -p tools/tsconfig.json",
+        "inputs": [
+          "{workspaceRoot}/tools/**/*",
+          "{workspaceRoot}/packages/*/src/**/*",
+          "{workspaceRoot}/tsconfig.base.json",
+          {
+            "externalDependencies": [
+              "typescript"
+            ]
+          }
+        ],
+        "cache": true
+      },
       "check-packages": {
         "command": "node tools/check-packages/check-packages.mts",
         "dependsOn": [
