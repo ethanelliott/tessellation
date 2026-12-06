@@ -138,16 +138,16 @@ class TracedQueue<Data, Result> extends Queue<
     }
   }
 
-  private withTrace<O extends JobsOptions>(
+  private withTrace(
     span: Span,
-    opts: O | undefined,
-  ): O | undefined {
+    opts: JobsOptions | undefined,
+  ): JobsOptions | undefined {
     if (!this.tracer.enabled || opts?.telemetry?.metadata !== undefined) {
       return opts;
     }
     return {
       ...opts,
       telemetry: { ...opts?.telemetry, metadata: formatTraceparent(span) },
-    } as O;
+    };
   }
 }

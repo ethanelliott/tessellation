@@ -68,7 +68,7 @@ export function provideWorker<Data, Result>(
 }
 
 interface RunningWorker {
-  readonly worker: Worker;
+  readonly worker: Pick<Worker, 'close'>;
   readonly connection: Redis;
 }
 
@@ -124,7 +124,7 @@ export class QueueWorkers {
     worker.on('error', (error) =>
       this.log.warn('Worker error', { queue: name, err: error }),
     );
-    this.workers.set(name, { worker: worker as Worker, connection });
+    this.workers.set(name, { worker, connection });
     this.log.info('Worker started', {
       queue: name,
       concurrency: options.concurrency ?? 1,
@@ -150,7 +150,7 @@ export class QueueWorkers {
   ): Promise<Result> {
     const attempt = job.attemptsMade + 1;
     const started = performance.now();
-    const elapsed = () => Math.round(performance.now() - started);
+    const elapsed = (): number => Math.round(performance.now() - started);
 
     return withLogFields(
       { queue, jobId: job.id, jobName: job.name, attempt },

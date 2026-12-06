@@ -297,7 +297,7 @@ describe('provideJobScheduler', () => {
   it('adds each occurrence once, however many instances register it', async () => {
     const Ticks = defineQueue<{ source: string }>('ticks');
     const processed: { id: string; data: { source: string } }[] = [];
-    const replica = () => [
+    const replica = (): Provider[] => [
       provideJobScheduler(
         Ticks,
         'tick',
@@ -325,7 +325,7 @@ describe('provideBullMQ', () => {
   it('reports readiness and fails to start when Redis is unreachable', async () => {
     const { app } = await start([]);
     const readiness = await app.injector.get(HealthService).readiness();
-    expect(readiness.checks['redis']?.status).toBe('up');
+    expect(readiness.checks['redis'].status).toBe('up');
 
     const unreachable = createApplication({
       providers: [

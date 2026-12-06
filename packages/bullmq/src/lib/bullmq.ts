@@ -132,6 +132,7 @@ export class BullMQ implements AsyncDisposable {
       );
       this.queues.set(name, queue);
     }
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a name always maps to the queue its first create() made.
     return queue as Q;
   }
 
