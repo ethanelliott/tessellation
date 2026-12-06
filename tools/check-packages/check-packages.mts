@@ -49,6 +49,7 @@ const Manifest = z.object({
   optionalDependencies: Dependencies,
   peerDependencies: Dependencies,
 });
+type Manifest = z.infer<typeof Manifest>;
 
 const SourceMap = z.object({ sources: z.array(z.string()) });
 
@@ -100,6 +101,14 @@ function checkTarball(tarball: string): void {
   );
   const label = `${manifest.name}@${manifest.version}`;
 
+  checkFiles(label, files);
+  checkSourceMaps(tarball, label, files);
+  checkDependencies(label, manifest);
+  checkMetadata(label, manifest);
+  console.log(`  ${label}: ${files.size} files`);
+}
+
+function checkFiles(label: string, files: ReadonlySet<string>): void {
   for (const file of REQUIRED_FILES) {
     check(files.has(file), `${label}: ${file} is missing.`);
   }
@@ -109,7 +118,14 @@ function checkTarball(tarball: string): void {
       `${label}: ${file} should not be published.`,
     );
   }
+}
 
+/** Every declaration map must point at a source file that is published. */
+function checkSourceMaps(
+  tarball: string,
+  label: string,
+  files: ReadonlySet<string>,
+): void {
   for (const file of files) {
     if (!file.endsWith('.d.ts.map')) {
       continue;
@@ -123,7 +139,9 @@ function checkTarball(tarball: string): void {
       );
     }
   }
+}
 
+function checkDependencies(label: string, manifest: Manifest): void {
   for (const field of [
     'dependencies',
     'optionalDependencies',
@@ -143,7 +161,9 @@ function checkTarball(tarball: string): void {
       }
     }
   }
+}
 
+function checkMetadata(label: string, manifest: Manifest): void {
   check(
     manifest.license === 'MIT',
     `${label}: license is ${manifest.license}.`,
@@ -157,8 +177,6 @@ function checkTarball(tarball: string): void {
       'git+https://github.com/ethanelliott/tessellation.git',
     `${label}: repository.url must be the GitHub repository.`,
   );
-
-  console.log(`  ${label}: ${files.size} files`);
 }
 
 function installTarballs(tarballs: string[]): void {

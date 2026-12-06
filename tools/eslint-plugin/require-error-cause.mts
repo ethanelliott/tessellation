@@ -96,65 +96,84 @@ export const requireErrorCause = createRule<[], MessageId>({
     },
   },
   create(context) {
-    const caught = (
-      clause: TSESTree.CatchClause,
-    ): TSESLint.Scope.Variable | undefined =>
-      context.sourceCode.getDeclaredVariables(clause).at(0);
-
     return {
-      CatchClause(node): void {
-        if (node.param === null) {
-          context.report({ node, messageId: 'unnamed' });
-          return;
-        }
-        const variable = caught(node);
-        if (variable !== undefined && reads(variable).length === 0) {
-          context.report({
-            node: node.param,
-            messageId: 'swallowed',
-            data: { name: variable.name },
-          });
-        }
+      CatchClause: (node): void => {
+        checkCatch(context, node);
       },
-      ThrowStatement(node): void {
-        const clause = enclosingCatch(node);
-        if (clause?.param == null) {
-          return;
-        }
-        const variable = caught(clause);
-        if (variable === undefined) {
-          return;
-        }
-        const chained = reads(variable).some((reference) =>
-          contains(node.argument, reference.identifier),
-        );
-        if (!chained) {
-          context.report({
-            node,
-            messageId: 'missingCause',
-            data: { name: variable.name },
-          });
-        }
+      ThrowStatement: (node): void => {
+        checkThrow(context, node);
       },
-      CallExpression(node): void {
-        const handler = rejectionHandler(node);
-        if (handler === undefined) {
-          return;
-        }
-        const param = handler.params.at(0);
-        if (param === undefined) {
-          context.report({ node: handler, messageId: 'swallowedRejection' });
-          return;
-        }
-        const variable = context.sourceCode.getDeclaredVariables(handler).at(0);
-        if (
-          param.type === AST_NODE_TYPES.Identifier &&
-          variable !== undefined &&
-          reads(variable).length === 0
-        ) {
-          context.report({ node: handler, messageId: 'swallowedRejection' });
-        }
+      CallExpression: (node): void => {
+        checkRejection(context, node);
       },
     };
   },
 });
+
+type Context = Readonly<TSESLint.RuleContext<MessageId, []>>;
+
+function caught(
+  context: Context,
+  clause: TSESTree.CatchClause,
+): TSESLint.Scope.Variable | undefined {
+  return context.sourceCode.getDeclaredVariables(clause).at(0);
+}
+
+/** A catch clause must name the error and read it. */
+function checkCatch(context: Context, node: TSESTree.CatchClause): void {
+  if (node.param === null) {
+    context.report({ node, messageId: 'unnamed' });
+    return;
+  }
+  const variable = caught(context, node);
+  if (variable !== undefined && reads(variable).length === 0) {
+    context.report({
+      node: node.param,
+      messageId: 'swallowed',
+      data: { name: variable.name },
+    });
+  }
+}
+
+/** A throw inside a catch must carry the caught error. */
+function checkThrow(context: Context, node: TSESTree.ThrowStatement): void {
+  const clause = enclosingCatch(node);
+  if (clause?.param == null) {
+    return;
+  }
+  const variable = caught(context, clause);
+  if (variable === undefined) {
+    return;
+  }
+  const chained = reads(variable).some((reference) =>
+    contains(node.argument, reference.identifier),
+  );
+  if (!chained) {
+    context.report({
+      node,
+      messageId: 'missingCause',
+      data: { name: variable.name },
+    });
+  }
+}
+
+/** A rejection handler must take the error and read it. */
+function checkRejection(context: Context, node: TSESTree.CallExpression): void {
+  const handler = rejectionHandler(node);
+  if (handler === undefined) {
+    return;
+  }
+  const param = handler.params.at(0);
+  if (param === undefined) {
+    context.report({ node: handler, messageId: 'swallowedRejection' });
+    return;
+  }
+  const variable = context.sourceCode.getDeclaredVariables(handler).at(0);
+  if (
+    param.type === AST_NODE_TYPES.Identifier &&
+    variable !== undefined &&
+    reads(variable).length === 0
+  ) {
+    context.report({ node: handler, messageId: 'swallowedRejection' });
+  }
+}
