@@ -3,7 +3,7 @@ name: Release
 # Releases run only when started by hand, from the Actions tab (or
 # `gh workflow run release.yml -f dry-run=false`). Merging to main releases
 # nothing; CI's job summary on each push to main shows what the next release
-# would hold (`pnpm nx release-preview` locally).
+# would hold (`bun nx release-preview` locally).
 #
 # A run uses Nx Release (`release` in nx.json):
 #
@@ -76,20 +76,33 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      # bun installs the dependencies; Node runs Nx, the tests and the tools.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
 
       - uses: actions/setup-node@v5
         with:
           node-version: 26
-          cache: 'pnpm'
 
-      - run: pnpm install --frozen-lockfile
+      # No dependency cache: a cold bun install is quicker than restoring one.
+      - run: bun install --frozen-lockfile
+
+      # uWebSockets.js is an optional dependency downloaded from GitHub, so
+      # bun only warns when it cannot install it; fail here rather than with
+      # type errors in the build.
+      - name: Check that uWebSockets.js was installed
+        run: |
+          test -e packages/http/node_modules/uWebSockets.js/package.json || {
+            echo '::error::bun did not install uWebSockets.js (see the install log). Re-run the job.'
+            exit 1
+          }
 
       - name: Check
-        run: pnpm nx run-many -t lint lint-openapi test build typecheck
+        run: bun nx run-many -t lint lint-openapi test build typecheck
 
       - name: Check the packages
-        run: pnpm nx check-packages
+        run: bun nx check-packages
 
       - name: Configure git
         run: |
@@ -127,7 +140,7 @@ jobs:
           fi
 
           before=$(node -p "require('./packages/core/package.json').version")
-          pnpm nx release "${args[@]}"
+          bun nx release "${args[@]}"
           after=$(node -p "require('./packages/core/package.json').version")
 
           if [ "$DRY_RUN" = true ]; then
@@ -139,12 +152,13 @@ jobs:
           fi
 
       # No npm token: each package trusts this workflow on npmjs.com (trusted
-      # publishing), and pnpm exchanges the job's OIDC token (id-token: write)
+      # publishing), and npm exchanges the job's OIDC token (id-token: write)
       # for a short-lived publish token. Provenance is generated automatically.
+      # bun packs the tarballs; npm publishes them (see publish.mts).
       - name: Publish to npm
         run: |
           dry_run_flag=$([ "$DRY_RUN" = true ] && echo --dry-run || true)
           version=$(node -p "require('./packages/core/package.json').version")
           # Prereleases must not become what `npm install` picks by default.
           tag=$([[ "$version" = *-* ]] && echo next || echo latest)
-          pnpm nx release publish --tag "$tag" $dry_run_flag
+          node tools/release/publish.mts --tag "$tag" $dry_run_flag

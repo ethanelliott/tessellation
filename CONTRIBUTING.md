@@ -3,13 +3,21 @@
 ## Development
 
 ```sh
-pnpm install
-pnpm nx run-many -t build test lint typecheck
-pnpm nx check-packages   # pack, install and run the packages as users get them
-pnpm nx lint-openapi example   # lint the example's generated OpenAPI document
-pnpm nx serve example
-pnpm nx bench http-benchmarks
+bun install
+bun nx run-many -t build test lint typecheck
+bun nx check-packages   # pack, install and run the packages as users get them
+bun nx lint-openapi example   # lint the example's generated OpenAPI document
+bun nx serve example
+bun nx bench http-benchmarks
+bun fmt                  # format (config in bunfig.toml; CI runs bun fmt --check)
 ```
+
+[bun](https://bun.sh) (the version in `package.json`'s `packageManager`)
+installs the dependencies, starts Nx (`bun nx`) and formats (`bun fmt`, with
+Prettier's style); Node 26 runs Nx itself, the tests and the tools. bun runs
+the install scripts of `trustedDependencies` in `package.json` only, and
+`bunfig.toml` keeps pnpm's strict layout: a package sees only the dependencies
+it declares.
 
 The `bullmq` tests need a Redis server: they use `REDIS_URL` if it is set,
 and otherwise start a throwaway `redis:8-alpine` container with Docker. Set
@@ -52,7 +60,7 @@ Each CI run on `main` shows the next release in its job summary: the version
 the commits lead to and its changelog entry. Locally:
 
 ```sh
-pnpm nx release-preview
+bun nx release-preview
 ```
 
 ### Releasing
@@ -107,7 +115,7 @@ Trusted publishing can only be set up for a package that already exists on
 npm. To add a new package to `release.projects` in `nx.json`:
 
 1. Publish its first version yourself, with 2FA, from the package directory:
-   `pnpm publish --access public` (after `pnpm nx build <project>`). Use the
+   `bun publish --access public` (after `bun nx build <project>`). Use the
    version the other packages are on, so the release group stays in step.
 2. On the package's page on npmjs.com, open **Settings → Trusted Publisher**,
    choose **GitHub Actions** and enter user `ethanelliott`, repository

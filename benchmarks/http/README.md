@@ -5,8 +5,8 @@ Fastify and Hono. Every server answers `GET /users/:id` with a small JSON
 body, with 20 other routes registered so routing does real work.
 
 ```sh
-pnpm nx bench http-benchmarks
-BENCH_ONLY=tessellation,fastify BENCH_DURATION=20 pnpm nx bench http-benchmarks
+bun nx bench http-benchmarks
+BENCH_ONLY=tessellation,fastify BENCH_DURATION=20 bun nx bench http-benchmarks
 ```
 
 | Variable            | Default | Meaning                                    |
@@ -31,6 +31,6 @@ is far steadier than a load test, so use it to compare changes to the
 request path: run it on both versions, interleaved, and compare medians.
 
 ```sh
-pnpm nx build http && node engine.mjs
+bun nx build http && node engine.mjs
 ENGINE_ONLY=defaults ENGINE_SECONDS=5 node engine.mjs
 ```

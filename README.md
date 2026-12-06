@@ -51,10 +51,10 @@ also ships a CHANGELOG.md of its own changes.
 # Development
 
 ```sh
-pnpm install
-pnpm nx run-many -t build test lint typecheck
-pnpm nx serve example
-pnpm nx bench http-benchmarks
+bun install
+bun nx run-many -t build test lint typecheck
+bun nx serve example
+bun nx bench http-benchmarks
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for commit messages and how releases
