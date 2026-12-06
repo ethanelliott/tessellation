@@ -181,11 +181,49 @@ r.post('/avatar', {
 - Other content types get 415, naming the formats the route accepts, and a
   malformed form gets 400 (`invalid_form`).
 - The whole body is read into memory first, within `http.bodyLimit` (1 MB by
-  default): raise it for larger uploads.
+  default). For large files, stream the body instead (below).
 - OpenAPI lists every accepted format, and `z.file()` fields as binary.
 - Browsers send forms to any site without a CORS preflight. A route that
   accepts `form` or `multipart` and authenticates with cookies needs CSRF
   protection (a token, or `SameSite=Strict` cookies); JSON-only routes do not.
+
+### Streaming uploads
+
+With `body: upload()`, the handler gets the body as it arrives instead of
+reading it into memory, so files far larger than `http.bodyLimit` can go
+straight to disk or object storage:
+
+```ts
+import { pipeline } from 'node:stream/promises';
+import { createWriteStream } from 'node:fs';
+
+r.put('/files/:name', {
+  middleware: [authenticated()],
+  body: upload({ limit: '5gb', types: ['image/*', 'application/pdf'] }),
+  handler: async ({ params, body, signal }) => {
+    await pipeline(body, createWriteStream(`/data/${params.name}`), { signal });
+    return noContent();
+  },
+});
+```
+
+- `body` is an `Upload`: an async iterable of byte chunks, with
+  `contentType`, `length` (when declared) and `stream()` (a web
+  `ReadableStream`, for `fetch()` and storage SDKs), `bytes()` and `text()`.
+  It can be read once.
+- Middleware runs before anything is read, so a request refused by
+  authentication or a rate limit costs no upload.
+- Reading from the connection pauses while the handler falls behind: a slow
+  disk or storage service slows the client down instead of filling memory.
+- `limit` defaults to `http.bodyLimit`. A declared `content-length` over it
+  gets 413 before the handler runs; a chunked body fails with 413 once it
+  passes it. Content types outside `types` get 415.
+- A body the handler does not read to the end closes the connection after
+  the response, rather than reading the rest.
+- Uploads take time: `http.requestTimeout` covers the whole request, upload
+  included, and on `node:http`, `http.receiveTimeout` (5 minutes by default,
+  as in Node.js) limits how long the client may take to send it.
+- OpenAPI documents the body as binary, under each accepted type.
 
 ## Streaming and server-sent events
 
@@ -343,6 +381,7 @@ http:
   trustProxy: 0
   keepAliveTimeout: 65s # node: longer than the load balancer's idle timeout
   headersTimeout: 66s # node
+  receiveTimeout: 5m # node: the whole request, body included; 0 is off
   requestTimeout: 10s
   drainTimeout: 5s
   etag: false

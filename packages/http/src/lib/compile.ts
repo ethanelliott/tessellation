@@ -14,6 +14,7 @@ import type {
   RouteNode,
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
+import { UploadBody } from './upload.js';
 import type { WebSocketHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
@@ -36,6 +37,8 @@ export interface CompiledRoute {
   readonly body: Schema | undefined;
   /** Body formats the route accepts. */
   readonly bodyTypes: readonly BodyType[];
+  /** Set when the body is streamed to the handler (`upload()`). */
+  readonly upload: UploadBody | undefined;
   /** Response schemas by status code. */
   readonly responses: ReadonlyMap<number, Schema>;
   readonly middleware: readonly Middleware[];
@@ -124,6 +127,12 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
 
   const { options } = node;
   const responses = responseSchemas(options.response);
+  const upload = options.body instanceof UploadBody ? options.body : undefined;
+  if (upload !== undefined && options.accepts !== undefined) {
+    throw new Error(
+      `${node.method} ${path} streams its body with upload(), which takes content types itself: use upload({ types }) instead of accepts.`,
+    );
+  }
   out.push({
     method: node.method,
     path,
@@ -132,8 +141,10 @@ function visit(node: RouteNode, scope: Scope, out: CompiledRoute[]): void {
       .map((segment) => segment.value),
     paramLevels: levels,
     query: options.query as Schema | undefined,
-    body: options.body as Schema | undefined,
-    bodyTypes: bodyTypes(node),
+    body:
+      upload === undefined ? (options.body as Schema | undefined) : undefined,
+    bodyTypes: upload === undefined ? bodyTypes(node) : [],
+    upload,
     responses,
     middleware,
     providers,

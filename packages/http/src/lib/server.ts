@@ -195,6 +195,7 @@ export class HttpServer implements AsyncDisposable {
           ? undefined
           : (options.requestId?.header ?? 'x-request-id').toLowerCase(),
       requestTimeout: options.requestTimeout ?? 0,
+      bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
       trustProxy: options.trustProxy ?? 0,
       securityHeaders:
         options.securityHeaders?.enabled === false
@@ -233,6 +234,7 @@ export class HttpServer implements AsyncDisposable {
         bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
         keepAliveTimeout: options.keepAliveTimeout ?? 65_000,
         headersTimeout: options.headersTimeout ?? 66_000,
+        receiveTimeout: options.receiveTimeout ?? 300_000,
         websocket: {
           maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
           idleTimeout: options.websocket?.idleTimeout ?? 120_000,

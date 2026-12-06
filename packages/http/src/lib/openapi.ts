@@ -140,7 +140,18 @@ function operation(
     op['parameters'] = parameters;
   }
 
-  if (route.body !== undefined) {
+  if (route.upload !== undefined) {
+    const binary = { schema: { type: 'string', format: 'binary' } };
+    op['requestBody'] = {
+      required: true,
+      content: Object.fromEntries(
+        (route.upload.types ?? ['application/octet-stream']).map((type) => [
+          type,
+          binary,
+        ]),
+      ),
+    };
+  } else if (route.body !== undefined) {
     const schema = components.embed(route.body, 'input');
     op['requestBody'] = {
       required: true,
@@ -181,9 +192,11 @@ function operation(
   if (validates) {
     responses['400'] ??= problem('The request is invalid.');
   }
-  if (route.body !== undefined) {
-    // Only routes with a body schema read the body.
+  if (route.body !== undefined || route.upload !== undefined) {
+    // Only routes with a body schema or upload() read the body.
     responses['413'] ??= problem('The request body is too large.');
+  }
+  if (route.body !== undefined || route.upload?.types !== undefined) {
     responses['415'] ??= problem(
       'The request body is not in a format this route accepts.',
     );
