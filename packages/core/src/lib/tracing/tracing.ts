@@ -55,6 +55,14 @@ export const TRACING = new InjectionToken<{ sampleRate: number }>('TRACING');
 /** The span the current code runs in. */
 export const ActiveSpan = new AsyncContext<Span>('span');
 
+/** Where a span sits in its trace. */
+interface SpanIds {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId: string | undefined;
+  readonly sampled: boolean;
+}
+
 class SpanRecord implements Span {
   status: Span['status'] = 'unset';
   statusMessage: string | undefined;
@@ -62,14 +70,21 @@ class SpanRecord implements Span {
   readonly startTime = Date.now();
   private readonly started = performance.now();
 
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId: string | undefined;
+  readonly sampled: boolean;
+
   constructor(
     public name: string,
     readonly kind: SpanKind,
-    readonly traceId: string,
-    readonly spanId: string,
-    readonly parentSpanId: string | undefined,
-    readonly sampled: boolean,
-  ) {}
+    ids: SpanIds,
+  ) {
+    this.traceId = ids.traceId;
+    this.spanId = ids.spanId;
+    this.parentSpanId = ids.parentSpanId;
+    this.sampled = ids.sampled;
+  }
 
   setAttribute(key: string, value: AttributeValue): void {
     this.attributes[key] = value;
@@ -125,14 +140,12 @@ export class Tracer {
     }
 
     const parent = options.parent ?? ActiveSpan.get();
-    const span = new SpanRecord(
-      name,
-      options.kind ?? 'internal',
-      parent?.traceId ?? randomHex(16),
-      randomHex(8),
-      parent?.spanId,
-      parent?.sampled ?? Math.random() < settings.sampleRate,
-    );
+    const span = new SpanRecord(name, options.kind ?? 'internal', {
+      traceId: parent?.traceId ?? randomHex(16),
+      spanId: randomHex(8),
+      parentSpanId: parent?.spanId,
+      sampled: parent?.sampled ?? Math.random() < settings.sampleRate,
+    });
     if (options.attributes !== undefined) {
       Object.assign(span.attributes, options.attributes);
     }
@@ -173,19 +186,22 @@ export class Tracer {
     if (span.sampled && this.exporters.length > 0) {
       const finished = span.finish();
       for (const exporter of this.exporters) {
-        try {
-          exporter.export(finished);
-        } catch (error) {
-          if (!this.failing.has(exporter)) {
-            this.failing.add(exporter);
-            this.log.warn(
-              'A span exporter failed; its later failures are not logged',
-              {
-                err: error,
-              },
-            );
-          }
-        }
+        this.exportTo(exporter, finished);
+      }
+    }
+  }
+
+  /** Exports a span, logging the first failure of each exporter. */
+  private exportTo(exporter: SpanExporter, span: FinishedSpan): void {
+    try {
+      exporter.export(span);
+    } catch (error) {
+      if (!this.failing.has(exporter)) {
+        this.failing.add(exporter);
+        this.log.warn(
+          'A span exporter failed; its later failures are not logged',
+          { err: error },
+        );
       }
     }
   }

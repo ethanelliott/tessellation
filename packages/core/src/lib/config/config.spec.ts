@@ -203,9 +203,7 @@ describe('config', () => {
 
       let error: unknown;
       try {
-        injector
-          .get(ConfigService)
-          .validate(injector.get(CONFIG_SECTIONS));
+        injector.get(ConfigService).validate(injector.get(CONFIG_SECTIONS));
       } catch (caughtError) {
         error = caughtError;
       }

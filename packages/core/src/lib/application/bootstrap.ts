@@ -32,86 +32,18 @@ export async function bootstrapApplication(
   options: BootstrapOptions = {},
 ): Promise<Application> {
   const app = createApplication(options);
-  const signals = options.signals ?? ['SIGTERM', 'SIGINT'];
-  // An object, so the signal handlers' writes are visible after `await app.start()`.
-  const state = { signalled: false };
-
-  const onSignal = (signal: NodeJS.Signals): void => {
-    const log = logger(app);
-    if (state.signalled) {
-      log.fatal('Received signal again; exiting immediately', { signal });
-      exit();
-      return;
-    }
-    state.signalled = true;
-    log.info('Received signal; shutting down', { signal });
-
-    app.stop().catch((error: unknown) => {
-      log.error('Application did not shut down cleanly', { err: error });
-      process.exitCode = 1;
-      if (error instanceof ShutdownTimeoutError) {
-        exit();
-      }
-    });
-  };
-
-  let crashed = false;
-  const onUncaught = (error: unknown, origin: string): void => {
-    const log = logger(app);
-    if (crashed) {
-      log.fatal('Another uncaught error during shutdown; exiting now', {
-        origin,
-        err: error,
-      });
-      exit();
-      return;
-    }
-    crashed = true;
-    state.signalled = true;
-    process.exitCode = 1;
-    log.fatal('Uncaught error; shutting down', { origin, err: error });
-    app
-      .stop()
-      .catch((caughtError: unknown) => {
-        log.error('Application did not shut down cleanly', {
-          err: caughtError,
-        });
-      })
-      .finally(exit);
-  };
-  const onRejection = (reason: unknown): void => {
-    onUncaught(reason, 'unhandledRejection');
-  };
-  const handleErrors = options.handleUncaughtErrors ?? true;
-  const exit = (): void => {
-    removeListeners();
-    process.exit(1);
-  };
-
-  const removeListeners = (): void => {
-    for (const signal of signals) {
-      process.off(signal, onSignal);
-    }
-    if (handleErrors) {
-      process.off('uncaughtException', onUncaught);
-      process.off('unhandledRejection', onRejection);
-    }
-  };
-
-  for (const signal of signals) {
-    process.on(signal, onSignal);
-  }
-  if (handleErrors) {
-    process.on('uncaughtException', onUncaught);
-    process.on('unhandledRejection', onRejection);
-  }
-  app.injector.get(DestroyRef).onDestroy(removeListeners);
+  const guard = new ProcessGuard(app, {
+    signals: options.signals ?? ['SIGTERM', 'SIGINT'],
+    handleErrors: options.handleUncaughtErrors ?? true,
+  });
+  guard.install();
+  app.injector.get(DestroyRef).onDestroy(guard.remove);
 
   try {
     await app.start();
   } catch (error) {
-    removeListeners();
-    if (state.signalled && error instanceof ApplicationStateError) {
+    guard.remove();
+    if (guard.signalled && error instanceof ApplicationStateError) {
       return app;
     }
     process.exitCode = 1;
@@ -119,6 +51,95 @@ export async function bootstrapApplication(
   }
 
   return app;
+}
+
+/** Stops the application on signals and uncaught errors, then exits. */
+class ProcessGuard {
+  /** Whether a signal or a crash has started a shutdown. */
+  signalled = false;
+  private crashed = false;
+
+  constructor(
+    private readonly app: Application,
+    private readonly options: {
+      readonly signals: readonly NodeJS.Signals[];
+      readonly handleErrors: boolean;
+    },
+  ) {}
+
+  install(): void {
+    for (const signal of this.options.signals) {
+      process.on(signal, this.onSignal);
+    }
+    if (this.options.handleErrors) {
+      process.on('uncaughtException', this.onUncaught);
+      process.on('unhandledRejection', this.onRejection);
+    }
+  }
+
+  readonly remove = (): void => {
+    for (const signal of this.options.signals) {
+      process.off(signal, this.onSignal);
+    }
+    if (this.options.handleErrors) {
+      process.off('uncaughtException', this.onUncaught);
+      process.off('unhandledRejection', this.onRejection);
+    }
+  };
+
+  private readonly onSignal = (signal: NodeJS.Signals): void => {
+    const log = logger(this.app);
+    if (this.signalled) {
+      log.fatal('Received signal again; exiting immediately', { signal });
+      this.exit();
+      return;
+    }
+    this.signalled = true;
+    log.info('Received signal; shutting down', { signal });
+
+    this.app.stop().catch((error: unknown) => {
+      log.error('Application did not shut down cleanly', { err: error });
+      process.exitCode = 1;
+      if (error instanceof ShutdownTimeoutError) {
+        this.exit();
+      }
+    });
+  };
+
+  private readonly onUncaught = (error: unknown, origin: string): void => {
+    const log = logger(this.app);
+    if (this.crashed) {
+      log.fatal('Another uncaught error during shutdown; exiting now', {
+        origin,
+        err: error,
+      });
+      this.exit();
+      return;
+    }
+    this.crashed = true;
+    this.signalled = true;
+    process.exitCode = 1;
+    log.fatal('Uncaught error; shutting down', { origin, err: error });
+    this.app
+      .stop()
+      .catch((caughtError: unknown) => {
+        log.error('Application did not shut down cleanly', {
+          err: caughtError,
+        });
+      })
+      .finally(() => {
+        this.exit();
+      });
+  };
+
+  private readonly onRejection = (reason: unknown): void => {
+    this.onUncaught(reason, 'unhandledRejection');
+  };
+
+  private exit(): void {
+    this.remove();
+    process.exit(1);
+  }
 }
 
 function logger(app: Application): Pick<Logger, 'info' | 'error' | 'fatal'> {

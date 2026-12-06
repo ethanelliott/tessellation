@@ -287,9 +287,9 @@ describe('Tracer failures', () => {
     const tracer = injector.get(Tracer);
 
     expect(tracer.span('sync', () => 42)).toBe(42);
-    await expect(tracer.span('async', () => Promise.resolve('done'))).resolves.toBe(
-      'done',
-    );
+    await expect(
+      tracer.span('async', () => Promise.resolve('done')),
+    ).resolves.toBe('done');
     expect(
       logs.filter((record) =>
         record.message.startsWith('A span exporter failed'),

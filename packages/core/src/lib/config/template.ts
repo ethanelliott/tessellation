@@ -39,6 +39,11 @@ export function resolveTemplates(
   };
 }
 
+/** A placeholder with no value, which its fallback may stand in for. */
+class Missing {
+  constructor(readonly message: string) {}
+}
+
 class TemplateResolver {
   readonly issues: TemplateIssue[] = [];
   readonly failed = new Set<string>();
@@ -135,58 +140,70 @@ class TemplateResolver {
       return this.fail(path, 'Empty placeholder "${}".');
     }
 
-    let missing: string;
-
-    if (body.startsWith('env:')) {
-      const name = body.slice('env:'.length);
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-        return this.fail(path, `Invalid environment variable name "${name}".`);
-      }
-      const value = this.context.env[name];
-      if (value !== undefined) {
-        this.addSource(path, `env ${name}`);
-        return value;
-      }
-      missing = `Environment variable ${name} is not set.`;
-    } else if (body.startsWith('file:')) {
-      const file = body.slice('file:'.length);
-      try {
-        const value = this.context.readFile(file).replace(/\r?\n$/, '');
-        this.addSource(path, `file ${file}`);
-        return value;
-      } catch (error) {
-        if (!hasErrorCode(error, 'ENOENT')) {
-          return this.fail(
-            path,
-            `Could not read file ${file}: ${errorMessage(error)}`,
-          );
-        }
-      }
-      missing = `File ${file} does not exist.`;
-    } else {
-      const reference = this.lookup(body);
-      if (reference !== undefined) {
-        const referenceKey = pathKey(reference.path);
-        if (this.resolving.has(referenceKey)) {
-          return this.fail(path, `Circular reference to ${body}.`);
-        }
-        const value = this.resolveNode(reference.node, reference.path);
-        if (value === FAILED) {
-          return this.fail(
-            path,
-            `Depends on ${body}, which could not be resolved.`,
-          );
-        }
-        return value;
-      }
-      missing = `Referenced value ${body} is not set.`;
+    const value = this.evaluateBody(body, path);
+    if (!(value instanceof Missing)) {
+      return value;
     }
-
     if (fallback !== undefined) {
       return this.resolveString(fallback, path);
     }
+    return this.fail(path, value.message);
+  }
 
-    return this.fail(path, missing);
+  private evaluateBody(body: string, path: ConfigPath): unknown {
+    if (body.startsWith('env:')) {
+      return this.fromEnv(body.slice('env:'.length), path);
+    }
+    if (body.startsWith('file:')) {
+      return this.fromFile(body.slice('file:'.length), path);
+    }
+    return this.fromReference(body, path);
+  }
+
+  private fromEnv(name: string, path: ConfigPath): unknown {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      return this.fail(path, `Invalid environment variable name "${name}".`);
+    }
+    const value = this.context.env[name];
+    if (value === undefined) {
+      return new Missing(`Environment variable ${name} is not set.`);
+    }
+    this.addSource(path, `env ${name}`);
+    return value;
+  }
+
+  private fromFile(file: string, path: ConfigPath): unknown {
+    try {
+      const value = this.context.readFile(file).replace(/\r?\n$/, '');
+      this.addSource(path, `file ${file}`);
+      return value;
+    } catch (error) {
+      if (!hasErrorCode(error, 'ENOENT')) {
+        return this.fail(
+          path,
+          `Could not read file ${file}: ${errorMessage(error)}`,
+        );
+      }
+      return new Missing(`File ${file} does not exist.`);
+    }
+  }
+
+  private fromReference(body: string, path: ConfigPath): unknown {
+    const reference = this.lookup(body);
+    if (reference === undefined) {
+      return new Missing(`Referenced value ${body} is not set.`);
+    }
+    if (this.resolving.has(pathKey(reference.path))) {
+      return this.fail(path, `Circular reference to ${body}.`);
+    }
+    const value = this.resolveNode(reference.node, reference.path);
+    if (value === FAILED) {
+      return this.fail(
+        path,
+        `Depends on ${body}, which could not be resolved.`,
+      );
+    }
+    return value;
   }
 
   private lookup(

@@ -141,6 +141,7 @@ export {
   DEFAULT_BUCKETS,
   Gauge,
   Histogram,
+  type HistogramOptions,
   type Labels,
   Metric,
   type MetricOptions,

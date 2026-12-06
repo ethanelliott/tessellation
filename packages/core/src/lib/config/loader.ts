@@ -50,7 +50,11 @@ export function loadConfig(options: LoadOptions): LoadedConfig {
   }
 
   if (options.values !== undefined) {
-    merge(loaded.tree, options.values, [], 'provided values', loaded);
+    merge(loaded.tree, options.values, {
+      path: [],
+      origin: 'provided values',
+      loaded,
+    });
   }
 
   return loaded;
@@ -78,77 +82,91 @@ function loadFiles(
   ];
 
   for (const name of names) {
-    const candidates = entries.filter((entry) => {
-      const extension = extname(entry).toLowerCase();
-      return (
-        extension !== '' &&
-        entry.slice(0, -extension.length) === name &&
-        (options.formats.has(extension) || CONFIG_EXTENSIONS.has(extension))
-      );
-    });
-
-    if (candidates.length === 0) {
-      continue;
-    }
-
+    const candidates = entries.filter((entry) =>
+      isConfigFile(entry, name, options.formats),
+    );
     if (candidates.length > 1) {
       loaded.issues.push({
         path: '',
         message: `Found several config files for "${name}": ${candidates.join(', ')}. Keep only one.`,
         source: displayPath(directory),
       });
-      continue;
+    } else if (candidates.length === 1) {
+      loadFile(join(directory, candidates[0]), options.formats, loaded);
     }
-
-    const file = join(directory, candidates[0]);
-    const source = displayPath(file);
-    const extension = extname(file).toLowerCase();
-    const format = options.formats.get(extension);
-
-    if (format === undefined) {
-      loaded.issues.push({
-        path: '',
-        message: `No config format is registered for "${extension}" files. Register one with provideConfigFormat().`,
-        source,
-      });
-      continue;
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = format.parse(readFileSync(file, 'utf8'));
-    } catch (error) {
-      loaded.issues.push({
-        path: '',
-        message: `Could not parse: ${error instanceof Error ? error.message : String(error)}`,
-        source,
-      });
-      continue;
-    }
-
-    parsed ??= {};
-
-    if (!isPlainObject(parsed)) {
-      loaded.issues.push({
-        path: '',
-        message: 'Expected a mapping at the top level.',
-        source,
-      });
-      continue;
-    }
-
-    loaded.files.push(source);
-    merge(loaded.tree, parsed, [], source, loaded);
   }
+}
+
+/** Whether `entry` is a config file named `name`, in a known or likely format. */
+function isConfigFile(
+  entry: string,
+  name: string,
+  formats: Map<string, ConfigFormat>,
+): boolean {
+  const extension = extname(entry).toLowerCase();
+  return (
+    extension !== '' &&
+    entry.slice(0, -extension.length) === name &&
+    (formats.has(extension) || CONFIG_EXTENSIONS.has(extension))
+  );
+}
+
+function loadFile(
+  file: string,
+  formats: Map<string, ConfigFormat>,
+  loaded: LoadedConfig,
+): void {
+  const source = displayPath(file);
+  const extension = extname(file).toLowerCase();
+  const format = formats.get(extension);
+  if (format === undefined) {
+    loaded.issues.push({
+      path: '',
+      message: `No config format is registered for "${extension}" files. Register one with provideConfigFormat().`,
+      source,
+    });
+    return;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = format.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    loaded.issues.push({
+      path: '',
+      message: `Could not parse: ${error instanceof Error ? error.message : String(error)}`,
+      source,
+    });
+    return;
+  }
+
+  parsed ??= {};
+  if (!isPlainObject(parsed)) {
+    loaded.issues.push({
+      path: '',
+      message: 'Expected a mapping at the top level.',
+      source,
+    });
+    return;
+  }
+
+  loaded.files.push(source);
+  merge(loaded.tree, parsed, { path: [], origin: source, loaded });
+}
+
+/** Where merged values come from, and where they go in the tree. */
+interface MergeSource {
+  readonly path: ConfigPath;
+  readonly origin: string;
+  readonly loaded: LoadedConfig;
 }
 
 function merge(
   target: ConfigTree,
   source: ConfigTree,
-  path: ConfigPath,
-  origin: string,
-  loaded: LoadedConfig,
+  from: MergeSource,
 ): void {
+  const { path, origin, loaded } = from;
   for (const [key, value] of Object.entries(source)) {
     const childPath = [...path, key];
 
@@ -173,7 +191,7 @@ function merge(
         target[key] = child;
         loaded.origins.set(pathKey(childPath), origin);
       }
-      merge(child, value, childPath, origin, loaded);
+      merge(child, value, { ...from, path: childPath });
     } else {
       clearOrigins(childPath, loaded.origins);
       target[key] = Array.isArray(value) ? [...(value as unknown[])] : value;

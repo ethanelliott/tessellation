@@ -1,8 +1,8 @@
 import {
   Counter,
-  DEFAULT_BUCKETS,
   Gauge,
   Histogram,
+  type HistogramOptions,
   type Labels,
   type Metric,
   type MetricOptions,
@@ -15,6 +15,14 @@ import {
  * inject(MetricsRegistry).counter('mails_sent_total', 'Mails sent.').inc();
  * ```
  */
+
+/** What a metric must match to be shared under one name. */
+interface MetricIdentity<M extends Metric<unknown>> {
+  readonly name: string;
+  readonly type: M['type'];
+  readonly labels: readonly string[] | undefined;
+}
+
 export class MetricsRegistry {
   private readonly metrics = new Map<string, Metric<unknown>>();
   private defaults: Labels = {};
@@ -25,39 +33,26 @@ export class MetricsRegistry {
     options: MetricOptions<Counter> = {},
   ): Counter {
     return this.register(
-      name,
-      'counter',
-      options.labels,
-      () => new Counter(name, help, options.labels ?? [], options.collect),
+      { name, type: 'counter', labels: options.labels },
+      () => new Counter(name, help, options),
     );
   }
 
   gauge(name: string, help: string, options: MetricOptions<Gauge> = {}): Gauge {
     return this.register(
-      name,
-      'gauge',
-      options.labels,
-      () => new Gauge(name, help, options.labels ?? [], options.collect),
+      { name, type: 'gauge', labels: options.labels },
+      () => new Gauge(name, help, options),
     );
   }
 
   histogram(
     name: string,
     help: string,
-    options: MetricOptions<Histogram> & { buckets?: readonly number[] } = {},
+    options: HistogramOptions = {},
   ): Histogram {
     const histogram = this.register(
-      name,
-      'histogram',
-      options.labels,
-      () =>
-        new Histogram(
-          name,
-          help,
-          options.labels ?? [],
-          options.buckets ?? DEFAULT_BUCKETS,
-          options.collect,
-        ),
+      { name, type: 'histogram', labels: options.labels },
+      () => new Histogram(name, help, options),
     );
     if (options.buckets !== undefined) {
       const buckets = [...new Set(options.buckets)].sort((a, b) => a - b);
@@ -83,9 +78,7 @@ export class MetricsRegistry {
   }
 
   private register<M extends Metric<unknown>>(
-    name: string,
-    type: M['type'],
-    labels: readonly string[] | undefined,
+    { name, type, labels }: MetricIdentity<M>,
     create: () => M,
   ): M {
     const existing = this.metrics.get(name);

@@ -80,10 +80,18 @@ interface ProviderRecord {
 }
 
 type SingleProvider = Exclude<Provider, readonly Provider[]>;
+type ObjectProvider = Exclude<SingleProvider, Type<unknown>>;
 
 const resolutionPath: unknown[] = [];
 
 const claimed = new WeakSet<object>();
+
+/** A factory for a token, from one provider. */
+interface NewRecord {
+  readonly token: unknown;
+  readonly multi: boolean;
+  readonly factory: () => unknown;
+}
 
 class StandardInjector extends Injector implements DestroyRef {
   readonly name: string;
@@ -276,7 +284,11 @@ class StandardInjector extends Injector implements DestroyRef {
 
   private register(provider: SingleProvider): void {
     if (typeof provider === 'function') {
-      this.addRecord(provider, false, this.classFactory(provider), provider);
+      this.addRecord(provider, {
+        token: provider,
+        multi: false,
+        factory: this.classFactory(provider),
+      });
       return;
     }
 
@@ -293,8 +305,15 @@ class StandardInjector extends Injector implements DestroyRef {
       );
     }
 
+    this.addRecord(provider, {
+      token: provider.provide,
+      multi: provider.multi === true,
+      factory: this.providerFactory(provider),
+    });
+  }
+
+  private providerFactory(provider: ObjectProvider): () => unknown {
     const { provide } = provider;
-    let factory: () => unknown;
 
     if ('useValue' in provider) {
       const { useValue } = provider;
@@ -304,10 +323,12 @@ class StandardInjector extends Injector implements DestroyRef {
       ) {
         claimed.add(useValue);
       }
-      factory = () => useValue;
-    } else if ('useClass' in provider) {
-      factory = this.classFactory(provider.useClass);
-    } else if ('useFactory' in provider) {
+      return () => useValue;
+    }
+    if ('useClass' in provider) {
+      return this.classFactory(provider.useClass);
+    }
+    if ('useFactory' in provider) {
       const { useFactory } = provider;
       if (typeof useFactory !== 'function') {
         throw new InvalidProviderError(
@@ -315,25 +336,21 @@ class StandardInjector extends Injector implements DestroyRef {
           `useFactory for ${tokenName(provide)} must be a function.`,
         );
       }
-      factory = () => this.own(useFactory());
-    } else if ('useExisting' in provider) {
-      const { useExisting } = provider;
-      factory = () => this.get(useExisting);
-    } else {
-      throw new InvalidProviderError(
-        provider,
-        `provider for ${tokenName(provide)} must define useValue, useClass, useFactory or useExisting.`,
-      );
+      return () => this.own(useFactory());
     }
-
-    this.addRecord(provide, provider.multi === true, factory, provider);
+    if ('useExisting' in provider) {
+      const { useExisting } = provider;
+      return () => this.get(useExisting);
+    }
+    throw new InvalidProviderError(
+      provider,
+      `provider for ${tokenName(provide)} must define useValue, useClass, useFactory or useExisting.`,
+    );
   }
 
   private addRecord(
-    token: unknown,
-    multi: boolean,
-    factory: () => unknown,
     provider: SingleProvider,
+    { token, multi, factory }: NewRecord,
   ): void {
     const existing = this.records.get(token);
 
