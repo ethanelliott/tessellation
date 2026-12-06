@@ -1,0 +1,351 @@
+import { inject } from '../di/inject.js';
+import { Logger } from '../logging/logger.js';
+import type { Histogram } from '../metrics/metrics.js';
+import { METRICS } from '../metrics/provide-metrics.js';
+import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
+import { errorMessage } from '../util/errors.js';
+import { failure, parseJson, statusError, validateBody } from './failures.js';
+import { HttpClientError } from './http-client-error.js';
+import {
+  FETCH,
+  type HttpClientHeaders,
+  type HttpClientOptions,
+  type HttpRequestOptions,
+  type JsonRequestOptions,
+  type PreparedRequest,
+} from './options.js';
+import { backoff, durationOption, pause } from './timing.js';
+
+const IDEMPOTENT = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']);
+
+type ReadResponse<T> = (
+  response: Response,
+  request: PreparedRequest,
+) => Promise<T>;
+
+/**
+ * Calls an HTTP API: timeouts, retries with backoff, trace propagation, a
+ * span and a duration metric per attempt, and errors that say what failed.
+ * Create it in an injection context, usually through `defineHttpClient()`.
+ *
+ * ```ts
+ * const user = await inject(Users).get('/users/42', { schema: User });
+ * ```
+ */
+export class HttpClient {
+  /** Names the client in logs, metrics and errors. */
+  readonly name: string;
+  private readonly baseUrl: string | undefined;
+  private readonly headers: HttpClientHeaders;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly retryDelay: number;
+  private readonly maxRetryDelay: number;
+  private readonly fetch: typeof fetch;
+  private readonly tracer = inject(Tracer);
+  private readonly log = inject(Logger).child('http-client');
+  private readonly durations: Histogram | undefined;
+
+  constructor(options: HttpClientOptions = {}) {
+    this.baseUrl = options.baseUrl;
+    this.name =
+      options.name ??
+      (options.baseUrl === undefined ? 'http' : new URL(options.baseUrl).host);
+    this.headers = options.headers ?? {};
+    this.timeout = durationOption(options.timeout, 'timeout') ?? 10_000;
+    this.retries = options.retries ?? 2;
+    this.retryDelay = durationOption(options.retryDelay, 'retryDelay') ?? 200;
+    this.maxRetryDelay =
+      durationOption(options.maxRetryDelay, 'maxRetryDelay') ?? 10_000;
+    this.fetch = options.fetch ?? inject(FETCH);
+    if (!Number.isInteger(this.retries) || this.retries < 0) {
+      throw new TypeError(
+        `HttpClient "${this.name}" needs retries of 0 or more, not ${String(options.retries)}.`,
+      );
+    }
+    this.durations = inject(METRICS, { optional: true })?.histogram(
+      'http_client_request_duration_seconds',
+      'Outgoing HTTP request duration in seconds, per attempt.',
+      { labels: ['client', 'method', 'status'] },
+    );
+  }
+
+  /**
+   * Sends a request and returns the response once its headers arrive. The
+   * timeout stops applying then, so the body can be streamed for as long as
+   * it takes; `signal` still aborts it.
+   */
+  async request(
+    path: string,
+    options: HttpRequestOptions = {},
+  ): Promise<Response> {
+    return this.send(this.prepare(path, options, false), async (response) =>
+      Promise.resolve(response),
+    );
+  }
+
+  /** `GET`s JSON. An empty body is `undefined`. */
+  async get<T = unknown>(
+    path: string,
+    options: JsonRequestOptions<T> = {},
+  ): Promise<T> {
+    return this.json('GET', path, options);
+  }
+
+  /** `POST`s and reads JSON. Not retried unless `idempotent` or `retries` is set. */
+  async post<T = unknown>(
+    path: string,
+    options: JsonRequestOptions<T> = {},
+  ): Promise<T> {
+    return this.json('POST', path, options);
+  }
+
+  /** `PUT`s and reads JSON. */
+  async put<T = unknown>(
+    path: string,
+    options: JsonRequestOptions<T> = {},
+  ): Promise<T> {
+    return this.json('PUT', path, options);
+  }
+
+  /** `PATCH`es and reads JSON. Not retried unless `idempotent` or `retries` is set. */
+  async patch<T = unknown>(
+    path: string,
+    options: JsonRequestOptions<T> = {},
+  ): Promise<T> {
+    return this.json('PATCH', path, options);
+  }
+
+  /** `DELETE`s and reads JSON. */
+  async delete<T = unknown>(
+    path: string,
+    options: JsonRequestOptions<T> = {},
+  ): Promise<T> {
+    return this.json('DELETE', path, options);
+  }
+
+  private async json<T>(
+    method: string,
+    path: string,
+    { schema, ...options }: JsonRequestOptions<T>,
+  ): Promise<T> {
+    const request = this.prepare(path, { ...options, method }, true);
+    const value = await this.send(request, async (response) => {
+      const parsed = await parseJson(request, response);
+      return schema === undefined
+        ? parsed
+        : validateBody(request, schema, parsed);
+    });
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- without a schema the caller names the response type, as with JSON.parse.
+    return value as T;
+  }
+
+  private async send<T>(
+    request: PreparedRequest,
+    read: ReadResponse<T>,
+  ): Promise<T> {
+    const retries = this.retriesFor(request);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.attempt(request, attempt, read);
+      } catch (error) {
+        const delay =
+          error instanceof HttpClientError && attempt < retries
+            ? this.retryDelayFor(error, attempt)
+            : undefined;
+        if (delay === undefined) {
+          throw error;
+        }
+        this.log.info('Retrying request', {
+          client: this.name,
+          method: request.method,
+          url: request.target,
+          attempt: attempt + 1,
+          delayMs: Math.round(delay),
+          reason: errorMessage(error),
+        });
+        await pause(delay, request.options.signal);
+      }
+    }
+  }
+
+  private prepare(
+    path: string,
+    options: HttpRequestOptions,
+    acceptJson: boolean,
+  ): PreparedRequest {
+    if (options.json !== undefined && options.body != null) {
+      throw new TypeError(
+        `HttpClient "${this.name}": give a request json or body, not both.`,
+      );
+    }
+    const url = this.resolve(path);
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (item !== undefined && item !== null) {
+          url.searchParams.append(key, String(item));
+        }
+      }
+    }
+    return {
+      client: this.name,
+      method: (options.method ?? 'GET').toUpperCase(),
+      url,
+      target: `${url.origin}${url.pathname}`,
+      options,
+      timeout: durationOption(options.timeout, 'timeout') ?? this.timeout,
+      acceptJson,
+    };
+  }
+
+  private resolve(path: string): URL {
+    if (/^[a-z][\d+.a-z-]*:/i.test(path)) {
+      return new URL(path);
+    }
+    if (this.baseUrl === undefined) {
+      throw new TypeError(
+        `HttpClient "${this.name}" has no baseUrl to resolve "${path}" against.`,
+      );
+    }
+    const base = this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`;
+    return new URL(path.replace(/^\/+/, ''), base);
+  }
+
+  private retriesFor({ method, options }: PreparedRequest): number {
+    if (options.body instanceof ReadableStream) {
+      return 0;
+    }
+    if (options.retries !== undefined) {
+      return options.retries;
+    }
+    return (options.idempotent ?? IDEMPOTENT.has(method)) ? this.retries : 0;
+  }
+
+  private retryDelayFor(
+    error: HttpClientError,
+    attempt: number,
+  ): number | undefined {
+    if (!error.retryable) {
+      return undefined;
+    }
+    if (error.retryAfter !== undefined) {
+      return error.retryAfter <= this.maxRetryDelay
+        ? error.retryAfter
+        : undefined;
+    }
+    return backoff(attempt, this.retryDelay, this.maxRetryDelay);
+  }
+
+  private async attempt<T>(
+    request: PreparedRequest,
+    attempt: number,
+    read: ReadResponse<T>,
+  ): Promise<T> {
+    const { method, url } = request;
+    return this.tracer.span(
+      `HTTP ${method}`,
+      async (span) => {
+        span.setAttribute('http.request.method', method);
+        span.setAttribute('url.full', request.target);
+        span.setAttribute('server.address', url.hostname);
+        if (attempt > 0) {
+          span.setAttribute('http.request.resend_count', attempt);
+        }
+        const started = performance.now();
+        let outcome = 'aborted';
+        try {
+          const result = await this.exchange(request, span, read);
+          outcome = String(span.attributes['http.response.status_code']);
+          return result;
+        } catch (error) {
+          if (error instanceof HttpClientError) {
+            outcome = error.status?.toString() ?? error.kind;
+            span.setAttribute('error.type', outcome);
+          }
+          throw error;
+        } finally {
+          this.durations?.observe((performance.now() - started) / 1000, {
+            client: this.name,
+            method,
+            status: outcome,
+          });
+        }
+      },
+      { kind: 'client' },
+    );
+  }
+
+  private async exchange<T>(
+    request: PreparedRequest,
+    span: Span,
+    read: ReadResponse<T>,
+  ): Promise<T> {
+    const { options, timeout } = request;
+    const controller = new AbortController();
+    const signal =
+      options.signal === undefined
+        ? controller.signal
+        : AbortSignal.any([options.signal, controller.signal]);
+    const timer = Number.isFinite(timeout)
+      ? setTimeout(() => {
+          controller.abort(new Error('The request timed out.'));
+        }, timeout)
+      : undefined;
+
+    try {
+      let response: Response;
+      try {
+        response = await this.fetch(request.url, {
+          method: request.method,
+          headers: await this.headersFor(request),
+          body:
+            options.json === undefined
+              ? options.body
+              : JSON.stringify(options.json),
+          signal,
+          ...(options.body instanceof ReadableStream ? { duplex: 'half' } : {}),
+        });
+      } catch (error) {
+        throw failure(request, error, controller.signal.aborted);
+      }
+      span.setAttribute('http.response.status_code', response.status);
+      if (!response.ok && options.throwOnError !== false) {
+        throw await statusError(request, response);
+      }
+      try {
+        return await read(response, request);
+      } catch (error) {
+        throw error instanceof HttpClientError
+          ? error
+          : failure(request, error, controller.signal.aborted);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async headersFor(request: PreparedRequest): Promise<Headers> {
+    const defaults =
+      typeof this.headers === 'function' ? await this.headers() : this.headers;
+    const headers = new Headers(defaults);
+    for (const [name, value] of Object.entries(request.options.headers ?? {})) {
+      if (value === undefined) {
+        headers.delete(name);
+      } else {
+        headers.set(name, value);
+      }
+    }
+    if (request.options.json !== undefined && !headers.has('content-type')) {
+      headers.set('content-type', 'application/json');
+    }
+    if (request.acceptJson && !headers.has('accept')) {
+      headers.set('accept', 'application/json');
+    }
+    for (const [name, value] of Object.entries(traceHeaders())) {
+      if (!headers.has(name)) {
+        headers.set(name, value);
+      }
+    }
+    return headers;
+  }
+}

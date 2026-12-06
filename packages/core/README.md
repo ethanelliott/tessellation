@@ -1,7 +1,7 @@
 # @tessellation/core
 
 Dependency injection, configuration, lifecycle, logging, health probes,
-metrics, tracing and scheduled jobs. Needs Node.js 26 or later.
+metrics, tracing, HTTP clients and scheduled jobs. Needs Node.js 26 or later.
 
 ```sh
 pnpm add @tessellation/core
@@ -101,8 +101,8 @@ before startup, and all problems are reported together in one `ConfigError`.
 
 In tests, `provideConfigValues({ ... })` supplies the whole configuration.
 
-Core reads the `application`, `logging`, `health`, `metrics`, `tracing` and
-`jobs` sections.
+Core reads the `application`, `logging`, `health`, `metrics`, `tracing`,
+`jobs` and `httpClients` sections.
 
 ## Lifecycle
 
@@ -214,6 +214,56 @@ tracing:
   sampleRate: 0.1
   otlp:
     url: ${env:OTLP_TRACES_URL:-}
+```
+
+## HTTP clients
+
+```ts
+export const Weather = defineHttpClient('weather', {
+  baseUrl: 'https://api.weather.example/v2',
+  timeout: '5s',
+});
+
+const forecast = await inject(Weather).get('/forecast', {
+  query: { city },
+  schema: Forecast,
+});
+await inject(Weather).post('/alerts', { json: alert, signal });
+const events = await inject(Weather).request('/stream');
+```
+
+`get`, `post`, `put`, `patch` and `delete` send `json` and read JSON, checked
+against `schema` (any Standard Schema). `request()` returns the `Response` as
+soon as its headers arrive, for streaming; the timeout stops applying then.
+
+- Each attempt has a `timeout` (default 10s) and its own client span, which
+  the `traceparent` header continues.
+- Failed `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` requests are retried
+  `retries` times (default 2), with exponential backoff from `retryDelay`
+  (200ms), after no response, a timeout, or a 408, 429, 500, 502, 503 or 504.
+  `Retry-After` is honoured up to `maxRetryDelay` (10s). A `POST` or `PATCH`
+  is retried only with `idempotent: true`.
+- Failures throw `HttpClientError`, whose `kind` is `status`, `timeout`,
+  `network` or `invalid_response`. Its message names the client, method and
+  URL, without the query string. An abort rejects with the signal's reason.
+- `headers` can be a function, called before each attempt.
+- With `provideMetrics()`: `http_client_request_duration_seconds`.
+
+`provideHttpClients()` lets the configuration override a client's options:
+
+```yaml
+httpClients:
+  weather:
+    baseUrl: ${env:WEATHER_URL}
+    timeout: 10s
+    retries: 3
+    headers: { x-api-key: '${env:WEATHER_API_KEY}' }
+```
+
+In tests, provide `FETCH` to answer for the upstream service:
+
+```ts
+provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
 ## Scheduled jobs
