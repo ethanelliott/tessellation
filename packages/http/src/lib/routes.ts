@@ -6,6 +6,7 @@ import type {
 
 import type { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
+import type { Upload, UploadBody } from './upload.js';
 import {
   captureContext,
   UpgradeReply,
@@ -116,7 +117,8 @@ export interface RouteOptions<
   query?: QuerySchema;
   /**
    * Validates the body. It must be JSON unless `accepts` says otherwise;
-   * requests with another content type get 415.
+   * requests with another content type get 415. Or `upload()`, to stream
+   * the body to the handler instead of reading it into memory.
    */
   body?: BodySchema;
   /**
@@ -142,7 +144,11 @@ export interface RouteOptions<
     context: RequestContext<
       Simplify<Parent & OwnParams<Path, ParamsSchema>>,
       QuerySchema extends Schema ? Output<QuerySchema> : RawQuery,
-      BodySchema extends Schema ? Output<BodySchema> : undefined
+      BodySchema extends UploadBody
+        ? Upload
+        : BodySchema extends Schema
+          ? Output<BodySchema>
+          : undefined
     >,
   ) => MaybePromise<HandlerResult<Response>>;
 }
@@ -242,7 +248,7 @@ export class RouteBuilder<Params> {
     const Path extends string,
     P extends Schema | undefined = undefined,
     Q extends Schema | undefined = undefined,
-    B extends Schema | undefined = undefined,
+    B extends Schema | UploadBody | undefined = undefined,
     R extends ResponseSchemas | undefined = undefined,
   >(
     path: Path,
@@ -255,7 +261,7 @@ export class RouteBuilder<Params> {
     const Path extends string,
     P extends Schema | undefined = undefined,
     Q extends Schema | undefined = undefined,
-    B extends Schema | undefined = undefined,
+    B extends Schema | UploadBody | undefined = undefined,
     R extends ResponseSchemas | undefined = undefined,
   >(
     path: Path,
@@ -268,7 +274,7 @@ export class RouteBuilder<Params> {
     const Path extends string,
     P extends Schema | undefined = undefined,
     Q extends Schema | undefined = undefined,
-    B extends Schema | undefined = undefined,
+    B extends Schema | UploadBody | undefined = undefined,
     R extends ResponseSchemas | undefined = undefined,
   >(
     path: Path,
@@ -281,7 +287,7 @@ export class RouteBuilder<Params> {
     const Path extends string,
     P extends Schema | undefined = undefined,
     Q extends Schema | undefined = undefined,
-    B extends Schema | undefined = undefined,
+    B extends Schema | UploadBody | undefined = undefined,
     R extends ResponseSchemas | undefined = undefined,
   >(
     path: Path,

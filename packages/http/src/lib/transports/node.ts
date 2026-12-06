@@ -8,7 +8,6 @@ import type { AddressInfo, Socket } from 'node:net';
 
 import { type WebSocket as WsSocket, WebSocketServer } from 'ws';
 
-import { HttpError } from '../errors.js';
 import {
   HttpRequest,
   type ResponseSink,
@@ -16,6 +15,9 @@ import {
 } from '../request.js';
 import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
+  BodyQueue,
+  bodyTooLarge,
+  clientDisconnected,
   EMPTY_BODY,
   type ListeningServer,
   type RequestHandler,
@@ -31,6 +33,7 @@ class NodeRequest extends HttpRequest {
   /** Set when the body was rejected, so the connection is closed after replying. */
   closeConnection = false;
   private bodyPromise: Promise<Uint8Array> | undefined;
+  private streamed = false;
 
   constructor(
     private readonly raw: IncomingMessage,
@@ -50,8 +53,56 @@ class NodeRequest extends HttpRequest {
   }
 
   body(): Promise<Uint8Array> {
+    if (this.streamed) {
+      return Promise.reject(
+        new Error('This request body is streamed: read it from the upload.'),
+      );
+    }
     this.bodyPromise ??= this.readBody();
     return this.bodyPromise;
+  }
+
+  override stream(limit: number): AsyncIterable<Uint8Array> {
+    if (this.bodyPromise !== undefined) {
+      return super.stream(limit);
+    }
+    this.streamed = true;
+    const { raw } = this;
+    const queue = new BodyQueue(limit, {
+      pause: () => raw.pause(),
+      resume: () => raw.resume(),
+    });
+    const declared = Number(raw.headers['content-length'] ?? Number.NaN);
+    if (
+      declared === 0 ||
+      (Number.isNaN(declared) && raw.headers['transfer-encoding'] === undefined)
+    ) {
+      queue.end();
+      return queue;
+    }
+    // Until the whole body has arrived, the connection cannot take another
+    // request: close it after replying, unless the body is read to the end.
+    this.closeConnection = true;
+    if (declared > limit) {
+      queue.fail(bodyTooLarge(limit));
+      return queue;
+    }
+
+    raw.on('data', (chunk: Buffer) => {
+      if (!queue.push(chunk)) {
+        // Over the limit: stop reading; the connection closes after the 413.
+        raw.pause();
+      }
+    });
+    raw.on('end', () => {
+      if (!queue.failed) {
+        this.closeConnection = false;
+      }
+      queue.end();
+    });
+    raw.on('error', () => queue.fail(clientDisconnected()));
+    raw.on('close', () => queue.fail(clientDisconnected()));
+    return queue;
   }
 
   private readBody(): Promise<Uint8Array> {
@@ -60,7 +111,7 @@ class NodeRequest extends HttpRequest {
 
     if (declared > bodyLimit) {
       this.closeConnection = true;
-      return Promise.reject(tooLarge(bodyLimit));
+      return Promise.reject(bodyTooLarge(bodyLimit));
     }
     if (
       declared === 0 ||
@@ -83,7 +134,7 @@ class NodeRequest extends HttpRequest {
           rejected = true;
           this.closeConnection = true;
           chunks.length = 0;
-          reject(tooLarge(bodyLimit));
+          reject(bodyTooLarge(bodyLimit));
           return;
         }
         chunks.push(chunk);
@@ -105,14 +156,6 @@ class NodeRequest extends HttpRequest {
       });
     });
   }
-}
-
-function tooLarge(limit: number): HttpError {
-  return new HttpError(
-    413,
-    `The request body exceeds the limit of ${limit} bytes.`,
-    { code: 'body_too_large' },
-  );
 }
 
 class NodeSink implements ResponseSink {
@@ -322,12 +365,18 @@ export const nodeTransport: Transport = {
       options.headersTimeout,
       options.keepAliveTimeout + 1000,
     );
+    // Node.js wants it no shorter than the headers timeout, which it includes.
+    server.requestTimeout =
+      options.receiveTimeout > 0
+        ? Math.max(options.receiveTimeout, server.headersTimeout)
+        : 0;
 
     const sockets = new WebSocketServer({
       noServer: true,
       maxPayload: options.websocket.maxPayload,
     });
     const topics = new Map<string, Set<NodeSocket>>();
+    const heartbeat = startHeartbeat(sockets, options.websocket.idleTimeout);
     server.on(
       'upgrade',
       (raw: IncomingMessage, socket: Socket, head: Buffer) => {
@@ -344,6 +393,7 @@ export const nodeTransport: Transport = {
             // over maxPayload, then closes the connection itself. Unhandled,
             // the event would crash the process.
             ws.on('error', () => undefined);
+            heartbeat?.track(ws);
             const transport = new NodeSocket(
               ws,
               topics,
@@ -376,6 +426,7 @@ export const nodeTransport: Transport = {
             server.closeIdleConnections();
           },
           close() {
+            heartbeat?.stop();
             for (const client of sockets.clients) {
               client.terminate();
             }
@@ -395,3 +446,51 @@ export const nodeTransport: Transport = {
     });
   },
 };
+
+/**
+ * Closes WebSockets that stay silent for `idleTimeout`, as uWebSockets.js
+ * does: every half period, a connection that sent nothing (not even a pong)
+ * since the last check is terminated, and the others are pinged. A client
+ * that is alive answers the ping, so only dead peers (a laptop that went to
+ * sleep, a dropped network) are closed, within one to one and a half periods.
+ * Undefined when `idleTimeout` is 0, which disables it.
+ */
+function startHeartbeat(
+  sockets: WebSocketServer,
+  idleTimeout: number,
+): { track(ws: WsSocket): void; stop(): void } | undefined {
+  if (!(idleTimeout > 0)) {
+    return undefined;
+  }
+  const alive = new WeakSet<WsSocket>();
+  const timer = setInterval(() => {
+    for (const ws of sockets.clients) {
+      if (!alive.has(ws)) {
+        // Closes at once; 'close' then runs with code 1006.
+        ws.terminate();
+        continue;
+      }
+      alive.delete(ws);
+      if (ws.readyState === ws.OPEN) {
+        ws.ping();
+      }
+    }
+  }, idleTimeout / 2);
+  // Never keep the process alive just for this.
+  timer.unref();
+
+  return {
+    track(ws) {
+      alive.add(ws);
+      const seen = (): void => {
+        alive.add(ws);
+      };
+      ws.on('message', seen);
+      ws.on('pong', seen);
+      ws.on('ping', seen);
+    },
+    stop() {
+      clearInterval(timer);
+    },
+  };
+}

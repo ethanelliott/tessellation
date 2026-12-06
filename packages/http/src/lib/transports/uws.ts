@@ -2,7 +2,6 @@ import { STATUS_CODES } from 'node:http';
 
 import type * as UWS from 'uWebSockets.js';
 
-import { HttpError } from '../errors.js';
 import {
   HttpRequest,
   type ResponseSink,
@@ -10,6 +9,9 @@ import {
 } from '../request.js';
 import type { TransportSocket, WebSocketSession } from '../websocket.js';
 import {
+  BodyQueue,
+  bodyTooLarge,
+  clientDisconnected,
   EMPTY_BODY,
   type ListeningServer,
   type RequestHandler,
@@ -31,8 +33,9 @@ function statusLine(status: number): string {
 
 /**
  * uWebSockets.js only lets a request be read synchronously inside its
- * handler, so everything is copied out up front, and the body is collected
- * immediately when there is one.
+ * handler, so everything is copied out up front. How the body is read must
+ * be settled before the handler returns too: `begin()`, called then, collects
+ * it unless the engine asked to stream it (`stream()`) in the meantime.
  */
 class UwsRequest extends HttpRequest {
   readonly method: string;
@@ -42,13 +45,15 @@ class UwsRequest extends HttpRequest {
   /** Read up front: the response cannot be used once it is sent or aborted. */
   readonly remoteAddress: string;
   closeConnection = false;
-  private readonly bodyPromise: Promise<Uint8Array>;
+  private bodyPromise: Promise<Uint8Array> | undefined;
+  private queue: BodyQueue | undefined;
+  private begun = false;
 
   constructor(
     request: UWS.HttpRequest,
     private readonly response: UWS.HttpResponse,
-    sink: UwsSink,
-    bodyLimit: number,
+    private readonly sink: UwsSink,
+    private readonly bodyLimit: number,
   ) {
     super();
     this.method = request.getCaseSensitiveMethod();
@@ -60,11 +65,75 @@ class UwsRequest extends HttpRequest {
         existing === undefined ? value : `${existing}, ${value}`;
     });
     this.remoteAddress = textDecoder.decode(response.getRemoteAddressAsText());
-    this.bodyPromise = this.collect(sink, bodyLimit);
+  }
+
+  /** Called when the handler returns: collects the body unless it is streamed. */
+  begin(): void {
+    this.begun = true;
+    if (this.queue === undefined) {
+      this.bodyPromise ??= this.collect(this.sink, this.bodyLimit);
+    }
   }
 
   body(): Promise<Uint8Array> {
+    if (this.queue !== undefined) {
+      return rejected(
+        new Error('This request body is streamed: read it from the upload.'),
+      );
+    }
+    this.bodyPromise ??= this.collect(this.sink, this.bodyLimit);
     return this.bodyPromise;
+  }
+
+  override stream(limit: number): AsyncIterable<Uint8Array> {
+    if (this.begun || this.bodyPromise !== undefined) {
+      // Too late to stream it: read what was collected.
+      return super.stream(limit);
+    }
+    const { response, sink } = this;
+    const queue = new BodyQueue(limit, {
+      pause: () => {
+        if (sink.open) response.pause();
+      },
+      resume: () => {
+        if (sink.open) response.resume();
+      },
+    });
+    this.queue = queue;
+
+    const length = this.headers['content-length'];
+    const chunked = this.headers['transfer-encoding'] !== undefined;
+    const declared = length === undefined ? 0 : Number(length);
+    if (!chunked && !(declared > 0)) {
+      queue.end();
+      return queue;
+    }
+    // Until the whole body has arrived, the connection cannot take another
+    // request: close it after replying, unless the body is read to the end.
+    this.closeConnection = true;
+    if (declared > limit) {
+      queue.fail(bodyTooLarge(limit));
+      return queue;
+    }
+    sink.onAbort(() => queue.fail(clientDisconnected()));
+    response.onData((chunk, isLast) => {
+      // Copy: the buffer may not outlive this callback.
+      queue.push(new Uint8Array(chunk.slice(0)));
+      if (isLast) {
+        if (!queue.failed) {
+          this.closeConnection = false;
+        }
+        queue.end();
+      }
+    });
+    return queue;
+  }
+
+  /** Reading must not stay paused once the response is being sent. */
+  resumeReading(): void {
+    if (this.sink.open && this.queue !== undefined && !this.queue.complete) {
+      this.response.resume();
+    }
   }
 
   private collect(sink: UwsSink, limit: number): Promise<Uint8Array> {
@@ -77,23 +146,15 @@ class UwsRequest extends HttpRequest {
     }
     if (declared > limit) {
       this.closeConnection = true;
-      return rejected(tooLarge(limit));
+      return rejected(bodyTooLarge(limit));
     }
 
     return new Promise((resolve, reject) => {
-      // An HttpError, so it is not logged as a server failure; nobody is left
-      // to receive the reply anyway.
-      sink.onAbort(() =>
-        reject(
-          new HttpError(400, 'The client disconnected.', {
-            code: 'client_disconnected',
-          }),
-        ),
-      );
+      sink.onAbort(() => reject(clientDisconnected()));
       this.response.collectBody(limit, (body) => {
         if (body === null) {
           this.closeConnection = true;
-          reject(tooLarge(limit));
+          reject(bodyTooLarge(limit));
         } else {
           // Copy: the buffer may not outlive this callback.
           resolve(new Uint8Array(body.slice(0)));
@@ -110,16 +171,10 @@ function rejected(error: Error): Promise<never> {
   return promise;
 }
 
-function tooLarge(limit: number): HttpError {
-  return new HttpError(
-    413,
-    `The request body exceeds the limit of ${limit} bytes.`,
-    { code: 'body_too_large' },
-  );
-}
-
 class UwsSink implements ResponseSink {
   aborted = false;
+  /** Set once the response is complete. */
+  ended = false;
   upgrade?: (session: WebSocketSession) => void;
   request!: UwsRequest;
   private abortHandlers: (() => void)[] | undefined;
@@ -137,6 +192,11 @@ class UwsSink implements ResponseSink {
     (this.abortHandlers ??= []).push(handler);
   }
 
+  /** Whether the response can still be used. */
+  get open(): boolean {
+    return !this.aborted && !this.ended;
+  }
+
   send(
     status: number,
     headers: Readonly<Record<string, string>>,
@@ -149,7 +209,9 @@ class UwsSink implements ResponseSink {
     }
 
     const { response } = this;
+    this.request.resumeReading();
     let close = this.request.closeConnection;
+    this.ended = true;
 
     response.cork(() => {
       response.writeStatus(statusLine(status));
@@ -187,6 +249,7 @@ class UwsSink implements ResponseSink {
     cookies: readonly string[] = [],
   ): ResponseStream {
     const { response } = this;
+    this.request.resumeReading();
     let close = this.request.closeConnection;
     let waiting: (() => void) | undefined;
     const release = (): void => {
@@ -235,12 +298,16 @@ class UwsSink implements ResponseSink {
         });
       },
       end: () => {
-        if (!this.aborted) {
+        if (this.open) {
+          this.ended = true;
+          // Read again: a body still arriving may have arrived since.
+          close ||= this.request.closeConnection;
           response.cork(() => response.end(undefined, close));
         }
       },
       destroy: () => {
-        if (!this.aborted) {
+        if (this.open) {
+          this.ended = true;
           // Closes the connection at once; onAborted then runs.
           response.close();
         }
@@ -269,10 +336,10 @@ export async function uwsTransport(): Promise<Transport> {
       app.ws<{ session: WebSocketSession; closed: boolean }>('/*', {
         maxPayloadLength: options.websocket.maxPayload,
         // uWebSockets.js accepts 0 (off) or at least 8 seconds.
-        idleTimeout: Math.max(
-          8,
-          Math.round(options.websocket.idleTimeout / 1000),
-        ),
+        idleTimeout:
+          options.websocket.idleTimeout > 0
+            ? Math.max(8, Math.round(options.websocket.idleTimeout / 1000))
+            : 0,
         sendPingsAutomatically: true,
         upgrade: (response, request, context) => {
           const sink = new UwsSink(response);
@@ -302,6 +369,7 @@ export async function uwsTransport(): Promise<Transport> {
             );
           };
           handler(uwsRequest, sink);
+          uwsRequest.begin();
         },
         open: (ws) => {
           const state = ws.getUserData();
@@ -351,6 +419,7 @@ export async function uwsTransport(): Promise<Transport> {
           options.bodyLimit,
         );
         handler(sink.request, sink);
+        sink.request.begin();
       });
 
       return new Promise((resolve, reject) => {

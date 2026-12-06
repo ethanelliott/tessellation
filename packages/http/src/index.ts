@@ -91,6 +91,12 @@ export {
   type StreamChunk,
   type StreamOptions,
 } from './lib/streaming.js';
+export {
+  upload,
+  Upload,
+  UploadBody,
+  type UploadOptions,
+} from './lib/upload.js';
 export type { TestRequestInit, TestResponse } from './lib/testing.js';
 export {
   type BodyType,

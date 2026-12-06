@@ -26,9 +26,9 @@ Where the v2 rewrite stands, and what to pick up next.
       (unknown key ids, 30 seconds) and `jwksMaxAge` (cached keys, 10 minutes).
 - [ ] **Postgres in the example app**, replacing the in-memory store, with
       migrations and transactions (tested against PGlite).
-- [ ] **WebSocket idle timeout on `node:http`.** `http.websocket.idleTimeout`
-      only applies on uWebSockets.js; add ping/pong heartbeats for the `ws`
-      transport.
+- [x] **WebSocket idle timeout on `node:http`.** The `ws` transport pings
+      quiet clients and closes those that stop answering, as uWebSockets.js
+      does; `idleTimeout: 0` turns it off on both.
 - [x] **Document 429 responses** on rate-limited routes (global or per
       route) in OpenAPI, along with 401, 403, 413 and 415, and
       `documentErrors()` for custom middleware. Redocly's
@@ -36,8 +36,10 @@ Where the v2 rewrite stands, and what to pick up next.
 - [x] **Body parsers** for forms and multipart uploads: routes opt in with
       `accepts: ['form', 'multipart']`.
 - [x] **Streaming responses**: `stream()` and `sse()`, with backpressure.
-- [ ] **Streaming request bodies**, so uploads larger than `http.bodyLimit`
-      can go to storage without being held in memory.
+- [x] **Streaming request bodies**: `body: upload({ limit, types })` hands
+      the handler the body as it arrives, with backpressure, so uploads
+      larger than `http.bodyLimit` go to storage without being held in
+      memory.
 
 ## Performance
 

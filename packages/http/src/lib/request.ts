@@ -1,6 +1,7 @@
 import type { ProvidedIn } from '@tessellation/core';
 
 import { parseCookies } from './cookies.js';
+import { HttpError } from './errors.js';
 import type { WebSocketSession } from './websocket.js';
 
 /**
@@ -59,6 +60,33 @@ export abstract class HttpRequest {
    * configured body limit. Can be called more than once.
    */
   abstract body(): Promise<Uint8Array>;
+
+  /**
+   * The request body as it arrives, for routes that stream it (`upload()`),
+   * failing with a 413 `HttpError` past `limit` bytes. The engine calls it
+   * at most once, synchronously when the request comes in, and reads it
+   * later. Reading from the connection pauses while the reader falls
+   * behind.
+   *
+   * Transports should override it: this default reads the whole body first,
+   * within the transport's own limit.
+   */
+  stream(limit: number): AsyncIterable<Uint8Array> {
+    const body = this.body();
+    return (async function* () {
+      const bytes = await body;
+      if (bytes.byteLength > limit) {
+        throw new HttpError(
+          413,
+          `The request body exceeds the limit of ${limit} bytes.`,
+          { code: 'body_too_large' },
+        );
+      }
+      if (bytes.byteLength > 0) {
+        yield bytes;
+      }
+    })();
+  }
 
   /** A header by case-insensitive name. */
   header(name: string): string | undefined {
