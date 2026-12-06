@@ -51,7 +51,7 @@ export function formatPretty(
   options: { colors?: boolean } = {},
 ): string {
   const paint = (code: string, text: string): string =>
-    options.colors ? `${code}${text}${RESET}` : text;
+    options.colors === true ? `${code}${text}${RESET}` : text;
 
   const time = record.time.toTimeString().slice(0, 8);
   const millis = String(record.time.getMilliseconds()).padStart(3, '0');
@@ -100,7 +100,7 @@ export function safeStringify(value: unknown): string {
   const sources: unknown[] = [];
 
   return (
-    JSON.stringify(value, function (this: unknown, _key, current: unknown) {
+    stringify(value, function (this: unknown, _key, current: unknown) {
       while (ancestors.length > 0 && ancestors.at(-1) !== this) {
         ancestors.pop();
         sources.pop();
@@ -115,13 +115,11 @@ export function safeStringify(value: unknown): string {
       if (ancestors.includes(current) || sources.includes(current)) {
         return '[Circular]';
       }
-      const source = current;
-      if (current instanceof Error) {
-        current = serializeError(current);
-      }
-      ancestors.push(current as object);
-      sources.push(source);
-      return current;
+      const output =
+        current instanceof Error ? serializeError(current) : current;
+      ancestors.push(output);
+      sources.push(current);
+      return output;
     }) ?? 'undefined'
   );
 }
@@ -144,4 +142,12 @@ function serializeError(error: Error): Record<string, unknown> {
     serialized['errors'] = error.errors;
   }
   return serialized;
+}
+
+/** `JSON.stringify`, typed as it behaves: undefined for undefined, functions and symbols. */
+function stringify(
+  value: unknown,
+  replacer: (this: unknown, key: string, value: unknown) => unknown,
+): string | undefined {
+  return JSON.stringify(value, replacer);
 }

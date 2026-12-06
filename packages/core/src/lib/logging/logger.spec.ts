@@ -280,8 +280,9 @@ describe('redaction', () => {
   it('redacts log context fields and configured keys', async () => {
     const { logger, records } = setup({ redact: { keys: ['ssn'] } });
 
-    await withLogFields({ session_id: 's-1' }, async () => {
+    await withLogFields({ session_id: 's-1' }, () => {
       logger.info('Saved', { SSN: '123-45-6789', name: 'Ada' });
+      return Promise.resolve();
     });
 
     expect(records[0]?.fields).toEqual({

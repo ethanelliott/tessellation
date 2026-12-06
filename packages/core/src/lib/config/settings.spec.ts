@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { settings } from '../../index.js';
 
-function validate(schema: ReturnType<typeof settings.schema>, value: unknown) {
-  return schema['~standard'].validate(value) as {
-    value?: unknown;
-    issues?: { message: string; path?: unknown[] }[];
-  };
+interface Outcome {
+  value?: unknown;
+  issues?: { message: string; path?: unknown[] }[];
+}
+
+function validate(
+  schema: ReturnType<typeof settings.schema>,
+  value: unknown,
+): Outcome {
+  return schema['~standard'].validate(value) as Outcome;
 }
 
 describe('settings', () => {
@@ -66,5 +71,11 @@ describe('settings', () => {
     expect(validate(schema, { tags: 5 }).issues?.[0]?.message).toBe(
       'Expected a list, or comma-separated text.',
     );
+  });
+
+  it('rejects keys named like Object.prototype members', () => {
+    expect(validate(schema, { toString: 'x' }).issues).toEqual([
+      { message: 'Unknown key.', path: ['toString'] },
+    ]);
   });
 });

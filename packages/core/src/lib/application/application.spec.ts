@@ -17,7 +17,7 @@ import {
   provideConfigValues,
   ShutdownTimeoutError,
 } from '../../index.js';
-import { parseDuration } from './application-config.js';
+import { parseDuration } from '../config/settings-schema.js';
 
 const NAME = new InjectionToken<string>('NAME');
 
@@ -172,7 +172,7 @@ describe('Application', () => {
 
   it('skips remaining start hooks when stopped during startup', async () => {
     const log: string[] = [];
-    const gate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const app = createApplication({
       providers: [
         onStart(async () => {

@@ -3,6 +3,7 @@ import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
+import { errorMessage } from '../util/errors.js';
 import { randomHex } from './ids.js';
 
 /** Identifies a span within a trace (W3C Trace Context). */
@@ -146,6 +147,7 @@ export class Tracer {
           throw error;
         }
         if (result instanceof Promise) {
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- R is this promise's type; it settles the same way.
           return result.then(
             (value: unknown) => {
               this.end(span);
@@ -166,8 +168,7 @@ export class Tracer {
   private end(span: SpanRecord, error?: unknown): void {
     if (error !== undefined) {
       span.status = 'error';
-      span.statusMessage ??=
-        error instanceof Error ? error.message : String(error);
+      span.statusMessage ??= errorMessage(error);
     }
     if (span.sampled && this.exporters.length > 0) {
       const finished = span.finish();

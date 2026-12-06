@@ -133,24 +133,24 @@ class StandardInjector extends Injector implements DestroyRef {
   ): T | null {
     this.assertActive();
 
-    if (options.self && options.skipSelf) {
+    if (options.self === true && options.skipSelf === true) {
       throw new Error(
         'inject() options "self" and "skipSelf" cannot be combined.',
       );
     }
 
-    if (!options.skipSelf) {
+    if (options.skipSelf !== true) {
       const record = this.records.get(token);
       if (record !== undefined) {
-        return this.resolve(token, record) as T;
+        return this.resolveToken(token, record);
       }
     }
 
     if (this.parent !== null) {
-      if (!options.self) {
+      if (options.self !== true) {
         return this.parent.get(token, { optional: options.optional });
       }
-    } else if (!options.skipSelf) {
+    } else if (options.skipSelf !== true) {
       const factory = this.rootFactory(token);
       if (factory !== undefined) {
         const record: ProviderRecord = {
@@ -159,11 +159,11 @@ class StandardInjector extends Injector implements DestroyRef {
           value: NOT_CREATED,
         };
         this.records.set(token, record);
-        return this.resolve(token, record) as T;
+        return this.resolveToken(token, record);
       }
     }
 
-    if (options.optional) {
+    if (options.optional === true) {
       return null;
     }
 
@@ -241,6 +241,11 @@ class StandardInjector extends Injector implements DestroyRef {
     }
   }
 
+  private resolveToken<T>(token: ProviderToken<T>, record: ProviderRecord): T {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a token's record holds a value of the token's type.
+    return this.resolve(token, record) as T;
+  }
+
   private resolve(token: unknown, record: ProviderRecord): unknown {
     if (record.value === CREATING) {
       throw new CircularDependencyError([...resolutionPath, token]);
@@ -275,10 +280,12 @@ class StandardInjector extends Injector implements DestroyRef {
       return;
     }
 
+    // Checked as unknown: JavaScript callers can pass anything.
+    const candidate: unknown = provider;
     if (
-      provider === null ||
-      typeof provider !== 'object' ||
-      !('provide' in provider)
+      candidate === null ||
+      typeof candidate !== 'object' ||
+      !('provide' in candidate)
     ) {
       throw new InvalidProviderError(
         provider,
@@ -350,7 +357,7 @@ class StandardInjector extends Injector implements DestroyRef {
 
   private rootFactory(token: unknown): (() => unknown) | undefined {
     if (token instanceof InjectionToken) {
-      const { factory } = token;
+      const factory: (() => unknown) | undefined = token.factory;
       return factory === undefined ? undefined : () => this.own(factory());
     }
 
@@ -400,18 +407,24 @@ class StandardInjector extends Injector implements DestroyRef {
 
 function* flatten(providers: readonly Provider[]): Generator<SingleProvider> {
   for (const provider of providers) {
-    if (Array.isArray(provider)) {
-      yield* flatten(provider as readonly Provider[]);
+    if (isProviderList(provider)) {
+      yield* flatten(provider);
     } else {
-      yield provider as SingleProvider;
+      yield provider;
     }
   }
 }
 
+function isProviderList(provider: Provider): provider is readonly Provider[] {
+  return Array.isArray(provider);
+}
+
 function providedIn(cls: Type<unknown>): ProvidedIn | undefined {
-  return Object.hasOwn(cls, 'providedIn')
-    ? (cls as { providedIn?: ProvidedIn }).providedIn
-    : undefined;
+  if (!Object.hasOwn(cls, 'providedIn')) {
+    return undefined;
+  }
+  const value: unknown = Reflect.get(cls, 'providedIn');
+  return value === 'root' || value === null ? value : undefined;
 }
 
 function isClass(value: unknown): value is Type<unknown> {

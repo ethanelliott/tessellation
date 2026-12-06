@@ -25,7 +25,7 @@ describe('AsyncContext', () => {
   });
 
   it('keeps concurrent runs apart and lets nested runs shadow', async () => {
-    const read = (id: string) =>
+    const read = (id: string): Promise<string> =>
       Tenant.run({ id }, async () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
         return Tenant.run({ id: `${id}-inner` }, () => Tenant.require().id);

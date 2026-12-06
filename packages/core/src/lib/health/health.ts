@@ -74,7 +74,7 @@ function healthCheck(
   options: HealthCheckOptions,
 ): HealthCheck {
   const cache = options.cache ?? 0;
-  if (!(cache >= 0)) {
+  if (Number.isNaN(cache) || cache < 0) {
     throw new Error(
       `Health check "${name}" needs a cache of 0 or more milliseconds.`,
     );

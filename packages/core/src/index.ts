@@ -40,7 +40,6 @@ export {
   provideConfigFormat,
   YAML_FORMAT,
 } from './lib/config/formats.js';
-export * as settings from './lib/config/settings.js';
 export type {
   InferSchemaOutput,
   StandardSchemaIssue,
@@ -182,3 +181,4 @@ export {
   Tracer,
   TRACING,
 } from './lib/tracing/tracing.js';
+export * as settings from './settings.js';

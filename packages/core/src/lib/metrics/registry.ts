@@ -102,6 +102,7 @@ export class MetricsRegistry {
         `Metric "${name}" already exists as a ${existing.type} with labels [${existing.labelNames.join(', ')}].`,
       );
     }
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- one metric per name, and its type and labels were checked above.
     return existing as M;
   }
 }

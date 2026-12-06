@@ -218,9 +218,9 @@ class StandardApplication extends Application {
       try {
         await this.injector.destroy();
       } catch (error) {
-        errors.push(
-          ...(error instanceof AggregateError ? error.errors : [error]),
-        );
+        const failures: unknown[] =
+          error instanceof AggregateError ? error.errors : [error];
+        errors.push(...failures);
       }
 
       if (errors.length === 1) {

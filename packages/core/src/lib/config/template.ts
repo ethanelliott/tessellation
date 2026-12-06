@@ -1,5 +1,7 @@
+import { errorMessage, hasErrorCode } from '../util/errors.js';
+import { isPlainObject } from '../util/objects.js';
 import { type ConfigPath, pathKey } from './config-error.js';
-import { type ConfigTree, isPlainObject } from './loader.js';
+import type { ConfigTree } from './loader.js';
 
 export interface TemplateIssue {
   path: ConfigPath;
@@ -30,7 +32,7 @@ export function resolveTemplates(
   const resolved = resolver.resolveNode(tree, []);
 
   return {
-    tree: (resolved === FAILED ? {} : resolved) as ConfigTree,
+    tree: isPlainObject(resolved) ? resolved : {},
     issues: resolver.issues,
     failed: resolver.failed,
     sources: resolver.sources,
@@ -96,7 +98,7 @@ class TemplateResolver {
     try {
       parts = parseTemplate(text);
     } catch (error) {
-      return this.fail(path, (error as Error).message);
+      return this.fail(path, errorMessage(error));
     }
 
     if (parts.length === 1 && typeof parts[0] === 'object') {
@@ -153,10 +155,10 @@ class TemplateResolver {
         this.addSource(path, `file ${file}`);
         return value;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        if (!hasErrorCode(error, 'ENOENT')) {
           return this.fail(
             path,
-            `Could not read file ${file}: ${(error as Error).message}`,
+            `Could not read file ${file}: ${errorMessage(error)}`,
           );
         }
       }

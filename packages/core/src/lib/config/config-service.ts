@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { inject } from '../di/inject.js';
+import { isPlainObject } from '../util/objects.js';
 import {
   ConfigError,
   type ConfigIssue,
@@ -12,7 +13,7 @@ import {
 import { CONFIG_OPTIONS } from './config-options.js';
 import type { ConfigSection } from './config-section.js';
 import { CONFIG_FORMATS, formatsByExtension } from './formats.js';
-import { type ConfigTree, isPlainObject, loadConfig } from './loader.js';
+import { type ConfigTree, loadConfig } from './loader.js';
 import type { StandardSchemaIssue } from './standard-schema.js';
 import { type ResolvedTemplates, resolveTemplates } from './template.js';
 
@@ -75,15 +76,13 @@ export class ConfigService {
 
   /** The validated value of a section. Throws a `ConfigError` if invalid. */
   section<T>(section: ConfigSection<T>): T {
-    if (this.cache.has(section)) {
-      return this.cache.get(section) as T;
+    if (!this.cache.has(section)) {
+      const issues = [...this.globalIssues, ...this.sectionIssues(section)];
+      if (issues.length > 0) {
+        throw new ConfigError(issues, this.profiles);
+      }
     }
-
-    const issues = [...this.globalIssues, ...this.sectionIssues(section)];
-    if (issues.length > 0) {
-      throw new ConfigError(issues, this.profiles);
-    }
-
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the cache holds each section's own validated value.
     return this.cache.get(section) as T;
   }
 
@@ -193,7 +192,7 @@ export class ConfigService {
     let node: unknown = this.tree;
     for (const segment of path) {
       if (Array.isArray(node) || isPlainObject(node)) {
-        node = (node as Record<string | number, unknown>)[segment];
+        node = Reflect.get(node, segment);
       } else {
         return undefined;
       }
@@ -226,8 +225,7 @@ function parseProfiles(value: string | undefined): string[] {
 
 function normalizePath(issue: StandardSchemaIssue): (string | number)[] {
   return (issue.path ?? []).map((segment) => {
-    const key =
-      typeof segment === 'object' && segment !== null ? segment.key : segment;
+    const key = typeof segment === 'object' ? segment.key : segment;
     return typeof key === 'number' ? key : String(key);
   });
 }

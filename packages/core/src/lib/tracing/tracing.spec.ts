@@ -287,7 +287,7 @@ describe('Tracer failures', () => {
     const tracer = injector.get(Tracer);
 
     expect(tracer.span('sync', () => 42)).toBe(42);
-    await expect(tracer.span('async', async () => 'done')).resolves.toBe(
+    await expect(tracer.span('async', () => Promise.resolve('done'))).resolves.toBe(
       'done',
     );
     expect(

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 
+import { isPlainObject } from '../util/objects.js';
 import {
   type ConfigIssue,
   type ConfigPath,
@@ -125,9 +126,7 @@ function loadFiles(
       continue;
     }
 
-    if (parsed === null || parsed === undefined) {
-      parsed = {};
-    }
+    parsed ??= {};
 
     if (!isPlainObject(parsed)) {
       loaded.issues.push({
@@ -165,12 +164,16 @@ function merge(
     const existing = target[key];
 
     if (isPlainObject(value)) {
-      if (!isPlainObject(existing)) {
+      let child: ConfigTree;
+      if (isPlainObject(existing)) {
+        child = existing;
+      } else {
         clearOrigins(childPath, loaded.origins);
-        target[key] = {};
+        child = {};
+        target[key] = child;
         loaded.origins.set(pathKey(childPath), origin);
       }
-      merge(target[key] as ConfigTree, value, childPath, origin, loaded);
+      merge(child, value, childPath, origin, loaded);
     } else {
       clearOrigins(childPath, loaded.origins);
       target[key] = Array.isArray(value) ? [...(value as unknown[])] : value;
@@ -188,14 +191,6 @@ function clearOrigins(path: ConfigPath, origins: Map<string, string>): void {
       origins.delete(existing);
     }
   }
-}
-
-export function isPlainObject(value: unknown): value is ConfigTree {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 function displayPath(path: string): string {

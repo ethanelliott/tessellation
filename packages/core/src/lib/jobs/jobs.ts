@@ -193,7 +193,7 @@ export class Scheduler {
           `Job "${job.name}" is exclusive, which needs a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres.`,
         );
       }
-      if (this.settings.disabled?.includes(job.name)) {
+      if (this.settings.disabled?.includes(job.name) === true) {
         this.log.info('Job disabled', { job: job.name });
         continue;
       }
@@ -211,7 +211,7 @@ export class Scheduler {
       };
       this.states.set(job.name, state);
       this.plan(state, new Date());
-      if (job.runOnStart) {
+      if (job.runOnStart === true) {
         void this.execute(state, new Date());
       }
     }
@@ -275,12 +275,7 @@ export class Scheduler {
   private scheduleFor(job: JobDefinition): Schedule {
     const override = this.settings.schedules?.[job.name];
     const source = override ?? job.schedule;
-    const every =
-      typeof source === 'object'
-        ? parseDuration(source.every)
-        : DURATION_WITH_UNIT.test(source)
-          ? parseDuration(source)
-          : undefined;
+    const every = intervalOf(source);
     if (every !== undefined && every > 0) {
       return {
         describe: `every ${every}ms`,
@@ -436,4 +431,12 @@ export class Scheduler {
     });
     return state.running;
   }
+}
+
+/** The interval of an `{ every }` schedule or a duration such as `'5m'`, or undefined for a cron expression. */
+function intervalOf(source: JobDefinition['schedule']): number | undefined {
+  if (typeof source === 'object') {
+    return parseDuration(source.every);
+  }
+  return DURATION_WITH_UNIT.test(source) ? parseDuration(source) : undefined;
 }

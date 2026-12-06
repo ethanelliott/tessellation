@@ -46,7 +46,9 @@ describe('bootstrapApplication', () => {
     );
   });
 
-  function lastListener(event: 'uncaughtException' | 'unhandledRejection') {
+  function lastListener(
+    event: 'uncaughtException' | 'unhandledRejection',
+  ): (error: unknown, origin?: string) => void {
     return process.listeners(event).at(-1) as (
       error: unknown,
       origin?: string,
@@ -87,7 +89,7 @@ describe('bootstrapApplication', () => {
   });
 
   it('exits immediately on a second signal', async () => {
-    const gate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
       providers: [onShutdown(() => gate.promise)],
@@ -139,7 +141,7 @@ describe('bootstrapApplication', () => {
   });
 
   it('treats a signal during startup as a clean shutdown', async () => {
-    const gate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const logs = captureLogs();
     const starting = bootstrapApplication({
       signals: [SIGNAL],
@@ -197,7 +199,7 @@ describe('bootstrapApplication', () => {
   });
 
   it('exits immediately on a second uncaught error', async () => {
-    const gate = Promise.withResolvers<void>();
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
       providers: [onShutdown(() => gate.promise)],

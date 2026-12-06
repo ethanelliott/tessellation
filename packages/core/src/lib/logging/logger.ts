@@ -69,6 +69,8 @@ interface LoggerState {
 export class Logger {
   private readonly state: LoggerState;
 
+  // The default keeps Logger.length at 0, so the injector can create it.
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- see above.
   constructor(init: LoggerState | undefined = undefined) {
     this.state = init ?? rootState();
   }
@@ -187,7 +189,8 @@ function settingsOrDefaults(): LoggingSettings {
 }
 
 function thresholdFor(name: string, settings: LoggingSettings): number {
-  const levels = settings.levels ?? {};
+  const levels: Readonly<Record<string, LogThreshold | undefined>> =
+    settings.levels ?? {};
   const segments = name === '' ? [] : name.split('.');
 
   for (let length = segments.length; length > 0; length -= 1) {

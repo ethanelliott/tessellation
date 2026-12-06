@@ -1,4 +1,4 @@
-import { isPlainObject } from './loader.js';
+import { isPlainObject } from '../util/objects.js';
 import type {
   StandardSchemaIssue,
   StandardSchemaV1,
@@ -25,35 +25,44 @@ export function settingsSchema<
     '~standard': {
       version: 1,
       vendor: 'tessellation',
-      validate(value) {
-        if (value === undefined || value === null) {
-          return { value: {} };
-        }
-        if (!isPlainObject(value)) {
-          return { issues: [{ message: 'Expected a mapping.' }] };
-        }
-
-        const issues: StandardSchemaIssue[] = [];
-        const settings: Record<string, unknown> = {};
-
-        for (const [key, raw] of Object.entries(value)) {
-          const parse = shape[key];
-          if (parse === undefined) {
-            issues.push({ message: 'Unknown key.', path: [key] });
-            continue;
-          }
-          const parsed = parse(raw, [key], issues);
-          if (parsed !== undefined) {
-            settings[key] = parsed;
-          }
-        }
-
-        return issues.length > 0
-          ? { issues }
-          : { value: settings as Settings<Shape> };
-      },
+      validate: (value) => validateShape(shape, value),
     },
   };
+}
+
+type ShapeResult<Shape extends Record<string, FieldParser<unknown>>> =
+  | { value: Settings<Shape>; issues?: undefined }
+  | { issues: readonly StandardSchemaIssue[] };
+
+function validateShape<Shape extends Record<string, FieldParser<unknown>>>(
+  shape: Shape,
+  value: unknown,
+): ShapeResult<Shape> {
+  if (value === undefined || value === null) {
+    return { value: {} };
+  }
+  if (!isPlainObject(value)) {
+    return { issues: [{ message: 'Expected a mapping.' }] };
+  }
+
+  const issues: StandardSchemaIssue[] = [];
+  const settings: Record<string, unknown> = {};
+
+  for (const [key, raw] of Object.entries(value)) {
+    if (!Object.hasOwn(shape, key)) {
+      issues.push({ message: 'Unknown key.', path: [key] });
+      continue;
+    }
+    const parsed = shape[key](raw, [key], issues);
+    if (parsed !== undefined) {
+      settings[key] = parsed;
+    }
+  }
+
+  return issues.length > 0
+    ? { issues }
+    : // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each key was parsed by its own field parser.
+      { value: settings as Settings<Shape> };
 }
 
 function fail(
@@ -82,7 +91,7 @@ export function parseDuration(value: unknown): number | undefined {
   if (typeof value === 'string') {
     const match = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$/.exec(value);
     if (match !== null) {
-      return Number(match[1]) * UNITS[match[2] ?? 'ms'];
+      return Number(match[1]) * UNITS[match.at(2) ?? 'ms'];
     }
   }
 
@@ -105,12 +114,16 @@ export function integer(min: number, max: number): FieldParser<number> {
       typeof value === 'string' && /^\s*-?\d+\s*$/.test(value)
         ? Number(value)
         : value;
-    return typeof number === 'number' &&
+    if (
+      typeof number === 'number' &&
       Number.isInteger(number) &&
       number >= min &&
       number <= max
-      ? number
-      : fail(issues, path, `Expected an integer from ${min} to ${max}.`);
+    ) {
+      return number;
+    }
+    fail(issues, path, `Expected an integer from ${min} to ${max}.`);
+    return undefined;
   };
 }
 
@@ -127,9 +140,11 @@ export function string(
 export function oneOf<const T extends string>(
   values: readonly T[],
 ): FieldParser<T> {
+  const allowed = new Set<unknown>(values);
+  const isAllowed = (value: unknown): value is T => allowed.has(value);
   return (value, path, issues) =>
-    typeof value === 'string' && (values as readonly string[]).includes(value)
-      ? (value as T)
+    isAllowed(value)
+      ? value
       : fail(issues, path, `Expected one of: ${values.join(', ')}.`);
 }
 
@@ -185,7 +200,7 @@ export function parseSize(value: unknown): number | undefined {
   if (typeof value === 'string') {
     const match = /^\s*(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?\s*$/i.exec(value);
     if (match !== null) {
-      const unit = SIZE_UNITS[(match[2] ?? 'b').toLowerCase()];
+      const unit = SIZE_UNITS[(match.at(2) ?? 'b').toLowerCase()];
       return Math.floor(Number(match[1]) * unit);
     }
   }
@@ -202,11 +217,8 @@ export function size(): FieldParser<number> {
 export function nested<Shape extends Record<string, FieldParser<unknown>>>(
   shape: Shape,
 ): FieldParser<Settings<Shape>> {
-  const schema = settingsSchema(shape);
   return (value, path, issues) => {
-    const result = schema['~standard'].validate(value) as
-      | { value: Settings<Shape>; issues?: undefined }
-      | { issues: readonly StandardSchemaIssue[] };
+    const result = validateShape(shape, value);
     if (result.issues === undefined) {
       return result.value;
     }
@@ -237,14 +249,14 @@ export function list<T>(parseItem: FieldParser<T>): FieldParser<T[]> {
 
     const result: T[] = [];
     let ok = true;
-    items.forEach((item: unknown, index) => {
+    for (const [index, item] of (items as unknown[]).entries()) {
       const parsed = parseItem(item, [...path, index], issues);
       if (parsed === undefined) {
         ok = false;
       } else {
         result.push(parsed);
       }
-    });
+    }
     return ok ? result : undefined;
   };
 }

@@ -39,6 +39,7 @@ export abstract class Metric<V = number> {
 
   /** Runs the collect hook, if any. */
   collect(): void | Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each subclass's constructor takes a hook for its own type.
     return this.collectHook?.(this as never);
   }
 
@@ -53,7 +54,7 @@ export abstract class Metric<V = number> {
     if (names.length > 0 || labels !== undefined) {
       const given = labels ?? {};
       for (const name of names) {
-        const value = given[name];
+        const value = given[name] as string | number | undefined;
         if (value === undefined) {
           throw new Error(`Metric "${this.name}" needs the label "${name}".`);
         }
@@ -80,6 +81,17 @@ export abstract class Metric<V = number> {
   /** Lines of the Prometheus text format for this metric. */
   abstract render(defaultLabels: Labels): string[];
 
+  /** One line per series, for metrics whose values are plain numbers. */
+  protected renderValues(this: Metric, defaultLabels: Labels): string[] {
+    const lines = this.header();
+    for (const { labels, value } of this.series.values()) {
+      lines.push(
+        `${this.name}${formatLabels(defaultLabels, labels)} ${formatValue(value)}`,
+      );
+    }
+    return lines;
+  }
+
   protected header(): string[] {
     return [
       `# HELP ${this.name} ${escapeHelp(this.help)}`,
@@ -93,7 +105,7 @@ export class Counter extends Metric {
   readonly type = 'counter';
 
   inc(labels?: Labels, value = 1): void {
-    if (!(value >= 0)) {
+    if (Number.isNaN(value) || value < 0) {
       throw new Error(`Counter "${this.name}" can only increase.`);
     }
     this.entry(labels, () => 0).value += value;
@@ -109,13 +121,7 @@ export class Counter extends Metric {
   }
 
   render(defaultLabels: Labels): string[] {
-    const lines = this.header();
-    for (const { labels, value } of this.series.values()) {
-      lines.push(
-        `${this.name}${formatLabels(defaultLabels, labels)} ${formatValue(value)}`,
-      );
-    }
-    return lines;
+    return this.renderValues(defaultLabels);
   }
 }
 
@@ -140,13 +146,7 @@ export class Gauge extends Metric {
   }
 
   render(defaultLabels: Labels): string[] {
-    const lines = this.header();
-    for (const { labels, value } of this.series.values()) {
-      lines.push(
-        `${this.name}${formatLabels(defaultLabels, labels)} ${formatValue(value)}`,
-      );
-    }
-    return lines;
+    return this.renderValues(defaultLabels);
   }
 }
 

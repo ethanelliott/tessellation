@@ -13,7 +13,7 @@ export interface ConfigFormat {
 
 export const YAML_FORMAT: ConfigFormat = {
   extensions: ['.yaml', '.yml'],
-  parse: (text) => parseYaml(text),
+  parse: (text): unknown => parseYaml(text),
 };
 
 export const JSON_FORMAT: ConfigFormat = {

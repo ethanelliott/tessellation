@@ -33,16 +33,17 @@ export async function bootstrapApplication(
 ): Promise<Application> {
   const app = createApplication(options);
   const signals = options.signals ?? ['SIGTERM', 'SIGINT'];
-  let signalled = false;
+  // An object, so the signal handlers' writes are visible after `await app.start()`.
+  const state = { signalled: false };
 
   const onSignal = (signal: NodeJS.Signals): void => {
     const log = logger(app);
-    if (signalled) {
+    if (state.signalled) {
       log.fatal('Received signal again; exiting immediately', { signal });
       exit();
       return;
     }
-    signalled = true;
+    state.signalled = true;
     log.info('Received signal; shutting down', { signal });
 
     app.stop().catch((error: unknown) => {
@@ -66,7 +67,7 @@ export async function bootstrapApplication(
       return;
     }
     crashed = true;
-    signalled = true;
+    state.signalled = true;
     process.exitCode = 1;
     log.fatal('Uncaught error; shutting down', { origin, err: error });
     app
@@ -110,7 +111,7 @@ export async function bootstrapApplication(
     await app.start();
   } catch (error) {
     removeListeners();
-    if (signalled && error instanceof ApplicationStateError) {
+    if (state.signalled && error instanceof ApplicationStateError) {
       return app;
     }
     process.exitCode = 1;
