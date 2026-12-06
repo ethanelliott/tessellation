@@ -83,7 +83,7 @@ const tree = routes('/ws', (r) => [
 ]);
 
 describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
-  async function start(): Promise<{
+  async function start(http: Record<string, unknown> = {}): Promise<{
     app: Application;
     base: string;
     logs: LogRecord[];
@@ -92,7 +92,7 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     const app = createApplication({
       providers: [
         provideConfigValues({
-          http: { port: 0, host: '127.0.0.1', transport },
+          http: { port: 0, host: '127.0.0.1', transport, ...http },
         }),
         provide(LOG_SINK, {
           useValue: { write: (record) => logs.push(record) },
@@ -120,8 +120,9 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
   function connect(
     url: string,
     headers: Record<string, string> = {},
+    autoPong = true,
   ): Promise<Client> {
-    const client = new Client(url, { headers });
+    const client = new Client(url, { headers, autoPong });
     clients.push(client);
     const inbox = {
       queue: [] as string[],
@@ -262,4 +263,46 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
 
     expect(await closed).toBe(1001);
   });
+
+  // uWebSockets.js has its own timer, of at least 8 seconds: too slow here.
+  it.runIf(transport === 'node')(
+    'closes connections whose client stops answering pings',
+    async () => {
+      const { base } = await start({ websocket: { idleTimeout: '200ms' } });
+      const silent = await connect(`ws://${base}/ws/echo`, {}, false);
+      const live = await connect(`ws://${base}/ws/echo`);
+      let pings = 0;
+      live.on('ping', () => pings++);
+      const started = Date.now();
+      const closed = new Promise<number>((resolve) =>
+        silent.once('close', (code) => resolve(code)),
+      );
+
+      expect(await closed).toBe(1006);
+      expect(Date.now() - started).toBeLessThan(1000);
+
+      // The client that answers is kept, however long it stays quiet.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(pings).toBeGreaterThanOrEqual(2);
+      expect(live.readyState).toBe(Client.OPEN);
+      const echoed = nextMessage(live);
+      live.send('still here');
+      expect(await echoed).toBe('still here');
+    },
+  );
+
+  it.runIf(transport === 'node')(
+    'keeps silent connections when the idle timeout is 0',
+    async () => {
+      const { base } = await start({ websocket: { idleTimeout: 0 } });
+      const silent = await connect(`ws://${base}/ws/echo`, {}, false);
+      let pinged = false;
+      silent.on('ping', () => (pinged = true));
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(pinged).toBe(false);
+      expect(silent.readyState).toBe(Client.OPEN);
+    },
+  );
 });

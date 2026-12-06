@@ -27,9 +27,9 @@ Where the v2 rewrite stands, and what to pick up next.
 - [x] **Postgres in the example app**, replacing the in-memory store, with
       migrations, a row-locking transaction and an exclusive job, tested
       against PGlite and smoke-tested in Docker against PostgreSQL 18.
-- [ ] **WebSocket idle timeout on `node:http`.** `http.websocket.idleTimeout`
-      only applies on uWebSockets.js; add ping/pong heartbeats for the `ws`
-      transport.
+- [x] **WebSocket idle timeout on `node:http`.** The `ws` transport pings
+      quiet clients and closes those that stop answering, as uWebSockets.js
+      does; `idleTimeout: 0` turns it off on both.
 - [x] **Document 429 responses** on rate-limited routes (global or per
       route) in OpenAPI, along with 401, 403, 413 and 415, and
       `documentErrors()` for custom middleware. Redocly's

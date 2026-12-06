@@ -269,10 +269,10 @@ export async function uwsTransport(): Promise<Transport> {
       app.ws<{ session: WebSocketSession; closed: boolean }>('/*', {
         maxPayloadLength: options.websocket.maxPayload,
         // uWebSockets.js accepts 0 (off) or at least 8 seconds.
-        idleTimeout: Math.max(
-          8,
-          Math.round(options.websocket.idleTimeout / 1000),
-        ),
+        idleTimeout:
+          options.websocket.idleTimeout > 0
+            ? Math.max(8, Math.round(options.websocket.idleTimeout / 1000))
+            : 0,
         sendPingsAutomatically: true,
         upgrade: (response, request, context) => {
           const sink = new UwsSink(response);

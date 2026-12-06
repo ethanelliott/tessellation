@@ -563,6 +563,12 @@ http:
     idleTimeout: 2m
 ```
 
+Clients are pinged while they are quiet, and a connection that answers
+nothing for `idleTimeout` (a laptop gone to sleep, a dropped network) is
+closed, so its `close` handler runs and its resources are freed. Browsers
+answer pings on their own. `0` turns this off; uWebSockets.js rounds the
+timeout to whole seconds, at least 8.
+
 ## Tracing
 
 With core's `provideTracing()`, each request runs in a server span named after
