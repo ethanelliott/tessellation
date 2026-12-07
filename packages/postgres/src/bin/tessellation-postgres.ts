@@ -2,7 +2,7 @@
 import { runSchemaCommand } from '@tessellation/orm';
 
 import { postgresSchema } from '../lib/orm/schema-dialect.js';
-import { migratedSchema } from '../lib/orm/scratch.js';
+import { migratedSchema, rollbackAt } from '../lib/orm/scratch.js';
 
 process.exitCode = await runSchemaCommand(
   process.argv.slice(2),
@@ -10,6 +10,7 @@ process.exitCode = await runSchemaCommand(
     program: 'tessellation-postgres',
     dialect: postgresSchema,
     current: migratedSchema,
+    rollback: rollbackAt,
   },
   {
     out: (line) => process.stdout.write(`${line}\n`),

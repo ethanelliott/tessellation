@@ -9,7 +9,7 @@ import type {
 
 import { column, columnDefinition, isLiteral, quote } from './columns.js';
 
-type TableChange = Exclude<SchemaChange, { kind: 'createTable' }>;
+type TableChange = Exclude<SchemaChange, { kind: 'createTable' | 'dropTable' }>;
 
 function list(names: readonly string[]): string {
   return names.map(quote).join(', ');
@@ -76,9 +76,31 @@ function rebuild(table: TableSchema, current: TableSchema): string[] {
   ];
 }
 
+function dropTables(changes: readonly SchemaChange[]): string[] {
+  const remaining = changes
+    .filter((change) => change.kind === 'dropTable')
+    .map((change) => change.table);
+  const ordered: string[] = [];
+  while (remaining.length > 0) {
+    const index = remaining.findIndex(
+      (table) =>
+        !remaining.some(
+          (other) =>
+            other !== table &&
+            other.foreignKeys.some((key) => key.table === table.name),
+        ),
+    );
+    const [next] = remaining.splice(Math.max(index, 0), 1);
+    ordered.push(`drop table ${quote(next.name)}`);
+  }
+  return ordered;
+}
+
 function warningsFor(change: SchemaChange): string[] {
   const table = change.table.name;
   switch (change.kind) {
+    case 'dropTable':
+      return [`table ${table} is dropped with its data`];
     case 'dropColumn':
       return [`${table}.${change.column.name} is dropped with its data`];
     case 'addColumn':
@@ -110,7 +132,11 @@ function warningsFor(change: SchemaChange): string[] {
 function tablesToRebuild(changes: readonly SchemaChange[]): Set<string> {
   const names = new Set<string>();
   for (const change of changes) {
-    if (change.kind !== 'createTable' && !addsInPlace(change)) {
+    if (
+      change.kind !== 'createTable' &&
+      change.kind !== 'dropTable' &&
+      !addsInPlace(change)
+    ) {
       names.add(change.table.name);
     }
   }
@@ -123,6 +149,9 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
   const statements: string[] = [];
   for (const change of changes) {
     const table = change.table.name;
+    if (change.kind === 'dropTable') {
+      continue;
+    }
     if (change.kind === 'createTable') {
       statements.push(
         createTable(change.table),
@@ -135,6 +164,7 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
       statements.push(...rebuild(change.table, change.current));
     }
   }
+  statements.push(...dropTables(changes));
   const warnings = [
     ...changes.flatMap(warningsFor),
     ...[...rebuilt].map(
@@ -158,4 +188,10 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
   };
 }
 
-export const sqliteSchema: SchemaDialect = { name: 'sqlite', column, render };
+export const sqliteSchema: SchemaDialect = {
+  name: 'sqlite',
+  importFrom: '@tessellation/sqlite',
+  begin: 'begin immediate',
+  column,
+  render,
+};

@@ -68,15 +68,39 @@ await db.transaction(() => transfer(from, to, amount), {
 
 ## Migrations
 
-`.sql` files in `postgres.migrations` are applied on start, in name order, each
-once and in its own transaction. Startup fails if an applied file has changed:
-add a new migration instead. Statements that cannot run in a transaction go in
-a file that starts with `-- tessellation: no-transaction`:
+Files in `postgres.migrations` are applied on start, in name order, each once
+and in its own transaction. Startup fails if an applied file has changed: add
+a new migration instead.
+
+A migration is a `.sql` file, or a module that exports `up` and, to be
+reversible, `down`:
+
+```ts
+import type { MigrationContext } from '@tessellation/postgres';
+
+export async function up(db: MigrationContext): Promise<void> {
+  await db.query(
+    `alter table projects add column archived boolean not null default false`,
+  );
+}
+
+export async function down(db: MigrationContext): Promise<void> {
+  await db.query(`alter table projects drop column archived`);
+}
+```
+
+`db.query` takes a string or a `sql` query. A module that exports
+`transaction = false` runs outside one, as does a `.sql` file that starts with
+`-- tessellation: no-transaction`:
 
 ```sql
 -- tessellation: no-transaction
 create index concurrently if not exists projects_owner on projects (owner);
 ```
+
+`db.rollback(directory, steps)` runs the `down` of the last `steps` migrations
+applied, newest first, and forgets them. It refuses one whose file changed or
+that has no `down`.
 
 `db.migrationStatus(directory)` reports each migration without applying any.
 

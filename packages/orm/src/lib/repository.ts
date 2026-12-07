@@ -47,7 +47,7 @@ export interface FindOptions<T extends AnyTable, W> {
   limit?: number;
   offset?: number;
   /** Relations to load, one query each. */
-  with?: W;
+  with?: W & Record<Exclude<keyof W, keyof RelationsOf<T>>, never>;
 }
 
 export interface UpsertOptions<T extends AnyTable> {

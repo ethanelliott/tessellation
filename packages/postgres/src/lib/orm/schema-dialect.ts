@@ -132,6 +132,7 @@ function addForeignKey(table: string, foreignKey: ForeignKeySchema): string {
 
 interface Output {
   readonly main: string[];
+  readonly dropped: string[];
   readonly indexes: string[];
   readonly foreignKeys: string[];
   readonly warnings: string[];
@@ -245,6 +246,10 @@ function renderChange(change: SchemaChange, output: Output): void {
     case 'addForeignKey':
       output.foreignKeys.push(addForeignKey(table, change.foreignKey));
       return;
+    case 'dropTable':
+      output.dropped.push(quote(table));
+      output.warnings.push(`table ${table} is dropped with its data`);
+      return;
     case 'dropForeignKey':
       output.main.push(
         `alter table ${quote(table)} drop constraint ${quote(change.foreignKey.name)}`,
@@ -255,6 +260,7 @@ function renderChange(change: SchemaChange, output: Output): void {
 function render(changes: readonly SchemaChange[]): RenderedMigration {
   const output: Output = {
     main: [],
+    dropped: [],
     indexes: [],
     foreignKeys: [],
     warnings: [],
@@ -263,7 +269,14 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
     renderChange(change, output);
   }
   return {
-    statements: [...output.main, ...output.indexes, ...output.foreignKeys],
+    statements: [
+      ...output.main,
+      ...output.indexes,
+      ...output.foreignKeys,
+      ...(output.dropped.length > 0
+        ? [`drop table ${output.dropped.join(', ')}`]
+        : []),
+    ],
     transactional: true,
     warnings: output.warnings,
   };
@@ -271,6 +284,8 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
 
 export const postgresSchema: SchemaDialect = {
   name: 'postgres',
+  importFrom: '@tessellation/postgres',
+  begin: 'begin',
   column,
   render,
 };

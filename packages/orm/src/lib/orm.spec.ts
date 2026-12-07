@@ -82,7 +82,7 @@ const recipeTable = table('recipes', {
   servings: integer().default(2),
   tags: json<string[]>(),
   notes: text().nullable(),
-  authorId: uuid().references(() => users.id),
+  authorId: uuid(),
   editorId: uuid().nullable(),
   publishedAt: timestamp().nullable(),
   createdAt: createdAt(),

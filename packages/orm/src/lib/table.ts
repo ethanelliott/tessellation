@@ -1,4 +1,4 @@
-import type { Column } from './columns.js';
+import type { Column, ReferentialAction } from './columns.js';
 
 export const TABLE = Symbol.for('tessellation.table');
 
@@ -16,6 +16,8 @@ export interface One<Target extends AnyTable, Null extends boolean> {
   readonly target: Target;
   readonly from: string;
   readonly to: string;
+  /** The foreign key's action on delete, or undefined for no foreign key. */
+  readonly onDelete: ReferentialAction | undefined;
   readonly phantom?: Null;
 }
 
@@ -108,7 +110,7 @@ const RESERVED = new Set(['and', 'or', 'not']);
  *   id: id(),
  *   name: text(),
  *   servings: integer().default(2),
- *   authorId: uuid().references(() => users.id),
+ *   authorId: uuid(),
  *   createdAt: createdAt(),
  * });
  * type Recipe = Row<typeof recipes>;

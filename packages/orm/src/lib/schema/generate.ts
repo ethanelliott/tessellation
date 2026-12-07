@@ -19,6 +19,10 @@ export interface RenderedMigration {
 /** How a database describes and changes tables. */
 export interface SchemaDialect extends ColumnDialect {
   readonly name: string;
+  /** The package generated migrations import `MigrationContext` from. */
+  readonly importFrom: string;
+  /** Starts a transaction, for a step that needs one in a migration that opts out. */
+  readonly begin: string;
   render: (changes: readonly SchemaChange[]) => RenderedMigration;
 }
 
@@ -34,14 +38,18 @@ export interface GenerateOptions {
 
 export interface GeneratedMigration {
   readonly file: string;
-  readonly sql: string;
+  /** The migration module: `up` and `down` steps that run SQL. */
+  readonly source: string;
   readonly changes: readonly SchemaChange[];
   readonly warnings: readonly string[];
 }
 
+const MIGRATION_FILE = /\.(?:sql|ts|mts|js|mjs)$/;
+
 /**
- * Writes a migration that brings the schema the existing migrations produce
- * to the one the tables define. Resolves with undefined when they match.
+ * Writes a migration module that brings the schema the existing migrations
+ * produce to the one the tables define, with a `down` step that brings it
+ * back. Resolves with undefined when they match.
  */
 export async function generateMigration(
   options: GenerateOptions,
@@ -51,32 +59,95 @@ export async function generateMigration(
   if (changes.length === 0) {
     return undefined;
   }
-  const rendered = options.dialect.render(changes);
-  const warnings = [...renameHints(changes), ...rendered.warnings];
-  const sql = migrationText(rendered, warnings);
+  const up = options.dialect.render(changes);
+  const reverse = reverseChanges(options.current, desired);
+  const down = options.dialect.render(reverse);
+  const undoing = options.dialect.render(
+    reverse.filter((change) => change.kind !== 'dropTable'),
+  );
+  const warnings = [
+    ...renameHints(changes),
+    ...up.warnings,
+    ...undoing.warnings.map((warning) => `down: ${warning}`),
+  ];
+  const source = migrationModule({
+    dialect: options.dialect,
+    up,
+    down,
+    warnings,
+  });
   await mkdir(options.directory, { recursive: true });
   const file = join(
     options.directory,
-    `${await nextNumber(options.directory)}_${slug(options.name)}.sql`,
+    `${await nextNumber(options.directory)}_${slug(options.name)}.ts`,
   );
-  await writeFile(file, sql, { flag: 'wx' });
-  return { file, sql, changes, warnings };
+  await writeFile(file, source, { flag: 'wx' });
+  return { file, source, changes, warnings };
 }
 
-function migrationText(
-  rendered: RenderedMigration,
-  warnings: readonly string[],
-): string {
-  const header = [
-    '-- Generated from the table definitions. Review it before it is applied.',
+function reverseChanges(
+  current: DatabaseSchema,
+  desired: DatabaseSchema,
+): SchemaChange[] {
+  const before = new Set(current.tables.map((table) => table.name));
+  const names = new Set(desired.tables.map((table) => table.name));
+  return diffSchema(
+    desired,
+    { tables: current.tables.filter((table) => names.has(table.name)) },
+    [...names].filter((name) => !before.has(name)),
+  );
+}
+
+interface ModuleParts {
+  readonly dialect: SchemaDialect;
+  readonly up: RenderedMigration;
+  readonly down: RenderedMigration;
+  readonly warnings: readonly string[];
+}
+
+function migrationModule(parts: ModuleParts): string {
+  const transactional = parts.up.transactional && parts.down.transactional;
+  const lines = [
+    '// Generated from the table definitions. Review it before it is applied.',
+    ...parts.warnings.map((warning) => `// WARNING: ${warning}`),
+    '',
+    `import type { MigrationContext } from '${parts.dialect.importFrom}';`,
+    '',
   ];
-  if (!rendered.transactional) {
-    header.push('-- tessellation: no-transaction');
+  if (!transactional) {
+    lines.push('export const transaction = false;', '');
   }
-  for (const warning of warnings) {
-    header.push(`-- WARNING: ${warning}`);
-  }
-  return `${header.join('\n')}\n\n${rendered.statements.map((statement) => `${statement};`).join('\n\n')}\n`;
+  lines.push(
+    step('up', statements(parts.up, transactional, parts.dialect)),
+    '',
+    step('down', statements(parts.down, transactional, parts.dialect)),
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+function statements(
+  rendered: RenderedMigration,
+  transactional: boolean,
+  dialect: SchemaDialect,
+): readonly string[] {
+  return transactional || !rendered.transactional
+    ? rendered.statements
+    : [dialect.begin, ...rendered.statements, 'commit'];
+}
+
+function step(name: string, sql: readonly string[]): string {
+  const body = sql.map(
+    (statement) => `  await db.query(${template(statement)});`,
+  );
+  return `export async function ${name}(db: MigrationContext): Promise<void> {\n${body.join('\n')}\n}`;
+}
+
+function template(text: string): string {
+  const escaped = text
+    .replaceAll('\\', '\\\\')
+    .replaceAll('`', '\\`')
+    .replaceAll('${', '\\${');
+  return `\`${escaped}\``;
 }
 
 function renameHints(changes: readonly SchemaChange[]): string[] {
@@ -100,7 +171,7 @@ function renameHints(changes: readonly SchemaChange[]): string[] {
 
 async function nextNumber(directory: string): Promise<string> {
   const files = (await readdir(directory)).filter((file) =>
-    file.endsWith('.sql'),
+    MIGRATION_FILE.test(file),
   );
   let highest = 0;
   let width = 4;

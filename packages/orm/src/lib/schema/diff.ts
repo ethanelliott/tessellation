@@ -9,6 +9,7 @@ import type {
 /** One difference between the database and the definitions. */
 export type SchemaChange =
   | { readonly kind: 'createTable'; readonly table: TableSchema }
+  | { readonly kind: 'dropTable'; readonly table: TableSchema }
   | {
       readonly kind: 'addColumn';
       readonly table: TableSchema;
@@ -56,23 +57,31 @@ const ORDER: readonly SchemaChange['kind'][] = [
   'dropColumn',
   'createIndex',
   'addForeignKey',
+  'dropTable',
 ];
 
 /**
  * What it takes to bring `current` to `desired`, for the tables `desired`
- * names. Tables only `current` has are left alone.
+ * names. Tables only `current` has are left alone, unless `drop` names them.
  */
 export function diffSchema(
   current: DatabaseSchema,
   desired: DatabaseSchema,
+  drop: readonly string[] = [],
 ): SchemaChange[] {
   const existing = new Map(current.tables.map((table) => [table.name, table]));
-  const changes = desired.tables.flatMap((table) => {
+  const changes: SchemaChange[] = desired.tables.flatMap((table) => {
     const found = existing.get(table.name);
     return found === undefined
       ? [{ kind: 'createTable' as const, table }]
       : diffTable(found, table);
   });
+  for (const name of drop) {
+    const table = existing.get(name);
+    if (table !== undefined) {
+      changes.push({ kind: 'dropTable', table });
+    }
+  }
   return changes.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 }
 
@@ -161,6 +170,8 @@ export function describeChange(change: SchemaChange): string {
   switch (change.kind) {
     case 'createTable':
       return `table ${table} is defined but not in the database`;
+    case 'dropTable':
+      return `table ${table} is in the database but not defined`;
     case 'addColumn':
       return `${table}.${change.column.name} is defined but not in the database`;
     case 'dropColumn':

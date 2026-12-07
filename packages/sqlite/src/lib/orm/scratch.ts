@@ -35,3 +35,17 @@ export async function migratedSchema(
     db.close();
   }
 }
+
+/** Undoes the last `steps` migrations applied to the database file at `path`. */
+export async function rollbackAt(
+  directory: string,
+  path: string,
+  steps: number,
+): Promise<string[]> {
+  const db = new DatabaseSync(path, { enableForeignKeyConstraints: true });
+  try {
+    return await new Migrator(db, quiet).rollback(directory, steps);
+  } finally {
+    db.close();
+  }
+}

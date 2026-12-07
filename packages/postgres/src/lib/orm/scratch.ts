@@ -108,3 +108,21 @@ export async function migratedSchema(
     await db.close();
   }
 }
+
+/** Undoes the last `steps` migrations applied to the database at `url`. */
+export async function rollbackAt(
+  directory: string,
+  url: string,
+  steps: number,
+): Promise<string[]> {
+  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  try {
+    return await new Migrator({
+      pool,
+      log: quiet,
+      lockTimeout: 60_000,
+    }).rollback(directory, steps);
+  } finally {
+    await pool.end();
+  }
+}

@@ -25,7 +25,11 @@ export type {
   SqlFragment,
   SqlTag,
 } from './lib/dialect.js';
-export { type RelationBuilder, relations } from './lib/relations.js';
+export {
+  type OneOptions,
+  type RelationBuilder,
+  relations,
+} from './lib/relations.js';
 export {
   type FindOptions,
   type Loaded,

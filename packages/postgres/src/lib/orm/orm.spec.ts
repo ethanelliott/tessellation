@@ -38,10 +38,10 @@ import {
 } from '@tessellation/orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { Database, provideDatabase } from '../../index.js';
+import { Database, provideDatabase, sql } from '../../index.js';
 import { normalizeDefault } from './introspect.js';
 import { postgresSchema } from './schema-dialect.js';
-import { migratedSchema, migratedSchemaAt } from './scratch.js';
+import { migratedSchema, migratedSchemaAt, rollbackAt } from './scratch.js';
 
 const users = table('users', {
   id: id(),
@@ -63,7 +63,7 @@ const recipeTable = table(
     course: oneOf(['starter', 'main', 'dessert']),
     cookedOn: date().nullable(),
     photo: bytes().nullable(),
-    authorId: integer().references(() => users.id, { onDelete: 'cascade' }),
+    authorId: integer(),
     updatedAt: updatedAt(),
   },
   { indexes: (columns) => [index(columns.authorId, columns.course)] },
@@ -71,17 +71,21 @@ const recipeTable = table(
 
 const stepTable = table('steps', {
   id: id(),
-  recipeId: uuid().references(() => recipeTable.id, { onDelete: 'cascade' }),
+  recipeId: uuid(),
   position: integer(),
   body: text(),
 });
 
 const recipes = relations(recipeTable, (r) => ({
-  author: r.one(users, 'authorId'),
+  author: r.one(users, 'authorId', { onDelete: 'cascade' }),
   steps: r.many(stepTable, 'recipeId'),
 }));
 
-const tables = [users, recipes, stepTable];
+const steps = relations(stepTable, (r) => ({
+  recipe: r.one(recipeTable, 'recipeId', { onDelete: 'cascade' }),
+}));
+
+const tables = [users, recipes, steps];
 
 let pglite: PGlite;
 let server: PGLiteSocketServer;
@@ -133,7 +137,7 @@ async function generate(
     directory,
     name,
   });
-  return generated?.sql ?? '';
+  return generated?.source ?? '';
 }
 
 async function start(
@@ -190,7 +194,7 @@ describe('postgres schema', () => {
 
     const sql = await generate([changed], migrations, 'change users');
     expect(sql).toContain(
-      '-- WARNING: users.created_at is dropped with its data',
+      '// WARNING: users.created_at is dropped with its data',
     );
     expect(sql).toContain(
       'alter table "users" alter column "name" drop not null',
@@ -202,6 +206,72 @@ describe('postgres schema', () => {
     const { db, logs } = await start([changed], { migrations });
     expect(differences(logs)).toEqual([]);
     await expect(db.schemaChanges([changed])).resolves.toEqual([]);
+  });
+
+  it('writes modules whose down steps undo their up steps', async () => {
+    const migrations = scratch();
+    const first = await generate(tables, migrations, 'create recipes');
+    expect(first).toContain(
+      "import type { MigrationContext } from '@tessellation/postgres';",
+    );
+    expect(first).toContain(
+      'await db.query(`drop table "users", "recipes", "steps"`);',
+    );
+    const changed = table('users', {
+      id: id(),
+      email: text().unique(),
+      name: text().nullable(),
+      admin: boolean().default(false),
+      createdAt: createdAt(),
+      bio: text().nullable(),
+    });
+    const second = await generate(
+      [changed, recipes, steps],
+      migrations,
+      'add bio',
+    );
+    expect(second).toContain('alter table "users" drop column "bio"');
+
+    const { db } = await start(tables, { migrations });
+    await db.from(users).insert({ email: 'ada@example.com', name: 'Ada' });
+    await expect(db.schemaChanges([changed, recipes, steps])).resolves.toEqual(
+      [],
+    );
+
+    await expect(db.rollback(migrations)).resolves.toEqual(['0002_add_bio.ts']);
+    await expect(db.schemaChanges(tables)).resolves.toEqual([]);
+    await expect(db.from(users).count()).resolves.toBe(1);
+
+    await expect(db.rollback(migrations)).resolves.toEqual([
+      '0001_create_recipes.ts',
+    ]);
+    await expect(
+      db.value(sql`select to_regclass('users')`),
+    ).resolves.toBeNull();
+    await expect(db.migrate(migrations)).resolves.toHaveLength(2);
+    await expect(db.schemaChanges([changed, recipes, steps])).resolves.toEqual(
+      [],
+    );
+  });
+
+  it('refuses to roll back a migration with no down step', async () => {
+    const migrations = scratch();
+    writeFileSync(
+      join(migrations, '0001_notes.sql'),
+      'create table notes (id integer);',
+    );
+    writeFileSync(
+      join(migrations, '0002_more.ts'),
+      "export async function up(db) { await db.query('alter table notes add column body text'); }\n",
+    );
+    const { db } = await start([], { migrations });
+
+    await expect(db.rollback(migrations)).rejects.toThrow(
+      'Migration 0002_more.ts cannot be rolled back: it has no down step.',
+    );
+    await expect(db.rollback(migrations, 0)).rejects.toThrow(
+      'rollback() needs steps to be a whole number of 1 or more, not 0.',
+    );
   });
 
   it('warns on start when the database differs, or fails if told to', async () => {
@@ -246,6 +316,7 @@ describe('postgres schema', () => {
           program: 'tessellation-postgres',
           dialect: postgresSchema,
           current: migratedSchema,
+          rollback: rollbackAt,
         },
         output,
       );
@@ -255,10 +326,17 @@ describe('postgres schema', () => {
       0,
     );
     expect(
-      readFileSync(join(migrations, '0001_create_notes.sql'), 'utf8'),
+      readFileSync(join(migrations, '0001_create_notes.ts'), 'utf8'),
     ).toContain('create table "notes"');
     await expect(run('check')).resolves.toBe(0);
     await expect(run('generate')).resolves.toBe(2);
+
+    const { db } = await start([], { migrations });
+    await expect(run('rollback', '--database', url)).resolves.toBe(0);
+    expect(lines).toContain('Rolled back 0001_create_notes.ts');
+    await expect(
+      db.value(sql`select to_regclass('notes')`),
+    ).resolves.toBeNull();
     expect(lines).toContain('  table notes is defined but not in the database');
   });
 

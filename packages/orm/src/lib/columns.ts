@@ -19,11 +19,6 @@ export type DefaultValue =
   | { readonly kind: 'value'; readonly value: unknown }
   | { readonly kind: 'now' };
 
-interface Reference {
-  readonly target: () => Column;
-  readonly onDelete: ReferentialAction;
-}
-
 export interface ColumnConfig {
   readonly kind: ColumnKind;
   readonly name: string | undefined;
@@ -34,7 +29,6 @@ export interface ColumnConfig {
   readonly default: DefaultValue | undefined;
   readonly defaultFn: (() => unknown) | undefined;
   readonly onUpdate: (() => unknown) | undefined;
-  readonly references: Reference | undefined;
   readonly values: readonly string[] | undefined;
 }
 
@@ -46,17 +40,20 @@ export interface ColumnBinding {
 
 /**
  * A column of a `table()`. `T` is its value, `Null` whether it may be null,
- * and `Optional` whether an insert may leave it out.
+ * `Optional` whether an insert may leave it out, and `Key` whether it is the
+ * primary key.
  */
 export class Column<
   T = unknown,
   Null extends boolean = boolean,
   Optional extends boolean = boolean,
+  Key extends boolean = boolean,
 > {
   declare readonly phantom: {
     readonly value: T;
     readonly nullable: Null;
     readonly optional: Optional;
+    readonly primaryKey: Key;
   };
 
   constructor(
@@ -65,12 +62,12 @@ export class Column<
   ) {}
 
   /** Allows null, the value when an insert leaves it out. */
-  nullable(): Column<T, true, true> {
+  nullable(): Column<T, true, true, Key> {
     return this.with({ nullable: true });
   }
 
   /** A default written into the table's definition. */
-  default(value: T): Column<T, Null, true> {
+  default(value: T): Column<T, Null, true, Key> {
     if (!isLiteral(value)) {
       throw new TypeError(
         'default() takes a string, number, boolean or bigint, or JSON for a json column; use defaultFn() for anything else.',
@@ -80,7 +77,7 @@ export class Column<
   }
 
   /** Defaults to the time of the insert, set by the database. */
-  defaultNow(): Column<T, Null, true> {
+  defaultNow(): Column<T, Null, true, Key> {
     if (this.config.kind !== 'timestamp') {
       throw new TypeError('defaultNow() is for timestamp columns.');
     }
@@ -88,51 +85,41 @@ export class Column<
   }
 
   /** A default computed for each insert that leaves the column out, such as `randomUUID`. */
-  defaultFn(fn: () => T): Column<T, Null, true> {
+  defaultFn(fn: () => T): Column<T, Null, true, Key> {
     return this.with({ defaultFn: fn });
   }
 
   /** A value set on every update that does not set the column itself. */
-  onUpdate(fn: () => T): Column<T, Null, Optional> {
+  onUpdate(fn: () => T): Column<T, Null, Optional, Key> {
     return this.with({ onUpdate: fn });
   }
 
-  primaryKey(): Column<T, Null, Optional> {
+  primaryKey(): Column<T, Null, Optional, true> {
     return this.with({ primaryKey: true });
   }
 
   /** Adds a unique index on this column. */
-  unique(): Column<T, Null, Optional> {
+  unique(): Column<T, Null, Optional, Key> {
     return this.with({ unique: true });
   }
 
   /** Adds an index on this column. */
-  index(): Column<T, Null, Optional> {
+  index(): Column<T, Null, Optional, Key> {
     return this.with({ index: true });
   }
 
-  /** A foreign key to another table's column; `onDelete` defaults to `no action`. */
-  references(
-    target: () => Column,
-    options: { onDelete?: ReferentialAction } = {},
-  ): Column<T, Null, Optional> {
-    return this.with({
-      references: { target, onDelete: options.onDelete ?? 'no action' },
-    });
-  }
-
   /** The column's name in the database. Defaults to the key, in the table's casing. */
-  named(name: string): Column<T, Null, Optional> {
+  named(name: string): Column<T, Null, Optional, Key> {
     return this.with({ name });
   }
 
-  bind(binding: ColumnBinding): Column<T, Null, Optional> {
+  bind(binding: ColumnBinding): Column<T, Null, Optional, Key> {
     return new Column(this.config, binding);
   }
 
-  private with<U, N extends boolean, O extends boolean>(
+  private with<U, N extends boolean, O extends boolean, P extends boolean>(
     change: Partial<ColumnConfig>,
-  ): Column<U, N, O> {
+  ): Column<U, N, O, P> {
     return new Column({ ...this.config, ...change }, this.binding);
   }
 }
@@ -147,7 +134,7 @@ function isLiteral(value: unknown): boolean {
 function column<T, Optional extends boolean = false>(
   kind: ColumnKind,
   change: Partial<ColumnConfig> = {},
-): Column<T, false, Optional> {
+): Column<T, false, Optional, false> {
   return new Column({
     kind,
     name: undefined,
@@ -158,76 +145,75 @@ function column<T, Optional extends boolean = false>(
     default: undefined,
     defaultFn: undefined,
     onUpdate: undefined,
-    references: undefined,
     values: undefined,
     ...change,
   });
 }
 
 /** An integer primary key the database assigns. */
-export function id(): Column<number, false, true> {
-  return column<number, true>('id', { primaryKey: true });
+export function id(): Column<number, false, true, true> {
+  return column<number, true>('id').primaryKey();
 }
 
-export function integer(): Column<number, false, false> {
+export function integer(): Column<number, false, false, false> {
   return column('integer');
 }
 
 /** A 64-bit integer, read as a `bigint`. */
-export function bigint(): Column<bigint, false, false> {
+export function bigint(): Column<bigint, false, false, false> {
   return column('bigint');
 }
 
 /** A double-precision number. */
-export function real(): Column<number, false, false> {
+export function real(): Column<number, false, false, false> {
   return column('real');
 }
 
-export function text(): Column<string, false, false> {
+export function text(): Column<string, false, false, false> {
   return column('text');
 }
 
 /** Text limited, in its type, to the given values. */
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,
-): Column<Values[number], false, false> {
+): Column<Values[number], false, false, false> {
   return column('text', { values });
 }
 
-export function uuid(): Column<string, false, false> {
+export function uuid(): Column<string, false, false, false> {
   return column('uuid');
 }
 
-export function boolean(): Column<boolean, false, false> {
+export function boolean(): Column<boolean, false, false, false> {
   return column('boolean');
 }
 
 /** A point in time, read as a `Date`. */
-export function timestamp(): Column<Date, false, false> {
+export function timestamp(): Column<Date, false, false, false> {
   return column('timestamp');
 }
 
 /** A calendar date, read and written as `YYYY-MM-DD`. */
-export function date(): Column<string, false, false> {
+export function date(): Column<string, false, false, false> {
   return column('date');
 }
 
 /** Any JSON value, typed as `T`. */
-export function json<T>(): Column<T, false, false> {
+export function json<T>(): Column<T, false, false, false> {
   return column('json');
 }
 
-export function bytes(): Column<Uint8Array, false, false> {
+export function bytes(): Column<Uint8Array, false, false, false> {
   return column('bytes');
 }
 
 /** When the row was inserted. */
-export function createdAt(): Column<Date, false, true> {
+export function createdAt(): Column<Date, false, true, false> {
   return timestamp().defaultNow();
 }
 
 /** When the row was inserted or last updated through the ORM. */
-export function updatedAt(): Column<Date, false, true> {
+export function updatedAt(): Column<Date, false, true, false> {
   return timestamp()
     .defaultNow()
     .onUpdate(() => new Date());

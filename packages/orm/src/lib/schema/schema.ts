@@ -3,11 +3,13 @@ import { createHash } from 'node:crypto';
 import type { ColumnConfig, ReferentialAction } from '../columns.js';
 import {
   type AnyColumn,
+  type AnyRelation,
   type AnyTable,
   columnName,
   columnOf,
   isTable,
   metaOf,
+  TABLE,
   tableName,
 } from '../table.js';
 
@@ -92,9 +94,23 @@ export function tablesIn(values: Iterable<unknown>): AnyTable[] {
 function uniqueTables(tables: readonly AnyTable[]): AnyTable[] {
   const byName = new Map<string, AnyTable>();
   for (const table of tables) {
-    byName.set(tableName(table), byName.get(tableName(table)) ?? table);
+    const seen = byName.get(tableName(table));
+    byName.set(
+      tableName(table),
+      seen === undefined ? table : merged(seen, table),
+    );
   }
   return [...byName.values()];
+}
+
+function merged(first: AnyTable, second: AnyTable): AnyTable {
+  const meta = metaOf(first);
+  return {
+    [TABLE]: {
+      ...meta,
+      relations: { ...meta.relations, ...metaOf(second).relations },
+    },
+  };
 }
 
 function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
@@ -111,7 +127,11 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
       dialect.column(column.config, { name: columnName(column), primaryKey }),
     ),
     indexes: indexesOf(name, columns, meta.indexes),
-    foreignKeys: columns.flatMap((column) => foreignKeyOf(name, column)),
+    foreignKeys: uniqueForeignKeys(
+      Object.values(meta.relations).flatMap((relation) =>
+        foreignKeyOf(table, relation),
+      ),
+    ),
   };
 }
 
@@ -142,24 +162,40 @@ function indexesOf(
   });
 }
 
-function foreignKeyOf(table: string, column: AnyColumn): ForeignKeySchema[] {
-  const reference = column.config.references;
-  if (reference === undefined) {
+function foreignKeyOf(
+  table: AnyTable,
+  relation: AnyRelation,
+): ForeignKeySchema[] {
+  if (relation.kind !== 'one' || relation.onDelete === undefined) {
     return [];
   }
-  const target = reference.target();
-  if (target.binding === undefined) {
-    throw new Error(
-      `${table}.${columnName(column)} references a column outside a table().`,
-    );
-  }
+  const from = columnName(columnOf(table, relation.from));
   return [
     {
-      name: constraintName([table, columnName(column)], 'fkey'),
-      columns: [columnName(column)],
-      table: target.binding.table,
-      references: [target.binding.name],
-      onDelete: reference.onDelete,
+      name: constraintName([tableName(table), from], 'fkey'),
+      columns: [from],
+      table: tableName(relation.target),
+      references: [columnName(columnOf(relation.target, relation.to))],
+      onDelete: relation.onDelete,
     },
   ];
+}
+
+function uniqueForeignKeys(
+  keys: readonly ForeignKeySchema[],
+): ForeignKeySchema[] {
+  const byName = new Map<string, ForeignKeySchema>();
+  for (const key of keys) {
+    const seen = byName.get(key.name);
+    if (
+      seen !== undefined &&
+      (seen.table !== key.table || seen.onDelete !== key.onDelete)
+    ) {
+      throw new Error(
+        `Two relations declare foreign keys on ${key.columns.join(', ')} that differ; set foreignKey: false on one of them.`,
+      );
+    }
+    byName.set(key.name, key);
+  }
+  return [...byName.values()];
 }

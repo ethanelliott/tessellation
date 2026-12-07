@@ -226,12 +226,24 @@ export class Database implements AsyncDisposable {
   }
 
   /**
-   * Applies pending `.sql` files from `directory` in name order, each in a
-   * transaction unless it starts with `-- tessellation: no-transaction`.
+   * Applies pending migrations from `directory` in name order, each in a
+   * transaction unless it opts out: `.sql` files starting with
+   * `-- tessellation: no-transaction`, or modules exporting
+   * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
   async migrate(directory: string): Promise<string[]> {
     return this.exclusive(async () =>
       new Migrator(this.connection, this.log).migrate(directory),
+    );
+  }
+
+  /**
+   * Undoes the last `steps` applied migrations, newest first, with their
+   * `down` steps. Refuses one without a `down`, or changed since it was applied.
+   */
+  async rollback(directory: string, steps = 1): Promise<string[]> {
+    return this.exclusive(async () =>
+      new Migrator(this.connection, this.log).rollback(directory, steps),
     );
   }
 

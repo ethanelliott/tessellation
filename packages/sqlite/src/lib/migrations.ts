@@ -1,9 +1,13 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { Logger } from '@tessellation/core';
+
+import {
+  type Migration,
+  migrationContext,
+  readMigrations,
+  type Step,
+} from './migration-files.js';
 
 export type MigrationLog = Pick<Logger, 'info' | 'warn'>;
 
@@ -14,19 +18,12 @@ export interface MigrationStatus {
   appliedAt?: Date;
 }
 
-interface Migration {
-  readonly name: string;
-  readonly text: string;
-  readonly checksum: string;
-  readonly transactional: boolean;
-}
-
 interface AppliedMigration {
   readonly checksum: string;
   readonly appliedAt: Date;
 }
 
-const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
+type Rollbackable = Migration & { readonly down: Step };
 
 export class Migrator {
   constructor(
@@ -36,14 +33,12 @@ export class Migrator {
 
   async migrate(directory: string): Promise<string[]> {
     const migrations = await readMigrations(directory);
-    this.db.exec(
-      "create table if not exists tessellation_migrations (name text primary key, checksum text not null, applied_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
-    );
+    this.ensureTable();
     this.verifyApplied(migrations, this.applied());
 
     const applied: string[] = [];
     for (const migration of migrations) {
-      if (this.apply(migration)) {
+      if (await this.apply(migration)) {
         applied.push(migration.name);
         this.log.info('Applied migration', {
           migration: migration.name,
@@ -52,6 +47,32 @@ export class Migrator {
       }
     }
     return applied;
+  }
+
+  async rollback(directory: string, steps: number): Promise<string[]> {
+    if (!Number.isInteger(steps) || steps < 1) {
+      throw new TypeError(
+        `rollback() needs steps to be a whole number of 1 or more, not ${steps}.`,
+      );
+    }
+    const migrations = new Map(
+      (await readMigrations(directory)).map((migration) => [
+        migration.name,
+        migration,
+      ]),
+    );
+    this.ensureTable();
+    const done = this.applied();
+    const latest = [...done.keys()].sort().reverse().slice(0, steps);
+    const undone: string[] = [];
+    for (const name of latest) {
+      await this.undo(
+        rollbackable(name, migrations.get(name), done.get(name)?.checksum),
+      );
+      undone.push(name);
+      this.log.info('Rolled back migration', { migration: name });
+    }
+    return undone;
   }
 
   async status(directory: string): Promise<MigrationStatus[]> {
@@ -77,39 +98,66 @@ export class Migrator {
     return status.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  private apply(migration: Migration): boolean {
+  private ensureTable(): void {
+    this.db.exec(
+      "create table if not exists tessellation_migrations (name text primary key, checksum text not null, applied_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
+    );
+  }
+
+  private async apply(migration: Migration): Promise<boolean> {
     try {
-      if (!migration.transactional) {
-        return this.applyOutsideTransaction(migration);
-      }
-      this.db.exec('begin immediate');
-      try {
+      return await this.run(migration.transactional, async () => {
         if (this.isApplied(migration.name)) {
-          this.db.exec('commit');
           return false;
         }
-        this.db.exec(migration.text);
+        await migration.up(migrationContext(this.db));
         this.record(migration);
-        this.db.exec('commit');
         return true;
-      } catch (error) {
-        if (this.db.isTransaction) {
-          this.db.exec('rollback');
-        }
-        throw error;
-      }
+      });
     } catch (error) {
       throw new Error(`Migration ${migration.name} failed.`, { cause: error });
     }
   }
 
-  private applyOutsideTransaction(migration: Migration): boolean {
-    if (this.isApplied(migration.name)) {
-      return false;
+  private async undo(migration: Rollbackable): Promise<void> {
+    try {
+      await this.run(migration.transactional, async () => {
+        await migration.down(migrationContext(this.db));
+        this.db
+          .prepare('delete from tessellation_migrations where name = ?')
+          .run(migration.name);
+      });
+    } catch (error) {
+      throw new Error(`Rolling back migration ${migration.name} failed.`, {
+        cause: error,
+      });
     }
+  }
+
+  private async run<R>(
+    transactional: boolean,
+    work: () => Promise<R>,
+  ): Promise<R> {
+    if (!transactional) {
+      return this.outsideTransaction(work);
+    }
+    this.db.exec('begin immediate');
+    try {
+      const result = await work();
+      this.db.exec('commit');
+      return result;
+    } catch (error) {
+      if (this.db.isTransaction) {
+        this.db.exec('rollback');
+      }
+      throw error;
+    }
+  }
+
+  private async outsideTransaction<R>(work: () => Promise<R>): Promise<R> {
     const foreignKeys = this.db.prepare('pragma foreign_keys').get();
     try {
-      this.db.exec(migration.text);
+      return await work();
     } catch (error) {
       if (this.db.isTransaction) {
         this.db.exec('rollback');
@@ -120,8 +168,6 @@ export class Migrator {
         `pragma foreign_keys = ${foreignKeys?.['foreign_keys'] === 1 ? 'on' : 'off'}`,
       );
     }
-    this.record(migration);
-    return true;
   }
 
   private isApplied(name: string): boolean {
@@ -178,6 +224,29 @@ export class Migrator {
   }
 }
 
+function rollbackable(
+  name: string,
+  migration: Migration | undefined,
+  checksum: string | undefined,
+): Rollbackable {
+  if (migration === undefined) {
+    throw new Error(
+      `Migration ${name} cannot be rolled back: it is not in the directory.`,
+    );
+  }
+  if (checksum !== migration.checksum) {
+    throw new Error(
+      `Migration ${name} cannot be rolled back: it was changed after it was applied.`,
+    );
+  }
+  if (migration.down === undefined) {
+    throw new Error(
+      `Migration ${name} cannot be rolled back: it has no down step.`,
+    );
+  }
+  return { ...migration, down: migration.down };
+}
+
 function migrationState(
   migration: Migration,
   applied: AppliedMigration | undefined,
@@ -190,34 +259,4 @@ function migrationState(
     state: applied.checksum === migration.checksum ? 'applied' : 'changed',
     appliedAt: applied.appliedAt,
   };
-}
-
-async function readMigrations(directory: string): Promise<Migration[]> {
-  const files = (await readdir(directory))
-    .filter((file) => file.endsWith('.sql'))
-    .sort();
-  return Promise.all(
-    files.map(async (name) => {
-      const text = await readFile(join(directory, name), 'utf8');
-      const normalized = text.replaceAll('\r\n', '\n');
-      return {
-        name,
-        text,
-        checksum: createHash('sha256').update(normalized).digest('hex'),
-        transactional: !NO_TRANSACTION.test(leadingComments(normalized)),
-      };
-    }),
-  );
-}
-
-function leadingComments(text: string): string {
-  const lines: string[] = [];
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed !== '' && !trimmed.startsWith('--')) {
-      break;
-    }
-    lines.push(line);
-  }
-  return lines.join('\n');
 }

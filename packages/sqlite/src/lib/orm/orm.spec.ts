@@ -38,7 +38,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Database, provideDatabase, sql } from '../../index.js';
 import { sqliteSchema } from './schema-dialect.js';
-import { migratedSchema } from './scratch.js';
+import { migratedSchema, rollbackAt } from './scratch.js';
 
 const users = table('users', {
   id: id(),
@@ -60,7 +60,7 @@ const recipeTable = table(
     course: oneOf(['starter', 'main', 'dessert']),
     cookedOn: date().nullable(),
     photo: bytes().nullable(),
-    authorId: integer().references(() => users.id, { onDelete: 'cascade' }),
+    authorId: integer(),
     updatedAt: updatedAt(),
   },
   { indexes: (columns) => [index(columns.authorId, columns.course)] },
@@ -68,17 +68,21 @@ const recipeTable = table(
 
 const stepTable = table('steps', {
   id: id(),
-  recipeId: uuid().references(() => recipeTable.id, { onDelete: 'cascade' }),
+  recipeId: uuid(),
   position: integer(),
   body: text(),
 });
 
 const recipes = relations(recipeTable, (r) => ({
-  author: r.one(users, 'authorId'),
+  author: r.one(users, 'authorId', { onDelete: 'cascade' }),
   steps: r.many(stepTable, 'recipeId'),
 }));
 
-const tables = [users, recipes, stepTable];
+const steps = relations(stepTable, (r) => ({
+  recipe: r.one(recipeTable, 'recipeId', { onDelete: 'cascade' }),
+}));
+
+const tables = [users, recipes, steps];
 
 const apps: Application[] = [];
 const directories: string[] = [];
@@ -108,7 +112,7 @@ async function generate(
     directory,
     name,
   });
-  return generated?.sql ?? '';
+  return generated?.source ?? '';
 }
 
 async function start(
@@ -173,12 +177,12 @@ describe('sqlite schema', () => {
       nickname: text().nullable().index(),
     });
     const text2 = await generate([changed], migrations, 'change users');
-    expect(text2).toContain('-- tessellation: no-transaction');
+    expect(text2).toContain('export const transaction = false;');
     expect(text2).toContain(
       'insert into "users__new" ("id", "email", "name", "admin") select "id", "email", "name", "admin" from "users"',
     );
     expect(text2).toContain(
-      '-- WARNING: users.created_at is dropped with its data',
+      '// WARNING: users.created_at is dropped with its data',
     );
 
     const { db, logs } = await start([changed], { path: file, migrations });
@@ -191,6 +195,15 @@ describe('sqlite schema', () => {
         admin: false,
         nickname: null,
       },
+    ]);
+    await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
+
+    await expect(db.rollback(migrations)).resolves.toEqual([
+      '0002_change_users.ts',
+    ]);
+    await expect(db.schemaChanges([users])).resolves.toEqual([]);
+    await expect(db.from(users).find()).resolves.toMatchObject([
+      { id: 1, email: 'ada@example.com', name: 'Ada', admin: false },
     ]);
     await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
   });
@@ -233,8 +246,13 @@ describe('sqlite schema', () => {
     });
 
     const text2 = await generate([changed], migrations, 'add bio');
-    expect(text2).not.toContain('no-transaction');
-    expect(text2).toContain('alter table "users" add column "bio" text;');
+    expect(text2).not.toContain('transaction = false');
+    expect(text2).toContain(
+      'await db.query(`alter table "users" add column "bio" text`);',
+    );
+    expect(text2).toContain(
+      'await db.query(`alter table "users" drop column "bio"`);',
+    );
   });
 
   it('warns on start when the database differs, or fails if told to', async () => {
@@ -275,6 +293,7 @@ describe('sqlite schema', () => {
           program: 'tessellation-sqlite',
           dialect: sqliteSchema,
           current: migratedSchema,
+          rollback: rollbackAt,
         },
         { out: (line) => lines.push(line), error: (line) => lines.push(line) },
       );
@@ -282,9 +301,19 @@ describe('sqlite schema', () => {
     await expect(run('check')).resolves.toBe(1);
     await expect(run('generate', 'create notes')).resolves.toBe(0);
     expect(
-      readFileSync(join(migrations, '0001_create_notes.sql'), 'utf8'),
+      readFileSync(join(migrations, '0001_create_notes.ts'), 'utf8'),
     ).toContain('create table "notes"');
     await expect(run('check')).resolves.toBe(0);
+
+    const file = join(scratch(), 'app.db');
+    await start([], { path: file, migrations });
+    await apps.splice(0)[0]?.stop();
+    await expect(run('rollback', '--database', file)).resolves.toBe(0);
+    expect(lines).toContain('Rolled back 0001_create_notes.ts');
+    const { db } = await start([], { path: file });
+    await expect(
+      db.value(sql`select count(*) from sqlite_schema where name = 'notes'`),
+    ).resolves.toBe(0);
   });
 });
 

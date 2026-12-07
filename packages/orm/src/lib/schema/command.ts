@@ -21,6 +21,12 @@ export interface CommandOptions {
     directory: string,
     url: string | undefined,
   ) => Promise<DatabaseSchema>;
+  /** Undoes the last `steps` migrations applied to `database`, resolving with their names. */
+  readonly rollback: (
+    directory: string,
+    database: string,
+    steps: number,
+  ) => Promise<string[]>;
 }
 
 export interface CommandOutput {
@@ -31,18 +37,24 @@ export interface CommandOutput {
 interface Arguments {
   readonly command: string | undefined;
   readonly name: string | undefined;
-  readonly schema: string;
+  readonly schema: string | undefined;
   readonly migrations: string;
   readonly url: string | undefined;
+  readonly database: string | undefined;
+  readonly steps: number;
 }
 
 function usage(program: string): string {
   return [
     `Usage: ${program} generate <name> --schema <module> --migrations <directory> [--url <url>]`,
     `       ${program} check --schema <module> --migrations <directory> [--url <url>]`,
+    `       ${program} rollback --migrations <directory> --database <database> [--steps <n>]`,
     '',
     'generate  writes a migration from the migrations so far to the tables the module exports',
     'check     exits 1 when the migrations do not produce the tables the module exports',
+    'rollback  runs the down steps of the last migrations applied to the database',
+    '',
+    '--url names a scratch database for generate and check; --database the one to roll back.',
   ].join('\n');
 }
 
@@ -54,10 +66,17 @@ function parse(argv: readonly string[]): Arguments | undefined {
       schema: { type: 'string' },
       migrations: { type: 'string' },
       url: { type: 'string' },
+      database: { type: 'string' },
+      steps: { type: 'string', default: '1' },
     },
   });
   const [command, name] = positionals;
-  if (values.schema === undefined || values.migrations === undefined) {
+  const steps = Number(values.steps);
+  if (
+    values.migrations === undefined ||
+    !Number.isInteger(steps) ||
+    steps < 1
+  ) {
     return undefined;
   }
   return {
@@ -66,6 +85,8 @@ function parse(argv: readonly string[]): Arguments | undefined {
     schema: values.schema,
     migrations: values.migrations,
     url: values.url,
+    database: values.database,
+    steps,
   };
 }
 
@@ -83,8 +104,10 @@ export async function loadTables(path: string): Promise<AnyTable[]> {
   return tables;
 }
 
+type SchemaArguments = Arguments & { readonly schema: string };
+
 async function generate(
-  args: Arguments & { name: string },
+  args: SchemaArguments & { name: string },
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
@@ -114,7 +137,7 @@ async function generate(
 }
 
 async function check(
-  args: Arguments,
+  args: SchemaArguments,
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
@@ -138,9 +161,26 @@ async function check(
   return 0;
 }
 
+async function rollback(
+  args: Arguments & { readonly database: string },
+  options: CommandOptions,
+  output: CommandOutput,
+): Promise<number> {
+  const undone = await options.rollback(
+    args.migrations,
+    args.database,
+    args.steps,
+  );
+  for (const name of undone) {
+    output.out(`Rolled back ${name}`);
+  }
+  return 0;
+}
+
 /**
- * Runs a database package's schema command: `generate <name>` writes a
- * migration, `check` fails when one is missing. Resolves with the exit code.
+ * Runs a database package's migration command: `generate <name>` writes a
+ * migration, `check` fails when one is missing, and `rollback` undoes the
+ * last ones applied. Resolves with the exit code.
  */
 export async function runSchemaCommand(
   argv: readonly string[],
@@ -148,11 +188,19 @@ export async function runSchemaCommand(
   output: CommandOutput,
 ): Promise<number> {
   const args = parse(argv);
-  if (args?.command === 'check') {
-    return check(args, options, output);
+  const schema = args?.schema;
+  if (args?.command === 'rollback' && args.database !== undefined) {
+    return rollback({ ...args, database: args.database }, options, output);
   }
-  if (args?.command === 'generate' && args.name !== undefined) {
-    return generate({ ...args, name: args.name }, options, output);
+  if (args?.command === 'check' && schema !== undefined) {
+    return check({ ...args, schema }, options, output);
+  }
+  if (
+    args?.command === 'generate' &&
+    args.name !== undefined &&
+    schema !== undefined
+  ) {
+    return generate({ ...args, schema, name: args.name }, options, output);
   }
   output.error(usage(options.program));
   return 2;
