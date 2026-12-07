@@ -28,6 +28,25 @@ export function failure(
   );
 }
 
+export function circuitOpen(
+  request: PreparedRequest,
+  retryAfter: number | undefined,
+): HttpClientError {
+  const wait =
+    retryAfter === undefined
+      ? 'while a probe request is out'
+      : `for another ${String(Math.ceil(retryAfter / 1000))}s`;
+  return new HttpClientError(
+    `${describe(request)} was not sent: the circuit is open ${wait}.`,
+    {
+      ...details(request),
+      kind: 'circuit_open',
+      retryable: false,
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+    },
+  );
+}
+
 export async function statusError(
   request: PreparedRequest,
   response: Response,

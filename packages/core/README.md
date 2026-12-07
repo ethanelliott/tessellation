@@ -269,10 +269,34 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
   `Retry-After` is honoured up to `maxRetryDelay` (10s). A `POST` or `PATCH`
   is retried only with `idempotent: true`.
 - Failures throw `HttpClientError`, whose `kind` is `status`, `timeout`,
-  `network` or `invalid_response`. Its message names the client, method and
-  URL, without the query string. An abort rejects with the signal's reason.
+  `network`, `invalid_response` or `circuit_open`. Its message names the
+  client, method and URL, without the query string. An abort rejects with the
+  signal's reason.
 - `headers` can be a function, called before each attempt.
-- With `provideMetrics()`: `http_client_request_duration_seconds`.
+- With `provideMetrics()`: `http_client_request_duration_seconds`, and
+  `http_client_circuit_open` for clients with a circuit breaker.
+
+### Circuit breaker
+
+```ts
+export const Weather = defineHttpClient('weather', {
+  baseUrl: 'https://api.weather.example/v2',
+  circuitBreaker: { failures: 5, resetAfter: '30s' },
+});
+```
+
+- **Opening:** after `failures` failed attempts in a row (default 5), the
+  circuit opens. Timeouts, network errors and 5xx responses count as failures,
+  including a 5xx that `request()` returns with `throwOnError: false`. Any
+  other answer resets the count, and a caller's abort doesn't count.
+- **While open:** requests fail at once with `kind: 'circuit_open'`. Its
+  `retryAfter` says how long until a request is let through. Retries stop once
+  the circuit opens, and the client throws the error it got.
+- **Probing:** after `resetAfter` (default 30s), one request goes through and
+  others are refused while it runs. Success closes the circuit; failure opens
+  it for another `resetAfter`.
+- **Logs:** opening logs a warning and closing logs an info line.
+- **Scope:** each client has one breaker, whatever host a request goes to.
 
 `provideHttpClients()` lets the configuration override a client's options:
 
@@ -283,7 +307,11 @@ httpClients:
     timeout: 10s
     retries: 3
     headers: { x-api-key: '${env:WEATHER_API_KEY}' }
+    circuitBreaker: { failures: 5, resetAfter: 30s }
 ```
+
+`circuitBreaker` in the configuration turns the breaker on for a client
+defined without one; `enabled: false` turns it off.
 
 In tests, provide `FETCH` to answer for the upstream service:
 
