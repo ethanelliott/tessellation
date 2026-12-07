@@ -1,10 +1,5 @@
 import { inject } from '@tessellation/core';
-import {
-  authenticated,
-  created,
-  requirePrincipal,
-  routes,
-} from '@tessellation/http';
+import { authenticated, created, principal, routes } from '@tessellation/http';
 import { z } from 'zod';
 
 import { ProjectStore } from './project-store.ts';
@@ -40,7 +35,7 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
         const task = await inject(ProjectStore).addTask(
           params.projectId,
           body.title,
-          requirePrincipal().id,
+          principal().id,
         );
         return created(task);
       },

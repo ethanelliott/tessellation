@@ -3,8 +3,8 @@ import {
   authenticated,
   created,
   noContent,
+  principal,
   rateLimit,
-  requirePrincipal,
   routes,
 } from '@tessellation/http';
 import { z } from 'zod';
@@ -77,7 +77,7 @@ export const projectRoutes = routes(
       handler: async ({ body }) => {
         const project = await inject(ProjectStore).create(
           body.name,
-          requirePrincipal().id,
+          principal().id,
         );
         return created(project, `/api/projects/${project.id}`);
       },
@@ -95,7 +95,7 @@ export const meRoutes = routes(
       summary: 'The current user',
       operationId: 'getCurrentUser',
       response: z.object({ name: z.string() }),
-      handler: () => ({ name: requirePrincipal().id }),
+      handler: () => ({ name: principal().id }),
     }),
   ],
 );

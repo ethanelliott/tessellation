@@ -9,9 +9,9 @@ import {
   apiKeyAuth,
   created,
   noContent,
+  principal,
   provideAuth,
   provideHttp,
-  requirePrincipal,
   routes,
 } from '../index.js';
 import { testClient } from '../testing.js';
@@ -20,7 +20,7 @@ const tree = routes('/notes', (r) => [
   r.get('/', {
     handler: ({ request }) => ({
       page: request.query,
-      user: requirePrincipal().id,
+      user: principal().id,
     }),
   }),
   r.post('/', {
