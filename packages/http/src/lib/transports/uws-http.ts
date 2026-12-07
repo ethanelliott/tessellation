@@ -54,7 +54,7 @@ export class UwsRequest extends HttpRequest {
     this.response = response;
     this.method = request.getCaseSensitiveMethod();
     this.path = request.getUrl();
-
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- typed as a string, but undefined without a query string.
     this.query = request.getQuery() ?? '';
     request.forEach((name, value) => {
       const existing = this.headers[name];
