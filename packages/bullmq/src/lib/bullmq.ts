@@ -7,6 +7,7 @@ import {
   onStart,
   provideConfig,
   type ProvidedIn,
+  provideJobBackend,
   type Provider,
   readinessCheck,
 } from '@tessellation/core';
@@ -14,6 +15,7 @@ import type { Queue } from 'bullmq';
 import { Redis, type RedisOptions } from 'ioredis';
 
 import { BullMQConfig, type BullMQSettings } from './config.js';
+import { BullMQJobBackend } from './job-backend.js';
 
 const JOB_STATES = [
   'waiting',
@@ -218,7 +220,9 @@ function withTimeout<T>(
 
 /**
  * Connects to Redis for BullMQ for the lifetime of the application, with a
- * `redis` readiness check. `settings` are defaults that the `bullmq` config
+ * `redis` readiness check. Also provides the `bullmq` job backend: with
+ * `jobs.backend: bullmq`, each occurrence of a `provideJob()` job runs once
+ * across every instance. `settings` are defaults that the `bullmq` config
  * section overrides.
  */
 export function provideBullMQ(
@@ -229,5 +233,6 @@ export function provideBullMQ(
     BullMQ,
     onStart(() => inject(BullMQ).connect()),
     readinessCheck('redis', () => inject(BullMQ).ping(), { timeout: 2000 }),
+    provideJobBackend('bullmq', () => new BullMQJobBackend()),
   ];
 }

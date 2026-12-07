@@ -7,12 +7,6 @@ export {
   type TypedQueue,
 } from './lib/queue.js';
 export {
-  type JobSchedule,
-  type JobSchedulerOptions,
-  type JobTemplate,
-  provideJobScheduler,
-} from './lib/scheduler.js';
-export {
   type JobProcessor,
   provideWorker,
   type WorkerContext,

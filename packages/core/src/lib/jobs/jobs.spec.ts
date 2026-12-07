@@ -5,24 +5,28 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   type Application,
   createApplication,
-  CronSchedule,
   type FinishedSpan,
   inject,
   InjectionToken,
   JOB_LOCK,
+  type JobBackend,
   type JobDefinition,
   type JobLock,
+  type JobRunner,
+  Jobs,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
   provide,
   provideConfigValues,
   provideJob,
+  provideJobBackend,
   provideMetrics,
   type Provider,
   provideTracing,
-  Scheduler,
+  type ScheduledJob,
 } from '../../index.js';
+import { CronSchedule } from './cron.js';
 
 const next = (expression: string, from: string): string =>
   new CronSchedule(expression).next(new Date(from)).toISOString();
@@ -78,6 +82,25 @@ describe('CronSchedule', () => {
     expect(() => new CronSchedule('61 * * * *')).toThrow('bad minute "61"');
     expect(() => new CronSchedule('* * * foo *')).toThrow('bad month "foo"');
     expect(() => new CronSchedule('*/0 * * * *')).toThrow('bad minute');
+  });
+
+  it('follows a time zone, across daylight saving changes', () => {
+    const paris = (from: string): string =>
+      new CronSchedule('30 9 * * *', 'Europe/Paris')
+        .next(new Date(from))
+        .toISOString();
+
+    expect(paris('2026-01-10T12:00:00Z')).toBe('2026-01-11T08:30:00.000Z');
+    expect(paris('2026-03-28T12:00:00Z')).toBe('2026-03-29T07:30:00.000Z');
+    expect(paris('2026-10-24T12:00:00Z')).toBe('2026-10-25T08:30:00.000Z');
+    expect(
+      new CronSchedule('0 0 1 * *', 'America/New_York')
+        .next(new Date('2026-01-15T00:00:00Z'))
+        .toISOString(),
+    ).toBe('2026-02-01T05:00:00.000Z');
+    expect(() => new CronSchedule('* * * * *', 'Mars/Olympus')).toThrow(
+      'Invalid time zone "Mars/Olympus"',
+    );
   });
 });
 
@@ -159,7 +182,7 @@ describe('jobs', () => {
     expect(
       logs.some((record) => record.message.startsWith('Skipped a run')),
     ).toBe(true);
-    expect(app.injector.get(Scheduler).status()[0]).toMatchObject({
+    expect(app.injector.get(Jobs).status()[0]).toMatchObject({
       name: 'slow',
       schedule: 'every 10ms',
     });
@@ -171,7 +194,7 @@ describe('jobs', () => {
     const { logs } = await start([
       {
         name: 'timeout',
-        schedule: '@yearly',
+        schedule: { cron: '@yearly' },
         runOnStart: true,
         timeout: 20,
         run: async ({ signal }) => {
@@ -208,7 +231,7 @@ describe('jobs', () => {
     const { app } = await start([
       {
         name: 'long',
-        schedule: '@daily',
+        schedule: { cron: '@daily' },
         runOnStart: true,
         run: async ({ signal }) => {
           events.push('started');
@@ -231,7 +254,7 @@ describe('jobs', () => {
     const runs: string[] = [];
     const job = (name: string): JobDefinition => ({
       name,
-      schedule: '@yearly',
+      schedule: { cron: '@yearly' },
       run: () => {
         runs.push(name);
       },
@@ -244,18 +267,18 @@ describe('jobs', () => {
       .poll(() => runs.length, { timeout: 2000 })
       .toBeGreaterThanOrEqual(2);
     expect(runs.every((name) => name === 'a')).toBe(true);
-    expect(() => app.injector.get(Scheduler).trigger('b')).toThrow(
+    expect(() => app.injector.get(Jobs).trigger('b')).toThrow(
       'No job named "b"',
     );
 
     const off = await start([job('c')], { jobs: { enabled: false } });
-    expect(off.app.injector.get(Scheduler).status()).toEqual([]);
+    expect(off.app.injector.get(Jobs).status()).toEqual([]);
   });
 
   it('records metrics and spans', async () => {
     const spans: FinishedSpan[] = [];
     const { app } = await start(
-      [{ name: 'report', schedule: '@yearly', run: () => undefined }],
+      [{ name: 'report', schedule: { cron: '@yearly' }, run: () => undefined }],
       {},
       [
         provideMetrics({ processMetrics: false }),
@@ -263,7 +286,7 @@ describe('jobs', () => {
       ],
     );
 
-    await app.injector.get(Scheduler).trigger('report');
+    await app.injector.get(Jobs).trigger('report');
 
     expect(await app.injector.get(MetricsRegistry).render()).toContain(
       'job_duration_seconds_count{job="report",outcome="success"} 1',
@@ -278,12 +301,14 @@ describe('jobs', () => {
   it('rejects duplicate names and invalid schedules', async () => {
     const job: JobDefinition = {
       name: 'dup',
-      schedule: '@daily',
+      schedule: { cron: '@daily' },
       run: () => undefined,
     };
     await expect(start([job, job])).rejects.toThrow('Two jobs are named "dup"');
     await expect(
-      start([{ name: 'bad', schedule: 'every day', run: () => undefined }]),
+      start([
+        { name: 'bad', schedule: { cron: 'every day' }, run: () => undefined },
+      ]),
     ).rejects.toThrow('Invalid cron expression "every day"');
   });
 
@@ -309,20 +334,20 @@ describe('jobs', () => {
       start([
         {
           name: 'bad-timeout',
-          schedule: '1h',
+          schedule: { every: '1h' },
           timeout: '5 min' as never,
           run: () => undefined,
         },
       ]),
     ).rejects.toThrow('Job "bad-timeout" has an invalid timeout "5 min"');
     await expect(
-      start([{ name: 'bare', schedule: '30', run: () => undefined }]),
+      start([{ name: 'bare', schedule: { cron: '30' }, run: () => undefined }]),
     ).rejects.toThrow('expected 5 fields');
   });
 
   it('warns about config for jobs that do not exist', async () => {
     const { logs } = await start(
-      [{ name: 'real', schedule: '1h', run: () => undefined }],
+      [{ name: 'real', schedule: { every: '1h' }, run: () => undefined }],
       { jobs: { disabled: ['typo'], schedules: { other: '5m' } } },
     );
     const warnings = logs.filter(
@@ -337,14 +362,94 @@ describe('jobs', () => {
 
   it('refuses to trigger a job after the scheduler stopped', async () => {
     const { app } = await start([
-      { name: 'manual', schedule: '1h', run: () => undefined },
+      { name: 'manual', schedule: { every: '1h' }, run: () => undefined },
     ]);
-    const scheduler = app.injector.get(Scheduler);
+    const scheduler = app.injector.get(Jobs);
     await scheduler.stop();
 
     await expect(scheduler.trigger('manual')).rejects.toThrow(
-      'the scheduler has stopped',
+      'jobs have stopped',
     );
+  });
+
+  describe('backends', () => {
+    function recordingBackend(exclusive: boolean): JobBackend & {
+      jobs: ScheduledJob[];
+      triggered: string[];
+      run: JobRunner | undefined;
+    } {
+      const backend = {
+        exclusive,
+        jobs: [] as ScheduledJob[],
+        triggered: [] as string[],
+        run: undefined as JobRunner | undefined,
+        start: (jobs: readonly ScheduledJob[], run: JobRunner) => {
+          backend.jobs.push(...jobs);
+          backend.run = run;
+        },
+        trigger: (name: string) => {
+          backend.triggered.push(name);
+          return Promise.resolve();
+        },
+        stop: () => Promise.resolve(),
+      };
+      return backend;
+    }
+
+    it('hands jobs, with config applied, to the backend jobs.backend names', async () => {
+      const backend = recordingBackend(true);
+      let runs = 0;
+      const { app } = await start(
+        [
+          {
+            name: 'report',
+            schedule: { cron: '0 3 * * *' },
+            exclusive: true,
+            run: () => void (runs += 1),
+          },
+          {
+            name: 'digest',
+            schedule: { cron: '0 9 * * 1', timezone: 'Europe/Paris' },
+            run: () => undefined,
+          },
+        ],
+        {
+          jobs: {
+            backend: 'shared',
+            timezone: 'America/New_York',
+            schedules: { report: '0 4 * * *' },
+          },
+        },
+        [provideJobBackend('shared', () => backend)],
+      );
+
+      expect(backend.jobs.map((job) => [job.name, job.schedule])).toEqual([
+        ['report', { cron: '0 4 * * *', timezone: 'America/New_York' }],
+        ['digest', { cron: '0 9 * * 1', timezone: 'Europe/Paris' }],
+      ]);
+      await app.injector.get(Jobs).trigger('report');
+      expect(backend.triggered).toEqual(['report']);
+
+      await backend.run?.('report', new Date());
+      expect(runs).toBe(1);
+      expect(app.injector.get(Jobs).status()[0]).toMatchObject({
+        name: 'report',
+        schedule: '0 4 * * * (America/New_York)',
+        nextRun: undefined,
+        lastOutcome: 'success',
+      });
+    });
+
+    it('fails startup naming the backends that are provided', async () => {
+      await expect(
+        start(
+          [{ name: 'report', schedule: { every: '1h' }, run: () => undefined }],
+          { jobs: { backend: 'bullmq' } },
+        ),
+      ).rejects.toThrow(
+        'jobs.backend is "bullmq", which is not provided. Provided: local.',
+      );
+    });
   });
 
   describe('exclusive jobs', () => {
@@ -381,12 +486,14 @@ describe('jobs', () => {
         start([
           {
             name: 'report',
-            schedule: '1h',
+            schedule: { every: '1h' },
             exclusive: true,
             run: () => undefined,
           },
         ]),
-      ).rejects.toThrow('Job "report" is exclusive, which needs a JOB_LOCK');
+      ).rejects.toThrow(
+        'Job "report" is exclusive, which needs a backend that runs each occurrence once',
+      );
     });
 
     it('takes the lock for the scheduled time and releases it, even on failure', async () => {
@@ -396,7 +503,7 @@ describe('jobs', () => {
         [
           {
             name: 'report',
-            schedule: '1h',
+            schedule: { every: '1h' },
             exclusive: true,
             run: () => {
               runs += 1;
@@ -409,15 +516,13 @@ describe('jobs', () => {
         [provide(JOB_LOCK, { useValue: lock })],
       );
 
-      await app.injector.get(Scheduler).trigger('report');
+      await app.injector.get(Jobs).trigger('report');
 
       expect(runs).toBe(1);
       expect(lock.calls).toEqual([['report', expect.any(Date)]]);
       expect(lock.releases).toBe(1);
       expect(lock.held.size).toBe(0);
-      expect(app.injector.get(Scheduler).status()[0]?.lastOutcome).toBe(
-        'failure',
-      );
+      expect(app.injector.get(Jobs).status()[0]?.lastOutcome).toBe('failure');
     });
 
     it('skips the run when another instance holds the lock', async () => {
@@ -428,13 +533,13 @@ describe('jobs', () => {
         [
           {
             name: 'report',
-            schedule: '1h',
+            schedule: { every: '1h' },
             exclusive: true,
             run: () => {
               runs += 1;
             },
           },
-          { name: 'other', schedule: '1h', run: () => undefined },
+          { name: 'other', schedule: { every: '1h' }, run: () => undefined },
         ],
         {},
         [
@@ -442,7 +547,7 @@ describe('jobs', () => {
           provideMetrics({ processMetrics: false }),
         ],
       );
-      const scheduler = app.injector.get(Scheduler);
+      const scheduler = app.injector.get(Jobs);
 
       await scheduler.trigger('report');
       await scheduler.trigger('other');

@@ -39,7 +39,7 @@ export function appProviders(): Provider[] {
 
     provideJob({
       name: 'project-report',
-      schedule: '*/5 * * * *',
+      schedule: { cron: '*/5 * * * *' },
       exclusive: true,
       run: async () => {
         const store = inject(ProjectStore);

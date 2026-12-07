@@ -6,11 +6,11 @@ import {
   type Application,
   createApplication,
   HealthServer,
+  Jobs,
   LOG_SINK,
   type LogRecord,
   provide,
   provideConfigValues,
-  Scheduler,
 } from '@tessellation/core';
 import { HttpServer } from '@tessellation/http';
 import { Database, sql } from '@tessellation/postgres';
@@ -359,7 +359,7 @@ describe('example app', () => {
   it('runs the project report job', async () => {
     await createProject();
 
-    await app.injector.get(Scheduler).trigger('project-report');
+    await app.injector.get(Jobs).trigger('project-report');
 
     expect(
       logs.find((record) => record.message === 'Project report')?.fields,

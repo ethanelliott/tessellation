@@ -87,42 +87,75 @@ const UTC_CALENDAR: Calendar = {
   },
 };
 
-const LOCAL_CALENDAR: Calendar = {
-  parts: (time) => ({
-    month: time.getMonth() + 1,
-    date: time.getDate(),
-    weekday: time.getDay(),
-    hour: time.getHours(),
-    minute: time.getMinutes(),
-  }),
-  nextMonth: (time) => {
-    time.setMonth(time.getMonth() + 1, 1);
-    time.setHours(0, 0, 0, 0);
-  },
-  nextDay: (time) => {
-    time.setDate(time.getDate() + 1);
-    time.setHours(0, 0, 0, 0);
-  },
-  nextHour: (time) => {
-    time.setHours(time.getHours() + 1, 0, 0, 0);
-  },
-  nextMinute: (time) => {
-    time.setMinutes(time.getMinutes() + 1, 0, 0);
-  },
-};
+function zonedCalendar(timeZone: string): Calendar {
+  const format = timeZoneFormat(timeZone);
+  const parts = (time: Date): TimeParts => {
+    const fields = new Map(
+      format.formatToParts(time).map((part) => [part.type, part.value]),
+    );
+    return {
+      month: Number(fields.get('month')),
+      date: Number(fields.get('day')),
+      weekday: DAYS.indexOf((fields.get('weekday') ?? '').toLowerCase()),
+      hour: Number(fields.get('hour')),
+      minute: Number(fields.get('minute')),
+    };
+  };
+  const nextMinute = (time: Date): void => {
+    time.setUTCSeconds(0, 0);
+    time.setTime(time.getTime() + 60_000);
+  };
+  const skipMinutes = (time: Date, minutes: number): void => {
+    time.setUTCSeconds(0, 0);
+    time.setTime(time.getTime() + minutes * 60_000);
+  };
+  const nextDay = (time: Date): void => {
+    const { hour, minute } = parts(time);
+    skipMinutes(time, (23 - hour) * 60 + 60 - minute);
+  };
+  return {
+    parts,
+    nextMonth: nextDay,
+    nextDay,
+    nextHour: (time) => {
+      skipMinutes(time, 60 - parts(time).minute);
+    },
+    nextMinute,
+  };
+}
 
-/** A standard five-field cron schedule, with names, steps and `@hourly`-style macros. */
+function timeZoneFormat(timeZone: string): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      month: 'numeric',
+      day: 'numeric',
+      weekday: 'short',
+      hour: 'numeric',
+      minute: 'numeric',
+    });
+  } catch (error) {
+    throw new Error(
+      `Invalid time zone "${timeZone}": use an IANA name such as "Europe/Paris".`,
+      { cause: error },
+    );
+  }
+}
+
 export class CronSchedule {
   private readonly minute: Field;
   private readonly hour: Field;
   private readonly dayOfMonth: Field;
   private readonly month: Field;
   private readonly dayOfWeek: Field;
+  private readonly calendar: Calendar;
 
   constructor(
     readonly expression: string,
-    readonly timezone: 'utc' | 'local' = 'utc',
+    readonly timezone = 'UTC',
   ) {
+    this.calendar = timezone === 'UTC' ? UTC_CALENDAR : zonedCalendar(timezone);
     const source = MACROS[expression.trim().toLowerCase()] ?? expression.trim();
     const parts = source.split(/\s+/);
     if (parts.length !== 5) {
@@ -141,9 +174,8 @@ export class CronSchedule {
       : days;
   }
 
-  /** The first matching minute strictly after `after`. */
   next(after: Date): Date {
-    const calendar = this.timezone === 'utc' ? UTC_CALENDAR : LOCAL_CALENDAR;
+    const { calendar } = this;
     const time = new Date(after.getTime());
     calendar.nextMinute(time);
     for (let step = 0; step < 100_000; step += 1) {

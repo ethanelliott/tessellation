@@ -125,18 +125,21 @@ export {
   type JsonRequestOptions,
   type QueryValue,
 } from './lib/http-client/options.js';
-export { CronSchedule } from './lib/jobs/cron.js';
+export { Jobs, type JobStatus, provideJob } from './lib/jobs/jobs-service.js';
 export {
   JOB_LOCK,
+  type JobBackend,
+  type JobBackendProvider,
   type JobContext,
   type JobDefinition,
   type JobLease,
   type JobLock,
+  type JobRunner,
+  type JobSchedule,
   JobsConfig,
   type JobsSettings,
-  type JobStatus,
-  provideJob,
-  Scheduler,
+  provideJobBackend,
+  type ScheduledJob,
 } from './lib/jobs/jobs.js';
 export {
   formatJson,

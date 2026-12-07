@@ -28,10 +28,11 @@ await bootstrapApplication({
       (job) => inject(Mailer).send(job.data.to, job.data.template),
       { concurrency: 5 },
     ),
-    provideJobScheduler(ReportQueue, 'nightly-report', {
-      pattern: '0 3 * * *',
+    provideJob({
+      name: 'nightly-report',
+      schedule: { cron: '0 3 * * *' },
+      run: () => inject(Reports).sendNightly(),
     }),
-    provideWorker(ReportQueue, () => inject(Reports).sendNightly()),
   ],
 });
 ```
@@ -40,6 +41,8 @@ await bootstrapApplication({
 bullmq:
   url: ${env:REDIS_URL}
   workers: ${env:RUN_WORKERS:-true}
+jobs:
+  backend: bullmq
 ```
 
 ## Queues
@@ -56,10 +59,12 @@ is at least once, so make processors safe to run twice.
 
 ## Scheduled jobs
 
-`provideJobScheduler(queue, id, { pattern | every, job })` adds a job on a
-cron `pattern` or an `every` interval, once per occurrence across instances.
-Removing it from the code does not remove it from Redis: call
-`inject(Queue).removeJobScheduler(id)` once.
+Scheduled jobs use core's `provideJob()`. `provideBullMQ()` provides the
+`bullmq` job backend; set `jobs.backend: bullmq` and each occurrence runs once,
+on one instance that runs workers, instead of on every instance. Job
+schedules live in the `scheduled-jobs` queue. An instance that starts removes
+the schedules of jobs it does not schedule, so a job deleted from the code
+stops running after the next deploy.
 
 ## Configuration
 
