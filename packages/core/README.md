@@ -399,19 +399,37 @@ for await (const ride of inject(RideState).watch({ key: riderId, signal })) {
 ```ts
 provideJob({
   name: 'purge-sessions',
-  schedule: '0 * * * *',
+  schedule: { cron: '0 * * * *' },
   timeout: '5m',
   run: ({ signal }) => inject(Sessions).purgeExpired({ signal }),
 });
+provideJob({
+  name: 'weekly-digest',
+  schedule: { cron: '0 9 * * mon', timezone: 'Europe/Paris' },
+  run: () => inject(Digests).send(),
+});
+provideJob({ name: 'refresh', schedule: { every: '30s' }, run: refresh });
 ```
 
-Runs never overlap, and shutdown aborts and awaits running jobs. Every instance
-runs every job unless it sets `exclusive: true`, which takes a `JOB_LOCK` such
-as `provideJobLock()` from `@tessellation/postgres`.
+Runs of a job never overlap in one instance, and shutdown aborts and awaits
+running jobs. `inject(Jobs).trigger(name)` runs one now, and `status()`
+reports each job's last run.
+
+`jobs.backend` decides where jobs run:
+
+- `local` (the default) runs them on timers in every instance. A job with
+  `exclusive: true` runs on one instance per occurrence through a `JOB_LOCK`,
+  such as `provideJobLock()` from `@tessellation/postgres`.
+- `bullmq`, from `provideBullMQ()`, runs each occurrence once across every
+  instance. Use it when you run more than one replica and have Redis.
+
+The code does not change between them.
 
 ```yaml
 jobs:
+  backend: bullmq
   enabled: ${env:RUN_JOBS:-true}
+  timezone: America/New_York
   disabled: [purge-sessions]
-  schedules: { report: '*/10 * * * *' }
+  schedules: { report: '*/10 * * * *', refresh: 1m }
 ```

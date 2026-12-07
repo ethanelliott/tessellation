@@ -4,11 +4,15 @@ import {
   type FinishedSpan,
   HealthService,
   inject,
+  Jobs,
+  JobsConfig,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
   provide,
+  provideConfig,
   provideConfigValues,
+  provideJob,
   provideMetrics,
   type Provider,
   provideTracing,
@@ -23,7 +27,6 @@ import {
   defineQueue,
   type Job,
   provideBullMQ,
-  provideJobScheduler,
   provideWorker,
   type QueueDefinition,
   UnrecoverableError,
@@ -293,29 +296,65 @@ describe('defineQueue and provideWorker', () => {
   });
 });
 
-describe('provideJobScheduler', () => {
-  it('adds each occurrence once, however many instances register it', async () => {
-    const Ticks = defineQueue<{ source: string }>('ticks');
-    const processed: { id: string; data: { source: string } }[] = [];
+describe('the bullmq job backend', () => {
+  const shared = provideConfig(JobsConfig, { backend: 'bullmq' });
+
+  it('runs each occurrence once, however many instances schedule it', async () => {
+    const runs: number[] = [];
     const replica = (): Provider[] => [
-      provideJobScheduler(Ticks, 'tick', {
-        every: 200,
-        job: { data: { source: 'scheduler' } },
-      }),
-      provideWorker(Ticks, (job) => {
-        processed.push({ id: job.id ?? '', data: job.data });
+      shared,
+      provideJob({
+        name: 'tick',
+        schedule: { every: 200 },
+        run: ({ scheduledAt }) => {
+          runs.push(scheduledAt.getTime());
+        },
       }),
     ];
     const first = await start(replica());
     await start(replica(), {}, first.prefix);
 
-    await eventually(() => processed.length >= 5, 5000);
+    await eventually(() => runs.length >= 5, 5000);
 
-    const ids = processed.map((job) => job.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(processed[0]?.data).toEqual({ source: 'scheduler' });
-    const schedulers = await first.app.injector.get(Ticks).getJobSchedulers();
-    expect(schedulers.map((scheduler) => scheduler.key)).toEqual(['tick']);
+    const redis = new Redis(redisUrl);
+    const keys = await redis.keys(`${first.prefix}:*scheduled-jobs*`);
+    await redis.quit();
+    expect(keys.length).toBeGreaterThan(0);
+    expect(new Set(runs).size).toBe(runs.length);
+  });
+
+  it('removes the schedules of jobs no instance schedules any more', async () => {
+    const old = await start([
+      shared,
+      provideJob({
+        name: 'old',
+        schedule: { every: '1h' },
+        run: () => undefined,
+      }),
+    ]);
+    await old.app.stop();
+
+    const { app, logs } = await start(
+      [
+        shared,
+        provideJob({
+          name: 'new',
+          schedule: { cron: '0 3 * * *' },
+          run: () => undefined,
+        }),
+      ],
+      {},
+      old.prefix,
+    );
+
+    expect(
+      logs.find(
+        (record) =>
+          record.message ===
+          'Removed the schedule of a job that is not scheduled',
+      )?.fields,
+    ).toMatchObject({ job: 'old' });
+    await app.injector.get(Jobs).trigger('new');
   });
 });
 

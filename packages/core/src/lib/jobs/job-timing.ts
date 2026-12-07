@@ -1,5 +1,10 @@
-import { parseDuration } from '../config/settings-schema.js';
-import type { JobDefinition } from './jobs.js';
+import {
+  type Duration,
+  parseDuration,
+  toMilliseconds,
+} from '../config/settings-schema.js';
+import { CronSchedule } from './cron.js';
+import type { JobDefinition, JobSchedule, ScheduledJob } from './jobs.js';
 
 const DURATION_WITH_UNIT = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|d)\s*$/;
 
@@ -28,11 +33,53 @@ export function abortAfter(
   }, timeout);
 }
 
-export function intervalOf(
-  source: JobDefinition['schedule'],
-): number | undefined {
-  if (typeof source === 'object') {
-    return parseDuration(source.every);
+export function scheduledJob(
+  job: JobDefinition,
+  override: string | undefined,
+  timezone: string,
+): ScheduledJob {
+  const source = override === undefined ? job.schedule : fromText(override);
+  if ('every' in source) {
+    const every = intervalOf(job.name, source.every);
+    return {
+      name: job.name,
+      schedule: { every },
+      runOnStart: job.runOnStart ?? false,
+      next: (after) => new Date(after.getTime() + every),
+    };
   }
-  return DURATION_WITH_UNIT.test(source) ? parseDuration(source) : undefined;
+  const zone = source.timezone ?? timezone;
+  const cron = new CronSchedule(source.cron, zone);
+  return {
+    name: job.name,
+    schedule: { cron: source.cron, timezone: zone },
+    runOnStart: job.runOnStart ?? false,
+    next: (after) => cron.next(after),
+  };
+}
+
+export function describeSchedule(job: ScheduledJob): string {
+  const { schedule } = job;
+  if ('every' in schedule) {
+    return `every ${schedule.every}ms`;
+  }
+  return schedule.timezone === 'UTC'
+    ? schedule.cron
+    : `${schedule.cron} (${schedule.timezone})`;
+}
+
+function fromText(text: string): JobSchedule {
+  return isDuration(text) ? { every: text } : { cron: text };
+}
+
+function isDuration(text: string): text is Extract<Duration, string> {
+  return DURATION_WITH_UNIT.test(text);
+}
+
+function intervalOf(name: string, every: Duration): number {
+  const ms = toMilliseconds(every, `job "${name}" interval`);
+  if (ms <= 0 || !Number.isFinite(ms)) {
+    throw new TypeError(`Job "${name}" needs a finite interval above 0.`);
+  }
+  return ms;
 }

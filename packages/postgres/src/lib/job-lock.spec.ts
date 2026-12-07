@@ -7,10 +7,10 @@ import {
   createApplication,
   JOB_LOCK,
   type JobLock,
+  Jobs,
   provideConfigValues,
   provideJob,
   type Provider,
-  Scheduler,
 } from '@tessellation/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -122,7 +122,7 @@ describe('provideJobLock', () => {
       provideJobLock(),
       provideJob({
         name: 'report',
-        schedule: '1h',
+        schedule: { every: '1h' },
         exclusive: true,
         run: async () => {
           const { rows } = await app.injector
@@ -135,12 +135,10 @@ describe('provideJobLock', () => {
       }),
     ]);
 
-    await app.injector.get(Scheduler).trigger('report');
+    await app.injector.get(Jobs).trigger('report');
 
     expect(counts).toEqual([1]);
-    expect(app.injector.get(Scheduler).status()[0]?.lastOutcome).toBe(
-      'success',
-    );
+    expect(app.injector.get(Jobs).status()[0]?.lastOutcome).toBe('success');
   });
 
   it('rejects a bad ttl or table name', () => {

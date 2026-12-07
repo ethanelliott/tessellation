@@ -131,7 +131,12 @@ need:
 providers: [
   provideDatabase(),
   provideJobLock({ ttl: '30s' }),
-  provideJob({ name: 'report', schedule: '0 6 * * *', exclusive: true, run }),
+  provideJob({
+    name: 'report',
+    schedule: { cron: '0 6 * * *' },
+    exclusive: true,
+    run,
+  }),
 ];
 ```
 
