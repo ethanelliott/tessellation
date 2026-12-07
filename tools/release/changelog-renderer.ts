@@ -11,6 +11,7 @@ const DefaultChangelogRenderer: typeof nxRenderer =
 const RELEASED_PROJECTS = new Set([
   'core',
   'http',
+  'orm',
   'postgres',
   'sqlite',
   'bullmq',

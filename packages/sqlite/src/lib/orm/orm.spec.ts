@@ -1,0 +1,442 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  type Application,
+  createApplication,
+  LOG_SINK,
+  type LogRecord,
+  provide,
+  provideConfigValues,
+} from '@tessellation/core';
+import {
+  anyOf,
+  type AnyTable,
+  bigint,
+  boolean,
+  bytes,
+  createdAt,
+  date,
+  generateMigration,
+  gte,
+  id,
+  index,
+  integer,
+  json,
+  oneOf,
+  real,
+  relations,
+  runSchemaCommand,
+  table,
+  text,
+  unique,
+  updatedAt,
+  uuid,
+} from '@tessellation/orm';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { Database, provideDatabase, sql } from '../../index.js';
+import { sqliteSchema } from './schema-dialect.js';
+import { migratedSchema, rollbackAt } from './scratch.js';
+
+const users = table('users', {
+  id: id(),
+  email: text().unique(),
+  name: text(),
+  admin: boolean().default(false),
+  createdAt: createdAt(),
+});
+
+const recipeColumns = {
+  id: uuid().primaryKey().defaultFn(randomUUID),
+  title: text(),
+  servings: integer().default(2),
+  views: bigint().default(0n),
+  rating: real().nullable(),
+  tags: json<string[]>().default([]),
+  course: oneOf(['starter', 'main', 'dessert']),
+  cookedOn: date().nullable(),
+  photo: bytes().nullable(),
+  authorId: integer(),
+  updatedAt: updatedAt(),
+};
+
+const recipeTable = table('recipes', recipeColumns, {
+  indexes: (columns) => [index(columns.authorId, columns.course)],
+});
+
+const stepTable = table('steps', {
+  id: id(),
+  recipeId: uuid(),
+  position: integer(),
+  body: text(),
+});
+
+const recipes = relations(recipeTable, (r) => ({
+  author: r.one(users, 'authorId', { onDelete: 'cascade' }),
+  steps: r.many(stepTable, 'recipeId'),
+}));
+
+const steps = relations(stepTable, (r) => ({
+  recipe: r.one(recipeTable, 'recipeId', { onDelete: 'cascade' }),
+}));
+
+const tables = [users, recipes, steps];
+
+const apps: Application[] = [];
+const directories: string[] = [];
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function scratch(): string {
+  const directory = mkdtempSync(join(tmpdir(), 'orm-sqlite-'));
+  directories.push(directory);
+  return directory;
+}
+
+async function generate(
+  defined: readonly AnyTable[],
+  directory: string,
+  name: string,
+): Promise<string> {
+  const generated = await generateMigration({
+    tables: defined,
+    current: await migratedSchema(directory),
+    dialect: sqliteSchema,
+    directory,
+    name,
+  });
+  return generated?.source ?? '';
+}
+
+async function start(
+  defined: readonly AnyTable[],
+  sqlite: Record<string, unknown>,
+): Promise<{ db: Database; logs: LogRecord[] }> {
+  const logs: LogRecord[] = [];
+  const app = createApplication({
+    providers: [
+      provideConfigValues({ sqlite }),
+      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+      provideDatabase({ tables: defined }),
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  return { db: app.injector.get(Database), logs };
+}
+
+function differences(logs: readonly LogRecord[]): unknown[] {
+  return logs
+    .filter((record) => record.message.includes('table definitions'))
+    .map((record) => record.fields['difference']);
+}
+
+describe('sqlite schema', () => {
+  it('generates a migration that makes the tables, and then finds no drift', async () => {
+    const migrations = scratch();
+    const text = await generate(tables, migrations, 'create recipes');
+    expect(text).toContain('"id" integer not null primary key autoincrement');
+    expect(text).toContain(
+      `"created_at" text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+    );
+    expect(text).toContain(
+      'constraint "recipes_author_id_fkey" foreign key ("author_id") references "users" ("id") on delete cascade',
+    );
+
+    const { db, logs } = await start(tables, {
+      path: ':memory:',
+      migrations,
+    });
+    expect(differences(logs)).toEqual([]);
+    await expect(db.schemaChanges(tables)).resolves.toEqual([]);
+    await expect(generate(tables, migrations, 'again')).resolves.toBe('');
+  });
+
+  it('rebuilds a table it cannot alter in place, keeping its rows', async () => {
+    const migrations = scratch();
+    const file = join(scratch(), 'app.db');
+    await generate([users], migrations, 'create users');
+    const first = await start([users], { path: file, migrations });
+    await first.db
+      .from(users)
+      .insert({ email: 'ada@example.com', name: 'Ada' });
+    await apps.splice(0)[0]?.stop();
+
+    const changed = table('users', {
+      id: id(),
+      email: text().unique(),
+      name: text().nullable(),
+      admin: boolean().default(true),
+      nickname: text().nullable().index(),
+    });
+    const text2 = await generate([changed], migrations, 'change users');
+    expect(text2).toContain('export const transaction = false;');
+    expect(text2).toContain(
+      'insert into "users__new" ("id", "email", "name", "admin") select "id", "email", "name", "admin" from "users"',
+    );
+    expect(text2).toContain(
+      '// WARNING: users.created_at is dropped with its data',
+    );
+
+    const { db, logs } = await start([changed], { path: file, migrations });
+    expect(differences(logs)).toEqual([]);
+    await expect(db.from(changed).find()).resolves.toEqual([
+      {
+        id: 1,
+        email: 'ada@example.com',
+        name: 'Ada',
+        admin: false,
+        nickname: null,
+      },
+    ]);
+    await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
+
+    await expect(db.rollback(migrations)).resolves.toEqual([
+      '0002_change_users.ts',
+    ]);
+    await expect(db.schemaChanges([users])).resolves.toEqual([]);
+    await expect(db.from(users).find()).resolves.toMatchObject([
+      { id: 1, email: 'ada@example.com', name: 'Ada', admin: false },
+    ]);
+    await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
+  });
+
+  it('builds descending and partial indexes, keeps them through a rebuild, and rolls them back', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const indexed = (
+      rating: string,
+      columns: typeof recipeColumns = recipeColumns,
+    ): AnyTable[] => [
+      users,
+      steps,
+      relations(
+        table('recipes', columns, {
+          indexes: (c) => [
+            index(c.authorId, c.course),
+            index(c.servings.desc(), c.title),
+            unique(c.title).where(`${c.rating.sql} ${rating}`),
+          ],
+        }),
+        (r) => ({ author: r.one(users, 'authorId', { onDelete: 'cascade' }) }),
+      ),
+    ];
+    const second = await generate(indexed('is not null'), migrations, 'index');
+    expect(second).toContain(
+      'create index "recipes_servings_title_idx" on "recipes" ("servings" desc, "title")',
+    );
+    expect(second).toMatch(
+      /create unique index "recipes_title_[0-9a-f]{8}_key" on "recipes" \("title"\) where "rating" is not null/,
+    );
+    const third = await generate(indexed('> 3'), migrations, 'reword');
+    expect(third).toMatch(/drop index "recipes_title_[0-9a-f]{8}_key"/);
+    const rebuilt = indexed('> 3', {
+      ...recipeColumns,
+      views: bigint().default(1n),
+    });
+    const fourth = await generate(rebuilt, migrations, 'rebuild');
+    expect(fourth).toContain('alter table "recipes__new" rename to "recipes"');
+
+    const { db } = await start(rebuilt, { path: ':memory:', migrations });
+    await expect(db.schemaChanges(rebuilt)).resolves.toEqual([]);
+    await db.rollback(migrations, 2);
+    await expect(db.schemaChanges(indexed('is not null'))).resolves.toEqual([]);
+    await db.rollback(migrations);
+    await expect(db.schemaChanges(tables)).resolves.toEqual([]);
+
+    const gin = table(
+      'notes',
+      { id: id(), tags: json<string[]>() },
+      {
+        indexes: (c) => [index(c.tags).using('gin')],
+      },
+    );
+    await expect(generate([gin], scratch(), 'gin')).rejects.toThrow(
+      'Index notes_tags_idx uses gin; SQLite only builds btree indexes.',
+    );
+  });
+
+  it('rolls back a failed migration that manages its own transaction', async () => {
+    const migrations = scratch();
+    writeFileSync(
+      join(migrations, '0001_broken.sql'),
+      [
+        '-- tessellation: no-transaction',
+        'pragma foreign_keys = off;',
+        'begin;',
+        'create table kept (x integer);',
+        'insert into missing values (1);',
+        'commit;',
+        'pragma foreign_keys = on;',
+      ].join('\n'),
+    );
+    const { db } = await start([], { path: ':memory:' });
+
+    await expect(db.migrate(migrations)).rejects.toThrow(
+      'Migration 0001_broken.sql failed.',
+    );
+    await expect(
+      db.value(sql`select count(*) from sqlite_schema where name = 'kept'`),
+    ).resolves.toBe(0);
+    await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
+  });
+
+  it('adds a nullable column in place', async () => {
+    const migrations = scratch();
+    await generate([users], migrations, 'create users');
+    const changed = table('users', {
+      id: id(),
+      email: text().unique(),
+      name: text(),
+      admin: boolean().default(false),
+      createdAt: createdAt(),
+      bio: text().nullable(),
+    });
+
+    const text2 = await generate([changed], migrations, 'add bio');
+    expect(text2).not.toContain('transaction = false');
+    expect(text2).toContain(
+      'await db.query(`alter table "users" add column "bio" text`);',
+    );
+    expect(text2).toContain(
+      'await db.query(`alter table "users" drop column "bio"`);',
+    );
+  });
+
+  it('warns on start when the database differs, or fails if told to', async () => {
+    const migrations = scratch();
+    await generate([users], migrations, 'create users');
+    const changed = table('users', {
+      id: id(),
+      email: text(),
+      name: text(),
+      admin: boolean().default(false),
+      createdAt: createdAt(),
+      bio: text().nullable(),
+    });
+
+    const { logs } = await start([changed], { path: ':memory:', migrations });
+    expect(differences(logs)).toEqual([
+      'index users_email_key on users is in the database but not defined',
+      'users.bio is defined but not in the database',
+    ]);
+    await expect(
+      start([changed], { path: ':memory:', migrations, checkSchema: 'fail' }),
+    ).rejects.toThrow(/users\.bio is defined but not in the database/);
+  });
+
+  it('runs generate and check from the command line', async () => {
+    const migrations = scratch();
+    const schema = join(scratch(), 'schema.ts');
+    const orm = join(import.meta.dirname, '../../../../orm/src/index.ts');
+    writeFileSync(
+      schema,
+      `import { id, table, text } from '${orm}';\nexport const notes = table('notes', { id: id(), body: text() });\n`,
+    );
+    const lines: string[] = [];
+    const run = async (...args: string[]): Promise<number> =>
+      runSchemaCommand(
+        [...args, '--schema', schema, '--migrations', migrations],
+        {
+          program: 'tessellation-sqlite',
+          dialect: sqliteSchema,
+          current: migratedSchema,
+          rollback: rollbackAt,
+        },
+        { out: (line) => lines.push(line), error: (line) => lines.push(line) },
+      );
+
+    await expect(run('check')).resolves.toBe(1);
+    await expect(run('generate', 'create notes')).resolves.toBe(0);
+    expect(
+      readFileSync(join(migrations, '0001_create_notes.ts'), 'utf8'),
+    ).toContain('create table "notes"');
+    await expect(run('check')).resolves.toBe(0);
+
+    const file = join(scratch(), 'app.db');
+    await start([], { path: file, migrations });
+    await apps.splice(0)[0]?.stop();
+    await expect(run('rollback', '--database', file)).resolves.toBe(0);
+    expect(lines).toContain('Rolled back 0001_create_notes.ts');
+    const { db } = await start([], { path: file });
+    await expect(
+      db.value(sql`select count(*) from sqlite_schema where name = 'notes'`),
+    ).resolves.toBe(0);
+  });
+});
+
+describe('sqlite repository', () => {
+  it('reads and writes every column type, and loads relations', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, { path: ':memory:', migrations });
+
+    const ada = await db
+      .from(users)
+      .insert({ email: 'ada@example.com', name: 'Ada' });
+    expect(ada).toMatchObject({ id: 1, admin: false });
+    expect(ada.createdAt).toBeInstanceOf(Date);
+
+    const soup = await db.from(recipes).insert({
+      title: 'Soup',
+      course: 'starter',
+      authorId: ada.id,
+      views: 2n ** 40n,
+      tags: ['warm', 'quick'],
+      cookedOn: '2026-12-07',
+      photo: new Uint8Array([1, 2, 3]),
+      rating: 4.5,
+    });
+    expect(soup).toMatchObject({
+      servings: 2,
+      views: 2n ** 40n,
+      tags: ['warm', 'quick'],
+      cookedOn: '2026-12-07',
+      rating: 4.5,
+    });
+    expect([...(soup.photo ?? [])]).toEqual([1, 2, 3]);
+    await db.from(stepTable).insertMany([
+      { recipeId: soup.id, position: 2, body: 'Simmer' },
+      { recipeId: soup.id, position: 1, body: 'Chop' },
+    ]);
+
+    const found = (
+      await db.from(recipes).find({
+        where: { servings: gte(2), course: anyOf(['starter', 'main']) },
+        with: { author: true, steps: true },
+      })
+    ).at(0);
+    expect(found?.author.name).toBe('Ada');
+    expect(found?.steps.map((step) => step.body)).toEqual(['Simmer', 'Chop']);
+
+    const updated = (
+      await db.from(recipes).update({ id: soup.id }, { servings: 4 })
+    ).at(0);
+    expect(updated?.servings).toBe(4);
+    expect(updated?.updatedAt.getTime()).toBeGreaterThanOrEqual(
+      soup.updatedAt.getTime(),
+    );
+
+    const renamed = await db
+      .from(users)
+      .upsert(
+        { email: 'ada@example.com', name: 'Ada L.' },
+        { conflict: ['email'] },
+      );
+    expect(renamed).toMatchObject({ id: ada.id, name: 'Ada L.' });
+
+    await db.from(users).delete({ id: ada.id });
+    await expect(db.from(recipes).count()).resolves.toBe(0);
+    await expect(
+      db.from(stepTable).exists({ recipeId: soup.id }),
+    ).resolves.toBe(false);
+  });
+});

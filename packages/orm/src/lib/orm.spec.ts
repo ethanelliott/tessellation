@@ -1,0 +1,279 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
+import {
+  anyOf,
+  createdAt,
+  type Executor,
+  gte,
+  id,
+  ilike,
+  type Insert,
+  integer,
+  json,
+  type Loaded,
+  ne,
+  oneOf,
+  type QueryDialect,
+  relations,
+  Repository,
+  type Row,
+  type SqlFragment,
+  type SqlTag,
+  table,
+  text,
+  timestamp,
+  type Update,
+  uuid,
+} from '../index.js';
+
+class Fragment implements SqlFragment {
+  constructor(
+    readonly text: string,
+    readonly values: readonly unknown[],
+  ) {}
+}
+
+const sql: SqlTag<Fragment> = Object.assign(
+  (strings: TemplateStringsArray, ...values: unknown[]): Fragment => {
+    let [text] = strings;
+    const collected: unknown[] = [];
+    values.forEach((value, index) => {
+      if (value instanceof Fragment) {
+        text += value.text;
+        collected.push(...value.values);
+      } else {
+        text += '?';
+        collected.push(value);
+      }
+      text += strings[index + 1] ?? '';
+    });
+    return new Fragment(text, collected);
+  },
+  {
+    identifier: (name: string) => new Fragment(`"${name}"`, []),
+    unsafe: (text: string) => new Fragment(text, []),
+    join: (fragments: readonly Fragment[], separator?: Fragment) =>
+      new Fragment(
+        fragments
+          .map((fragment) => fragment.text)
+          .join(separator?.text ?? ', '),
+        fragments.flatMap((fragment) => fragment.values),
+      ),
+  },
+);
+
+const dialect: QueryDialect<Fragment> = {
+  name: 'test',
+  sql,
+  noLimit: '-1',
+  toDriver: (_, value) => value,
+  fromDriver: (_, value) => value,
+};
+
+const users = table('users', {
+  id: uuid().primaryKey(),
+  displayName: text(),
+  role: oneOf(['cook', 'admin']).default('cook'),
+});
+
+const recipeTable = table('recipes', {
+  id: id(),
+  name: text(),
+  servings: integer().default(2),
+  tags: json<string[]>(),
+  notes: text().nullable(),
+  authorId: uuid(),
+  editorId: uuid().nullable(),
+  publishedAt: timestamp().nullable(),
+  createdAt: createdAt(),
+});
+
+const steps = table('steps', {
+  id: id(),
+  recipeId: integer(),
+  text: text(),
+});
+
+const recipes = relations(recipeTable, (r) => ({
+  author: r.one(users, 'authorId'),
+  editor: r.one(users, 'editorId', 'id'),
+  steps: r.many(steps, 'recipeId'),
+}));
+
+function recording(
+  respond: (query: Fragment) => Record<string, unknown>[] = () => [],
+): { executor: Executor<Fragment>; queries: Fragment[] } {
+  const queries: Fragment[] = [];
+  return {
+    queries,
+    executor: {
+      query: (query) => {
+        queries.push(query);
+        const rows = respond(query);
+        return Promise.resolve({ rows, rowCount: rows.length });
+      },
+    },
+  };
+}
+
+describe('types', () => {
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('infers rows, inserts and updates from the columns', () => {
+    expectTypeOf<Row<typeof recipes>>().toEqualTypeOf<{
+      id: number;
+      name: string;
+      servings: number;
+      tags: string[];
+      notes: string | null;
+      authorId: string;
+      editorId: string | null;
+      publishedAt: Date | null;
+      createdAt: Date;
+    }>();
+    expectTypeOf<Insert<typeof recipes>>().toEqualTypeOf<{
+      name: string;
+      tags: string[];
+      authorId: string;
+      id?: number;
+      servings?: number;
+      notes?: string | null;
+      editorId?: string | null;
+      publishedAt?: Date | null;
+      createdAt?: Date;
+    }>();
+    expectTypeOf<Row<typeof users>['role']>().toEqualTypeOf<'cook' | 'admin'>();
+    expectTypeOf<Update<typeof users>>().toEqualTypeOf<{
+      id?: string;
+      displayName?: string;
+      role?: 'cook' | 'admin';
+    }>();
+  });
+
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('types loaded relations', () => {
+    type WithAll = Loaded<
+      typeof recipes,
+      { author: true; editor: true; steps: true }
+    >;
+    expectTypeOf<WithAll['author']>().toEqualTypeOf<Row<typeof users>>();
+    expectTypeOf<WithAll['editor']>().toEqualTypeOf<Row<typeof users> | null>();
+    expectTypeOf<WithAll['steps']>().toEqualTypeOf<Row<typeof steps>[]>();
+    expectTypeOf<Loaded<typeof recipes, { author: true }>>().not.toHaveProperty(
+      'steps',
+    );
+  });
+});
+
+describe('Repository', () => {
+  it('writes selects with conditions, order and limits', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+
+    await repository.find({
+      where: {
+        authorId: 'u1',
+        servings: gte(2),
+        notes: null,
+        editorId: ne(null),
+        name: ilike('%Soup%'),
+        or: [{ id: anyOf([1, 2]) }, { id: anyOf([]) }],
+        not: { publishedAt: null },
+      },
+      orderBy: { createdAt: 'desc', name: 'asc' },
+      limit: 20,
+      offset: 40,
+    });
+
+    expect(queries[0]).toEqual(
+      new Fragment(
+        'select "id", "name", "servings", "tags", "notes", "author_id", "editor_id", "published_at", "created_at" from "recipes" where "author_id" = ? and "servings" >= ? and "notes" is null and "editor_id" is not null and lower("name") like lower(?) and ("id" in (?, ?) or 1 = 0) and not ("published_at" is null) order by "created_at" desc, "name" asc limit ? offset ?',
+        ['u1', 2, '%Soup%', 1, 2, 20, 40],
+      ),
+    );
+  });
+
+  it('inserts in as few statements as the columns allow, with computed defaults', async () => {
+    const tokens = table('tokens', {
+      id: uuid()
+        .primaryKey()
+        .defaultFn(() => 'generated'),
+      label: text().nullable(),
+    });
+    const { executor, queries } = recording((query) =>
+      query.text.startsWith('insert') ? [{ id: 'x', label: null }] : [],
+    );
+    const repository = new Repository(tokens, dialect, executor);
+
+    await repository.insertMany([
+      { label: 'a' },
+      { label: 'b' },
+      { id: 'mine' },
+      {},
+    ]);
+
+    expect(queries.map((query) => query.text)).toEqual([
+      'insert into "tokens" ("label", "id") values (?, ?), (?, ?) returning "id", "label"',
+      'insert into "tokens" ("id") values (?), (?) returning "id", "label"',
+    ]);
+    expect(queries[0]?.values).toEqual(['a', 'generated', 'b', 'generated']);
+  });
+
+  it('refuses unknown columns, and updates or deletes without a where', async () => {
+    const repository = new Repository(recipes, dialect, recording().executor);
+
+    await expect(
+      repository.insert({ nam: 'typo' } as unknown as Insert<typeof recipes>),
+    ).rejects.toThrow('recipes has no column nam.');
+    await expect(repository.update({}, { name: 'x' })).rejects.toThrow(
+      'update() needs a where',
+    );
+    await expect(repository.delete({ id: undefined })).rejects.toThrow(
+      'delete() needs a where',
+    );
+    expect(() => table('bad', { or: text() })).toThrow(
+      'cannot have a column keyed "or"',
+    );
+  });
+
+  it('loads relations in one query each', async () => {
+    const { executor, queries } = recording((query) => {
+      if (query.text.includes('from "recipes"')) {
+        return [
+          { id: 1, author_id: 'u1', editor_id: null },
+          { id: 2, author_id: 'u1', editor_id: 'u2' },
+        ];
+      }
+      if (query.text.includes('from "users"')) {
+        return [
+          { id: 'u1', display_name: 'Ada' },
+          { id: 'u2', display_name: 'Bo' },
+        ];
+      }
+      return [
+        { id: 10, recipe_id: 2, text: 'boil' },
+        { id: 11, recipe_id: 2, text: 'serve' },
+      ];
+    });
+    const repository = new Repository(recipes, dialect, executor);
+
+    const found = await repository.find({
+      with: { author: true, editor: true, steps: true },
+    });
+
+    expect(
+      found.map((recipe) => [
+        recipe.author.displayName,
+        recipe.editor?.displayName ?? null,
+        recipe.steps.map((step) => step.text),
+      ]),
+    ).toEqual([
+      ['Ada', null, []],
+      ['Ada', 'Bo', ['boil', 'serve']],
+    ]);
+    expect(queries.slice(1).map((query) => query.values)).toEqual([
+      ['u1'],
+      ['u2'],
+      [1, 2],
+    ]);
+  });
+});

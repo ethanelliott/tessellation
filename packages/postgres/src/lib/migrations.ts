@@ -1,19 +1,24 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import type { Logger } from '@tessellation/core';
 import type pg from 'pg';
 
+import {
+  type Migration,
+  migrationContext,
+  readMigrations,
+  type Step,
+} from './migration-files.js';
+
+export type MigrationLog = Pick<Logger, 'info' | 'warn'>;
+
 export interface MigratorOptions {
   readonly pool: pg.Pool;
-  readonly log: Logger;
+  readonly log: MigrationLog;
   readonly lockTimeout: number;
 }
 
 export class Migrator {
   private readonly pool: pg.Pool;
-  private readonly log: Logger;
+  private readonly log: MigrationLog;
   private readonly lockTimeout: number;
 
   constructor(options: MigratorOptions) {
@@ -24,17 +29,10 @@ export class Migrator {
 
   async migrate(directory: string): Promise<string[]> {
     const migrations = await readMigrations(directory);
-    const applied: string[] = [];
-
-    const client = await this.pool.connect();
-    let locked = false;
-    try {
-      await this.lock(client);
-      locked = true;
-      await ensureMigrationsTable(client);
+    return this.locked(async (client) => {
       const done = await appliedMigrations(client);
       await this.verifyApplied(client, migrations, done);
-
+      const applied: string[] = [];
       for (const migration of migrations) {
         if (!done.has(migration.name)) {
           await apply(client, migration);
@@ -45,13 +43,55 @@ export class Migrator {
           });
         }
       }
+      return applied;
+    });
+  }
+
+  async rollback(directory: string, steps: number): Promise<string[]> {
+    if (!Number.isInteger(steps) || steps < 1) {
+      throw new TypeError(
+        `rollback() needs steps to be a whole number of 1 or more, not ${steps}.`,
+      );
+    }
+    const migrations = new Map(
+      (await readMigrations(directory)).map((migration) => [
+        migration.name,
+        migration,
+      ]),
+    );
+    return this.locked(async (client) => {
+      const done = await appliedMigrations(client);
+      const latest = [...done.keys()].sort().reverse().slice(0, steps);
+      const undone: string[] = [];
+      for (const name of latest) {
+        const migration = migrations.get(name);
+        await undo(
+          client,
+          rollbackable(name, migration, done.get(name)?.checksum),
+        );
+        undone.push(name);
+        this.log.info('Rolled back migration', { migration: name });
+      }
+      return undone;
+    });
+  }
+
+  private async locked<R>(
+    work: (client: pg.PoolClient) => Promise<R>,
+  ): Promise<R> {
+    const client = await this.pool.connect();
+    let locked = false;
+    try {
+      await this.lock(client);
+      locked = true;
+      await ensureMigrationsTable(client);
+      return await work(client);
     } finally {
       if (locked) {
         await this.unlock(client);
       }
       client.release();
     }
-    return applied;
   }
 
   /** The state of each migration in `directory`, without applying any. */
@@ -144,27 +184,78 @@ export class Migrator {
   }
 }
 
+async function inTransaction(
+  client: pg.PoolClient,
+  transactional: boolean,
+  work: () => Promise<void>,
+): Promise<void> {
+  if (!transactional) {
+    await work();
+    return;
+  }
+  await client.query('begin');
+  try {
+    await work();
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  }
+}
+
 async function apply(
   client: pg.PoolClient,
   migration: Migration,
 ): Promise<void> {
   try {
-    if (!migration.transactional) {
-      await client.query(migration.text);
+    await inTransaction(client, migration.transactional, async () => {
+      await migration.up(migrationContext(client));
       await record(client, migration);
-      return;
-    }
-    await client.query('begin');
-    try {
-      await client.query(migration.text);
-      await record(client, migration);
-      await client.query('commit');
-    } catch (error) {
-      await client.query('rollback');
-      throw error;
-    }
+    });
   } catch (error) {
     throw new Error(`Migration ${migration.name} failed.`, { cause: error });
+  }
+}
+
+function rollbackable(
+  name: string,
+  migration: Migration | undefined,
+  checksum: string | null | undefined,
+): Migration & { readonly down: Step } {
+  if (migration === undefined) {
+    throw new Error(
+      `Migration ${name} cannot be rolled back: it is not in the directory.`,
+    );
+  }
+  if (checksum !== null && checksum !== migration.checksum) {
+    throw new Error(
+      `Migration ${name} cannot be rolled back: it was changed after it was applied.`,
+    );
+  }
+  if (migration.down === undefined) {
+    throw new Error(
+      `Migration ${name} cannot be rolled back: it has no down step.`,
+    );
+  }
+  return { ...migration, down: migration.down };
+}
+
+async function undo(
+  client: pg.PoolClient,
+  migration: Migration & { readonly down: Step },
+): Promise<void> {
+  try {
+    await inTransaction(client, migration.transactional, async () => {
+      await migration.down(migrationContext(client));
+      await client.query(
+        'delete from tessellation_migrations where name = $1',
+        [migration.name],
+      );
+    });
+  } catch (error) {
+    throw new Error(`Rolling back migration ${migration.name} failed.`, {
+      cause: error,
+    });
   }
 }
 
@@ -196,14 +287,6 @@ function migrationState(
 }
 
 const MIGRATION_LOCK = "hashtext('tessellation_migrations')";
-const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
-
-interface Migration {
-  readonly name: string;
-  readonly text: string;
-  readonly checksum: string;
-  readonly transactional: boolean;
-}
 
 interface AppliedMigration {
   readonly checksum: string | null;
@@ -215,36 +298,6 @@ export interface MigrationStatus {
   /** `changed`: differs from what was applied. `missing`: applied but no longer in the directory. */
   state: 'applied' | 'pending' | 'changed' | 'missing';
   appliedAt?: Date;
-}
-
-async function readMigrations(directory: string): Promise<Migration[]> {
-  const files = (await readdir(directory))
-    .filter((file) => file.endsWith('.sql'))
-    .sort();
-  return Promise.all(
-    files.map(async (name) => {
-      const text = await readFile(join(directory, name), 'utf8');
-      const normalized = text.replaceAll('\r\n', '\n');
-      return {
-        name,
-        text,
-        checksum: createHash('sha256').update(normalized).digest('hex'),
-        transactional: !NO_TRANSACTION.test(leadingComments(normalized)),
-      };
-    }),
-  );
-}
-
-function leadingComments(text: string): string {
-  const lines: string[] = [];
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed !== '' && !trimmed.startsWith('--')) {
-      break;
-    }
-    lines.push(line);
-  }
-  return lines.join('\n');
 }
 
 async function ensureMigrationsTable(client: pg.PoolClient): Promise<void> {

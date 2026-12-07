@@ -17,9 +17,19 @@ import {
   readinessCheck,
   Tracer,
 } from '@tessellation/core';
+import {
+  type AnyTable,
+  Repository,
+  type SchemaChange,
+  schemaChanges,
+} from '@tessellation/orm';
 
 import { SqliteConfig, type SqliteSettings } from './config.js';
 import { type MigrationStatus, Migrator } from './migrations.js';
+import { checkSchema } from './orm/check.js';
+import { introspect } from './orm/introspect.js';
+import { sqliteQueries } from './orm/query-dialect.js';
+import { sqliteSchema } from './orm/schema-dialect.js';
 import { toParameter } from './parameters.js';
 import { isSqlQuery, sql, type SqlQuery } from './sql.js';
 
@@ -216,12 +226,24 @@ export class Database implements AsyncDisposable {
   }
 
   /**
-   * Applies pending `.sql` files from `directory` in name order, each in a
-   * transaction unless it starts with `-- tessellation: no-transaction`.
+   * Applies pending migrations from `directory` in name order, each in a
+   * transaction unless it opts out: `.sql` files starting with
+   * `-- tessellation: no-transaction`, or modules exporting
+   * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
   async migrate(directory: string): Promise<string[]> {
     return this.exclusive(async () =>
       new Migrator(this.connection, this.log).migrate(directory),
+    );
+  }
+
+  /**
+   * Undoes the last `steps` applied migrations, newest first, with their
+   * `down` steps. Refuses one without a `down`, or changed since it was applied.
+   */
+  async rollback(directory: string, steps = 1): Promise<string[]> {
+    return this.exclusive(async () =>
+      new Migrator(this.connection, this.log).rollback(directory, steps),
     );
   }
 
@@ -235,6 +257,26 @@ export class Database implements AsyncDisposable {
   /** The `migrations` setting. */
   get migrationsDirectory(): string | undefined {
     return this.settings.migrations;
+  }
+
+  get schemaCheck(): 'off' | 'warn' | 'fail' {
+    return this.settings.checkSchema ?? 'warn';
+  }
+
+  /**
+   * Typed queries on a `table()` from `@tessellation/orm`.
+   *
+   * ```ts
+   * await db.from(recipes).find({ where: { authorId }, with: { author: true } });
+   * ```
+   */
+  from<T extends AnyTable>(table: T): Repository<T, SqlQuery> {
+    return new Repository(table, sqliteQueries, this);
+  }
+
+  /** How the database differs from the tables' definitions; empty when it matches. */
+  async schemaChanges(tables: readonly AnyTable[]): Promise<SchemaChange[]> {
+    return schemaChanges(tables, await introspect(this), sqliteSchema);
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
@@ -396,21 +438,34 @@ export class Database implements AsyncDisposable {
   }
 }
 
+export interface DatabaseOptions extends SqliteSettings {
+  /** Table definitions to compare with the database on start, per `checkSchema`. */
+  tables?: readonly AnyTable[];
+}
+
 /**
  * Opens a SQLite database for the lifetime of the application, applying
- * migrations on start and adding a `sqlite` readiness check.
+ * migrations on start, comparing the result with `tables`, and adding a
+ * `sqlite` readiness check.
  */
-export function provideDatabase(options: SqliteSettings = {}): Provider[] {
+export function provideDatabase(options: DatabaseOptions = {}): Provider[] {
+  const { tables = [], ...settings } = options;
   return [
-    provide(DATABASE_OPTIONS, { useValue: options }),
+    provide(DATABASE_OPTIONS, { useValue: settings }),
     provideConfig(SqliteConfig),
     Database,
     onStart(async () => {
       const database = inject(Database);
+      const log = inject(Logger).child('sqlite');
       database.open();
       if (database.migrationsDirectory !== undefined) {
         await database.migrate(database.migrationsDirectory);
       }
+      await checkSchema(database, tables, {
+        mode: database.schemaCheck,
+        log,
+        program: 'tessellation-sqlite',
+      });
     }),
     readinessCheck('sqlite', async () => inject(Database).ping(), {
       timeout: 2000,

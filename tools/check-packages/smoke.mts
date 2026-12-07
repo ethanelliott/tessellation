@@ -5,8 +5,11 @@ import {
   provideConfigValues,
 } from '@tessellation/core';
 import { HttpServer, provideHttp, routes } from '@tessellation/http';
+import { id, table, text } from '@tessellation/orm';
 import { sql } from '@tessellation/postgres';
 import { Database, provideDatabase, sql as sqlite } from '@tessellation/sqlite';
+
+const notes = table('notes', { id: id(), body: text() });
 
 const transport = process.argv[2] === 'uws' ? 'uws' : 'node';
 
@@ -30,7 +33,7 @@ const app = createApplication({
       logging: { level: 'warn' },
     }),
     provideHttp({ routes: [tree] }),
-    provideDatabase({ path: ':memory:' }),
+    provideDatabase({ path: ':memory:', tables: [notes], checkSchema: 'off' }),
   ],
 });
 
@@ -69,6 +72,15 @@ try {
     .value(sqlite`select ${41} + 1`);
   if (answer !== 42) {
     throw new Error(`@tessellation/sqlite answered ${String(answer)}.`);
+  }
+
+  const db = app.injector.get(Database);
+  await db.query(
+    sqlite`create table notes (id integer not null primary key autoincrement, body text not null)`,
+  );
+  const note = await db.from(notes).insert({ body: 'hello' });
+  if (note.id !== 1 || note.body !== 'hello') {
+    throw new Error(`@tessellation/orm inserted ${JSON.stringify(note)}.`);
   }
 
   console.log(

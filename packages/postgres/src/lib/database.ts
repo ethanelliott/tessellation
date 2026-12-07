@@ -14,10 +14,20 @@ import {
   readinessCheck,
   Tracer,
 } from '@tessellation/core';
+import {
+  type AnyTable,
+  Repository,
+  type SchemaChange,
+  schemaChanges,
+} from '@tessellation/orm';
 import pg from 'pg';
 
 import { PostgresConfig, type PostgresSettings } from './config.js';
 import { type MigrationStatus, Migrator } from './migrations.js';
+import { checkSchema } from './orm/check.js';
+import { introspect } from './orm/introspect.js';
+import { postgresQueries } from './orm/query-dialect.js';
+import { postgresSchema } from './orm/schema-dialect.js';
 import { isSqlQuery, sql, type SqlQuery } from './sql.js';
 
 export interface QueryResult<Row> {
@@ -192,6 +202,22 @@ export class Database implements AsyncDisposable {
       },
       { kind: 'client' },
     );
+  }
+
+  /**
+   * Typed queries on a `table()` from `@tessellation/orm`.
+   *
+   * ```ts
+   * await db.from(recipes).find({ where: { authorId }, with: { author: true } });
+   * ```
+   */
+  from<T extends AnyTable>(table: T): Repository<T, SqlQuery> {
+    return new Repository(table, postgresQueries, this);
+  }
+
+  /** How the current schema differs from the tables' definitions; empty when it matches. */
+  async schemaChanges(tables: readonly AnyTable[]): Promise<SchemaChange[]> {
+    return schemaChanges(tables, await introspect(this), postgresSchema);
   }
 
   /** All rows. */
@@ -374,11 +400,21 @@ export class Database implements AsyncDisposable {
   }
 
   /**
-   * Applies pending `.sql` files from `directory` in name order, each in a
-   * transaction unless it starts with `-- tessellation: no-transaction`.
+   * Applies pending migrations from `directory` in name order, each in a
+   * transaction unless it opts out: `.sql` files starting with
+   * `-- tessellation: no-transaction`, or modules exporting
+   * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
   async migrate(directory: string): Promise<string[]> {
     return this.migrator().migrate(directory);
+  }
+
+  /**
+   * Undoes the last `steps` applied migrations, newest first, with their
+   * `down` steps. Refuses one without a `down`, or changed since it was applied.
+   */
+  async rollback(directory: string, steps = 1): Promise<string[]> {
+    return this.migrator().rollback(directory, steps);
   }
 
   /** The state of each migration in `directory`, without applying any. */
@@ -401,15 +437,26 @@ export class Database implements AsyncDisposable {
   get migrationsDirectory(): string | undefined {
     return this.settings.migrations;
   }
+
+  get schemaCheck(): 'off' | 'warn' | 'fail' {
+    return this.settings.checkSchema ?? 'warn';
+  }
+}
+
+export interface DatabaseOptions extends PostgresSettings {
+  /** Table definitions to compare with the database on start, per `checkSchema`. */
+  tables?: readonly AnyTable[];
 }
 
 /**
  * Connects to PostgreSQL for the lifetime of the application, applying
- * migrations on start and adding a `postgres` readiness check.
+ * migrations on start, comparing the result with `tables`, and adding a
+ * `postgres` readiness check.
  */
-export function provideDatabase(options: PostgresSettings = {}): Provider[] {
+export function provideDatabase(options: DatabaseOptions = {}): Provider[] {
+  const { tables = [], ...settings } = options;
   return [
-    provide(DATABASE_OPTIONS, { useValue: options }),
+    provide(DATABASE_OPTIONS, { useValue: settings }),
     provideConfig(PostgresConfig),
     Database,
     onStart(async () => {
@@ -419,6 +466,11 @@ export function provideDatabase(options: PostgresSettings = {}): Provider[] {
       if (database.migrationsDirectory !== undefined) {
         await database.migrate(database.migrationsDirectory);
       }
+      await checkSchema(database, tables, {
+        mode: database.schemaCheck,
+        log,
+        program: 'tessellation-postgres',
+      });
     }),
     readinessCheck('postgres', () => inject(Database).ping(), {
       timeout: 2000,
