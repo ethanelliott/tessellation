@@ -91,7 +91,7 @@ function parse(argv: readonly string[]): Arguments | undefined {
 }
 
 /** The tables a module exports, found by importing it. */
-export async function loadTables(path: string): Promise<AnyTable[]> {
+async function loadTables(path: string): Promise<AnyTable[]> {
   const exported: unknown = await import(pathToFileURL(resolve(path)).href);
   const tables = tablesIn(
     typeof exported === 'object' && exported !== null

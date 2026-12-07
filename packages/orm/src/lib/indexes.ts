@@ -1,7 +1,7 @@
 import type { AnyColumn, Columns } from './table.js';
 
 /** How the database builds an index. SQLite only has `btree`. */
-export type IndexMethod = 'brin' | 'btree' | 'gin' | 'gist' | 'hash';
+type IndexMethod = 'brin' | 'btree' | 'gin' | 'gist' | 'hash';
 
 /** A column of the table being defined, for its primary key or an index. */
 export interface KeyColumn<C extends Columns> {

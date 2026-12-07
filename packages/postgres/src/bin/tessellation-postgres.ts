@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { runSchemaCommand } from '@tessellation/orm';
+import { runSchemaCommand } from '@tessellation/orm/dialect';
 
 import { postgresSchema } from '../lib/orm/schema-dialect.js';
 import { migratedSchema, rollbackAt } from '../lib/orm/scratch.js';

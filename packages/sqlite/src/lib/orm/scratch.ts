@@ -1,7 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import type { DatabaseSchema, Executor, SqlQuery } from '@tessellation/orm';
-import type { MigrationLog } from '@tessellation/orm/dialect';
+import type { SqlQuery } from '@tessellation/orm';
+import type {
+  DatabaseSchema,
+  Executor,
+  MigrationLog,
+} from '@tessellation/orm/dialect';
 
 import { sqliteMigrator } from '../migrations.js';
 import { toParameter } from '../parameters.js';

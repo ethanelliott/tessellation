@@ -1,4 +1,5 @@
-import type { ColumnConfig, QueryDialect, SqlQuery } from '@tessellation/orm';
+import type { SqlQuery } from '@tessellation/orm';
+import type { ColumnConfig, QueryDialect } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 

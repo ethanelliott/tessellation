@@ -54,7 +54,7 @@ type SoleKey<T extends AnyTable> = [PrimaryKeys<T>] extends [never]
     : PrimaryKeys<T>;
 
 /** The foreign key and index a `one()` relation adds to the schema. */
-export interface OneOptions {
+interface OneOptions {
   /** What happens to this row when the row it points to is deleted. Defaults to `no action`. */
   onDelete?: ReferentialAction;
   /** Set false to leave the foreign key out of the schema. */

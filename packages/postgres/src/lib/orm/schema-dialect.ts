@@ -1,3 +1,4 @@
+import type { SchemaChange } from '@tessellation/orm';
 import {
   type ColumnConfig,
   type ColumnContext,
@@ -7,10 +8,9 @@ import {
   type ForeignKeySchema,
   type IndexSchema,
   type RenderedMigration,
-  type SchemaChange,
   type SchemaDialect,
   type TableSchema,
-} from '@tessellation/orm';
+} from '@tessellation/orm/dialect';
 
 const TYPES: Record<ColumnKind, string> = {
   id: 'integer',

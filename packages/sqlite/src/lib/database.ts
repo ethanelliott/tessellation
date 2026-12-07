@@ -15,10 +15,9 @@ import {
   type MigrationStatus,
   Repository,
   type SchemaChange,
-  schemaChanges,
   type SqlQuery,
 } from '@tessellation/orm';
-import { isSqlQuery } from '@tessellation/orm/dialect';
+import { isSqlQuery, schemaChanges } from '@tessellation/orm/dialect';
 
 import type { SqliteSettings } from './config.js';
 import { sqliteMigrator } from './migrations.js';
