@@ -380,7 +380,10 @@ describe('server-sent events', () => {
     );
     expect(() => encodeEvent({ event: 'a\nb' })).toThrow('line break');
     expect(() => encodeEvent({ id: 'a\0' })).toThrow('NUL');
-    expect(() => encodeEvent({ retry: -1 })).toThrow('whole number');
+    expect(() => encodeEvent({ retry: -1 })).toThrow(
+      'Invalid server-sent event retry -1',
+    );
+    expect(() => encodeEvent({ retry: 1.5 })).toThrow('whole number');
     expect(() => sse([] as never, { heartbeat: -5 })).toThrow('heartbeat');
   });
 

@@ -2,6 +2,7 @@ import { onShutdown, onStart } from '../application/hooks.js';
 import { defineConfig, provideConfig } from '../config/config-section.js';
 import {
   boolean,
+  type Duration,
   list,
   oneOf,
   record,
@@ -34,13 +35,13 @@ export interface JobDefinition {
   /** Unique name, used in logs, metrics and the `jobs` config section. */
   name: string;
   /** A cron expression (`0 3 * * *`), a duration (`'30s'`) or `{ every: 30_000 }`. */
-  schedule: string | { every: string | number };
+  schedule: string | { every: Duration };
   /** The work. Runs in the injection context. */
   run: (context: JobContext) => unknown;
   /** Also run once as the application starts. Defaults to false. */
   runOnStart?: boolean;
   /** Abort the run's signal after this long, such as `5m`. */
-  timeout?: string | number;
+  timeout?: Duration;
   /** Run on one replica at a time, through the `JOB_LOCK`. Defaults to false. */
   exclusive?: boolean;
 }

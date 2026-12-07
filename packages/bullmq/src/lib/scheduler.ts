@@ -19,7 +19,7 @@ export type JobSchedule =
     }
   | {
       /** An interval in milliseconds or a duration such as `5m`. */
-      every: string | number;
+      every: settings.Duration;
     };
 
 /** A schedule, and the job it adds. */
@@ -69,9 +69,9 @@ export function provideJobScheduler<Data>(
   });
 }
 
-function toMilliseconds(value: string | number, id: string): number {
-  const ms = settings.parseDuration(value);
-  if (ms === undefined || ms <= 0) {
+function toMilliseconds(value: settings.Duration, id: string): number {
+  const ms = settings.toMilliseconds(value, `job scheduler "${id}" interval`);
+  if (ms <= 0 || ms === Number.POSITIVE_INFINITY) {
     throw new Error(`Job scheduler "${id}" has an invalid interval.`);
   }
   return ms;

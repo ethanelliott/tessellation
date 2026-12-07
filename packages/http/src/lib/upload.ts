@@ -4,7 +4,7 @@ import { HttpError } from './errors.js';
 
 export interface UploadOptions {
   /** The largest body accepted, such as `"5gb"`. Defaults to `http.bodyLimit`. */
-  limit?: number | string;
+  limit?: settings.Size;
   /** Content types accepted, such as `['image/*']`. Defaults to any. */
   types?: readonly string[];
 }
@@ -16,17 +16,10 @@ export class UploadBody {
   readonly types: readonly string[] | undefined;
 
   constructor(options: UploadOptions) {
-    if (options.limit === undefined) {
-      this.limit = undefined;
-    } else {
-      const limit = settings.parseSize(options.limit);
-      if (limit === undefined) {
-        throw new TypeError(
-          `upload() needs a limit in bytes or a size such as "5gb", not ${JSON.stringify(options.limit)}.`,
-        );
-      }
-      this.limit = limit;
-    }
+    this.limit =
+      options.limit === undefined
+        ? undefined
+        : settings.toBytes(options.limit, 'upload() limit');
     if (options.types !== undefined) {
       if (options.types.length === 0) {
         throw new TypeError(

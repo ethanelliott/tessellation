@@ -204,7 +204,7 @@ describe('HealthService', () => {
     });
     expect(runs).toBe(2);
     expect(() => readinessCheck('bad', () => true, { cache: -1 })).toThrow(
-      'needs a cache of 0 or more milliseconds',
+      'Invalid health check "bad" cache -1',
     );
   });
 

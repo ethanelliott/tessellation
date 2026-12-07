@@ -14,7 +14,7 @@ import { Database } from './database.js';
 
 export interface JobLockOptions {
   /** How long a lease lasts without renewal, such as `"30s"`. Defaults to 60s. */
-  ttl?: string | number;
+  ttl?: settings.Duration;
   /** The table that holds the leases. Defaults to `tessellation_job_locks`. */
   table?: string;
 }
@@ -24,9 +24,11 @@ const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
 /** A `JOB_LOCK` backed by a PostgreSQL table. Needs `provideDatabase()`. */
 export function provideJobLock(options: JobLockOptions = {}): Provider[] {
-  const ttl =
-    options.ttl === undefined ? 60_000 : settings.parseDuration(options.ttl);
-  if (ttl === undefined || ttl < 1000) {
+  const ttl = settings.toMilliseconds(
+    options.ttl ?? '1m',
+    'provideJobLock() ttl',
+  );
+  if (ttl < 1000) {
     throw new Error(
       `provideJobLock() needs a ttl of at least one second, not ${JSON.stringify(options.ttl)}.`,
     );

@@ -556,10 +556,10 @@ describe('jwtAuth', () => {
       );
       expect(() =>
         jwtAuth({ jwksUrl: 'https://id.example.com', jwksMaxAge: -1 }),
-      ).toThrow('jwksMaxAge to be 0 or more milliseconds');
+      ).toThrow('Invalid jwtAuth() jwksMaxAge -1');
       expect(() =>
         jwtAuth({ jwksUrl: 'https://id.example.com', jwksCooldown: NaN }),
-      ).toThrow('jwksCooldown to be 0 or more milliseconds');
+      ).toThrow('Invalid jwtAuth() jwksCooldown NaN');
     });
   });
 });

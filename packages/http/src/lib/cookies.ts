@@ -1,9 +1,11 @@
+import { settings } from '@tessellation/core';
+
 const COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const ATTRIBUTE_VALUE = /^[\x21-\x2b\x2d-\x3a\x3c-\x7e]+$/;
 
 export interface CookieOptions {
-  /** Lifetime in milliseconds (written as `Max-Age` in seconds). Omit for a session cookie. */
-  maxAge?: number;
+  /** Lifetime, such as `30d` (written as `Max-Age` in seconds). Omit for a session cookie. */
+  maxAge?: settings.Duration;
   /** Absolute expiry; prefer `maxAge`. */
   expires?: Date;
   /** Defaults to `/`. */
@@ -66,10 +68,14 @@ export function serializeCookie(
 function lifetime(name: string, options: CookieOptions): string[] {
   const parts: string[] = [];
   if (options.maxAge !== undefined) {
-    if (!Number.isFinite(options.maxAge)) {
+    const ms = settings.toMilliseconds(
+      options.maxAge,
+      `cookie "${name}" maxAge`,
+    );
+    if (!Number.isFinite(ms)) {
       throw new TypeError(`Cookie "${name}" needs a finite maxAge.`);
     }
-    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAge / 1000))}`);
+    parts.push(`Max-Age=${Math.floor(ms / 1000)}`);
   }
   if (options.expires !== undefined) {
     if (Number.isNaN(options.expires.getTime())) {

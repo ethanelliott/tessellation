@@ -90,6 +90,23 @@ describe('settings', () => {
     ]);
   });
 
+  describe('options from code', () => {
+    it('converts durations and sizes, naming the option when one is invalid', () => {
+      expect(settings.toMilliseconds('1.5s', 'timeout')).toBe(1500);
+      expect(settings.toMilliseconds(250, 'timeout')).toBe(250);
+      expect(settings.toMilliseconds(Infinity, 'timeout')).toBe(Infinity);
+      expect(settings.toBytes('64kb', 'limit')).toBe(65_536);
+      expect(() =>
+        settings.toMilliseconds('5 min' as never, 'proxy() timeout'),
+      ).toThrow(
+        'Invalid proxy() timeout "5 min": use milliseconds or a duration such as "5s".',
+      );
+      expect(() => settings.toBytes(-1, 'upload() limit')).toThrow(
+        'Invalid upload() limit -1: use bytes or a size such as "64kb".',
+      );
+    });
+  });
+
   describe('defaults', () => {
     const withDefaults = settingsSchema({
       url: settings.string(),

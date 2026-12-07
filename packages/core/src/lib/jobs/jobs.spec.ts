@@ -310,7 +310,7 @@ describe('jobs', () => {
         {
           name: 'bad-timeout',
           schedule: '1h',
-          timeout: '5 min',
+          timeout: '5 min' as never,
           run: () => undefined,
         },
       ]),

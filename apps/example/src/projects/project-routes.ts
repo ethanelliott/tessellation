@@ -68,7 +68,7 @@ export const projectRoutes = routes(
       operationId: 'createProject',
       middleware: [
         authenticated(),
-        rateLimit({ limit: 10, window: 60_000, name: 'create-project' }),
+        rateLimit({ limit: 10, window: '1m', name: 'create-project' }),
       ],
       body: z.object({ name: z.string().trim().min(1).max(100) }),
       response: { 201: Project },

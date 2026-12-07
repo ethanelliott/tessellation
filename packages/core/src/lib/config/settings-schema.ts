@@ -313,7 +313,43 @@ const SIZE_UNITS: Record<string, number> = {
 };
 
 /** Parses a size such as `512`, `"64kb"` or `"1gb"` (binary units) into bytes. */
-export function parseSize(value: unknown): number | undefined {
+/**
+ * Milliseconds from a `Duration`. `Infinity` passes through; anything else
+ * that is not a duration throws a `TypeError` naming the option.
+ *
+ * ```ts
+ * const ttl = settings.toMilliseconds(options.ttl ?? '1m', 'provideCache() ttl');
+ * ```
+ */
+export function toMilliseconds(value: Duration, name: string): number {
+  if (value === Number.POSITIVE_INFINITY) {
+    return value;
+  }
+  const ms = parseDuration(value);
+  if (ms === undefined) {
+    throw new TypeError(
+      `Invalid ${name} ${describe(value)}: use milliseconds or a duration such as "5s".`,
+    );
+  }
+  return ms;
+}
+
+/** Bytes from a `Size`, throwing a `TypeError` naming the option if it is not one. */
+export function toBytes(value: Size, name: string): number {
+  const bytes = parseSize(value);
+  if (bytes === undefined) {
+    throw new TypeError(
+      `Invalid ${name} ${describe(value)}: use bytes or a size such as "64kb".`,
+    );
+  }
+  return bytes;
+}
+
+function describe(value: unknown): string {
+  return typeof value === 'string' ? JSON.stringify(value) : String(value);
+}
+
+function parseSize(value: unknown): number | undefined {
   if (typeof value === 'number') {
     return Number.isInteger(value) && value >= 0 ? value : undefined;
   }
