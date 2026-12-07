@@ -22,7 +22,7 @@ import {
   MetricsRegistry,
   provide,
   provideConfigValues,
-  provideHttpClients,
+  provideHttpClient,
   provideMetrics,
   provideTracing,
   runInInjectionContext,
@@ -576,13 +576,13 @@ describe('circuit breaker', () => {
 describe('defineHttpClient', () => {
   it('takes its settings from httpClients in the configuration', async () => {
     server.respond(json(200, { ok: true }));
-    const Weather = defineHttpClient('weather', {
-      baseUrl: 'http://unused.invalid',
-      headers: { 'X-Key': 'from code', 'x-other': 'kept' },
-    });
+    const Weather = defineHttpClient('weather');
     const app = createApplication({
       providers: [
-        provideHttpClients(),
+        provideHttpClient(Weather, {
+          baseUrl: 'http://unused.invalid',
+          headers: { 'X-Key': 'from code', 'x-other': 'kept' },
+        }),
         provideConfigValues({
           httpClients: {
             weather: {
@@ -608,14 +608,15 @@ describe('defineHttpClient', () => {
 
   it('turns the circuit breaker on or off from the configuration', async () => {
     server.respond(json(503, {}));
-    const Flaky = defineHttpClient('flaky', { retries: 0 });
-    const Steady = defineHttpClient('steady', {
-      retries: 0,
-      circuitBreaker: { failures: 1 },
-    });
+    const Flaky = defineHttpClient('flaky');
+    const Steady = defineHttpClient('steady');
     const app = createApplication({
       providers: [
-        provideHttpClients(),
+        provideHttpClient(Flaky, { retries: 0 }),
+        provideHttpClient(Steady, {
+          retries: 0,
+          circuitBreaker: { failures: 1 },
+        }),
         provideConfigValues({
           httpClients: {
             flaky: { baseUrl: server.url, circuitBreaker: { failures: 1 } },
@@ -640,7 +641,7 @@ describe('defineHttpClient', () => {
   it('reports invalid settings at startup', async () => {
     const app = createApplication({
       providers: [
-        provideHttpClients(),
+        provideHttpClient(defineHttpClient('weather')),
         provideConfigValues({
           httpClients: { weather: { baseUrl: 'ftp://x', retries: 'many' } },
         }),
@@ -653,11 +654,10 @@ describe('defineHttpClient', () => {
   });
 
   it('uses the provided FETCH, to fake upstream services', async () => {
-    const Weather = defineHttpClient('weather', {
-      baseUrl: 'http://weather.invalid',
-    });
+    const Weather = defineHttpClient('weather');
     const injector = Injector.create({
       providers: [
+        provideHttpClient(Weather, { baseUrl: 'http://weather.invalid' }),
         provide(FETCH, {
           useValue: async (input) =>
             Promise.resolve(
@@ -672,6 +672,14 @@ describe('defineHttpClient', () => {
     await expect(injector.get(Weather).get('/today')).resolves.toEqual({
       url: 'http://weather.invalid/today',
     });
+  });
+
+  it('says to provide a client that is injected without a provider', () => {
+    const Weather = defineHttpClient('weather');
+
+    expect(() => Injector.create().get(Weather)).toThrow(
+      'List provideHttpClient() for "weather" in providers.',
+    );
   });
 
   it('refuses an invalid name', () => {

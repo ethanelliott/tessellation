@@ -69,6 +69,23 @@ abstract class Clock {
 providers: [provide(Clock, { useClass: SystemClock })];
 ```
 
+### Definitions
+
+`define*` functions create tokens for things the framework builds. One rule
+says which need a provider: **anything with configuration is listed with its
+`provide*` function**, which registers its config section so it is validated on
+start and overrides what code gives it. Anything without configuration needs
+nothing. Injecting a token that is missing its provider fails with a message
+naming the `provide*` call.
+
+| Definition                       | Provider                                 |
+| -------------------------------- | ---------------------------------------- |
+| `defineConfig('search', shape)`  | `provideConfig(Search, defaults)`        |
+| `defineHttpClient('weather')`    | `provideHttpClient(Weather, defaults)`   |
+| `defineDatabase('reporting')`    | `provideDatabase(Reporting, defaults)`   |
+| `defineTopic('rides', options)`  | none                                     |
+| `defineQueue('emails', options)` | none; the queues share `provideBullMQ()` |
+
 `inject()` works in field initializers, constructors and provider factories,
 and in everything the framework runs for you: route handlers, middleware,
 lifecycle hooks, jobs, workers and health checks. The injection context
@@ -317,7 +334,9 @@ tracing:
 ## HTTP clients
 
 ```ts
-export const Weather = defineHttpClient('weather', {
+export const Weather = defineHttpClient('weather');
+
+provideHttpClient(Weather, {
   baseUrl: 'https://api.weather.example/v2',
   timeout: '5s',
 });
@@ -352,7 +371,7 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
 ### Circuit breaker
 
 ```ts
-export const Weather = defineHttpClient('weather', {
+provideHttpClient(Weather, {
   baseUrl: 'https://api.weather.example/v2',
   circuitBreaker: { failures: 5, resetAfter: '30s' },
 });
@@ -371,7 +390,8 @@ export const Weather = defineHttpClient('weather', {
 - **Logs:** opening logs a warning and closing logs an info line.
 - **Scope:** each client has one breaker, whatever host a request goes to.
 
-`provideHttpClients()` lets the configuration override a client's options:
+`httpClients.<name>` in the configuration overrides the options given to
+`provideHttpClient()`:
 
 ```yaml
 httpClients:

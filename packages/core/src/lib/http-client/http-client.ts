@@ -28,7 +28,7 @@ type ReadResponse<T> = (
 /**
  * Calls an HTTP API: timeouts, retries with backoff, trace propagation, a
  * span and a duration metric per attempt, and errors that say what failed.
- * Create it in an injection context, usually through `defineHttpClient()`.
+ * Create it in an injection context, usually through `provideHttpClient()`.
  *
  * ```ts
  * const user = await inject(Users).get('/users/42', { schema: User });

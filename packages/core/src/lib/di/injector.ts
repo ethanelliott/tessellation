@@ -459,6 +459,9 @@ function describe(value: unknown): string {
 }
 
 function hintFor(token: unknown): string | undefined {
+  if (token instanceof InjectionToken) {
+    return token.hint;
+  }
   if (!isClass(token)) {
     return undefined;
   }

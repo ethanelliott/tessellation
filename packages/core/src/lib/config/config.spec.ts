@@ -591,6 +591,16 @@ describe('config', () => {
   });
 });
 
+describe('an unregistered config section', () => {
+  it('says to register it with provideConfig()', () => {
+    const Search = defineConfig('search', z.object({ url: z.string() }));
+
+    expect(() => Injector.create().get(Search)).toThrow(
+      'Register the "search" section with provideConfig() in providers',
+    );
+  });
+});
+
 describe('config files that are not configuration', () => {
   it('ignores notes and backups next to the config file', () => {
     const directory = writeConfig({

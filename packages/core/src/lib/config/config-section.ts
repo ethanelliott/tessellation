@@ -26,7 +26,9 @@ export class ConfigSection<T, In = unknown> extends InjectionToken<T> {
     readonly key: string,
     readonly schema: StandardSchemaV1<In, T>,
   ) {
-    super(`config section "${key}"`);
+    super(`config section "${key}"`, {
+      hint: `Register the "${key}" section with provideConfig() in providers, so it is validated on start.`,
+    });
   }
 }
 
