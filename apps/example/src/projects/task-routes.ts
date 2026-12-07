@@ -7,7 +7,6 @@ import {
 } from '@tessellation/http';
 import { z } from 'zod';
 
-import { type ProjectEvent, ProjectEvents } from './project-events.ts';
 import { ProjectStore } from './project-store.ts';
 
 const Task = z
@@ -43,7 +42,6 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
           body.title,
           requirePrincipal().id,
         );
-        announce(params.projectId, 'task.created', task);
         return created(task);
       },
     }),
@@ -56,23 +54,8 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
         .object({ title: z.string().trim().min(1).max(200), done: z.boolean() })
         .partial(),
       response: Task,
-      handler: async ({ params, body }) => {
-        const task = await inject(ProjectStore).updateTask(
-          params.projectId,
-          params.taskId,
-          body,
-        );
-        announce(params.projectId, 'task.updated', task);
-        return task;
-      },
+      handler: ({ params, body }) =>
+        inject(ProjectStore).updateTask(params.projectId, params.taskId, body),
     }),
   ],
 );
-
-function announce(
-  projectId: string,
-  type: ProjectEvent['type'],
-  task: unknown,
-): void {
-  inject(ProjectEvents).publish({ projectId, type, task });
-}

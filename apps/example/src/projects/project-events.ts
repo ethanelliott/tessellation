@@ -1,9 +1,11 @@
 import { defineTopic } from '@tessellation/core';
 
+import type { Task } from './project-store.ts';
+
 export interface ProjectEvent {
   readonly projectId: string;
   readonly type: 'task.created' | 'task.updated';
-  readonly task: unknown;
+  readonly task: Task;
 }
 
 export const ProjectEvents = defineTopic<ProjectEvent, string>(
