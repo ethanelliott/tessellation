@@ -6,7 +6,7 @@ import { compileRoutes } from './compile.js';
 import { documentErrors } from './documented-errors.js';
 import { buildOpenApi } from './openapi.js';
 import { rateLimit } from './rate-limit.js';
-import { routes } from './routes.js';
+import { type Middleware, routes } from './routes.js';
 
 const User = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'User' });
 
@@ -175,6 +175,33 @@ describe('buildOpenApi', () => {
     expect(JSON.stringify(shared.paths['/a/other'])).toContain(
       '#/components/schemas/Item_2"',
     );
+  });
+
+  it('documents a copy of the middleware, leaving the original as it was', () => {
+    const shared: Middleware = (_context, next) => next();
+    const notFound = documentErrors(shared, { 404: 'Missing.' });
+    const both = documentErrors(notFound, { 409: 'Conflict.' });
+    const statuses = (middleware: Middleware): string[] => {
+      const document = buildOpenApi(
+        compileRoutes([
+          routes('/', { middleware: [middleware] }, (r) => [
+            r.get('/x', { handler: () => undefined }),
+          ]),
+        ]),
+        { title: 't', version: '1' },
+        {},
+      );
+      const operation = document.paths['/x']['get'] as {
+        responses: Record<string, unknown>;
+      };
+      return Object.keys(operation.responses);
+    };
+
+    expect(notFound).not.toBe(shared);
+    expect(statuses(shared)).not.toContain('404');
+    expect(statuses(notFound)).toEqual(expect.arrayContaining(['404']));
+    expect(statuses(notFound)).not.toContain('409');
+    expect(statuses(both)).toEqual(expect.arrayContaining(['404', '409']));
   });
 
   it('documents the errors that middleware and request bodies cause', () => {

@@ -1,3 +1,4 @@
+import { annotate } from './annotate.js';
 import type { Middleware } from './routes.js';
 
 /** A response header, as OpenAPI describes it. */
@@ -26,17 +27,18 @@ type Documented = Middleware & {
 };
 
 /**
- * Documents the error responses a middleware may send in OpenAPI. Returns the
- * same middleware.
+ * Documents the error responses a middleware may send in OpenAPI. Returns a
+ * new middleware that runs `middleware`, which is left unchanged, so one
+ * middleware can be documented differently in different places.
  *
  * ```ts
- * documentErrors(requireTenant, { 404: 'The tenant does not exist.' });
+ * const tenant = documentErrors(requireTenant, { 404: 'The tenant does not exist.' });
  * ```
  */
-export function documentErrors<M extends Middleware>(
-  middleware: M,
+export function documentErrors(
+  middleware: Middleware,
   errors: DocumentedErrors,
-): M {
+): Middleware {
   const documented = new Map((middleware as Documented)[ERRORS]);
   for (const [status, entry] of Object.entries(errors)) {
     const code = Number(status);
@@ -50,7 +52,7 @@ export function documentErrors<M extends Middleware>(
       typeof entry === 'string' ? { description: entry } : entry,
     );
   }
-  return Object.assign(middleware, { [ERRORS]: documented });
+  return annotate(middleware, { [ERRORS]: documented });
 }
 
 export function documentedErrors(

@@ -123,8 +123,9 @@ const timing: Middleware = async (context, next) => {
 ```
 
 Middleware runs outermost first: the config rate limit, `provideHttpMiddleware()`,
-`provideHttp({ middleware })`, groups, then the route. Use `documentErrors()` to
-list the errors your middleware returns in OpenAPI.
+`provideHttp({ middleware })`, groups, then the route. `documentErrors()` lists
+the errors a middleware returns in OpenAPI; it returns a documented copy and
+leaves the middleware you pass unchanged.
 
 ## Request-scoped providers
 

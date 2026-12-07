@@ -5,6 +5,7 @@ import {
   type Provider,
 } from '@tessellation/core';
 
+import { annotate } from '../annotate.js';
 import { documentErrors } from '../documented-errors.js';
 import { forbidden } from '../errors.js';
 import type { Middleware } from '../routes.js';
@@ -59,7 +60,7 @@ const authenticate: Middleware = async (context, next) => {
 };
 
 function secured(middleware: Middleware): Middleware {
-  return Object.assign(middleware, { [SECURED]: true });
+  return annotate(middleware, { [SECURED]: true });
 }
 
 const UNAUTHENTICATED = {
