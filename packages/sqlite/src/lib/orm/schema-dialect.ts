@@ -1,11 +1,11 @@
+import type { SchemaChange } from '@tessellation/orm';
 import type {
   ForeignKeySchema,
   IndexSchema,
   RenderedMigration,
-  SchemaChange,
   SchemaDialect,
   TableSchema,
-} from '@tessellation/orm';
+} from '@tessellation/orm/dialect';
 
 import { column, columnDefinition, isLiteral, quote } from './columns.js';
 

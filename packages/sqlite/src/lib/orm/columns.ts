@@ -3,7 +3,7 @@ import type {
   ColumnContext,
   ColumnKind,
   ColumnSchema,
-} from '@tessellation/orm';
+} from '@tessellation/orm/dialect';
 
 const TYPES: Record<ColumnKind, string> = {
   id: 'integer',

@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import type { Executor, QueryDialect } from '../dialect.js';
 import {
   anyOf,
   createdAt,
-  type Executor,
   gte,
   id,
   ilike,
@@ -13,18 +13,16 @@ import {
   type Loaded,
   ne,
   oneOf,
-  type QueryDialect,
   relations,
   Repository,
   type Row,
-  type SqlFragment,
-  type SqlTag,
   table,
   text,
   timestamp,
   type Update,
   uuid,
 } from '../index.js';
+import type { SqlFragment, SqlTag } from './dialect.js';
 
 class Fragment implements SqlFragment {
   constructor(

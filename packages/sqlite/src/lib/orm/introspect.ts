@@ -1,3 +1,4 @@
+import type { ReferentialAction, SqlQuery } from '@tessellation/orm';
 import {
   type ColumnSchema,
   constraintName,
@@ -5,10 +6,8 @@ import {
   type Executor,
   type ForeignKeySchema,
   type IndexSchema,
-  type ReferentialAction,
-  type SqlQuery,
   type TableSchema,
-} from '@tessellation/orm';
+} from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 import { isIdentity } from './columns.js';

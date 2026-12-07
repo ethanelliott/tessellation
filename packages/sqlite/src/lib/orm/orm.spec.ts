@@ -19,7 +19,6 @@ import {
   bytes,
   createdAt,
   date,
-  generateMigration,
   gte,
   id,
   index,
@@ -28,13 +27,13 @@ import {
   oneOf,
   real,
   relations,
-  runSchemaCommand,
   table,
   text,
   unique,
   updatedAt,
   uuid,
 } from '@tessellation/orm';
+import { generateMigration, runSchemaCommand } from '@tessellation/orm/dialect';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Database, provideDatabase, sql } from '../../index.js';

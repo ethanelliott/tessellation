@@ -12,10 +12,13 @@ import {
   type MigrationStatus,
   Repository,
   type SchemaChange,
-  schemaChanges,
   type SqlQuery,
 } from '@tessellation/orm';
-import { isSqlQuery, type Migrator } from '@tessellation/orm/dialect';
+import {
+  isSqlQuery,
+  type Migrator,
+  schemaChanges,
+} from '@tessellation/orm/dialect';
 import pg from 'pg';
 
 import type { PostgresSettings } from './config.js';

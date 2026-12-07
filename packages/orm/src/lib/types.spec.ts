@@ -1,26 +1,25 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import type { TableSchema } from '../dialect.js';
 import {
   type AnyTable,
   type Column,
-  describeTables,
   gte,
   id,
   ilike,
   index,
-  type IndexColumn,
   integer,
-  type KeyColumns,
   type Loaded,
   relations,
   type Repository,
   type Row,
   table,
-  type TableSchema,
   text,
   unique,
   uuid,
 } from '../index.js';
+import type { IndexColumn, KeyColumns } from './indexes.js';
+import { describeTables } from './schema/schema.js';
 
 const users = table('users', { id: id(), name: text() });
 const tags = table('tags', { slug: text().primaryKey(), name: text() });

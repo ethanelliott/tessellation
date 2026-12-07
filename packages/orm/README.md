@@ -238,7 +238,11 @@ the start with `checkSchema: fail`.
 
 `@tessellation/postgres` and `@tessellation/sqlite` share their SQL layer
 through `@tessellation/orm/dialect`: the `sql` tag (`createSqlTag`), the
-migration runner (`Migrator` over a `MigrationStore`), migration files and the
-startup schema check. A driver package supplies the connection, its
-`QueryDialect` and `SchemaDialect`, and a `MigrationStore`. Applications do
-not import `/dialect`.
+migration runner (`Migrator` over a `MigrationStore`), migration files, the
+startup schema check, schema introspection types and the `generate`/`check`
+command. A driver package supplies the connection, its `QueryDialect` and
+`SchemaDialect`, and a `MigrationStore`.
+
+Applications import only `@tessellation/orm`: columns, `table`, `index`,
+`unique`, `relations`, conditions such as `eq`, `Repository` and the row types.
+They never import `/dialect`.

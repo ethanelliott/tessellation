@@ -1,13 +1,12 @@
+import type { ReferentialAction, SqlQuery } from '@tessellation/orm';
 import type {
   ColumnSchema,
   DatabaseSchema,
   Executor,
   ForeignKeySchema,
   IndexSchema,
-  ReferentialAction,
-  SqlQuery,
   TableSchema,
-} from '@tessellation/orm';
+} from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 import { canonicalJson, quoteText } from './schema-dialect.js';

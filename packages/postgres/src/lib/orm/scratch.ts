@@ -2,8 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import type { PGlite } from '@electric-sql/pglite';
 import type { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import type { DatabaseSchema, Executor, SqlQuery } from '@tessellation/orm';
-import type { MigrationLog } from '@tessellation/orm/dialect';
+import type { SqlQuery } from '@tessellation/orm';
+import type {
+  DatabaseSchema,
+  Executor,
+  MigrationLog,
+} from '@tessellation/orm/dialect';
 import pg from 'pg';
 
 import { postgresMigrator } from '../migrations.js';

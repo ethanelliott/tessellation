@@ -15,7 +15,7 @@ export type ColumnKind =
 export type ReferentialAction =
   'cascade' | 'restrict' | 'set null' | 'no action';
 
-export type DefaultValue =
+type DefaultValue =
   | { readonly kind: 'value'; readonly value: unknown }
   | { readonly kind: 'now' };
 
