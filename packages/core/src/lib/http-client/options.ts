@@ -1,0 +1,77 @@
+import type { StandardSchemaV1 } from '../config/standard-schema.js';
+import { InjectionToken } from '../di/token.js';
+
+/** A value in a query string. Arrays repeat the parameter. */
+export type QueryValue = string | number | boolean;
+
+/** Headers sent with every request, or a function that returns them, such as for a token that changes. */
+export type HttpClientHeaders =
+  | Readonly<Record<string, string>>
+  | (() =>
+      | Readonly<Record<string, string>>
+      | Promise<Readonly<Record<string, string>>>);
+
+export interface HttpClientOptions {
+  /** Names the client in logs, metrics and errors. Defaults to the host. */
+  name?: string;
+  /** Relative paths are resolved against it: `/users` on `https://api.example.com/v1` is `https://api.example.com/v1/users`. */
+  baseUrl?: string;
+  headers?: HttpClientHeaders;
+  /** Time allowed for each attempt, in milliseconds or a duration such as `'30s'`. `Infinity` disables it. Defaults to 10s. */
+  timeout?: number | string;
+  /** Times to retry a failed idempotent request. Defaults to 2. */
+  retries?: number;
+  /** Base of the exponential backoff between retries. Defaults to 200ms. */
+  retryDelay?: number | string;
+  /** Longest wait before a retry; a longer `Retry-After` is not waited for. Defaults to 10s. */
+  maxRetryDelay?: number | string;
+  /** Replaces the global `fetch`. Defaults to `inject(FETCH)`. */
+  fetch?: typeof fetch;
+}
+
+export interface HttpRequestOptions {
+  /** Defaults to `GET`. */
+  method?: string;
+  /** Added to the URL's query string; `undefined` and `null` values are left out. */
+  query?: Readonly<
+    Record<string, QueryValue | readonly QueryValue[] | null | undefined>
+  >;
+  /** Added to the client's headers; `undefined` removes one. */
+  headers?: Readonly<Record<string, string | undefined>>;
+  /** Sent as JSON, with `content-type: application/json`. */
+  json?: unknown;
+  body?: RequestInit['body'];
+  /** Aborts the request, and any wait before a retry, with the signal's reason. */
+  signal?: AbortSignal;
+  /** Overrides the client's `timeout`. */
+  timeout?: number | string;
+  /** Overrides the client's `retries`, for any method. */
+  retries?: number;
+  /** Retries a `POST` or `PATCH` as if it were idempotent. */
+  idempotent?: boolean;
+  /** Throw `HttpClientError` for a response that is not 2xx. Defaults to true. */
+  throwOnError?: boolean;
+}
+
+export interface JsonRequestOptions<T> extends Omit<
+  HttpRequestOptions,
+  'method' | 'throwOnError'
+> {
+  /** Validates the response body; an invalid one throws `HttpClientError` with `kind: 'invalid_response'`. */
+  schema?: StandardSchemaV1<unknown, T>;
+}
+
+/** The `fetch` that clients use. Provide another to fake upstream services in tests. */
+export const FETCH = new InjectionToken<typeof fetch>('FETCH', {
+  factory: () => (input, init) => globalThis.fetch(input, init),
+});
+
+export interface PreparedRequest {
+  readonly client: string;
+  readonly method: string;
+  readonly url: URL;
+  readonly target: string;
+  readonly options: HttpRequestOptions;
+  readonly timeout: number;
+  readonly acceptJson: boolean;
+}

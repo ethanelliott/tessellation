@@ -103,6 +103,28 @@ export {
   READINESS_CHECKS,
   readinessCheck,
 } from './lib/health/health.js';
+export {
+  HttpClientsConfig,
+  type HttpClientSettings,
+} from './lib/http-client/config.js';
+export {
+  defineHttpClient,
+  type HttpClientDefinition,
+  provideHttpClients,
+} from './lib/http-client/define-http-client.js';
+export {
+  HttpClientError,
+  type HttpClientErrorKind,
+} from './lib/http-client/http-client-error.js';
+export { HttpClient } from './lib/http-client/http-client.js';
+export {
+  FETCH,
+  type HttpClientHeaders,
+  type HttpClientOptions,
+  type HttpRequestOptions,
+  type JsonRequestOptions,
+  type QueryValue,
+} from './lib/http-client/options.js';
 export { CronSchedule } from './lib/jobs/cron.js';
 export {
   JOB_LOCK,

@@ -12,7 +12,7 @@ A framework for building Node.js applications in TypeScript.
 
 | Package                                       |                                                                                                                                  |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [`@tessellation/core`](packages/core)         | Dependency injection, configuration, lifecycle, logging, health probes, metrics, tracing, scheduled jobs                         |
+| [`@tessellation/core`](packages/core)         | Dependency injection, configuration, lifecycle, logging, health probes, metrics, tracing, HTTP clients, scheduled jobs           |
 | [`@tessellation/http`](packages/http)         | Typed nested routes, validation, auth, WebSockets, OpenAPI and Swagger UI, on uWebSockets.js or `node:http`                      |
 | [`@tessellation/postgres`](packages/postgres) | PostgreSQL with safe SQL templates, ambient transactions, migrations, readiness, metrics and tracing                             |
 | [`@tessellation/bullmq`](packages/bullmq)     | Background jobs on BullMQ and Redis or Dragonfly: injected queues, traced workers, scheduled jobs that run once across instances |
