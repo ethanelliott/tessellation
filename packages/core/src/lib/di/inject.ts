@@ -1,5 +1,4 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-
+import { AsyncContext } from '../context/async-context.js';
 import { InjectionContextError } from './errors.js';
 import type { Injector } from './injector.js';
 import type { ProviderToken } from './token.js';
@@ -13,7 +12,7 @@ export interface InjectOptions {
   skipSelf?: boolean;
 }
 
-const context = new AsyncLocalStorage<Injector>();
+const context = new AsyncContext<Injector>('injection context');
 
 /**
  * Resolves a dependency from the current injection context: a field
@@ -44,7 +43,7 @@ export function inject<T>(
   token: ProviderToken<T>,
   options?: InjectOptions,
 ): T | null {
-  const injector = context.getStore();
+  const injector = context.get();
   if (injector === undefined) {
     throw new InjectionContextError('inject');
   }
@@ -62,7 +61,7 @@ export function runInInjectionContext<R>(injector: Injector, fn: () => R): R {
 
 /** Throws unless called from an injection context. */
 export function assertInInjectionContext(fn: string): void {
-  if (context.getStore() === undefined) {
+  if (context.get() === undefined) {
     throw new InjectionContextError(fn);
   }
 }
