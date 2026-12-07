@@ -120,10 +120,12 @@ const timing: Middleware = async (context, next) => {
     `app;dur=${performance.now() - started}`,
   );
 };
+
+provideHttpMiddleware(timing); // every route, from any module
 ```
 
-Middleware runs outermost first: the config rate limit, `provideHttpMiddleware()`,
-`provideHttp({ middleware })`, groups, then the route. `documentErrors()` lists
+Middleware runs outermost first: the config rate limit, then
+`provideHttpMiddleware()` in provider order, groups, then the route. `documentErrors()` lists
 the errors a middleware returns in OpenAPI; it returns a documented copy and
 leaves the middleware you pass unchanged.
 

@@ -21,6 +21,7 @@ import {
   noContent,
   notFound,
   provideHttp,
+  provideHttpMiddleware,
   reply,
   routes,
   type RouteTree,
@@ -58,11 +59,8 @@ async function start(
         http: { port: 0, host: '127.0.0.1', transport, ...options.config },
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
-      provideHttp({
-        routes: trees,
-        prefix: options.prefix,
-        middleware: options.middleware,
-      }),
+      provideHttpMiddleware(...(options.middleware ?? [])),
+      provideHttp({ routes: trees, prefix: options.prefix }),
       ...(options.providers ?? []),
     ],
   });

@@ -105,7 +105,6 @@ export {
   type WebSocketRouteOptions,
 } from './lib/routes.js';
 export {
-  HTTP_MIDDLEWARE,
   type HttpOptions,
   HttpServer,
   provideHttp,
