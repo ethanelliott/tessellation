@@ -107,6 +107,18 @@ describe('Database', () => {
     );
   });
 
+  it('expects at most one row from one(), and takes the first from first()', async () => {
+    const { db } = await start();
+    const twoRows = sql`select 1 as n union all select 2`;
+
+    await expect(db.one(twoRows)).rejects.toThrow(
+      'Expected at most one row, got 2. Use first()',
+    );
+    await expect(db.value(twoRows)).rejects.toThrow('Expected at most one row');
+    expect(await db.first(twoRows)).toEqual({ n: 1 });
+    expect(await db.one(sql`select 1 as n where 0`)).toBeUndefined();
+  });
+
   it('converts booleans, dates, objects and bytes to SQLite values', async () => {
     const { db } = await start();
     const at = new Date('2026-12-07T10:00:00.000Z');

@@ -45,7 +45,9 @@ class Projects {
 
 Values in `sql` templates are always sent as parameters. `sql.identifier()`,
 `sql.join()` and `sql.unsafe()` cover trusted dynamic parts. `query()` returns
-`{ rows, rowCount }`; `many()`, `one()` and `value()` are shortcuts.
+`{ rows, rowCount }`; `many()`, `one()`, `first()` and `value()` are shortcuts.
+`one()` and `value()` expect at most one row and throw on more; `first()` takes
+the first of several.
 
 ## Transactions
 

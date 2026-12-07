@@ -52,9 +52,10 @@ Values in `sql` templates are always bound as parameters. Booleans become
 `Uint8Array` is stored as a blob. `undefined` is refused. `sql.identifier()`,
 `sql.join()` and `sql.unsafe()` cover trusted dynamic parts.
 
-`query()` returns `{ rows, rowCount, lastInsertRowid }`; `many()`, `one()` and
-`value()` are shortcuts. Prepared statements are cached (`statementCache`,
-default 100).
+`query()` returns `{ rows, rowCount, lastInsertRowid }`; `many()`, `one()`, `first()` and
+`value()` are shortcuts. `one()` and `value()` expect at most one row and throw
+on more; `first()` takes the first of several. Prepared statements are cached
+(`statementCache`, default 100).
 
 ## Transactions
 

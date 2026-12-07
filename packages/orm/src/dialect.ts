@@ -29,3 +29,4 @@ export {
   type TableSchema,
 } from './lib/schema/schema.js';
 export { createSqlTag, isSqlQuery } from './lib/sql.js';
+export { atMostOne } from './lib/rows.js';
