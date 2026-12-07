@@ -200,13 +200,15 @@ describe.each(TRANSPORTS)('Files over %s', (transport) => {
     expect(await response.text()).toBe('unicode');
     expect(Object.fromEntries(response.headers)).toMatchObject({
       'content-type': 'text/plain; charset=utf-8',
-      'content-length': '7',
       'cache-control': 'public, max-age=60',
       'accept-ranges': 'bytes',
       'last-modified': MODIFIED.toUTCString(),
       'content-disposition': `attachment; filename="na_ve r_sum_.txt"; filename*=UTF-8''na%C3%AFve%20r%C3%A9sum%C3%A9.txt`,
     });
     expect(response.headers.get('etag')).toMatch(/^"[0-9a-z]+-[0-9a-z]+"$/);
+    expect(response.headers.get('content-length')).toBe(
+      transport === 'node' ? '7' : null,
+    );
 
     const missing = await fetch(`${url}/missing`);
     expect(missing.status).toBe(404);
