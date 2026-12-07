@@ -468,6 +468,37 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
     expect(await (await fetch(`${url}/greet/Ada`)).text()).toBe('Hello, Ada');
   });
 
+  it('injects after awaits in middleware and handlers', async () => {
+    class CurrentUser {
+      static readonly providedIn: ProvidedIn = null;
+      readonly name = inject(HttpRequest).header('x-user') ?? 'anonymous';
+    }
+    const tag: Middleware = async (_context, next) => {
+      const response = await next();
+      return response.header('x-seen-by', inject(CurrentUser).name);
+    };
+    const tree = routes(
+      '/me',
+      { providers: [CurrentUser], middleware: [tag] },
+      (r) => [
+        r.get('/', {
+          handler: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            return { name: inject(CurrentUser).name };
+          },
+        }),
+      ],
+    );
+    const { url } = await start(transport, [tree]);
+
+    const response = await fetch(`${url}/me`, {
+      headers: { 'x-user': 'ada' },
+    });
+
+    expect(await response.json()).toEqual({ name: 'ada' });
+    expect(response.headers.get('x-seen-by')).toBe('ada');
+  });
+
   it('applies a prefix', async () => {
     const { url } = await start(transport, [userRoutes], { prefix: '/api/v1' });
 

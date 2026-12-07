@@ -4,7 +4,7 @@ import {
   InvalidProviderError,
   NoProviderError,
 } from './errors.js';
-import { type InjectOptions, setCurrentInjector } from './inject.js';
+import { type InjectOptions, runInInjectionContext } from './inject.js';
 import type { Provider } from './provider.js';
 import {
   InjectionToken,
@@ -264,19 +264,19 @@ class StandardInjector extends Injector implements DestroyRef {
 
     record.value = CREATING;
     resolutionPath.push(token);
-    const previous = setCurrentInjector(this);
 
     try {
-      const value = record.multi
-        ? record.factories.map((factory) => factory())
-        : record.factories[0]?.();
+      const value = runInInjectionContext(this, () =>
+        record.multi
+          ? record.factories.map((factory) => factory())
+          : record.factories[0]?.(),
+      );
       record.value = value;
       return value;
     } catch (error) {
       record.value = NOT_CREATED;
       throw error;
     } finally {
-      setCurrentInjector(previous);
       resolutionPath.pop();
     }
   }

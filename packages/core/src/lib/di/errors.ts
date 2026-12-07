@@ -37,8 +37,10 @@ export class InjectionContextError extends Error {
   constructor(fn: string) {
     super(
       `${fn}() must be called from an injection context: a class field ` +
-        `initializer or constructor, a provider factory, or a function run ` +
-        `with runInInjectionContext().`,
+        `initializer or constructor, a provider factory, a route handler, ` +
+        `middleware, lifecycle hook, job or health check, or a function run ` +
+        `with runInInjectionContext(). Code started outside of those, such ` +
+        `as a module-level timer, has none.`,
     );
   }
 }
