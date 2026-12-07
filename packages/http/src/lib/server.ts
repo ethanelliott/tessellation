@@ -22,7 +22,7 @@ import { HttpConfig, type HttpSettings } from './config.js';
 import { CorsPolicy } from './cors.js';
 import { docsRoutes } from './docs.js';
 import { type EngineOptions, HttpEngine } from './engine.js';
-import { HTTP_ERROR_MAPPERS } from './errors.js';
+import { HTTP_ERROR_MAPPERS } from './error-mappers.js';
 import {
   describeOverload,
   type LoadShedding,

@@ -5,7 +5,6 @@ import { type Logger, runInInjectionContext } from '@tessellation/core';
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
-import { isProblem } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { FileBody } from './files/file.js';
 import { planFile, readFile } from './files/send-file.js';
@@ -294,8 +293,9 @@ function serializePayload(
     return body;
   }
   const serialize =
-    (isProblem(response) ? undefined : route?.serializers.get(status)) ??
-    JSON.stringify;
+    (response.error !== undefined
+      ? undefined
+      : route?.serializers.get(status)) ?? JSON.stringify;
   const payload: unknown = serialize(body);
   if (typeof payload !== 'string') {
     throw new TypeError(

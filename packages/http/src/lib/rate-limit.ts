@@ -1,7 +1,8 @@
 import { inject, InjectionToken, settings } from '@tessellation/core';
 
 import { documentErrors } from './documented-errors.js';
-import { errorReply, tooManyRequests } from './errors.js';
+import { tooManyRequests } from './errors.js';
+import { errorReply } from './problem-details.js';
 import type { Middleware, MiddlewareContext } from './routes.js';
 
 export interface RateLimitHit {

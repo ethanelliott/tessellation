@@ -1,10 +1,13 @@
 import { type CookieOptions, serializeCookie } from './cookies.js';
+import type { HttpError } from './errors.js';
 
 /** A response with an explicit status and headers. */
 export class Reply<Body = unknown> {
   readonly headers: Record<string, string>;
   /** `Set-Cookie` values, each sent as its own header. */
   readonly cookies: string[] = [];
+  /** The error this reply answers with problem details, so middleware can read it. */
+  readonly error?: HttpError;
 
   constructor(
     readonly status: number,

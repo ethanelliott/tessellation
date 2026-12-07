@@ -33,31 +33,17 @@ export {
   documentErrors,
 } from './lib/documented-errors.js';
 export {
-  badGateway,
+  type ErrorMapper,
+  mapError,
+  provideErrorMappers,
+} from './lib/error-mappers.js';
+export {
   badRequest,
   conflict,
-  type ErrorMapper,
-  errorReply,
-  type ErrorReplyOptions,
   forbidden,
-  gatewayTimeout,
-  gone,
-  HTTP_ERROR_MAPPERS,
   HttpError,
   type HttpErrorOptions,
-  internalError,
-  isProblem,
-  mapError,
-  methodNotAllowed,
   notFound,
-  problem,
-  type ProblemCause,
-  type ProblemDetails,
-  provideErrorMappers,
-  replyError,
-  serviceUnavailable,
-  toHttpError,
-  tooManyRequests,
   unauthorized,
   unprocessable,
 } from './lib/errors.js';
@@ -67,6 +53,7 @@ export {
   type StaticFilesOptions,
 } from './lib/files/static-files.js';
 export { html, Html } from './lib/html.js';
+export type { ProblemCause, ProblemDetails } from './lib/problem-details.js';
 export {
   forward,
   type ForwardContext,

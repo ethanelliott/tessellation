@@ -18,7 +18,6 @@ import { z } from 'zod';
 import {
   apiKeyAuth,
   authenticated,
-  badGateway,
   conflict,
   HttpError,
   type HttpOptions,
@@ -31,9 +30,7 @@ import {
   provideHttp,
   provideHttpMiddleware,
   rateLimit,
-  replyError,
   routes,
-  serviceUnavailable,
 } from '../index.js';
 import { compileRoutes } from './compile.js';
 import type { CorsPolicy } from './cors.js';
@@ -266,8 +263,8 @@ describe('error chains', () => {
     r.post('/checkout', {
       handler: () => {
         const database = new Error('connect ECONNREFUSED 10.0.0.5:5432');
-        const payments = serviceUnavailable('The payment service is down.', {
-          cause: badGateway('The card processor did not answer.', {
+        const payments = new HttpError(503, 'The payment service is down.', {
+          cause: new HttpError(502, 'The card processor did not answer.', {
             cause: database,
           }),
         });
@@ -528,7 +525,7 @@ describe('throwing anywhere', () => {
         middleware: [
           async (_context, next) => {
             const response = await next();
-            seen.push(replyError(response)?.code);
+            seen.push(response.error?.code);
             return response;
           },
         ],
