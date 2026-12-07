@@ -288,8 +288,10 @@ export class RouteBuilder<Params> {
    * r.websocket('/rooms/:room', {
    *   middleware: [authenticated()],
    *   upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
-   *   open: (socket) => socket.subscribe(socket.data.room),
-   *   message: (socket, text) => socket.publish(socket.data.room, text),
+   *   open: (socket) =>
+   *     socket.subscribe(inject(ChatMessages), { key: socket.data.room }),
+   *   message: (socket, text) =>
+   *     inject(ChatMessages).publish({ room: socket.data.room, text }),
    * })
    * ```
    */

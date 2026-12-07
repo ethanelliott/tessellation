@@ -297,16 +297,32 @@ make a URL safe: check the scheme of user-supplied links yourself.
 ## WebSockets
 
 ```ts
+const ChatMessages = defineTopic<{ room: string; text: string }, string>(
+  'chat',
+  { key: (message) => message.room },
+);
+
 r.websocket('/rooms/:room', {
   middleware: [authenticated()],
   upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
-  open: (socket) => socket.subscribe(socket.data.room),
+  open: (socket) =>
+    socket.subscribe(inject(ChatMessages), {
+      key: socket.data.room,
+      encode: (message) => message.text,
+    }),
   message: (socket, text) =>
-    socket.publish(socket.data.room, `${socket.data.user}: ${text}`),
+    inject(ChatMessages).publish({
+      room: socket.data.room,
+      text: `${socket.data.user}: ${String(text)}`,
+    }),
 });
 
-inject(HttpServer).publish('lobby', 'announcement');
+inject(ChatMessages).publish({ room: 'lobby', text: 'announcement' });
 ```
+
+WebSockets use the same topics as server-sent events and services:
+`defineTopic()` from `@tessellation/core`. `socket.subscribe()` sends each
+value, JSON-encoded unless `encode` says otherwise, until the socket closes.
 
 The upgrade request goes through middleware and validation, and handlers run
 in its async context.

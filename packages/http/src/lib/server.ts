@@ -305,11 +305,6 @@ export class HttpServer implements AsyncDisposable {
     return dispatch(this.engine, init);
   }
 
-  /** Sends a message to every WebSocket subscribed to `topic`, on any route. */
-  publish(topic: string, message: string | Uint8Array): void {
-    this.server?.publish(topic, message);
-  }
-
   /** Stops accepting, drains in-flight requests, then closes connections. */
   async close(): Promise<void> {
     const { server, engine } = this;

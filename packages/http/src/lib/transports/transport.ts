@@ -30,8 +30,6 @@ export interface ListeningServer {
   stopAccepting: () => void;
   /** Closes every remaining connection. */
   close: () => Promise<void>;
-  /** Sends a message to every WebSocket subscribed to `topic`. */
-  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 /** Turns network traffic into `HttpRequest`s and writes `ResponseSink` replies. */

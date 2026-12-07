@@ -138,6 +138,7 @@ export {
   type UploadOptions,
 } from './lib/upload.js';
 export type {
+  SocketSubscribeOptions,
   TransportSocket,
   WebSocket,
   WebSocketHandlers,
