@@ -389,6 +389,190 @@ describe('HttpClient', () => {
   });
 });
 
+describe('circuit breaker', () => {
+  const breaker = { failures: 3, resetAfter: 100 };
+
+  function wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function failures(client: HttpClient, times: number): Promise<void> {
+    for (let index = 0; index < times; index += 1) {
+      await expect(client.get('/flaky')).rejects.toBeInstanceOf(
+        HttpClientError,
+      );
+    }
+  }
+
+  it('opens after failures in a row and fails fast, without sending', async () => {
+    server.respond(json(503, {}));
+    const { client, injector, logs } = setup();
+    const flaky = client({ retries: 0, circuitBreaker: breaker });
+
+    await failures(flaky, 3);
+    const error = await flaky.get('/flaky').catch((error: unknown) => error);
+
+    expect(server.requests).toHaveLength(3);
+    expect(error).toBeInstanceOf(HttpClientError);
+    expect(error).toMatchObject({ kind: 'circuit_open', retryable: false });
+    expect((error as HttpClientError).retryAfter).toBeGreaterThan(0);
+    expect((error as Error).message).toBe(
+      `test: GET ${server.url}/flaky was not sent: the circuit is open for another 1s.`,
+    );
+    expect(logs.find((log) => log.message === 'Circuit opened')).toMatchObject({
+      level: 'warn',
+      fields: {
+        client: 'test',
+        reason: '3 failures in a row',
+        resetAfterMs: 100,
+      },
+    });
+    expect(await injector.get(METRICS).render()).toContain(
+      'http_client_circuit_open{client="test"} 1',
+    );
+  });
+
+  it('lets one probe through after resetAfter, and closes when it succeeds', async () => {
+    server.respond(json(503, {}));
+    const { client, injector, logs } = setup();
+    const flaky = client({ retries: 0, circuitBreaker: breaker });
+    await failures(flaky, 3);
+    await wait(120);
+    server.respond((request, response) => {
+      setTimeout(() => json(200, { ok: true })(request, response), 50);
+    });
+
+    const probe = flaky.get('/flaky');
+    await expect(flaky.get('/flaky')).rejects.toThrow(
+      'the circuit is open while a probe request is out.',
+    );
+    await expect(probe).resolves.toEqual({ ok: true });
+    await expect(flaky.get('/flaky')).resolves.toEqual({ ok: true });
+
+    expect(server.requests).toHaveLength(5);
+    expect(logs.some((log) => log.message === 'Circuit closed')).toBe(true);
+    expect(await injector.get(METRICS).render()).toContain(
+      'http_client_circuit_open{client="test"} 0',
+    );
+  });
+
+  it('opens again when the probe fails', async () => {
+    server.respond(json(503, {}));
+    const { client, logs } = setup();
+    const flaky = client({ retries: 0, circuitBreaker: breaker });
+    await failures(flaky, 3);
+    await wait(120);
+
+    await expect(flaky.get('/flaky')).rejects.toMatchObject({
+      kind: 'status',
+      status: 503,
+    });
+    await expect(flaky.get('/flaky')).rejects.toMatchObject({
+      kind: 'circuit_open',
+    });
+    expect(server.requests).toHaveLength(4);
+    expect(
+      logs.filter((log) => log.message === 'Circuit opened').at(-1)?.fields[
+        'reason'
+      ],
+    ).toBe('the probe failed');
+  });
+
+  it('counts timeouts and network errors, but not answers below 500', async () => {
+    server.respond(
+      json(503, {}),
+      json(503, {}),
+      json(404, {}),
+      json(503, {}),
+      json(503, {}),
+      json(200, {}),
+    );
+    const { client } = setup();
+    const flaky = client({ retries: 0, circuitBreaker: breaker });
+
+    await failures(flaky, 5);
+    await expect(flaky.get('/flaky')).resolves.toEqual({});
+    expect(server.requests).toHaveLength(6);
+
+    const timing = client({
+      retries: 0,
+      timeout: 20,
+      circuitBreaker: { failures: 1, resetAfter: 1000 },
+    });
+    server.respond(() => undefined);
+    await expect(timing.get('/slow')).rejects.toMatchObject({
+      kind: 'timeout',
+    });
+    await expect(timing.get('/slow')).rejects.toMatchObject({
+      kind: 'circuit_open',
+    });
+
+    const unreachable = client({
+      baseUrl: 'http://127.0.0.1:1',
+      retries: 0,
+      circuitBreaker: { failures: 1, resetAfter: 1000 },
+    });
+    await expect(unreachable.get('/')).rejects.toMatchObject({
+      kind: 'network',
+    });
+    await expect(unreachable.get('/')).rejects.toMatchObject({
+      kind: 'circuit_open',
+    });
+  });
+
+  it('does not count a caller abort', async () => {
+    server.respond(() => undefined);
+    const { client } = setup();
+    const flaky = client({
+      retries: 0,
+      circuitBreaker: { failures: 1, resetAfter: 1000 },
+    });
+
+    await expect(
+      flaky.get('/slow', { signal: AbortSignal.timeout(20) }),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    server.respond(json(200, { ok: true }));
+    await expect(flaky.get('/slow')).resolves.toEqual({ ok: true });
+  });
+
+  it('stops retrying once the circuit opens, and throws what failed', async () => {
+    server.respond(json(503, {}));
+    const { client } = setup();
+
+    const error = await client({
+      retries: 5,
+      circuitBreaker: { failures: 2, resetAfter: 1000 },
+    })
+      .get('/flaky')
+      .catch((error: unknown) => error);
+
+    expect(server.requests).toHaveLength(2);
+    expect(error).toMatchObject({ kind: 'status', status: 503 });
+  });
+
+  it('counts 5xx responses that request() returns with throwOnError: false', async () => {
+    server.respond(json(500, {}));
+    const { client } = setup();
+    const flaky = client({
+      retries: 0,
+      circuitBreaker: { failures: 1, resetAfter: 1000 },
+    });
+
+    const response = await flaky.request('/flaky', { throwOnError: false });
+    expect(response.status).toBe(500);
+    await expect(
+      flaky.request('/flaky', { throwOnError: false }),
+    ).rejects.toMatchObject({ kind: 'circuit_open' });
+  });
+
+  it('refuses failures below 1', () => {
+    const { client } = setup();
+    expect(() => client({ circuitBreaker: { failures: 0 } })).toThrow(
+      'HttpClient "test" needs circuitBreaker.failures of 1 or more, not 0.',
+    );
+  });
+});
+
 describe('defineHttpClient', () => {
   it('takes its settings from httpClients in the configuration', async () => {
     server.respond(json(200, { ok: true }));
@@ -419,6 +603,37 @@ describe('defineHttpClient', () => {
       'x-other': 'kept',
     });
     expect(app.injector.get(Weather).name).toBe('weather');
+    await app.stop();
+  });
+
+  it('turns the circuit breaker on or off from the configuration', async () => {
+    server.respond(json(503, {}));
+    const Flaky = defineHttpClient('flaky', { retries: 0 });
+    const Steady = defineHttpClient('steady', {
+      retries: 0,
+      circuitBreaker: { failures: 1 },
+    });
+    const app = createApplication({
+      providers: [
+        provideHttpClients(),
+        provideConfigValues({
+          httpClients: {
+            flaky: { baseUrl: server.url, circuitBreaker: { failures: 1 } },
+            steady: { baseUrl: server.url, circuitBreaker: { enabled: false } },
+          },
+        }),
+      ],
+    });
+    await app.start();
+
+    const flaky = app.injector.get(Flaky);
+    await expect(flaky.get('/')).rejects.toMatchObject({ kind: 'status' });
+    await expect(flaky.get('/')).rejects.toMatchObject({
+      kind: 'circuit_open',
+    });
+    const steady = app.injector.get(Steady);
+    await expect(steady.get('/')).rejects.toMatchObject({ kind: 'status' });
+    await expect(steady.get('/')).rejects.toMatchObject({ kind: 'status' });
     await app.stop();
   });
 

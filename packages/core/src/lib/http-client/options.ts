@@ -11,6 +11,16 @@ export type HttpClientHeaders =
       | Readonly<Record<string, string>>
       | Promise<Readonly<Record<string, string>>>);
 
+/** Stops calling a failing service for a while. Failures are timeouts, network errors and 5xx responses, counted per attempt. */
+export interface CircuitBreakerOptions {
+  /** Set false to turn the breaker off, such as from the configuration. Defaults to true. */
+  enabled?: boolean;
+  /** Failed attempts in a row that open the circuit. Defaults to 5. */
+  failures?: number;
+  /** How long the circuit stays open before one request is let through to probe the service. Defaults to 30s. */
+  resetAfter?: number | string;
+}
+
 export interface HttpClientOptions {
   /** Names the client in logs, metrics and errors. Defaults to the host. */
   name?: string;
@@ -27,6 +37,8 @@ export interface HttpClientOptions {
   maxRetryDelay?: number | string;
   /** Replaces the global `fetch`. Defaults to `inject(FETCH)`. */
   fetch?: typeof fetch;
+  /** Fails requests fast, with `kind: 'circuit_open'`, after repeated failures. Off unless given. */
+  circuitBreaker?: CircuitBreakerOptions;
 }
 
 export interface HttpRequestOptions {

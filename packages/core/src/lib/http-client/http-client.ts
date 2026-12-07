@@ -4,9 +4,11 @@ import type { Histogram } from '../metrics/metrics.js';
 import { METRICS } from '../metrics/provide-metrics.js';
 import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
 import { errorMessage } from '../util/errors.js';
+import { CircuitBreaker } from './circuit-breaker.js';
 import { failure, parseJson, statusError, validateBody } from './failures.js';
 import { HttpClientError } from './http-client-error.js';
 import {
+  type CircuitBreakerOptions,
   FETCH,
   type HttpClientHeaders,
   type HttpClientOptions,
@@ -45,6 +47,7 @@ export class HttpClient {
   private readonly tracer = inject(Tracer);
   private readonly log = inject(Logger).child('http-client');
   private readonly durations: Histogram | undefined;
+  private readonly breaker: CircuitBreaker | undefined;
 
   constructor(options: HttpClientOptions = {}) {
     this.baseUrl = options.baseUrl;
@@ -68,6 +71,7 @@ export class HttpClient {
       'Outgoing HTTP request duration in seconds, per attempt.',
       { labels: ['client', 'method', 'status'] },
     );
+    this.breaker = this.circuitBreaker(options.circuitBreaker);
   }
 
   /**
@@ -147,10 +151,12 @@ export class HttpClient {
     const retries = this.retriesFor(request);
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.attempt(request, attempt, read);
+        return await this.guarded(request, attempt, read);
       } catch (error) {
         const delay =
-          error instanceof HttpClientError && attempt < retries
+          error instanceof HttpClientError &&
+          attempt < retries &&
+          this.breaker?.open !== true
             ? this.retryDelayFor(error, attempt)
             : undefined;
         if (delay === undefined) {
@@ -234,6 +240,53 @@ export class HttpClient {
         : undefined;
     }
     return backoff(attempt, this.retryDelay, this.maxRetryDelay);
+  }
+
+  private circuitBreaker(
+    options: CircuitBreakerOptions | undefined,
+  ): CircuitBreaker | undefined {
+    if (options === undefined || options.enabled === false) {
+      return undefined;
+    }
+    const failures = options.failures ?? 5;
+    if (!Number.isInteger(failures) || failures < 1) {
+      throw new TypeError(
+        `HttpClient "${this.name}" needs circuitBreaker.failures of 1 or more, not ${String(options.failures)}.`,
+      );
+    }
+    return new CircuitBreaker({
+      client: this.name,
+      failures,
+      resetAfter:
+        durationOption(options.resetAfter, 'circuitBreaker.resetAfter') ??
+        30_000,
+      log: this.log,
+      gauge: inject(METRICS, { optional: true })?.gauge(
+        'http_client_circuit_open',
+        'Whether a client stops sending requests after repeated failures: 1 open, 0 closed.',
+        { labels: ['client'] },
+      ),
+    });
+  }
+
+  private async guarded<T>(
+    request: PreparedRequest,
+    attempt: number,
+    read: ReadResponse<T>,
+  ): Promise<T> {
+    const { breaker } = this;
+    if (breaker === undefined) {
+      return this.attempt(request, attempt, read);
+    }
+    const admission = breaker.admit(request);
+    try {
+      const result = await this.attempt(request, attempt, read);
+      breaker.succeeded(admission, result);
+      return result;
+    } catch (error) {
+      breaker.failed(admission, error);
+      throw error;
+    }
   }
 
   private async attempt<T>(

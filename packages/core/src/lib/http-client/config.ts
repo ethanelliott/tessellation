@@ -1,5 +1,6 @@
 import { defineConfig } from '../config/config-section.js';
 import {
+  boolean,
   duration,
   integer,
   nested,
@@ -19,6 +20,11 @@ const clientShape = {
   retryDelay: duration(),
   maxRetryDelay: duration(),
   headers: record(string()),
+  circuitBreaker: nested({
+    enabled: boolean(),
+    failures: integer(1, 1000),
+    resetAfter: duration(),
+  }),
 };
 
 /** Settings for one client, under `httpClients.<name>`. */

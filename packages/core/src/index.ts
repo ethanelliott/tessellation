@@ -118,6 +118,7 @@ export {
 } from './lib/http-client/http-client-error.js';
 export { HttpClient } from './lib/http-client/http-client.js';
 export {
+  type CircuitBreakerOptions,
   FETCH,
   type HttpClientHeaders,
   type HttpClientOptions,

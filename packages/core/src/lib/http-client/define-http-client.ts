@@ -54,12 +54,15 @@ export function provideHttpClients(): Provider[] {
 function withSettings(
   name: string,
   options: Omit<HttpClientOptions, 'name'>,
-  { headers, ...settings }: HttpClientSettings,
+  { headers, circuitBreaker, ...settings }: HttpClientSettings,
 ): HttpClientOptions {
   return {
     ...options,
     ...settings,
     name,
+    ...(circuitBreaker === undefined
+      ? {}
+      : { circuitBreaker: { ...options.circuitBreaker, ...circuitBreaker } }),
     ...(headers === undefined
       ? {}
       : { headers: mergeHeaders(options.headers, headers) }),
