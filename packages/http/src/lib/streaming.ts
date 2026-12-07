@@ -1,3 +1,4 @@
+import { Html } from './html.js';
 import { Reply } from './reply.js';
 
 /** A piece of a streamed response: text (sent as UTF-8) or bytes. */
@@ -44,7 +45,7 @@ export function stream(
 
 /** One server-sent event. */
 export interface ServerSentEvent {
-  /** Sent as is if a string, otherwise as JSON. */
+  /** Sent as is if a string or `html`, otherwise as JSON. */
   data?: unknown;
   /** The event type, for `addEventListener(type)` in the browser. */
   event?: string;
@@ -181,7 +182,10 @@ function retryDelay(retry: number): number {
 }
 
 function eventData(value: unknown): string {
-  const data = typeof value === 'string' ? value : JSON.stringify(value);
+  const data =
+    typeof value === 'string' || value instanceof Html
+      ? String(value)
+      : JSON.stringify(value);
   if (typeof data !== 'string') {
     throw new TypeError('The server-sent event data cannot be sent as JSON.');
   }
