@@ -1,10 +1,10 @@
 import { CONFIG_SECTIONS, provideConfig } from '../config/config-section.js';
 import { ConfigService } from '../config/config-service.js';
-import { runInInjectionContext } from '../di/inject.js';
+import { type InjectOptions, runInInjectionContext } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
-import type { ProvidedIn } from '../di/token.js';
+import type { ProvidedIn, ProviderToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import { LoggingConfig } from '../logging/logging-config.js';
 import { withTimeout } from '../util/timeout.js';
@@ -57,6 +57,16 @@ export abstract class Application implements AsyncDisposable {
   abstract stop(): Promise<void>;
 
   abstract [Symbol.asyncDispose](): Promise<void>;
+
+  /** Resolves a token from the root injector: `app.get(HttpServer)`. */
+  get<T>(
+    token: ProviderToken<T>,
+    options: InjectOptions & { optional: true },
+  ): T | null;
+  get<T>(token: ProviderToken<T>, options?: InjectOptions): T;
+  get<T>(token: ProviderToken<T>, options?: InjectOptions): T | null {
+    return this.injector.get(token, options);
+  }
 }
 
 /** Creates an application without starting it. */

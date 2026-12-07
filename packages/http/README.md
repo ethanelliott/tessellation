@@ -412,25 +412,31 @@ generated from route schemas and their `summary`, `description`, `tags`,
 
 ## Testing
 
-`HttpServer.request()` sends a request through the pipeline in memory. With
+`testClient()` from `@tessellation/http/testing` sends requests through the
+pipeline in memory and answers with standard `Response`s. With
 `http.transport: none`, no port is opened.
 
 ```ts
-const app = createApplication({
-  providers: [
-    ...appProviders(),
-    provideConfigValues({ http: { transport: 'none' } }),
-  ],
-});
-await app.start();
+import { createTestApplication } from '@tessellation/core/testing';
+import { testClient } from '@tessellation/http/testing';
 
-const response = await app.injector.get(HttpServer).request({
-  method: 'POST',
-  path: '/api/projects',
-  body: { name: 'Launch' },
+await using app = await createTestApplication({
+  providers: appProviders(),
+  config: { http: { transport: 'none' } },
 });
+const ada = testClient(app, { headers: { 'x-api-key': adaKey } });
+
+const response = await ada.post('/api/projects', { name: 'Launch' });
 expect(response.status).toBe(201);
+expect(await response.json()).toMatchObject({ name: 'Launch' });
+
+const grace = ada.withHeaders({ 'x-api-key': graceKey });
+expect((await grace.delete(`/api/projects/${id}`)).status).toBe(403);
 ```
+
+`get`, `post`, `put`, `patch` and `delete` are shortcuts for `fetch(path,
+{ method, headers, body })`. A string or bytes body is sent as is; anything
+else as JSON.
 
 ## Configuration
 
