@@ -314,9 +314,6 @@ function listening(
         server.closeAllConnections();
       });
     },
-    publish(topic, message) {
-      webSockets.publish(topic, message);
-    },
   };
 }
 

@@ -2,12 +2,12 @@ import { inject } from '@tessellation/core';
 import {
   authenticated,
   created,
-  HttpServer,
   requirePrincipal,
   routes,
 } from '@tessellation/http';
 import { z } from 'zod';
 
+import { type ProjectEvent, ProjectEvents } from './project-events.ts';
 import { ProjectStore } from './project-store.ts';
 
 const Task = z
@@ -69,9 +69,10 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
   ],
 );
 
-function announce(projectId: string, type: string, task: unknown): void {
-  inject(HttpServer).publish(
-    `project:${projectId}`,
-    JSON.stringify({ type, task }),
-  );
+function announce(
+  projectId: string,
+  type: ProjectEvent['type'],
+  task: unknown,
+): void {
+  inject(ProjectEvents).publish({ projectId, type, task });
 }

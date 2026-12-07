@@ -9,6 +9,7 @@ import {
 } from '@tessellation/http';
 import { z } from 'zod';
 
+import { ProjectEvents } from './project-events.ts';
 import { ProjectStore } from './project-store.ts';
 import { taskRoutes } from './task-routes.ts';
 
@@ -48,7 +49,11 @@ const projectByIdRoutes = routes(
         await inject(ProjectStore).get(params.projectId);
         return { projectId: params.projectId };
       },
-      open: (socket) => socket.subscribe(`project:${socket.data.projectId}`),
+      open: (socket) =>
+        socket.subscribe(inject(ProjectEvents), {
+          key: socket.data.projectId,
+          encode: ({ type, task }) => JSON.stringify({ type, task }),
+        }),
     }),
   ],
 );

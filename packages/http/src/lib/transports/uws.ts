@@ -131,21 +131,6 @@ function socketFacade(ws: WebSocket<SocketState>): TransportSocket {
         ws.end(code, reason);
       }
     },
-    subscribe: (topic) => {
-      if (!state.closed) {
-        ws.subscribe(topic);
-      }
-    },
-    unsubscribe: (topic) => {
-      if (!state.closed) {
-        ws.unsubscribe(topic);
-      }
-    },
-    publish: (topic, message) => {
-      if (!state.closed) {
-        ws.publish(topic, message, typeof message !== 'string');
-      }
-    },
   };
 }
 
@@ -190,9 +175,6 @@ function listening(
       stopAccepting();
       app.close();
       return Promise.resolve();
-    },
-    publish(topic, message) {
-      app.publish(topic, message, typeof message !== 'string');
     },
   };
 }

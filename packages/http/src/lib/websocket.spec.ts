@@ -1,6 +1,7 @@
 import {
   type Application,
   createApplication,
+  defineTopic,
   inject,
   LOG_SINK,
   Logger,
@@ -37,6 +38,10 @@ afterEach(async () => {
 
 const KEY = 'websocket-test-key';
 
+const Chat = defineTopic<{ room: string; text: string }, string>('chat', {
+  key: (message) => message.room,
+});
+
 const tree = routes('/ws', (r) => [
   r.websocket('/echo', {
     message: (socket, message) => {
@@ -52,7 +57,10 @@ const tree = routes('/ws', (r) => [
       requestId: request.id,
     }),
     open: (socket) => {
-      socket.subscribe(socket.data.room);
+      socket.subscribe(inject(Chat), {
+        key: socket.data.room,
+        encode: (message) => message.text,
+      });
       socket.send(
         JSON.stringify({ joined: socket.data.room, as: socket.data.user }),
       );
@@ -61,10 +69,10 @@ const tree = routes('/ws', (r) => [
       inject(Logger)
         .child('chat')
         .info('message', { by: requirePrincipal().id });
-      socket.publish(
-        socket.data.room,
-        `${socket.data.user}: ${String(message)}`,
-      );
+      inject(Chat).publish({
+        room: socket.data.room,
+        text: `${socket.data.user}: ${String(message)}`,
+      });
     },
   }),
   r.websocket('/broken', {
@@ -214,10 +222,10 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     });
     await nextMessage(grace);
 
-    const toGrace = nextMessage(grace);
+    const toBoth = Promise.all([nextMessage(ada), nextMessage(grace)]);
     ada.send('hi all');
 
-    expect(await toGrace).toBe('ada: hi all');
+    expect(await toBoth).toEqual(['ada: hi all', 'ada: hi all']);
     const chatLog = logs.find((record) => record.message === 'message');
     expect(chatLog?.fields).toMatchObject({
       by: 'ada',
@@ -226,8 +234,21 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     });
 
     const both = Promise.all([nextMessage(ada), nextMessage(grace)]);
-    app.injector.get(HttpServer).publish('lobby', 'announcement');
+    app.injector.get(Chat).publish({ room: 'lobby', text: 'announcement' });
     expect(await both).toEqual(['announcement', 'announcement']);
+  });
+
+  it('ends topic subscriptions when the socket closes', async () => {
+    const { app, base } = await start();
+    const chat = app.injector.get(Chat);
+    const ada = await connect(`ws://${base}/ws/rooms/lobby`, {
+      'x-api-key': KEY,
+    });
+    await nextMessage(ada);
+    expect(chat.subscriberCount).toBe(1);
+
+    ada.close();
+    await expect.poll(() => chat.subscriberCount).toBe(0);
   });
 
   it('closes the connection with 1011 when a handler fails', async () => {

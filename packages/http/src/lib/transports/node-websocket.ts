@@ -20,7 +20,6 @@ interface Heartbeat {
 
 export class NodeWebSockets {
   private readonly server: WebSocketServer;
-  private readonly topics = new Map<string, Set<NodeSocket>>();
   private readonly heartbeat: Heartbeat | undefined;
 
   constructor(options: TransportOptions['websocket']) {
@@ -37,12 +36,6 @@ export class NodeWebSockets {
       this.accept(session, upgrade);
     };
     return sink;
-  }
-
-  publish(topic: string, message: string | Uint8Array): void {
-    for (const member of this.topics.get(topic) ?? []) {
-      member.send(message);
-    }
   }
 
   close(): void {
@@ -70,12 +63,11 @@ export class NodeWebSockets {
   ): void {
     ws.on('error', () => undefined);
     this.heartbeat?.track(ws);
-    const transport = new NodeSocket(ws, this.topics, remoteAddress);
+    const transport = new NodeSocket(ws, remoteAddress);
     ws.on('message', (data: Buffer, isBinary: boolean) => {
       session.received(isBinary ? new Uint8Array(data) : data.toString('utf8'));
     });
     ws.on('close', (code: number, reason: Buffer) => {
-      transport.dispose();
       session.closed(code, reason.toString('utf8'));
     });
     session.opened(transport);
@@ -113,11 +105,8 @@ class UpgradeSink implements ResponseSink {
 }
 
 class NodeSocket implements TransportSocket {
-  private readonly subscriptions = new Set<string>();
-
   constructor(
     private readonly ws: WsSocket,
-    private readonly topics: Map<string, Set<NodeSocket>>,
     readonly remoteAddress: string,
   ) {}
 
@@ -131,35 +120,6 @@ class NodeSocket implements TransportSocket {
 
   close(code?: number, reason?: string): void {
     this.ws.close(code, reason);
-  }
-
-  subscribe(topic: string): void {
-    let members = this.topics.get(topic);
-    if (members === undefined) {
-      members = new Set();
-      this.topics.set(topic, members);
-    }
-    members.add(this);
-    this.subscriptions.add(topic);
-  }
-
-  unsubscribe(topic: string): void {
-    this.topics.get(topic)?.delete(this);
-    this.subscriptions.delete(topic);
-  }
-
-  publish(topic: string, message: string | Uint8Array): void {
-    for (const member of this.topics.get(topic) ?? []) {
-      if (member !== this) {
-        member.send(message);
-      }
-    }
-  }
-
-  dispose(): void {
-    for (const topic of [...this.subscriptions]) {
-      this.unsubscribe(topic);
-    }
   }
 }
 

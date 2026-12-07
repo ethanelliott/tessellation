@@ -5,6 +5,8 @@ import {
   type Logger,
   randomHex,
   runInInjectionContext,
+  type SubscribeOptions,
+  type Topic,
 } from '@tessellation/core';
 
 import { Reply } from './reply.js';
@@ -19,11 +21,24 @@ export interface WebSocket<Data = unknown> {
   /** Sends a message. False if the socket is closed or backed up. */
   send: (message: string | Uint8Array) => boolean;
   close: (code?: number, reason?: string) => void;
-  /** Receives messages published to `topic`. */
-  subscribe: (topic: string) => void;
-  unsubscribe: (topic: string) => void;
-  /** Sends to every other subscriber of `topic`. */
-  publish: (topic: string, message: string | Uint8Array) => void;
+  /**
+   * Sends the values published to `topic` from now on, until the socket
+   * closes or the returned function is called.
+   *
+   * ```ts
+   * open: (socket) =>
+   *   socket.subscribe(inject(ChatMessages), { key: socket.data.room }),
+   * ```
+   */
+  subscribe: <T, K>(
+    topic: Topic<T, K>,
+    options?: SocketSubscribeOptions<T, K>,
+  ) => () => void;
+}
+
+export interface SocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
+  /** Turns a value into a message. Defaults to `JSON.stringify`. */
+  encode?: (value: T) => string | Uint8Array;
 }
 
 /** What a transport provides for one upgraded connection. */
@@ -31,9 +46,6 @@ export interface TransportSocket {
   readonly remoteAddress: string;
   send: (message: string | Uint8Array) => boolean;
   close: (code?: number, reason?: string) => void;
-  subscribe: (topic: string) => void;
-  unsubscribe: (topic: string) => void;
-  publish: (topic: string, message: string | Uint8Array) => void;
 }
 
 export interface WebSocketHandlers<Data> {
@@ -115,6 +127,7 @@ export class WebSocketSession {
       return;
     }
     this.socket.closed = 'reported';
+    this.socket.unsubscribeAll();
     this.lifecycle.closed(this);
     const result = this.call('close', (handlers, socket) =>
       handlers.close?.(socket, code, reason),
@@ -185,6 +198,7 @@ export class WebSocketSession {
 
 class WebSocketFacade implements WebSocket {
   closed: boolean | 'reported' = false;
+  private readonly subscriptions = new Set<() => void>();
 
   constructor(
     readonly id: string,
@@ -207,21 +221,29 @@ class WebSocketFacade implements WebSocket {
     }
   }
 
-  subscribe(topic: string): void {
-    if (this.closed === false) {
-      this.transport.subscribe(topic);
+  subscribe<T, K>(
+    topic: Topic<T, K>,
+    options: SocketSubscribeOptions<T, K> = {},
+  ): () => void {
+    if (this.closed !== false) {
+      return () => undefined;
     }
+    const { encode = JSON.stringify, ...subscribeOptions } = options;
+    const stop = topic.subscribe(
+      (value) => this.send(encode(value)),
+      subscribeOptions,
+    );
+    const unsubscribe = (): void => {
+      stop();
+      this.subscriptions.delete(unsubscribe);
+    };
+    this.subscriptions.add(unsubscribe);
+    return unsubscribe;
   }
 
-  unsubscribe(topic: string): void {
-    if (this.closed === false) {
-      this.transport.unsubscribe(topic);
-    }
-  }
-
-  publish(topic: string, message: string | Uint8Array): void {
-    if (this.closed === false) {
-      this.transport.publish(topic, message);
+  unsubscribeAll(): void {
+    for (const unsubscribe of [...this.subscriptions]) {
+      unsubscribe();
     }
   }
 }
