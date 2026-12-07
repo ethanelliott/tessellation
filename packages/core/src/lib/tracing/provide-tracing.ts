@@ -3,17 +3,12 @@ import {
   defineConfig,
   provideConfig,
 } from '../config/config-section.js';
-import {
-  field,
-  nested,
-  record,
-  type Settings,
-  string,
-} from '../config/settings-schema.js';
+import { field, type Settings } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { Logger } from '../logging/logger.js';
+import { otlpTarget } from '../otlp/otel-config.js';
 import { OtlpExporter } from './otlp-exporter.js';
 import { SPAN_EXPORTERS, type SpanExporter, TRACING } from './tracing.js';
 
@@ -33,14 +28,6 @@ const sampleRate = field<number>((value, path, issues) => {
 const tracingShape = {
   /** Fraction of new traces that are recorded, from 0 to 1. */
   sampleRate: sampleRate.default(1),
-  /** `service.name` for exported spans. */
-  serviceName: string(/\S/, 'a service name').default('app'),
-  /** Export spans to an OpenTelemetry collector over OTLP/HTTP. */
-  otlp: nested({
-    /** Such as http://otel-collector:4318/v1/traces. Export is off when unset or empty. */
-    url: string(/^(https?:\/\/\S+)?$/, 'an http(s) URL'),
-    headers: record(string()).default({}),
-  }).default({}),
 };
 
 /** Settings under the `tracing` config section. */
@@ -50,11 +37,12 @@ export type TracingSettings = Settings<typeof tracingShape>;
 export const TracingConfig = defineConfig('tracing', tracingShape);
 
 /**
- * Turns tracing on, exporting spans to `exporters` and `tracing.otlp.url`.
- * Other options are defaults that the `tracing` config section overrides.
+ * Turns tracing on, exporting spans to `exporters`, and over OTLP when the
+ * `otel` section sets an endpoint. Other options are defaults that the
+ * `tracing` config section overrides.
  *
  * ```ts
- * provideTracing({ serviceName: 'orders', sampleRate: 0.1 })
+ * provideTracing({ sampleRate: 0.1 })
  * ```
  */
 export function provideTracing(
@@ -74,14 +62,12 @@ export function provideTracing(
     provide(SPAN_EXPORTERS, {
       multi: true,
       useFactory: (): SpanExporter => {
-        const settings = inject(TracingConfig);
-        if (settings.otlp.url === undefined || settings.otlp.url === '') {
+        const target = otlpTarget('traces');
+        if (target === undefined) {
           return { export: () => undefined };
         }
         return new OtlpExporter({
-          url: settings.otlp.url,
-          headers: settings.otlp.headers,
-          serviceName: settings.serviceName,
+          ...target,
           logger: inject(Logger).child('tracing'),
         });
       },

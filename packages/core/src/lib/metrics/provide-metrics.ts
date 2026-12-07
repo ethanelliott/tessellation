@@ -6,8 +6,6 @@ import {
 } from '../config/config-section.js';
 import {
   boolean,
-  duration,
-  nested,
   record,
   type Settings,
   string,
@@ -18,6 +16,7 @@ import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { HEALTH_SERVER_ROUTES, HealthServer } from '../health/health-server.js';
 import { Logger } from '../logging/logger.js';
+import { OtelConfig, otlpTarget } from '../otlp/otel-config.js';
 import { OtlpMetricExporter } from './otlp-metric-exporter.js';
 import { registerProcessMetrics } from './process-metrics.js';
 import { MetricsRegistry } from './registry.js';
@@ -29,16 +28,6 @@ const metricsShape = {
   processMetrics: boolean().default(true),
   /** Labels added to every series, such as service or region. */
   defaultLabels: record(string()).default({}),
-  /** Also push metrics to an OpenTelemetry collector over OTLP/HTTP. */
-  otlp: nested({
-    /** Such as http://otel-collector:4318/v1/metrics. Export is off when unset or empty. */
-    url: string(/^(https?:\/\/\S+)?$/, 'an http(s) URL'),
-    headers: record(string()).default({}),
-    /** How often to push. */
-    interval: duration().default('30s'),
-    /** `service.name` of exported metrics. */
-    serviceName: string(/\S/, 'a service name').default('app'),
-  }).default({}),
 };
 
 /** Settings under the `metrics` config section. */
@@ -49,8 +38,8 @@ export const MetricsConfig = defineConfig('metrics', metricsShape);
 
 /**
  * Serves the {@link MetricsRegistry} in the Prometheus format on the health
- * server, and pushes it over OTLP when `metrics.otlp.url` is set. `settings`
- * are defaults that the `metrics` config section overrides.
+ * server, and pushes it over OTLP when the `otel` section sets an endpoint.
+ * `settings` are defaults that the `metrics` config section overrides.
  */
 export function provideMetrics(
   settings?: ConfigValues<typeof MetricsConfig>,
@@ -101,13 +90,13 @@ const OTLP_METRIC_EXPORTER = new InjectionToken<OtlpMetricExporter | null>(
   'OTLP_METRIC_EXPORTER',
   {
     factory: () => {
-      const settings = inject(MetricsConfig).otlp;
-      if (settings.url === undefined || settings.url === '') {
+      const target = otlpTarget('metrics');
+      if (target === undefined) {
         return null;
       }
       return new OtlpMetricExporter(
         inject(MetricsRegistry),
-        { ...settings, url: settings.url },
+        { ...target, interval: inject(OtelConfig).metrics.interval },
         inject(Logger).child('metrics'),
       );
     },

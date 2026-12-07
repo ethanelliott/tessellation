@@ -7,6 +7,7 @@ import type { Provider } from '../di/provider.js';
 import type { ProviderToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import { LoggingConfig } from '../logging/logging-config.js';
+import { OtelConfig, otelEnvironmentDefaults } from '../otlp/otel-config.js';
 import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
 import { START_HOOKS, type StopHook } from './hooks.js';
@@ -18,7 +19,10 @@ export type ApplicationState =
 export interface ApplicationOptions {
   /** Providers for the application's root injector. */
   providers?: readonly Provider[];
-  /** Used for the root injector and in error messages. */
+  /**
+   * The service's name, the default for `application.name`. The
+   * `OTEL_SERVICE_NAME` environment variable and config files override it.
+   */
   name?: string;
 }
 
@@ -89,11 +93,16 @@ class StandardApplication extends Application {
 
   constructor(options: ApplicationOptions) {
     super();
+    const name = options.name ?? 'app';
     this.injector = Injector.create({
-      name: options.name ?? 'application',
+      name,
       providers: [
-        provideConfig(ApplicationConfig),
+        provideConfig(ApplicationConfig, {
+          name: `\${env:OTEL_SERVICE_NAME:-${name}}`,
+        }),
         provideConfig(LoggingConfig),
+        provideConfig(OtelConfig),
+        otelEnvironmentDefaults(),
         ...(options.providers ?? []),
         provide(Application, { useValue: this }),
       ],

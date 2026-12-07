@@ -180,6 +180,7 @@ export {
   provideMetrics,
 } from './lib/metrics/provide-metrics.js';
 export { MetricsRegistry } from './lib/metrics/registry.js';
+export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
 export {
   defineTopic,
   type SubscribeOptions,

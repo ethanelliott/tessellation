@@ -8,8 +8,8 @@ export interface OtlpExporterOptions {
   url: string;
   /** Extra headers, such as an API key for a hosted backend. */
   headers?: Readonly<Record<string, string>>;
-  /** `service.name` resource attribute. */
-  serviceName: string;
+  /** Resource attributes, such as `{ 'service.name': 'orders' }`. */
+  resource: Readonly<Record<string, string>>;
   /** Send once this many spans are waiting. Defaults to 512. */
   batchSize?: number;
   /** Send waiting spans at least this often. Defaults to 5s. */
@@ -40,7 +40,7 @@ export class OtlpExporter implements SpanExporter, AsyncDisposable {
         options.interval === undefined
           ? undefined
           : toMilliseconds(options.interval, 'OtlpExporter interval'),
-      payload: (spans) => payload(options.serviceName, spans),
+      payload: (spans) => payload(options.resource, spans),
       failed: (reason, count) =>
         options.logger?.warn('Could not export spans', {
           reason,
@@ -63,11 +63,14 @@ export class OtlpExporter implements SpanExporter, AsyncDisposable {
   }
 }
 
-function payload(serviceName: string, spans: FinishedSpan[]): unknown {
+function payload(
+  attributes: Readonly<Record<string, string>>,
+  spans: FinishedSpan[],
+): unknown {
   return {
     resourceSpans: [
       {
-        resource: resource(serviceName),
+        resource: resource(attributes),
         scopeSpans: [
           {
             scope: { name: 'tessellation' },

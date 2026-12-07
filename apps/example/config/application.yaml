@@ -1,4 +1,5 @@
 application:
+  name: example-projects
   shutdownDelay: ${env:SHUTDOWN_DELAY:-0}
 
 logging:
@@ -40,9 +41,7 @@ projects:
   maxTasksPerProject: 20
 
 tracing:
-  serviceName: example-projects
-  otlp:
-    url: ${env:OTLP_TRACES_URL:-}
+  sampleRate: 1
 
 jobs:
   enabled: ${env:RUN_JOBS:-true}

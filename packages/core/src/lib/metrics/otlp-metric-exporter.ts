@@ -7,7 +7,7 @@ export interface OtlpMetricSettings {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly interval: number;
-  readonly serviceName: string;
+  readonly resource: Readonly<Record<string, string>>;
 }
 
 const CUMULATIVE = 2;
@@ -48,7 +48,7 @@ export class OtlpMetricExporter {
     const failure = await postOtlp(this.settings, {
       resourceMetrics: [
         {
-          resource: resource(this.settings.serviceName),
+          resource: resource(this.settings.resource),
           scopeMetrics: [
             {
               scope: { name: 'tessellation' },
