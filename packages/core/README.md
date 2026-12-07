@@ -163,6 +163,19 @@ Sensitive fields (`authorization`, `password`, `token`, ...) are redacted. Provi
 `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
 every record logged inside `fn`.
 
+`logging.otlp.url` also sends records, after redaction, to an OpenTelemetry
+collector over OTLP/HTTP. Records logged in a span carry its trace and span
+ids, so a failed request's trace links to its log lines. `level` exports only
+records at or above it, while `LOG_SINK` still gets everything:
+
+```yaml
+logging:
+  otlp:
+    url: ${env:OTLP_LOGS_URL:-}
+    level: warn
+    serviceName: ${tracing.serviceName}
+```
+
 ## Async context
 
 ```ts
@@ -194,6 +207,17 @@ metrics:
   path: /metrics
   processMetrics: true
   defaultLabels: { service: orders }
+```
+
+`metrics.otlp.url` also pushes every metric to an OpenTelemetry collector over
+OTLP/HTTP, on an interval and once more on shutdown:
+
+```yaml
+metrics:
+  otlp:
+    url: ${env:OTLP_METRICS_URL:-}
+    interval: 30s
+    serviceName: orders
 ```
 
 ## Tracing

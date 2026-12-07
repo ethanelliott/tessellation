@@ -1,7 +1,9 @@
-import { onStart } from '../application/hooks.js';
+import { onShutdown, onStart } from '../application/hooks.js';
 import { defineConfig, provideConfig } from '../config/config-section.js';
 import {
   boolean,
+  duration,
+  nested,
   record,
   type Settings,
   settingsSchema,
@@ -14,6 +16,7 @@ import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { HEALTH_SERVER_ROUTES, HealthServer } from '../health/health-server.js';
 import { Logger } from '../logging/logger.js';
+import { OtlpMetricExporter } from './otlp-metric-exporter.js';
 import { registerProcessMetrics } from './process-metrics.js';
 import { MetricsRegistry } from './registry.js';
 
@@ -24,6 +27,16 @@ const metricsShape = {
   processMetrics: boolean(),
   /** Labels added to every series, such as service or region. */
   defaultLabels: record(string()),
+  /** Also push metrics to an OpenTelemetry collector over OTLP/HTTP. */
+  otlp: nested({
+    /** Such as http://otel-collector:4318/v1/metrics. Export is off when unset or empty. */
+    url: string(/^(https?:\/\/\S+)?$/, 'an http(s) URL'),
+    headers: record(string()),
+    /** How often to push. Defaults to 30s. */
+    interval: duration(),
+    /** `service.name` of exported metrics. Defaults to `app`. */
+    serviceName: string(/\S/, 'a service name'),
+  }),
 };
 
 /** Settings under the `metrics` config section. */
@@ -42,7 +55,7 @@ const METRICS_OPTIONS = new InjectionToken<MetricsSettings>('METRICS_OPTIONS', {
   factory: () => ({}),
 });
 
-/** Serves metrics in the Prometheus format on the health server. */
+/** Serves metrics in the Prometheus format on the health server, and pushes them over OTLP when `metrics.otlp.url` is set. */
 export function provideMetrics(options: MetricsSettings = {}): Provider[] {
   return [
     provide(METRICS_OPTIONS, { useValue: options }),
@@ -74,7 +87,12 @@ export function provideMetrics(options: MetricsSettings = {}): Provider[] {
     }),
     onStart(() => {
       inject(METRICS);
-      if (inject(HealthServer, { optional: true }) === null) {
+      const exporter = inject(OTLP_METRIC_EXPORTER);
+      exporter?.start();
+      if (
+        exporter === null &&
+        inject(HealthServer, { optional: true }) === null
+      ) {
         inject(Logger)
           .child('metrics')
           .warn(
@@ -82,8 +100,26 @@ export function provideMetrics(options: MetricsSettings = {}): Provider[] {
           );
       }
     }),
+    onShutdown(async () => inject(OTLP_METRIC_EXPORTER)?.stop()),
   ];
 }
+
+const OTLP_METRIC_EXPORTER = new InjectionToken<OtlpMetricExporter | null>(
+  'OTLP_METRIC_EXPORTER',
+  {
+    factory: () => {
+      const settings = metricsSettings().otlp;
+      if (settings?.url === undefined || settings.url === '') {
+        return null;
+      }
+      return new OtlpMetricExporter(
+        inject(METRICS),
+        { ...settings, url: settings.url },
+        inject(Logger).child('metrics'),
+      );
+    },
+  },
+);
 
 function metricsSettings(): MetricsSettings {
   return {

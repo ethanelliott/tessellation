@@ -39,6 +39,16 @@ const loggingShape = {
     /** More field names to redact, compared without case, `-` or `_`. */
     keys: list(string(/^[\w-]+$/, 'a field name')),
   }),
+  /** Also send log records to an OpenTelemetry collector over OTLP/HTTP. */
+  otlp: nested({
+    /** Such as http://otel-collector:4318/v1/logs. Export is off when unset or empty. */
+    url: string(/^(https?:\/\/\S+)?$/, 'an http(s) URL'),
+    headers: record(string()),
+    /** Minimum level exported, above `level`. Defaults to every record logged. */
+    level: oneOf(LOG_LEVELS),
+    /** `service.name` of exported records. Defaults to `app`. */
+    serviceName: string(/\S/, 'a service name'),
+  }),
 };
 
 /** Settings under the `logging` config section. */

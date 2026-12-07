@@ -69,10 +69,21 @@ export class MetricsRegistry {
     this.defaults = { ...labels };
   }
 
-  /** All metrics in the Prometheus text format. */
-  async render(): Promise<string> {
+  /** Labels added to every series. */
+  get defaultLabels(): Labels {
+    return this.defaults;
+  }
+
+  /** Runs every metric's collect hook, and returns the metrics. */
+  async collect(): Promise<Metric<unknown>[]> {
     const metrics = [...this.metrics.values()];
     await Promise.all(metrics.map(async (metric) => metric.collect()));
+    return metrics;
+  }
+
+  /** All metrics in the Prometheus text format. */
+  async render(): Promise<string> {
+    const metrics = await this.collect();
     return `${metrics.flatMap((metric) => metric.render(this.defaults)).join('\n')}\n`;
   }
 

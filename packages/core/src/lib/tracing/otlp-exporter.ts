@@ -1,5 +1,6 @@
 import type { Logger } from '../logging/logger.js';
-import type { AttributeValue, FinishedSpan, SpanExporter } from './tracing.js';
+import { nanos, otlpAttributes, OtlpBatch, resource } from '../otlp/otlp.js';
+import type { FinishedSpan, SpanExporter } from './tracing.js';
 
 export interface OtlpExporterOptions {
   /** Collector traces endpoint, such as `http://otel-collector:4318/v1/traces`. */
@@ -29,127 +30,63 @@ const KINDS = {
 
 /** Sends spans in batches to an OpenTelemetry collector over OTLP/HTTP. */
 export class OtlpExporter implements SpanExporter, AsyncDisposable {
-  private queue: FinishedSpan[] = [];
-  private readonly timer: NodeJS.Timeout;
-  private sending: Promise<void> = Promise.resolve();
+  private readonly batch: OtlpBatch<FinishedSpan>;
 
-  constructor(private readonly options: OtlpExporterOptions) {
-    this.timer = setInterval(
-      () => void this.flush(),
-      options.interval ?? 5000,
-    ).unref();
+  constructor(options: OtlpExporterOptions) {
+    this.batch = new OtlpBatch({
+      ...options,
+      payload: (spans) => payload(options.serviceName, spans),
+      failed: (reason, count) =>
+        options.logger?.warn('Could not export spans', {
+          reason,
+          spans: count,
+        }),
+    });
   }
 
   export(span: FinishedSpan): void {
-    if (this.queue.length >= (this.options.maxQueue ?? 4096)) {
-      return;
-    }
-    this.queue.push(span);
-    if (this.queue.length >= (this.options.batchSize ?? 512)) {
-      void this.flush();
-    }
+    this.batch.add(span);
   }
 
   /** Sends waiting spans; resolves once they are sent (or failed). */
-  flush(): Promise<void> {
-    if (this.queue.length === 0) {
-      return this.sending;
-    }
-    const batch = this.queue;
-    this.queue = [];
-    this.sending = this.sending.then(() => this.send(batch));
-    return this.sending;
+  async flush(): Promise<void> {
+    return this.batch.flush();
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
-    clearInterval(this.timer);
-    await this.flush();
+    await this.batch[Symbol.asyncDispose]();
   }
+}
 
-  private async send(spans: FinishedSpan[]): Promise<void> {
-    try {
-      const response = await fetch(this.options.url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...this.options.headers,
-        },
-        body: JSON.stringify(this.payload(spans)),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) {
-        this.options.logger?.warn('Could not export spans', {
-          status: response.status,
-          spans: spans.length,
-        });
-      }
-    } catch (error) {
-      this.options.logger?.warn('Could not export spans', {
-        err: error,
-        spans: spans.length,
-      });
-    }
-  }
-
-  private payload(spans: FinishedSpan[]): unknown {
-    return {
-      resourceSpans: [
-        {
-          resource: {
-            attributes: attributes({
-              'service.name': this.options.serviceName,
-            }),
-          },
-          scopeSpans: [
-            {
-              scope: { name: 'tessellation' },
-              spans: spans.map((span) => ({
-                traceId: span.traceId,
-                spanId: span.spanId,
-                ...(span.parentSpanId === undefined
+function payload(serviceName: string, spans: FinishedSpan[]): unknown {
+  return {
+    resourceSpans: [
+      {
+        resource: resource(serviceName),
+        scopeSpans: [
+          {
+            scope: { name: 'tessellation' },
+            spans: spans.map((span) => ({
+              traceId: span.traceId,
+              spanId: span.spanId,
+              ...(span.parentSpanId === undefined
+                ? {}
+                : { parentSpanId: span.parentSpanId }),
+              name: span.name,
+              kind: KINDS[span.kind],
+              startTimeUnixNano: nanos(span.startTime),
+              endTimeUnixNano: nanos(span.endTime),
+              attributes: otlpAttributes(span.attributes),
+              status: {
+                code: STATUS_CODES[span.status],
+                ...(span.statusMessage === undefined
                   ? {}
-                  : { parentSpanId: span.parentSpanId }),
-                name: span.name,
-                kind: KINDS[span.kind],
-                startTimeUnixNano: nanos(span.startTime),
-                endTimeUnixNano: nanos(span.endTime),
-                attributes: attributes(span.attributes),
-                status: {
-                  code: STATUS_CODES[span.status],
-                  ...(span.statusMessage === undefined
-                    ? {}
-                    : { message: span.statusMessage }),
-                },
-              })),
-            },
-          ],
-        },
-      ],
-    };
-  }
-}
-
-function nanos(milliseconds: number): string {
-  return (BigInt(Math.round(milliseconds * 1000)) * 1000n).toString();
-}
-
-function attributes(
-  values: Readonly<Record<string, AttributeValue>>,
-): unknown[] {
-  return Object.entries(values).map(([key, value]) => ({
-    key,
-    value: attributeValue(value),
-  }));
-}
-
-function attributeValue(value: AttributeValue): Record<string, unknown> {
-  if (typeof value === 'string') {
-    return { stringValue: value };
-  }
-  if (typeof value === 'boolean') {
-    return { boolValue: value };
-  }
-  return Number.isInteger(value)
-    ? { intValue: String(value) }
-    : { doubleValue: value };
+                  : { message: span.statusMessage }),
+              },
+            })),
+          },
+        ],
+      },
+    ],
+  };
 }

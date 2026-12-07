@@ -1,4 +1,5 @@
 import { inject } from '../di/inject.js';
+import { DestroyRef } from '../di/injector.js';
 import { InjectionToken } from '../di/token.js';
 import {
   formatJson,
@@ -13,6 +14,7 @@ import {
   type LogLevel,
   type LogThreshold,
 } from './logging-config.js';
+import { otlpLogSink } from './otlp-log-sink.js';
 import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
 
 /** Receives every log record that passes the level threshold. */
@@ -167,7 +169,7 @@ export class Logger {
 function rootState(): LoggerState {
   const settings = settingsOrDefaults();
   return {
-    sink: inject(LOG_SINK),
+    sink: withExport(inject(LOG_SINK), settings),
     settings,
     name: '',
     bindings: {},
@@ -181,6 +183,16 @@ function rootState(): LoggerState {
             ),
           ),
   };
+}
+
+function withExport(sink: LogSink, settings: LoggingSettings): LogSink {
+  const url = settings.otlp?.url;
+  if (url === undefined || url === '') {
+    return sink;
+  }
+  const exporting = otlpLogSink(sink, { ...settings.otlp, url });
+  inject(DestroyRef).onDestroy(exporting.close);
+  return exporting;
 }
 
 function settingsOrDefaults(): LoggingSettings {
