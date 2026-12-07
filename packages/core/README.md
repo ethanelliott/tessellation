@@ -433,3 +433,27 @@ jobs:
   disabled: [purge-sessions]
   schedules: { report: '*/10 * * * *', refresh: 1m }
 ```
+
+## Testing
+
+`createTestApplication()` from `@tessellation/core/testing` starts an
+application configured only by `config` (no files, profiles or environment)
+and keeps its log records in `app.logs`. `app.get(token)` resolves from the
+root injector.
+
+```ts
+import { createTestApplication } from '@tessellation/core/testing';
+
+it('reports projects', async () => {
+  await using app = await createTestApplication({
+    providers: appProviders(),
+    config: { postgres: { url } },
+  });
+
+  await app.get(Jobs).trigger('project-report');
+
+  expect(app.logs).toContainEqual(
+    expect.objectContaining({ message: 'Project report' }),
+  );
+});
+```

@@ -122,7 +122,6 @@ export {
   type StreamChunk,
   type StreamOptions,
 } from './lib/streaming.js';
-export type { TestRequestInit, TestResponse } from './lib/testing.js';
 export { nodeTransport } from './lib/transports/node.js';
 export type {
   ListeningServer,

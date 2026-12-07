@@ -2,17 +2,13 @@ import { fileURLToPath } from 'node:url';
 
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { HealthServer, Jobs } from '@tessellation/core';
 import {
-  type Application,
-  createApplication,
-  HealthServer,
-  Jobs,
-  LOG_SINK,
-  type LogRecord,
-  provide,
-  provideConfigValues,
-} from '@tessellation/core';
+  createTestApplication,
+  type TestApplication,
+} from '@tessellation/core/testing';
 import { HttpServer } from '@tessellation/http';
+import { testClient } from '@tessellation/http/testing';
 import { Database, sql } from '@tessellation/postgres';
 import {
   afterAll,
@@ -30,9 +26,8 @@ import { appProviders } from './app.ts';
 const ADA = 'ada-test-key';
 const GRACE = 'grace-test-key';
 
-let app: Application;
+let app: TestApplication;
 let health: string;
-let logs: LogRecord[];
 
 let pglite: PGlite;
 let database: PGLiteSocketServer;
@@ -84,20 +79,19 @@ async function request(
     headers?: Record<string, string>;
   } = {},
 ): Promise<Response> {
-  const response = await app.injector.get(HttpServer).request({
+  const response = await testClient(app).fetch(path, {
     method,
-    path,
     headers: {
       ...(options.key === undefined ? {} : { 'x-api-key': options.key }),
       ...options.headers,
     },
     body: options.body,
   });
-  const text = response.text();
+  const text = await response.text();
   return {
     status: response.status,
     body: (text === '' ? {} : JSON.parse(text)) as Body,
-    headers: response.headers,
+    headers: Object.fromEntries(response.headers),
   };
 }
 
@@ -114,29 +108,22 @@ async function createProject(name = 'Launch'): Promise<string> {
 
 describe('example app', () => {
   beforeEach(async () => {
-    logs = [];
-    app = createApplication({
-      providers: [
-        ...appProviders(),
-        provideConfigValues({
-          http: {
-            transport: 'none',
-            cors: { origins: ['https://app.example.com'] },
-            docs: { title: 'Example Projects API' },
-          },
-          health: { port: 0, host: '127.0.0.1' },
-          postgres,
-          auth: { apiKeys: { ada: ADA, grace: GRACE } },
-          projects: { maxTasksPerProject: 2 },
-          logging: { levels: { projects: 'debug' } },
-        }),
-        provide(LOG_SINK, {
-          useValue: { write: (record) => logs.push(record) },
-        }),
-      ],
+    app = await createTestApplication({
+      providers: appProviders(),
+      config: {
+        http: {
+          transport: 'none',
+          cors: { origins: ['https://app.example.com'] },
+          docs: { title: 'Example Projects API' },
+        },
+        health: { port: 0, host: '127.0.0.1' },
+        postgres,
+        auth: { apiKeys: { ada: ADA, grace: GRACE } },
+        projects: { maxTasksPerProject: 2 },
+        logging: { levels: { projects: 'debug' } },
+      },
     });
-    await app.start();
-    health = `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}`;
+    health = `http://127.0.0.1:${app.get(HealthServer).address?.port}`;
   });
 
   afterEach(async () => {
@@ -153,7 +140,7 @@ describe('example app', () => {
     expect(await response.json()).toMatchObject({
       checks: { postgres: { status: 'up' } },
     });
-    const status = await app.injector
+    const status = await app
       .get(Database)
       .migrationStatus(postgres['migrations'] as string);
     expect(status).toEqual([
@@ -194,7 +181,7 @@ describe('example app', () => {
       (await api('GET', `/projects/${created.body.id}`)).body,
     ).not.toHaveProperty('auditTrail');
 
-    const row = await app.injector
+    const row = await app
       .get(Database)
       .one<{ audit_trail: string[] }>(
         sql`select audit_trail from projects where id = ${created.body.id}`,
@@ -316,7 +303,9 @@ describe('example app', () => {
       body: { name: 'Logged' },
       key: ADA,
     });
-    const created = logs.find((record) => record.message === 'Project created');
+    const created = app.logs.find(
+      (record) => record.message === 'Project created',
+    );
 
     expect(created?.fields['requestId']).toBe(response.headers['x-request-id']);
     expect(created?.fields['principal']).toBe('ada');
@@ -359,10 +348,10 @@ describe('example app', () => {
   it('runs the project report job', async () => {
     await createProject();
 
-    await app.injector.get(Jobs).trigger('project-report');
+    await app.get(Jobs).trigger('project-report');
 
     expect(
-      logs.find((record) => record.message === 'Project report')?.fields,
+      app.logs.find((record) => record.message === 'Project report')?.fields,
     ).toMatchObject({
       job: 'project-report',
       projects: 1,
@@ -373,27 +362,20 @@ describe('example app', () => {
 
 describe('live updates', () => {
   it('pushes task events to WebSocket clients watching a project', async () => {
-    const live = createApplication({
-      providers: [
-        ...appProviders(),
-        provideConfigValues({
-          http: { port: 0, host: '127.0.0.1', transport: 'node' },
-          health: { port: 0, host: '127.0.0.1' },
-          postgres,
-          auth: { apiKeys: { ada: ADA } },
-        }),
-      ],
+    const live = await createTestApplication({
+      providers: appProviders(),
+      config: {
+        http: { port: 0, host: '127.0.0.1', transport: 'node' },
+        health: { port: 0, host: '127.0.0.1' },
+        postgres,
+        auth: { apiKeys: { ada: ADA } },
+      },
     });
-    await live.start();
     try {
-      const server = live.injector.get(HttpServer);
-      const created = await server.request({
-        method: 'POST',
-        path: '/api/projects',
-        headers: { 'x-api-key': ADA },
-        body: { name: 'Live' },
-      });
-      const projectId = created.json<{ id: string }>().id;
+      const server = live.get(HttpServer);
+      const ada = testClient(live, { headers: { 'x-api-key': ADA } });
+      const created = await ada.post('/api/projects', { name: 'Live' });
+      const projectId = ((await created.json()) as { id: string }).id;
 
       const client = new Client(
         `ws://127.0.0.1:${server.port}/api/projects/${projectId}/live`,
@@ -405,12 +387,7 @@ describe('live updates', () => {
       );
       await new Promise((resolve) => client.once('open', resolve));
 
-      await server.request({
-        method: 'POST',
-        path: `/api/projects/${projectId}/tasks`,
-        headers: { 'x-api-key': ADA },
-        body: { title: 'Ship it' },
-      });
+      await ada.post(`/api/projects/${projectId}/tasks`, { title: 'Ship it' });
 
       expect(await event).toMatchObject({
         type: 'task.created',
