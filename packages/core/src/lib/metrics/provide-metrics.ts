@@ -1,4 +1,4 @@
-import { onShutdown, onStart } from '../application/hooks.js';
+import { onStart } from '../application/hooks.js';
 import {
   type ConfigValues,
   defineConfig,
@@ -89,19 +89,19 @@ export function provideMetrics(
     onStart(() => {
       inject(METRICS);
       const exporter = inject(OTLP_METRIC_EXPORTER);
-      exporter?.start();
-      if (
-        exporter === null &&
-        inject(HealthServer, { optional: true }) === null
-      ) {
+      if (exporter !== null) {
+        exporter.start();
+        return () => exporter.stop();
+      }
+      if (inject(HealthServer, { optional: true }) === null) {
         inject(Logger)
           .child('metrics')
           .warn(
             'Metrics are collected but not served: add provideHealthServer() to expose /metrics.',
           );
       }
+      return undefined;
     }),
-    onShutdown(async () => inject(OTLP_METRIC_EXPORTER)?.stop()),
   ];
 }
 

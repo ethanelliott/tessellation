@@ -14,7 +14,9 @@ const DatabaseConfig = defineConfig('database', z.object({ url: z.url() }));
 function provideDatabase(): Provider[] {
   return [
     provideConfig(DatabaseConfig),
-    onStart(() => inject(Database).connect()),
+    onStart(async () => {
+      await inject(Database).connect();
+    }),
     readinessCheck('database', () => inject(Database).ping()),
   ];
 }
@@ -75,9 +77,8 @@ didn't start, such as a module-level timer, has no context; wrap it in
 `runInInjectionContext(injector, fn)`. Its options are `optional`, `self` and
 `skipSelf`.
 
-`injector.destroy()` disposes created instances (`Symbol.dispose` /
-`Symbol.asyncDispose`) and runs `inject(DestroyRef).onDestroy()` callbacks,
-newest first.
+`injector.destroy()` releases what the injector created; see
+[Lifecycle](#lifecycle).
 
 ## Configuration
 
@@ -159,12 +160,31 @@ Core reads the `application`, `logging`, `health`, `metrics`, `tracing`,
 SIGTERM or SIGINT. `createApplication()` does the same without touching the
 process.
 
-- `onStart(fn)` runs in provider order.
-- `onShutdown(fn)` runs in reverse order when stopping, and after a failed start.
-- `shutdownDelay` (default 0) waits before shutdown hooks, so load balancers
+Work that starts with the application stops with it: an `onStart` hook
+returns what undoes it. Start hooks run in provider order; their stop hooks run
+in reverse, and only for hooks that finished starting, including when a later
+one fails.
+
+```ts
+onStart(async () => {
+  const server = inject(Server);
+  await server.listen();
+  return () => server.close();
+});
+```
+
+Stopping happens in two steps:
+
+1. Stop hooks run, so servers, workers and schedulers take no new work and
+   finish what they have.
+2. The injector is destroyed and releases resources: it disposes what it
+   created (`Symbol.asyncDispose` / `Symbol.dispose`) and runs
+   `inject(DestroyRef).onDestroy()` callbacks, newest first. Give a class you
+   own `[Symbol.asyncDispose]()`; use `DestroyRef` for things you don't.
+
+- `shutdownDelay` (default 0) waits before the stop hooks, so load balancers
   stop sending requests.
-- `shutdownTimeout` (default 10s, 0 for none) bounds shutdown hooks and
-  cleanup.
+- `shutdownTimeout` (default 10s, 0 for none) bounds both steps.
 
 ```yaml
 application:

@@ -9,7 +9,6 @@ import {
   inject,
   InjectionToken,
   livenessCheck,
-  onShutdown,
   onStart,
   provide,
   provideConfigValues,
@@ -35,8 +34,10 @@ describe('HealthService', () => {
     const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const shutdownGate: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
-      onStart(() => gate.promise),
-      onShutdown(() => shutdownGate.promise),
+      onStart(async () => {
+        await gate.promise;
+      }),
+      onStart(() => () => shutdownGate.promise),
     );
     const health = application.injector.get(HealthService);
 
@@ -64,8 +65,10 @@ describe('HealthService', () => {
     const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const shutdownGate: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
-      onStart(() => gate.promise),
-      onShutdown(() => shutdownGate.promise),
+      onStart(async () => {
+        await gate.promise;
+      }),
+      onStart(() => () => shutdownGate.promise),
     );
     const health = application.injector.get(HealthService);
 
@@ -279,12 +282,12 @@ describe('provideHealthServer', () => {
     expect((await probe(application, '/livez')).status).toBe(404);
   });
 
-  it('reports not ready during shutdown hooks, then closes', async () => {
+  it('reports not ready during stop hooks, then closes', async () => {
     const draining: PromiseWithResolvers<void> = Promise.withResolvers();
     const finishDrain: PromiseWithResolvers<void> = Promise.withResolvers();
     const application = app(
       provideHealthServer({ port: 0, host: '127.0.0.1' }),
-      onShutdown(async () => {
+      onStart(() => async () => {
         draining.resolve();
         await finishDrain.promise;
       }),

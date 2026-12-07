@@ -5,7 +5,6 @@ import {
   bootstrapApplication,
   LOG_SINK,
   type LogRecord,
-  onShutdown,
   onStart,
   provide,
   provideConfig,
@@ -62,7 +61,7 @@ describe('bootstrapApplication', () => {
     const logs = captureLogs();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
-      providers: [logs.provider, onShutdown(shutdown)],
+      providers: [logs.provider, onStart(() => shutdown)],
     });
     expect(app.state).toBe('running');
 
@@ -94,7 +93,7 @@ describe('bootstrapApplication', () => {
     const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
-      providers: [onShutdown(() => gate.promise)],
+      providers: [onStart(() => () => gate.promise)],
     });
 
     process.emit(SIGNAL, SIGNAL);
@@ -127,7 +126,7 @@ describe('bootstrapApplication', () => {
       providers: [
         provideConfig(ApplicationConfig, { shutdownTimeout: 10 }),
         logs.provider,
-        onShutdown(() => new Promise(() => undefined)),
+        onStart(() => () => new Promise(() => undefined)),
       ],
     });
 
@@ -147,7 +146,12 @@ describe('bootstrapApplication', () => {
     const logs = captureLogs();
     const starting = bootstrapApplication({
       signals: [SIGNAL],
-      providers: [logs.provider, onStart(() => gate.promise)],
+      providers: [
+        logs.provider,
+        onStart(async () => {
+          await gate.promise;
+        }),
+      ],
     });
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -166,7 +170,7 @@ describe('bootstrapApplication', () => {
     const logs = captureLogs();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
-      providers: [logs.provider, onShutdown(shutdown)],
+      providers: [logs.provider, onStart(() => shutdown)],
     });
 
     lastListener('uncaughtException')(
@@ -204,7 +208,7 @@ describe('bootstrapApplication', () => {
     const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
-      providers: [onShutdown(() => gate.promise)],
+      providers: [onStart(() => () => gate.promise)],
     });
     const listener = lastListener('uncaughtException');
 

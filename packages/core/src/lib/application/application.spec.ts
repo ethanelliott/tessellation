@@ -11,7 +11,6 @@ import {
   DestroyRef,
   inject,
   InjectionToken,
-  onShutdown,
   onStart,
   provide,
   provideConfig,
@@ -71,7 +70,7 @@ describe('Application', () => {
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
-  it('stops: shutdown hooks in reverse order, then the injector', async () => {
+  it('stops: stop hooks in reverse order, then the injector', async () => {
     const log: string[] = [];
     class Resource {
       static readonly providedIn = 'root';
@@ -83,11 +82,13 @@ describe('Application', () => {
     }
     const app = createApplication({
       providers: [
-        onStart(() => inject(Resource)),
-        onShutdown(() => {
+        onStart(() => {
+          inject(Resource);
+        }),
+        onStart(() => () => {
           log.push('first');
         }),
-        onShutdown(() => {
+        onStart(() => () => {
           log.push('second');
         }),
       ],
@@ -105,7 +106,7 @@ describe('Application', () => {
 
   it('returns the same promise from repeated stop() calls', async () => {
     const hook = vi.fn();
-    const app = createApplication({ providers: [onShutdown(hook)] });
+    const app = createApplication({ providers: [onStart(() => hook)] });
     await app.start();
 
     expect(app.stop()).toBe(app.stop());
@@ -113,9 +114,9 @@ describe('Application', () => {
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
-  it('skips shutdown hooks when stopped before starting', async () => {
+  it('skips stop hooks when stopped before starting', async () => {
     const hook = vi.fn();
-    const app = createApplication({ providers: [onShutdown(hook)] });
+    const app = createApplication({ providers: [onStart(() => hook)] });
 
     await app.stop();
 
@@ -130,22 +131,25 @@ describe('Application', () => {
       providers: [
         onStart(() => {
           log.push('start a');
+          return () => {
+            log.push('stop a');
+          };
         }),
         onStart(() => {
           throw new Error('cannot connect');
         }),
         onStart(() => {
           log.push('start c');
-        }),
-        onShutdown(() => {
-          log.push('shutdown');
+          return () => {
+            log.push('stop c');
+          };
         }),
       ],
     });
 
     await expect(app.start()).rejects.toThrow('cannot connect');
 
-    expect(log).toEqual(['start a', 'shutdown']);
+    expect(log).toEqual(['start a', 'stop a']);
     expect(app.state).toBe('failed');
     expect(app.injector.destroyed).toBe(true);
   });
@@ -153,11 +157,11 @@ describe('Application', () => {
   it('reports both errors when startup and cleanup fail', async () => {
     const app = createApplication({
       providers: [
+        onStart(() => () => {
+          throw new Error('cleanup');
+        }),
         onStart(() => {
           throw new Error('start');
-        }),
-        onShutdown(() => {
-          throw new Error('cleanup');
         }),
       ],
     });
@@ -180,12 +184,15 @@ describe('Application', () => {
         onStart(async () => {
           log.push('start a');
           await gate.promise;
+          return () => {
+            log.push('stop a');
+          };
         }),
         onStart(() => {
           log.push('start b');
-        }),
-        onShutdown(() => {
-          log.push('shutdown');
+          return () => {
+            log.push('stop b');
+          };
         }),
       ],
     });
@@ -197,7 +204,7 @@ describe('Application', () => {
 
     await expect(started).rejects.toThrow('stopped during startup');
     await stopped;
-    expect(log).toEqual(['start a', 'shutdown']);
+    expect(log).toEqual(['start a', 'stop a']);
     expect(app.state).toBe('stopped');
   });
 
@@ -205,16 +212,16 @@ describe('Application', () => {
     const ran = vi.fn();
     const app = createApplication({
       providers: [
-        onShutdown(() => {
+        onStart(() => () => {
           throw new Error('hook a');
         }),
-        onShutdown(ran),
-        onStart(() =>
+        onStart(() => ran),
+        onStart(() => {
           inject(DestroyRef).onDestroy(() => {
             throw new Error('destroy');
-          }),
-        ),
-        onShutdown(() => {
+          });
+        }),
+        onStart(() => () => {
           throw new Error('hook b');
         }),
       ],
@@ -236,7 +243,7 @@ describe('Application', () => {
     const app = createApplication({
       providers: [
         provideConfig(ApplicationConfig, { shutdownTimeout: 20 }),
-        onShutdown(() => new Promise(() => undefined)),
+        onStart(() => () => new Promise(() => undefined)),
       ],
     });
     await app.start();
@@ -248,7 +255,7 @@ describe('Application', () => {
   it('stops with await using', async () => {
     const hook = vi.fn();
     {
-      await using app = createApplication({ providers: [onShutdown(hook)] });
+      await using app = createApplication({ providers: [onStart(() => hook)] });
       await app.start();
     }
 
@@ -263,13 +270,13 @@ describe('Application', () => {
 
     it('validates configuration before any start hook runs', async () => {
       const startHook = vi.fn();
-      const shutdownHook = vi.fn();
+      const stopHook = vi.fn();
       const app = createApplication({
         providers: [
           provideConfigValues({ database: {}, extra: true }),
           provideConfig(DatabaseConfig),
           onStart(startHook),
-          onShutdown(shutdownHook),
+          onStart(() => stopHook),
         ],
       });
 
@@ -283,7 +290,7 @@ describe('Application', () => {
         'extra',
       ]);
       expect(startHook).not.toHaveBeenCalled();
-      expect(shutdownHook).not.toHaveBeenCalled();
+      expect(stopHook).not.toHaveBeenCalled();
       expect(app.state).toBe('failed');
     });
 
@@ -310,7 +317,7 @@ describe('Application', () => {
         providers: [
           provideConfig(ApplicationConfig, { shutdownTimeout: '1m' }),
           provideConfigValues({ application: { shutdownTimeout: '20ms' } }),
-          onShutdown(() => new Promise(() => undefined)),
+          onStart(() => () => new Promise(() => undefined)),
         ],
       });
       await app.start();
@@ -320,12 +327,12 @@ describe('Application', () => {
       );
     });
 
-    it('waits for the shutdown delay before running shutdown hooks', async () => {
-      const shutdownHook = vi.fn();
+    it('waits for the shutdown delay before running stop hooks', async () => {
+      const stopHook = vi.fn();
       const app = createApplication({
         providers: [
           provideConfigValues({ application: { shutdownDelay: 40 } }),
-          onShutdown(shutdownHook),
+          onStart(() => stopHook),
         ],
       });
       await app.start();
@@ -334,10 +341,10 @@ describe('Application', () => {
       const stopped = app.stop();
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(app.state).toBe('stopping');
-      expect(shutdownHook).not.toHaveBeenCalled();
+      expect(stopHook).not.toHaveBeenCalled();
 
       await stopped;
-      expect(shutdownHook).toHaveBeenCalled();
+      expect(stopHook).toHaveBeenCalled();
       expect(performance.now() - started).toBeGreaterThanOrEqual(35);
     });
 

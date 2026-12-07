@@ -180,7 +180,9 @@ export function provideHealthServer(
   return [
     provideConfig(HealthConfig, settings),
     HealthServer,
-    onStart(() => inject(HealthServer).listen()),
+    onStart(async () => {
+      await inject(HealthServer).listen();
+    }),
   ];
 }
 

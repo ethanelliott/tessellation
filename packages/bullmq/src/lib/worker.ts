@@ -4,7 +4,6 @@ import {
   Injector,
   Logger,
   METRICS,
-  onShutdown,
   onStart,
   parseTraceparent,
   type Provider,
@@ -62,9 +61,10 @@ export function provideWorker<Data, Result>(
 ): Provider[] {
   return [
     onStart(() => {
-      inject(QueueWorkers).start(queue, process, options);
+      const workers = inject(QueueWorkers);
+      workers.start(queue, process, options);
+      return () => workers.close();
     }),
-    onShutdown(() => inject(QueueWorkers).close()),
   ];
 }
 

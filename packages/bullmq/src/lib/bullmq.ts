@@ -228,7 +228,9 @@ export function provideBullMQ(
   return [
     provideConfig(BullMQConfig, settings),
     BullMQ,
-    onStart(() => inject(BullMQ).connect()),
+    onStart(async () => {
+      await inject(BullMQ).connect();
+    }),
     readinessCheck('redis', () => inject(BullMQ).ping(), { timeout: 2000 }),
     provideJobBackend('bullmq', () => new BullMQJobBackend()),
   ];
