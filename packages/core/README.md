@@ -1,7 +1,8 @@
 # @tessellation/core
 
 Dependency injection, configuration, lifecycle, logging, health probes,
-metrics, tracing, HTTP clients and scheduled jobs. Needs Node.js 26 or later.
+metrics, tracing, HTTP clients, topics and scheduled jobs. Needs Node.js 26 or
+later.
 
 ```sh
 pnpm add @tessellation/core
@@ -289,6 +290,36 @@ In tests, provide `FETCH` to answer for the upstream service:
 ```ts
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
+
+## Topics
+
+A topic delivers values to subscribers in this process as they are
+published: live state for server-sent events and WebSockets, or changes one
+service reacts to in another.
+
+```ts
+export const RideState = defineTopic<Ride, string>('ride-state', {
+  replay: true,
+  key: (ride) => ride.riderId,
+});
+
+inject(RideState).publish(ride);
+
+const unsubscribe = inject(RideState).subscribe(show, { key: riderId });
+
+for await (const ride of inject(RideState).watch({ key: riderId, signal })) {
+  await save(ride);
+}
+```
+
+- Delivery is synchronous, in subscription order. A subscriber that throws or
+  rejects is logged; the others still get the value.
+- With `replay`, the latest value per key is kept and given to each new
+  subscriber first. `latest(key)` reads it and `forget(key)` drops it.
+- `watch()` buffers up to `buffer` values (default 1000) for a slow consumer,
+  then throws `TopicOverflowError`.
+- Replicas do not share topics. With `provideMetrics()`: `topic_subscribers`
+  and `topic_messages_total`.
 
 ## Scheduled jobs
 

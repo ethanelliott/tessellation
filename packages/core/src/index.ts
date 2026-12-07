@@ -178,6 +178,15 @@ export {
   provideMetrics,
 } from './lib/metrics/provide-metrics.js';
 export { MetricsRegistry } from './lib/metrics/registry.js';
+export {
+  defineTopic,
+  type SubscribeOptions,
+  Topic,
+  type TopicListener,
+  type TopicOptions,
+  TopicOverflowError,
+  type WatchOptions,
+} from './lib/topics/topic.js';
 export { randomHex } from './lib/tracing/ids.js';
 export {
   OtlpExporter,
