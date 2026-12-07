@@ -109,6 +109,7 @@
               "core",
               "http",
               "postgres",
+              "sqlite",
               "bullmq"
             ],
             "target": "build"

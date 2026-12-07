@@ -1,0 +1,94 @@
+# @tessellation/sqlite
+
+SQLite on `node:sqlite`: injection-safe SQL templates, ambient transactions,
+migrations, online backups, readiness, metrics and tracing, with no native
+dependency. Needs Node.js 26 or later.
+
+```sh
+pnpm add @tessellation/core @tessellation/sqlite
+```
+
+```ts
+await bootstrapApplication({
+  providers: [
+    provideHealthServer(),
+    provideDatabase(),
+    provideHttp({ routes: [recipeRoutes] }),
+  ],
+});
+```
+
+```yaml
+sqlite:
+  path: ${env:DATA_DIR:-data}/app.db
+  slowQuery: 200ms
+  migrations: migrations
+```
+
+The file and its directory are created if missing; `:memory:` gives a
+database that lasts as long as the application. Defaults: write-ahead logging,
+`synchronous = normal`, foreign keys enforced and a 5s busy timeout. Options
+passed to `provideDatabase()` are overridden by config.
+
+## Queries
+
+```ts
+class Recipes {
+  private readonly db = inject(Database);
+
+  search(owner: string, limit: number) {
+    const byOwner = sql`owner = ${owner}`;
+    return this.db.many<Recipe>(
+      sql`select * from recipes where ${byOwner} limit ${limit}`,
+    );
+  }
+}
+```
+
+Values in `sql` templates are always bound as parameters. Booleans become
+`1`/`0`, dates ISO 8601 text, and plain objects and arrays JSON text;
+`Uint8Array` is stored as a blob. `undefined` is refused. `sql.identifier()`,
+`sql.join()` and `sql.unsafe()` cover trusted dynamic parts.
+
+`query()` returns `{ rows, rowCount, lastInsertRowid }`; `many()`, `one()` and
+`value()` are shortcuts. Prepared statements are cached (`statementCache`,
+default 100).
+
+## Transactions
+
+```ts
+await db.transaction(async () => {
+  await inject(Recipes).create(recipe);
+  await inject(AuditLog).record('recipe created');
+});
+```
+
+Every query inside `transaction()`, from any service, runs in the transaction.
+Nested calls create savepoints and run one after another. The database holds a
+single connection, so queries from outside a running transaction wait for it
+to finish. `mode` is `immediate` by default, taking the write lock at the
+start; `deferred` and `exclusive` are also accepted.
+
+## Migrations
+
+`.sql` files in `sqlite.migrations` are applied on start, in name order, each
+once and in its own transaction. Startup fails if an applied file has changed:
+add a new migration instead. Statements that cannot run in a transaction, such
+as `vacuum`, go in a file that starts with `-- tessellation: no-transaction`.
+
+`db.migrationStatus(directory)` reports each migration without applying any.
+
+## Backups
+
+```ts
+await db.backup(`backups/${new Date().toISOString().slice(0, 10)}.db`);
+```
+
+Copies the database while the application keeps running; queries wait until
+the copy finishes.
+
+## Observability
+
+With `provideMetrics()`: `db_query_duration_seconds`. With `provideTracing()`:
+a span per query. Queries slower than `slowQuery` are logged at warn. The
+`sqlite` readiness check runs `select 1`.

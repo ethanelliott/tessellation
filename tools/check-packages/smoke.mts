@@ -6,6 +6,7 @@ import {
 } from '@tessellation/core';
 import { HttpServer, provideHttp, routes } from '@tessellation/http';
 import { sql } from '@tessellation/postgres';
+import { Database, provideDatabase, sql as sqlite } from '@tessellation/sqlite';
 
 const transport = process.argv[2] === 'uws' ? 'uws' : 'node';
 
@@ -29,6 +30,7 @@ const app = createApplication({
       logging: { level: 'warn' },
     }),
     provideHttp({ routes: [tree] }),
+    provideDatabase({ path: ':memory:' }),
   ],
 });
 
@@ -60,6 +62,13 @@ try {
 
   if (typeof sql`select ${1}` !== 'object') {
     throw new TypeError('sql`…` did not build a query.');
+  }
+
+  const answer = await app.injector
+    .get(Database)
+    .value(sqlite`select ${41} + 1`);
+  if (answer !== 42) {
+    throw new Error(`@tessellation/sqlite answered ${String(answer)}.`);
   }
 
   console.log(
