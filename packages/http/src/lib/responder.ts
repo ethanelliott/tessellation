@@ -5,7 +5,11 @@ import { asHttpError, internalError } from './errors.js';
 import { errorReply, identifyProblem } from './problem-details.js';
 import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
-import type { HttpRequest, ResponseSink } from './request.js';
+import {
+  type HttpRequest,
+  requestState,
+  type ResponseSink,
+} from './request.js';
 import type { ResponseWriter } from './response-writer.js';
 
 export interface ResponderOptions {
@@ -45,7 +49,7 @@ export class Responder {
   }
 
   deliver(delivery: Delivery, response: Reply): Reply | Promise<Reply> {
-    delivery.request.responded = true;
+    requestState(delivery.request).responded = true;
     let sent: Promise<void> | undefined;
     try {
       sent = this.writer.send(delivery, response);
@@ -66,10 +70,10 @@ export class Responder {
       path: request.path,
       err: error,
     });
-    if (request.responded || sink.aborted) {
+    if (requestState(request).responded || sink.aborted) {
       return;
     }
-    request.responded = true;
+    requestState(request).responded = true;
     try {
       const response = errorReply(asHttpError(error));
       identifyProblem(response, request, undefined);

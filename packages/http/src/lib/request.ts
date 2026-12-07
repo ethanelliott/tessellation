@@ -2,6 +2,23 @@ import { parseCookies } from './cookies.js';
 import { HttpError } from './errors.js';
 import type { WebSocketSession } from './websocket.js';
 
+interface RequestState {
+  id: string | undefined;
+  trustedProxies: number;
+  responded: boolean;
+}
+
+const states = new WeakMap<HttpRequest, RequestState>();
+
+export function requestState(request: HttpRequest): RequestState {
+  let state = states.get(request);
+  if (state === undefined) {
+    state = { id: undefined, trustedProxies: 0, responded: false };
+    states.set(request, state);
+  }
+  return state;
+}
+
 /** An incoming request. Injectable in request-scoped providers. */
 export abstract class HttpRequest {
   /** Upper-case method, such as `GET`. */
@@ -16,17 +33,14 @@ export abstract class HttpRequest {
   abstract readonly remoteAddress: string;
 
   /** The request id, from `x-request-id` or generated. Undefined when disabled. */
-  id: string | undefined;
-
-  /** Proxies whose `x-forwarded-for` entries are trusted. */
-  trustedProxies = 0;
-
-  /** True once a response has been handed to the transport. */
-  responded = false;
+  get id(): string | undefined {
+    return requestState(this).id;
+  }
 
   /** The client's address, from `x-forwarded-for` when `http.trustProxy` is set. */
   get clientIp(): string {
-    if (this.trustedProxies === 0) {
+    const { trustedProxies } = requestState(this);
+    if (trustedProxies === 0) {
       return this.remoteAddress;
     }
     const chain = (this.headers['x-forwarded-for'] ?? '')
@@ -35,7 +49,7 @@ export abstract class HttpRequest {
       .filter((entry) => entry !== '');
     chain.push(this.remoteAddress);
     return (
-      chain[Math.max(0, chain.length - 1 - this.trustedProxies)] ??
+      chain[Math.max(0, chain.length - 1 - trustedProxies)] ??
       this.remoteAddress
     );
   }

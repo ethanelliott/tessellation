@@ -28,7 +28,11 @@ import {
   RequestScope,
   type RouteCall,
 } from './request-scope.js';
-import type { HttpRequest, ResponseSink } from './request.js';
+import {
+  type HttpRequest,
+  requestState,
+  type ResponseSink,
+} from './request.js';
 import { Responder } from './responder.js';
 import { ResponseWriter } from './response-writer.js';
 import { RouteRunner } from './route-runner.js';
@@ -158,7 +162,7 @@ export class HttpEngine {
 
   readonly handle = (request: HttpRequest, sink: ResponseSink): void => {
     this.inFlight += 1;
-    request.trustedProxies = this.trustProxy;
+    requestState(request).trustedProxies = this.trustProxy;
 
     let work: Promise<void>;
     if (this.requestIdHeader === undefined) {
@@ -169,7 +173,7 @@ export class HttpEngine {
         incoming !== undefined && REQUEST_ID.test(incoming)
           ? incoming
           : randomUUID();
-      request.id = id;
+      requestState(request).id = id;
       work = withLogFields({ requestId: id }, () => this.traced(request, sink));
     }
 
@@ -387,7 +391,7 @@ export class HttpEngine {
               },
       }),
     );
-    request.responded = true;
+    requestState(request).responded = true;
     return true;
   }
 
