@@ -1,0 +1,167 @@
+import type {
+  ColumnSchema,
+  DatabaseSchema,
+  Executor,
+  ForeignKeySchema,
+  IndexSchema,
+  ReferentialAction,
+  TableSchema,
+} from '@tessellation/orm';
+
+import { sql, type SqlQuery } from '../sql.js';
+import { canonicalJson, quoteText } from './schema-dialect.js';
+
+type Rows = readonly Record<string, unknown>[];
+
+const ACTIONS: Readonly<Record<string, ReferentialAction>> = {
+  a: 'no action',
+  c: 'cascade',
+  n: 'set null',
+  r: 'restrict',
+};
+
+const NUMERIC_CAST =
+  /^'(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)'::(?:integer|bigint|smallint|double precision|real|numeric)$/;
+
+const TRAILING_CASTS = /(?:::[a-z][a-z0-9_ ]*(?:\[\])?)+$/;
+
+export function normalizeDefault(
+  expression: string | null,
+  type: string,
+): string | undefined {
+  if (expression === null) {
+    return undefined;
+  }
+  const number = NUMERIC_CAST.exec(expression)?.[1];
+  if (number !== undefined) {
+    return number;
+  }
+  const stripped = expression.replace(TRAILING_CASTS, '');
+  if (type === 'jsonb' && stripped.startsWith("'") && stripped.endsWith("'")) {
+    const text = stripped.slice(1, -1).replaceAll("''", "'");
+    return quoteText(canonicalJson(JSON.parse(text)));
+  }
+  return stripped;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : String(value);
+}
+
+function grouped<T>(
+  rows: Rows,
+  read: (row: Record<string, unknown>) => T,
+): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const table = text(row['table']);
+    groups.set(table, [...(groups.get(table) ?? []), read(row)]);
+  }
+  return groups;
+}
+
+function readColumn(row: Record<string, unknown>): ColumnSchema {
+  const type = text(row['type']);
+  const expression = row['default'];
+  return {
+    name: text(row['name']),
+    type,
+    nullable: row['nullable'] === true,
+    default: normalizeDefault(
+      typeof expression === 'string' ? expression : null,
+      type,
+    ),
+    identity: row['identity'] === true,
+  };
+}
+
+function readIndex(row: Record<string, unknown>): IndexSchema {
+  return {
+    name: text(row['name']),
+    columns: strings(row['columns']),
+    unique: row['unique'] === true,
+  };
+}
+
+function readForeignKey(row: Record<string, unknown>): ForeignKeySchema {
+  return {
+    name: text(row['name']),
+    columns: strings(row['columns']),
+    table: text(row['references_table']),
+    references: strings(row['references']),
+    onDelete: ACTIONS[text(row['on_delete'])] ?? 'no action',
+  };
+}
+
+function columnsQuery(schema: string | undefined): SqlQuery {
+  return sql`select c.relname as "table", a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
+      not a.attnotnull as nullable, pg_get_expr(d.adbin, d.adrelid) as "default", a.attidentity <> '' as identity
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+    where n.nspname = coalesce(${schema ?? null}::text, current_schema())
+      and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+    order by c.relname, a.attnum`;
+}
+
+function constraintsQuery(schema: string | undefined): SqlQuery {
+  return sql`select c.relname as "table", con.conname as name, con.contype as type,
+      array(select a.attname::text from unnest(con.conkey) with ordinality k(attnum, position)
+        join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum order by k.position) as columns,
+      f.relname as references_table,
+      array(select a.attname::text from unnest(con.confkey) with ordinality k(attnum, position)
+        join pg_attribute a on a.attrelid = con.confrelid and a.attnum = k.attnum order by k.position) as "references",
+      con.confdeltype as on_delete
+    from pg_constraint con
+    join pg_class c on c.oid = con.conrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    left join pg_class f on f.oid = con.confrelid
+    where n.nspname = coalesce(${schema ?? null}::text, current_schema()) and con.contype in ('p', 'f')
+    order by c.relname, con.conname`;
+}
+
+function indexesQuery(schema: string | undefined): SqlQuery {
+  return sql`select t.relname as "table", i.relname as name, x.indisunique as "unique",
+      array(select a.attname::text from unnest(x.indkey::int2[]) with ordinality k(attnum, position)
+        join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum order by k.position) as columns
+    from pg_index x
+    join pg_class i on i.oid = x.indexrelid
+    join pg_class t on t.oid = x.indrelid
+    join pg_namespace n on n.oid = t.relnamespace
+    where n.nspname = coalesce(${schema ?? null}::text, current_schema())
+      and not x.indisprimary and x.indexprs is null and x.indpred is null
+    order by t.relname, i.relname`;
+}
+
+/** The tables of `schema`, or of the current schema, as the database has them. */
+export async function introspect(
+  executor: Executor<SqlQuery>,
+  schema?: string,
+): Promise<DatabaseSchema> {
+  const columns = await executor.query(columnsQuery(schema));
+  const constraints = await executor.query(constraintsQuery(schema));
+  const indexes = await executor.query(indexesQuery(schema));
+  const byTable = grouped(columns.rows, readColumn);
+  const primaryKeys = grouped(
+    constraints.rows.filter((row) => row['type'] === 'p'),
+    (row) => strings(row['columns']),
+  );
+  const foreignKeys = grouped(
+    constraints.rows.filter((row) => row['type'] === 'f'),
+    readForeignKey,
+  );
+  const indexesByTable = grouped(indexes.rows, readIndex);
+  const tables = [...byTable].map(([name, tableColumns]): TableSchema => ({
+    name,
+    columns: tableColumns,
+    primaryKey: primaryKeys.get(name)?.at(0) ?? [],
+    indexes: indexesByTable.get(name) ?? [],
+    foreignKeys: foreignKeys.get(name) ?? [],
+  }));
+  return { tables };
+}

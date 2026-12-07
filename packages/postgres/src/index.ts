@@ -1,6 +1,7 @@
 export { PostgresConfig, type PostgresSettings } from './lib/config.js';
 export {
   Database,
+  type DatabaseOptions,
   type IsolationLevel,
   provideDatabase,
   type QueryResult,

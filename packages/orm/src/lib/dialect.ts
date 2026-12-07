@@ -1,0 +1,35 @@
+import type { ColumnConfig } from './columns.js';
+
+/** A parameterized query, as a database package's `sql` builds it. */
+export interface SqlFragment {
+  readonly text: string;
+  readonly values: readonly unknown[];
+}
+
+/** A database package's `sql` template tag and its helpers. */
+export interface SqlTag<Q extends SqlFragment> {
+  (strings: TemplateStringsArray, ...values: unknown[]): Q;
+  identifier: (name: string) => Q;
+  join: (fragments: readonly Q[], separator?: Q) => Q;
+  unsafe: (text: string) => Q;
+}
+
+/** How a database writes queries and converts values. */
+export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
+  readonly name: string;
+  readonly sql: SqlTag<Q>;
+  /** What `limit` takes to mean no limit. */
+  readonly noLimit: string;
+  /** A value as the driver should receive it. */
+  toDriver: (column: ColumnConfig, value: unknown) => unknown;
+  /** A value as the driver returned it, as the row type has it. */
+  fromDriver: (column: ColumnConfig, value: unknown) => unknown;
+}
+
+/** Runs queries: a database package's `Database`. */
+export interface Executor<Q extends SqlFragment = SqlFragment> {
+  query: (query: Q) => Promise<{
+    readonly rows: readonly Record<string, unknown>[];
+    readonly rowCount: number;
+  }>;
+}

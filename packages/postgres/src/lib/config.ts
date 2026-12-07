@@ -28,6 +28,8 @@ const shape = {
   migrations: settings.string(/\S/, 'a directory'),
   /** How long to wait for another instance's migrations. Defaults to 5m. */
   migrationLockTimeout: settings.duration(),
+  /** What to do on start when the database differs from `tables`: `warn` (the default), `fail` or `off`. */
+  checkSchema: settings.oneOf(['off', 'warn', 'fail']),
 };
 
 /** Settings under the `postgres` config section. */

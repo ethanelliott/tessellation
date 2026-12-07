@@ -87,8 +87,9 @@ export default defineConfig(
             },
             {
               sourceTag: 'scope:extension',
-              onlyDependOnLibsWithTags: ['scope:core'],
+              onlyDependOnLibsWithTags: ['scope:core', 'scope:orm'],
             },
+            { sourceTag: 'scope:orm', onlyDependOnLibsWithTags: [] },
           ],
         },
       ],

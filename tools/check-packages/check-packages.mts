@@ -14,7 +14,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-const PACKAGES = ['core', 'http', 'postgres', 'sqlite', 'bullmq'];
+const PACKAGES = ['core', 'http', 'orm', 'postgres', 'sqlite', 'bullmq'];
 const REQUIRED_FILES = [
   'package.json',
   'README.md',

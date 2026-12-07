@@ -5,15 +5,17 @@ import { join } from 'node:path';
 import type { Logger } from '@tessellation/core';
 import type pg from 'pg';
 
+export type MigrationLog = Pick<Logger, 'info' | 'warn'>;
+
 export interface MigratorOptions {
   readonly pool: pg.Pool;
-  readonly log: Logger;
+  readonly log: MigrationLog;
   readonly lockTimeout: number;
 }
 
 export class Migrator {
   private readonly pool: pg.Pool;
-  private readonly log: Logger;
+  private readonly log: MigrationLog;
   private readonly lockTimeout: number;
 
   constructor(options: MigratorOptions) {

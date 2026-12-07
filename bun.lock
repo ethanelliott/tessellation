@@ -95,11 +95,19 @@
         "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712",
       },
     },
+    "packages/orm": {
+      "name": "@tessellation/orm",
+      "version": "2.4.0",
+    },
     "packages/postgres": {
       "name": "@tessellation/postgres",
       "version": "2.4.0",
+      "bin": {
+        "tessellation-postgres": "./dist/bin/tessellation-postgres.js",
+      },
       "dependencies": {
         "@tessellation/core": "workspace:*",
+        "@tessellation/orm": "workspace:*",
         "pg": "^8.23.1",
       },
       "devDependencies": {
@@ -107,12 +115,24 @@
         "@electric-sql/pglite-socket": "0.3.1",
         "@types/pg": "^8.23.1",
       },
+      "peerDependencies": {
+        "@electric-sql/pglite": ">=0.6.1",
+        "@electric-sql/pglite-socket": ">=0.3.1",
+      },
+      "optionalPeers": [
+        "@electric-sql/pglite",
+        "@electric-sql/pglite-socket",
+      ],
     },
     "packages/sqlite": {
       "name": "@tessellation/sqlite",
       "version": "2.4.0",
+      "bin": {
+        "tessellation-sqlite": "./dist/bin/tessellation-sqlite.js",
+      },
       "dependencies": {
         "@tessellation/core": "workspace:*",
+        "@tessellation/orm": "workspace:*",
       },
     },
   },
@@ -648,6 +668,8 @@
     "@tessellation/http": ["@tessellation/http@workspace:packages/http"],
 
     "@tessellation/http-benchmarks": ["@tessellation/http-benchmarks@workspace:benchmarks/http"],
+
+    "@tessellation/orm": ["@tessellation/orm@workspace:packages/orm"],
 
     "@tessellation/postgres": ["@tessellation/postgres@workspace:packages/postgres"],
 

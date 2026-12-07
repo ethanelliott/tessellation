@@ -1,0 +1,203 @@
+import type { Column } from './columns.js';
+
+export const TABLE = Symbol.for('tessellation.table');
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a column of any value, nullability and optionality.
+export type AnyColumn = Column<any>;
+export type Columns = Record<string, AnyColumn>;
+
+export interface IndexDefinition {
+  readonly columns: readonly AnyColumn[];
+  readonly unique: boolean;
+}
+
+export interface One<Target extends AnyTable, Null extends boolean> {
+  readonly kind: 'one';
+  readonly target: Target;
+  readonly from: string;
+  readonly to: string;
+  readonly phantom?: Null;
+}
+
+export interface Many<Target extends AnyTable> {
+  readonly kind: 'many';
+  readonly target: Target;
+  readonly from: string;
+  readonly to: string;
+}
+
+export type AnyRelation = One<AnyTable, boolean> | Many<AnyTable>;
+export type Relations = Record<string, AnyRelation>;
+
+export interface TableMeta<C extends Columns = Columns, R = unknown> {
+  readonly name: string;
+  readonly columns: C;
+  readonly keys: readonly string[];
+  readonly primaryKey: readonly string[];
+  readonly indexes: readonly IndexDefinition[];
+  readonly relations: Relations;
+  readonly phantom?: R;
+}
+
+/** A table defined with `table()`: its columns, and the relations added with `relations()`. */
+export type Table<C extends Columns = Columns, R = unknown> = C & {
+  readonly [TABLE]: TableMeta<C, R>;
+};
+
+/** Any table. */
+export interface AnyTable {
+  readonly [TABLE]: TableMeta;
+}
+
+export type ColumnsOf<T extends AnyTable> = T[typeof TABLE]['columns'];
+export type RelationsOf<T extends AnyTable> = NonNullable<
+  T[typeof TABLE]['phantom']
+>;
+
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+type ValueOf<C> =
+  C extends Column<infer V, infer Null>
+    ? Null extends true
+      ? V | null
+      : V
+    : never;
+
+type OptionalKeys<C extends Columns> = {
+  [K in keyof C]: C[K] extends Column<unknown, boolean, true> ? K : never;
+}[keyof C];
+
+/** A row of a table, as queries return it. */
+export type Row<T extends AnyTable> = Simplify<{
+  -readonly [K in keyof ColumnsOf<T>]: ValueOf<ColumnsOf<T>[K]>;
+}>;
+
+/** The values for an insert: columns with defaults, and nullable ones, may be left out. */
+export type Insert<T extends AnyTable> = Simplify<
+  {
+    -readonly [
+      K in Exclude<keyof ColumnsOf<T>, OptionalKeys<ColumnsOf<T>>>
+    ]: ValueOf<ColumnsOf<T>[K]>;
+  } & {
+    -readonly [K in OptionalKeys<ColumnsOf<T>>]?: ValueOf<ColumnsOf<T>[K]>;
+  }
+>;
+
+/** The values for an update: any columns. */
+export type Update<T extends AnyTable> = Simplify<{
+  -readonly [K in keyof ColumnsOf<T>]?: ValueOf<ColumnsOf<T>[K]>;
+}>;
+
+export interface TableOptions<C extends Columns> {
+  /** How keys become column names: `snake_case` (the default) or `preserve`. */
+  casing?: 'snake_case' | 'preserve';
+  /** Indexes over several columns. */
+  indexes?: (columns: C) => readonly IndexDefinition[];
+  /** A primary key over several columns. */
+  primaryKey?: (columns: C) => readonly AnyColumn[];
+}
+
+const RESERVED = new Set(['and', 'or', 'not']);
+
+/**
+ * Defines a table. Its `Row`, `Insert` and `Update` types follow from the
+ * columns; keys become snake_case column names unless `casing` is `preserve`.
+ *
+ * ```ts
+ * export const recipes = table('recipes', {
+ *   id: id(),
+ *   name: text(),
+ *   servings: integer().default(2),
+ *   authorId: uuid().references(() => users.id),
+ *   createdAt: createdAt(),
+ * });
+ * type Recipe = Row<typeof recipes>;
+ * ```
+ */
+export function table<const C extends Columns>(
+  name: string,
+  columns: C,
+  options: TableOptions<C> = {},
+): Table<C> {
+  const bound: Columns = {};
+  for (const [key, column] of Object.entries(columns)) {
+    if (RESERVED.has(key)) {
+      throw new Error(
+        `Table ${name} cannot have a column keyed "${key}": and, or and not combine conditions in where.`,
+      );
+    }
+    const columnName =
+      column.config.name ??
+      (options.casing === 'preserve' ? key : snakeCase(key));
+    bound[key] = column.bind({ table: name, key, name: columnName });
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- every key of C was bound above.
+  const typed = bound as C;
+  const keys = Object.keys(columns);
+  const primaryKey =
+    options.primaryKey?.(typed).map(keyOf) ??
+    keys.filter((key) => typed[key].config.primaryKey);
+  return {
+    ...typed,
+    [TABLE]: {
+      name,
+      columns: typed,
+      keys,
+      primaryKey,
+      indexes: options.indexes?.(typed) ?? [],
+      relations: {},
+    },
+  };
+}
+
+/** An index over columns, in order. */
+export function index(...columns: AnyColumn[]): IndexDefinition {
+  return { columns, unique: false };
+}
+
+/** A unique index over columns, in order. */
+export function unique(...columns: AnyColumn[]): IndexDefinition {
+  return { columns, unique: true };
+}
+
+export function isTable(value: unknown): value is AnyTable {
+  return typeof value === 'object' && value !== null && TABLE in value;
+}
+
+export function metaOf(table: AnyTable): TableMeta {
+  return table[TABLE];
+}
+
+/** The table's name in the database. */
+export function tableName(table: AnyTable): string {
+  return metaOf(table).name;
+}
+
+function keyOf(column: AnyColumn): string {
+  if (column.binding === undefined) {
+    throw new Error('Use the columns of a table(), such as users.id.');
+  }
+  return column.binding.key;
+}
+
+export function columnOf(table: AnyTable, key: string): AnyColumn {
+  const { columns } = metaOf(table);
+  if (!Object.hasOwn(columns, key)) {
+    throw new TypeError(`${tableName(table)} has no column ${key}.`);
+  }
+  return columns[key];
+}
+
+export function columnName(column: AnyColumn): string {
+  if (column.binding === undefined) {
+    throw new Error('Use the columns of a table(), such as users.id.');
+  }
+  return column.binding.name;
+}
+
+function snakeCase(key: string): string {
+  return key
+    .replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replaceAll(/([A-Z])([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase();
+}

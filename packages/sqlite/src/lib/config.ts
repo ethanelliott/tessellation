@@ -24,6 +24,8 @@ const shape = {
   statementCache: settings.integer(0, 10_000),
   /** Directory of `.sql` migration files, applied in name order on start. */
   migrations: settings.string(/\S/, 'a directory'),
+  /** What to do on start when the database differs from `tables`: `warn` (the default), `fail` or `off`. */
+  checkSchema: settings.oneOf(['off', 'warn', 'fail']),
 };
 
 /** Settings under the `sqlite` config section. */

@@ -80,6 +80,24 @@ create index concurrently if not exists projects_owner on projects (owner);
 
 `db.migrationStatus(directory)` reports each migration without applying any.
 
+## Tables
+
+`db.from(table)` queries a table defined with
+[`@tessellation/orm`](../orm), with typed rows and relations:
+
+```ts
+const recent = await db.from(recipes).find({
+  where: { authorId },
+  orderBy: { createdAt: 'desc' },
+  with: { author: true },
+});
+```
+
+`tessellation-postgres generate <name> --schema <module> --migrations <directory>`
+writes the migration the tables need. With `provideDatabase({ tables })`, the
+database is compared with them on start: differences are logged at warn, or
+fail the start with `checkSchema: fail`.
+
 ## Exclusive jobs
 
 `provideJobLock()` provides the `JOB_LOCK` that jobs with `exclusive: true`

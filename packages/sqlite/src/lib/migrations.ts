@@ -5,6 +5,8 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type { Logger } from '@tessellation/core';
 
+export type MigrationLog = Pick<Logger, 'info' | 'warn'>;
+
 export interface MigrationStatus {
   name: string;
   /** `changed`: differs from what was applied. `missing`: applied but no longer in the directory. */
@@ -29,7 +31,7 @@ const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
 export class Migrator {
   constructor(
     private readonly db: DatabaseSync,
-    private readonly log: Logger,
+    private readonly log: MigrationLog,
   ) {}
 
   async migrate(directory: string): Promise<string[]> {
@@ -78,12 +80,7 @@ export class Migrator {
   private apply(migration: Migration): boolean {
     try {
       if (!migration.transactional) {
-        if (this.isApplied(migration.name)) {
-          return false;
-        }
-        this.db.exec(migration.text);
-        this.record(migration);
-        return true;
+        return this.applyOutsideTransaction(migration);
       }
       this.db.exec('begin immediate');
       try {
@@ -104,6 +101,27 @@ export class Migrator {
     } catch (error) {
       throw new Error(`Migration ${migration.name} failed.`, { cause: error });
     }
+  }
+
+  private applyOutsideTransaction(migration: Migration): boolean {
+    if (this.isApplied(migration.name)) {
+      return false;
+    }
+    const foreignKeys = this.db.prepare('pragma foreign_keys').get();
+    try {
+      this.db.exec(migration.text);
+    } catch (error) {
+      if (this.db.isTransaction) {
+        this.db.exec('rollback');
+      }
+      throw error;
+    } finally {
+      this.db.exec(
+        `pragma foreign_keys = ${foreignKeys?.['foreign_keys'] === 1 ? 'on' : 'off'}`,
+      );
+    }
+    this.record(migration);
+    return true;
   }
 
   private isApplied(name: string): boolean {

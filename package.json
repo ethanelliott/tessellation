@@ -108,6 +108,7 @@
             "projects": [
               "core",
               "http",
+              "orm",
               "postgres",
               "sqlite",
               "bullmq"

@@ -1,6 +1,7 @@
 export { SqliteConfig, type SqliteSettings } from './lib/config.js';
 export {
   Database,
+  type DatabaseOptions,
   provideDatabase,
   type QueryResult,
   type TransactionMode,

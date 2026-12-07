@@ -53,7 +53,8 @@
   },
   "dependencies": {
     "@tessellation/core": "workspace:*",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "@tessellation/orm": "workspace:*"
   },
   "engines": {
     "node": ">=26"
@@ -67,5 +68,20 @@
   "publishConfig": {
     "access": "public",
     "provenance": true
+  },
+  "bin": {
+    "tessellation-postgres": "./dist/bin/tessellation-postgres.js"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": ">=0.6.1",
+    "@electric-sql/pglite-socket": ">=0.3.1"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "@electric-sql/pglite-socket": {
+      "optional": true
+    }
   }
 }
