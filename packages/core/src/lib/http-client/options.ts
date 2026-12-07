@@ -1,3 +1,4 @@
+import type { Duration } from '../config/settings-schema.js';
 import type { StandardSchemaV1 } from '../config/standard-schema.js';
 import { InjectionToken } from '../di/token.js';
 
@@ -18,7 +19,7 @@ export interface CircuitBreakerOptions {
   /** Failed attempts in a row that open the circuit. Defaults to 5. */
   failures?: number;
   /** How long the circuit stays open before one request is let through to probe the service. Defaults to 30s. */
-  resetAfter?: number | string;
+  resetAfter?: Duration;
 }
 
 export interface HttpClientOptions {
@@ -28,13 +29,13 @@ export interface HttpClientOptions {
   baseUrl?: string;
   headers?: HttpClientHeaders;
   /** Time allowed for each attempt, in milliseconds or a duration such as `'30s'`. `Infinity` disables it. Defaults to 10s. */
-  timeout?: number | string;
+  timeout?: Duration;
   /** Times to retry a failed idempotent request. Defaults to 2. */
   retries?: number;
   /** Base of the exponential backoff between retries. Defaults to 200ms. */
-  retryDelay?: number | string;
+  retryDelay?: Duration;
   /** Longest wait before a retry; a longer `Retry-After` is not waited for. Defaults to 10s. */
-  maxRetryDelay?: number | string;
+  maxRetryDelay?: Duration;
   /** Replaces the global `fetch`. Defaults to `inject(FETCH)`. */
   fetch?: typeof fetch;
   /** Fails requests fast, with `kind: 'circuit_open'`, after repeated failures. Off unless given. */
@@ -56,7 +57,7 @@ export interface HttpRequestOptions {
   /** Aborts the request, and any wait before a retry, with the signal's reason. */
   signal?: AbortSignal;
   /** Overrides the client's `timeout`. */
-  timeout?: number | string;
+  timeout?: Duration;
   /** Overrides the client's `retries`, for any method. */
   retries?: number;
   /** Retries a `POST` or `PATCH` as if it were idempotent. */

@@ -1,3 +1,4 @@
+import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import type { Logger } from '../logging/logger.js';
 import { nanos, otlpAttributes, OtlpBatch, resource } from '../otlp/otlp.js';
 import type { FinishedSpan, SpanExporter } from './tracing.js';
@@ -11,8 +12,8 @@ export interface OtlpExporterOptions {
   serviceName: string;
   /** Send once this many spans are waiting. Defaults to 512. */
   batchSize?: number;
-  /** Send waiting spans at least this often, in milliseconds. Defaults to 5000. */
-  interval?: number;
+  /** Send waiting spans at least this often. Defaults to 5s. */
+  interval?: Duration;
   /** Drop spans beyond this many waiting (when the collector is down). Defaults to 4096. */
   maxQueue?: number;
   logger?: Logger;
@@ -35,6 +36,10 @@ export class OtlpExporter implements SpanExporter, AsyncDisposable {
   constructor(options: OtlpExporterOptions) {
     this.batch = new OtlpBatch({
       ...options,
+      interval:
+        options.interval === undefined
+          ? undefined
+          : toMilliseconds(options.interval, 'OtlpExporter interval'),
       payload: (spans) => payload(options.serviceName, spans),
       failed: (reason, count) =>
         options.logger?.warn('Could not export spans', {

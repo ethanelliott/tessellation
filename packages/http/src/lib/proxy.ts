@@ -1,4 +1,4 @@
-import { inject, traceHeaders, Tracer } from '@tessellation/core';
+import { inject, settings, traceHeaders, Tracer } from '@tessellation/core';
 
 import { badGateway, gatewayTimeout } from './errors.js';
 import { Reply } from './reply.js';
@@ -49,8 +49,8 @@ export interface ForwardOptions {
   cookies?: boolean;
   /** Headers set on the upstream request, such as a service's own credentials. */
   headers?: Record<string, string>;
-  /** Milliseconds to wait for the upstream's response headers; then 504. Defaults to 30s. The body may take longer. */
-  timeout?: number;
+  /** How long to wait for the upstream's response headers; then 504. Defaults to 30s. The body may take longer. */
+  timeout?: settings.Duration;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
 }
@@ -124,7 +124,10 @@ async function send(
     controller.abort(signal.reason);
   };
   signal.addEventListener('abort', onAbort, { once: true });
-  const timeout = options.timeout ?? 30_000;
+  const timeout = settings.toMilliseconds(
+    options.timeout ?? '30s',
+    'proxy() timeout',
+  );
   const timedOut = new DOMException('The upstream timed out.', 'TimeoutError');
   const timer = setTimeout(() => {
     controller.abort(timedOut);
@@ -267,7 +270,7 @@ export interface ProxyOptions extends ForwardOptions {
   /** The upstream's base URL; the rest of the path and the query are appended. */
   target: string;
   /** The largest request body passed on, such as `"50mb"`. Defaults to `http.bodyLimit`. */
-  bodyLimit?: number | string;
+  bodyLimit?: settings.Size;
 }
 
 /**

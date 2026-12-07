@@ -1,20 +1,11 @@
-import { parseDuration } from '../config/settings-schema.js';
+import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { errorMessage } from '../util/errors.js';
 
 export function durationOption(
-  value: number | string | undefined,
+  value: Duration | undefined,
   name: string,
 ): number | undefined {
-  if (value === undefined || value === Number.POSITIVE_INFINITY) {
-    return value;
-  }
-  const ms = parseDuration(value);
-  if (ms === undefined) {
-    throw new TypeError(
-      `Invalid ${name} ${JSON.stringify(value)}: use milliseconds or a duration such as "5s".`,
-    );
-  }
-  return ms;
+  return value === undefined ? undefined : toMilliseconds(value, name);
 }
 
 export function backoff(

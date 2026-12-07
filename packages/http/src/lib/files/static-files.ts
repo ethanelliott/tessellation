@@ -1,5 +1,7 @@
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
+import type { settings } from '@tessellation/core';
+
 import { notFound } from '../errors.js';
 import { redirect, type Reply } from '../reply.js';
 import type { HttpRequest } from '../request.js';
@@ -10,11 +12,11 @@ export interface StaticFilesOptions {
   /** The directory to serve. */
   root: string;
   /**
-   * How long clients and caches may reuse a file without asking, in
-   * milliseconds. Defaults to 0: they ask each time, and get a 304 while the
-   * file is unchanged.
+   * How long clients and caches may reuse a file without asking, such as
+   * `1h`. Defaults to 0: they ask each time, and get a 304 while the file is
+   * unchanged.
    */
-  maxAge?: number;
+  maxAge?: settings.Duration;
   /** Marks files as never changing at their URL, for names that carry a hash. */
   immutable?: boolean;
   /** The file sent for a directory. Defaults to `index.html`; `false` sends none. */

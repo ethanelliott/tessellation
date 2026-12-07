@@ -2,6 +2,7 @@ import {
   Application,
   type ApplicationState,
 } from '../application/application.js';
+import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
@@ -12,10 +13,10 @@ import { withTimeout } from '../util/timeout.js';
 export type HealthCheckFn = () => unknown;
 
 export interface HealthCheckOptions {
-  /** Milliseconds before the check counts as failed. Defaults to 1000. */
-  timeout?: number;
-  /** Milliseconds to reuse a result for. Defaults to 0. */
-  cache?: number;
+  /** How long before the check counts as failed. Defaults to 1s. */
+  timeout?: Duration;
+  /** How long to reuse a result for. Defaults to 0. */
+  cache?: Duration;
 }
 
 export interface HealthCheck {
@@ -73,17 +74,14 @@ function healthCheck(
   check: HealthCheckFn,
   options: HealthCheckOptions,
 ): HealthCheck {
-  const cache = options.cache ?? 0;
-  if (Number.isNaN(cache) || cache < 0) {
-    throw new Error(
-      `Health check "${name}" needs a cache of 0 or more milliseconds.`,
-    );
-  }
   return {
     name,
     check,
-    timeout: options.timeout ?? DEFAULT_CHECK_TIMEOUT,
-    cache,
+    timeout: toMilliseconds(
+      options.timeout ?? DEFAULT_CHECK_TIMEOUT,
+      `health check "${name}" timeout`,
+    ),
+    cache: toMilliseconds(options.cache ?? 0, `health check "${name}" cache`),
   };
 }
 

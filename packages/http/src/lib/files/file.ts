@@ -2,6 +2,8 @@ import type { Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 
+import { settings } from '@tessellation/core';
+
 import { notFound } from '../errors.js';
 import { Reply } from '../reply.js';
 import { contentTypeOf } from './content-types.js';
@@ -16,8 +18,8 @@ export interface FileOptions {
   contentType?: string;
   /** Sends the file as a download, named after the file or this name. */
   download?: boolean | string;
-  /** How long clients and caches may reuse the file without asking, in milliseconds. */
-  maxAge?: number;
+  /** How long clients and caches may reuse the file without asking, such as `1h`. */
+  maxAge?: settings.Duration;
   /** Marks the file as never changing at this URL, for names that carry a hash. */
   immutable?: boolean;
   headers?: Record<string, string>;
@@ -83,12 +85,14 @@ export function cacheControl(
   if (maxAge === undefined && !immutable) {
     return undefined;
   }
-  if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge < 0)) {
-    throw new TypeError(
-      `maxAge must be 0 or more milliseconds, not ${maxAge}.`,
-    );
+  const ms =
+    maxAge === undefined
+      ? 31_536_000_000
+      : settings.toMilliseconds(maxAge, 'maxAge');
+  if (!Number.isFinite(ms)) {
+    throw new TypeError('maxAge must be finite.');
   }
-  const seconds = Math.floor((maxAge ?? 31_536_000_000) / 1000);
+  const seconds = Math.floor(ms / 1000);
   return `public, max-age=${seconds}${immutable ? ', immutable' : ''}`;
 }
 

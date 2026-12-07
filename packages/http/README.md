@@ -300,7 +300,7 @@ in its async context.
 ## Cookies
 
 ```ts
-ok(user).cookie('sid', session.id, { maxAge: 7 * 24 * 3600_000 });
+ok(user).cookie('sid', session.id, { maxAge: '7d' });
 noContent().clearCookie('sid');
 request.cookie('sid');
 ```
@@ -335,7 +335,7 @@ Implement `AuthStrategy` for other schemes.
 
 ```ts
 r.post('/login', {
-  middleware: [rateLimit({ limit: 5, window: 60_000, name: 'login' })],
+  middleware: [rateLimit({ limit: 5, window: '1m', name: 'login' })],
   handler,
 });
 ```

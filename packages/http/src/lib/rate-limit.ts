@@ -1,4 +1,4 @@
-import { inject, InjectionToken } from '@tessellation/core';
+import { inject, InjectionToken, settings } from '@tessellation/core';
 
 import { documentErrors } from './documented-errors.js';
 import { errorReply, tooManyRequests } from './errors.js';
@@ -87,8 +87,8 @@ export const RATE_LIMIT_STORE = new InjectionToken<RateLimitStore>(
 export interface RateLimitOptions {
   /** Requests allowed per window. */
   limit: number;
-  /** Window length in milliseconds. */
-  window: number;
+  /** Window length, such as `1m`. */
+  window: settings.Duration;
   /** Separates these counts from other limits. Defaults to `default`. */
   name?: string;
   /** What to count by. Defaults to the client IP; undefined skips the limit. */
@@ -97,8 +97,9 @@ export interface RateLimitOptions {
 
 /** Limits how often a client may call the routes it wraps, answering 429 past the limit. */
 export function rateLimit(options: RateLimitOptions): Middleware {
-  const { limit, window } = options;
-  if (!isPositive(limit) || !isPositive(window)) {
+  const { limit } = options;
+  const window = settings.toMilliseconds(options.window, 'rateLimit() window');
+  if (!isPositive(limit) || !isPositive(window) || window === Infinity) {
     throw new Error('rateLimit() needs a positive limit and window.');
   }
   const prefix = `${options.name ?? 'default'}:`;

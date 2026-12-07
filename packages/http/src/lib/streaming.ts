@@ -1,3 +1,5 @@
+import { settings } from '@tessellation/core';
+
 import { Html } from './html.js';
 import { Reply } from './reply.js';
 
@@ -51,8 +53,8 @@ export interface ServerSentEvent {
   event?: string;
   /** Sent back by the browser in `Last-Event-ID` when it reconnects. */
   id?: string;
-  /** How long the browser waits before reconnecting, in milliseconds. */
-  retry?: number;
+  /** How long the browser waits before reconnecting, such as `5s`. */
+  retry?: settings.Duration;
   /** A comment line, ignored by clients. */
   comment?: string;
 }
@@ -68,10 +70,10 @@ export interface EventSink {
 }
 
 export interface SseOptions {
-  /** Milliseconds between keep-alive comments. Defaults to 15s; 0 disables them. */
-  heartbeat?: number;
-  /** Tells the browser how long to wait before reconnecting, in milliseconds. */
-  retry?: number;
+  /** Time between keep-alive comments. Defaults to 15s; 0 disables them. */
+  heartbeat?: settings.Duration;
+  /** Tells the browser how long to wait before reconnecting, such as `5s`. */
+  retry?: settings.Duration;
   /** Events a slow client may fall behind by before the stream closes. Defaults to 1000. */
   maxQueue?: number;
   headers?: Record<string, string>;
@@ -101,12 +103,13 @@ export function sse(
   source: AsyncIterable<ServerSentEvent> | PushSource,
   options: SseOptions = {},
 ): Reply<StreamBody> {
-  const heartbeat = options.heartbeat ?? 15_000;
+  const heartbeat = settings.toMilliseconds(
+    options.heartbeat ?? '15s',
+    'sse() heartbeat',
+  );
   const maxQueue = options.maxQueue ?? 1000;
-  if (heartbeat < 0 || !Number.isFinite(heartbeat)) {
-    throw new TypeError(
-      `sse() needs a heartbeat of 0 or more milliseconds, not ${heartbeat}.`,
-    );
+  if (!Number.isFinite(heartbeat)) {
+    throw new TypeError('sse() needs a finite heartbeat.');
   }
   if (Number.isNaN(maxQueue) || maxQueue < 1) {
     throw new TypeError(
@@ -172,8 +175,9 @@ function eventId(id: string): string {
   return singleLine(id, 'id');
 }
 
-function retryDelay(retry: number): number {
-  if (!Number.isSafeInteger(retry) || retry < 0) {
+function retryDelay(value: settings.Duration): number {
+  const retry = settings.toMilliseconds(value, 'server-sent event retry');
+  if (!Number.isSafeInteger(retry)) {
     throw new TypeError(
       `A server-sent event retry must be a whole number of milliseconds, not ${retry}.`,
     );
@@ -205,7 +209,7 @@ const KEEP_ALIVE = ':\n\n';
 
 interface StreamTiming {
   readonly heartbeat: number;
-  readonly retry: number | undefined;
+  readonly retry: settings.Duration | undefined;
 }
 
 async function* eventStream(

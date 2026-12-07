@@ -8,6 +8,8 @@ import {
   type VerifyKeyObjectInput,
 } from 'node:crypto';
 
+import { settings } from '@tessellation/core';
+
 import { isJsonObject } from '../json.js';
 import { invalidToken } from './invalid-token.js';
 import { Jwks } from './jwks.js';
@@ -68,18 +70,18 @@ export interface JwtAuthOptions {
   publicKey?: string | JsonWebKey | KeyObject;
   /** A JWKS endpoint; keys are cached and refreshed on rotation. */
   jwksUrl?: string;
-  /** Minimum milliseconds between JWKS fetches for unknown key ids. Defaults to 30s. */
-  jwksCooldown?: number;
-  /** Milliseconds fetched JWKS keys are used before refetching. Defaults to 10m. */
-  jwksMaxAge?: number;
+  /** Minimum time between JWKS fetches for unknown key ids. Defaults to 30s. */
+  jwksCooldown?: settings.Duration;
+  /** How long fetched JWKS keys are used before refetching. Defaults to 10m. */
+  jwksMaxAge?: settings.Duration;
   /** Accepted algorithms. Defaults to HS256 with a secret, otherwise RS256, PS256, ES256 and EdDSA. */
   algorithms?: readonly Algorithm[];
   /** Required `iss`, one of these values. */
   issuer?: string | readonly string[];
   /** Required `aud`, at least one of these values. */
   audience?: string | readonly string[];
-  /** Allowed clock skew for `exp`/`nbf`, in milliseconds. Defaults to 5 seconds. */
-  clockTolerance?: number;
+  /** Allowed clock skew for `exp`/`nbf`. Defaults to 5s. */
+  clockTolerance?: settings.Duration;
   /** Turns verified claims into a principal. Defaults to `sub` and `roles` or `scope`. */
   principal?: (claims: JwtClaims) => Omit<Principal, 'strategy'>;
 }
@@ -128,13 +130,20 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
 function createVerifier(options: JwtAuthOptions): Verifier {
   const keys = keySource(options);
   const algorithms = acceptedAlgorithms(options, keys);
-  checkJwksTiming(options);
+  for (const option of ['jwksCooldown', 'jwksMaxAge'] as const) {
+    if (options[option] !== undefined && options.jwksUrl === undefined) {
+      throw new Error(`jwtAuth() only uses ${option} with jwksUrl.`);
+    }
+  }
   return {
     algorithms,
     keys,
     issuers: toList(options.issuer),
     audiences: toList(options.audience),
-    tolerance: options.clockTolerance ?? 5000,
+    tolerance: settings.toMilliseconds(
+      options.clockTolerance ?? '5s',
+      'jwtAuth() clockTolerance',
+    ),
   };
 }
 
@@ -155,8 +164,14 @@ function keySource(options: JwtAuthOptions): KeySource {
   return {
     kind: 'jwks',
     jwks: new Jwks(jwksUrl ?? '', {
-      cooldown: options.jwksCooldown ?? 30_000,
-      maxAge: options.jwksMaxAge ?? 10 * 60_000,
+      cooldown: settings.toMilliseconds(
+        options.jwksCooldown ?? '30s',
+        'jwtAuth() jwksCooldown',
+      ),
+      maxAge: settings.toMilliseconds(
+        options.jwksMaxAge ?? '10m',
+        'jwtAuth() jwksMaxAge',
+      ),
     }),
   };
 }
@@ -196,23 +211,6 @@ function checkSecretLength(secret: Buffer, algorithm: Algorithm): void {
     throw new Error(
       `jwtAuth() needs a secret of at least ${bytes} bytes for ${algorithm}; this one has ${secret.byteLength}.`,
     );
-  }
-}
-
-function checkJwksTiming(options: JwtAuthOptions): void {
-  for (const option of ['jwksCooldown', 'jwksMaxAge'] as const) {
-    const value = options[option];
-    if (value === undefined) {
-      continue;
-    }
-    if (options.jwksUrl === undefined) {
-      throw new Error(`jwtAuth() only uses ${option} with jwksUrl.`);
-    }
-    if (Number.isNaN(value) || value < 0) {
-      throw new Error(
-        `jwtAuth() needs ${option} to be 0 or more milliseconds, not ${value}.`,
-      );
-    }
   }
 }
 

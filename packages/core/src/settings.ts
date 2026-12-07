@@ -8,8 +8,6 @@ export {
   list,
   nested,
   oneOf,
-  parseDuration,
-  parseSize,
   record,
   type Settings,
   type SettingsInput,
@@ -17,4 +15,6 @@ export {
   type Size,
   size,
   string,
+  toBytes,
+  toMilliseconds,
 } from './lib/config/settings-schema.js';

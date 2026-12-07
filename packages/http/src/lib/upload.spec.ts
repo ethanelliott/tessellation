@@ -469,7 +469,9 @@ describe('Uploads in memory', () => {
 
 describe('upload()', () => {
   it('checks its options', () => {
-    expect(() => upload({ limit: 'lots' })).toThrow(/size such as "5gb"/);
+    expect(() => upload({ limit: 'lots' as never })).toThrow(
+      'Invalid upload() limit "lots"',
+    );
     expect(() => upload({ types: [] })).toThrow(/at least one content type/);
     expect(() => upload({ types: ['png'] })).toThrow(/"png"/);
     expect(upload({ limit: '2kb' }).limit).toBe(2048);

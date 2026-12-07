@@ -116,6 +116,12 @@ export const SearchConfig = defineConfig('search', {
 });
 ```
 
+Every option in Tessellation that takes a time or a size, in config or in
+code, accepts the same forms: a number of milliseconds or bytes, or text such
+as `30s` or `64kb` (`settings.Duration` and `settings.Size`). Libraries
+convert their own options with `settings.toMilliseconds()` and
+`settings.toBytes()`, which name the option when a value is invalid.
+
 Any synchronous [Standard Schema](https://standardschema.dev), such as Zod,
 works too. Environment and file values are strings, so coerce them in the
 schema (`z.coerce.number()`, `z.stringbool()`):
@@ -169,8 +175,8 @@ first so probes answer during startup.
 
 ```ts
 readinessCheck('database', () => inject(Database).ping(), {
-  timeout: 2000,
-  cache: 1000,
+  timeout: '2s',
+  cache: '1s',
 });
 ```
 
