@@ -61,6 +61,22 @@ const httpShape = {
     /** Count by this header (such as x-api-key) instead of the client IP. */
     keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
   }),
+  loadShedding: settings.nested({
+    /** Answer 503 with Retry-After while the process is overloaded. Defaults to false. */
+    enabled: settings.boolean(),
+    /** Shed while the mean event-loop delay over a sample is above this. Defaults to 500ms; 0 disables. */
+    maxEventLoopDelay: settings.duration(),
+    /** Shed while the V8 heap in use is above this. Defaults to 90% of the heap limit; 0 disables. */
+    maxHeapUsed: settings.size(),
+    /** Shed while resident memory is above this. Off unless set. */
+    maxRss: settings.size(),
+    /** Sent as Retry-After, rounded up to whole seconds. Defaults to 10s. */
+    retryAfter: settings.duration(),
+    /** How often load is sampled. Defaults to 1s. */
+    sampleInterval: settings.duration(),
+    /** Report not ready while overloaded. Defaults to true. */
+    readiness: settings.boolean(),
+  }),
   cors: settings.nested({
     /** Allowed origins; CORS is off when empty. Exact, `https://*.example.com` or `*`. */
     origins: settings.list(

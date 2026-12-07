@@ -342,6 +342,38 @@ r.post('/login', {
 
 Provide `RATE_LIMIT_STORE` to share counts across instances.
 
+## Load shedding
+
+With `http.loadShedding.enabled`, the server answers `503` with `Retry-After`
+and the code `overloaded` while the process is past one of its limits:
+
+```yaml
+http:
+  loadShedding:
+    enabled: true
+    maxEventLoopDelay: 500ms
+    maxHeapUsed: 1.5gb
+    maxRss: 2gb
+    retryAfter: 10s
+```
+
+- **`maxEventLoopDelay`:** the mean event-loop delay over each sample, 500ms by
+  default. It rises when the loop can't keep up, not for one slow callback.
+- **`maxHeapUsed`:** 90% of V8's heap limit by default, so requests stop before
+  the process runs out of memory.
+- **`maxRss`:** off unless set. A container's memory limit is the usual value.
+- **Samples** are taken every `sampleInterval`, 1s by default. The server sheds
+  until a sample comes in under every limit.
+- **Requests are refused before their body is read.** Shedding happens as the
+  first global middleware.
+- **Readiness:** the `http-load` check is down while overloaded, so an
+  orchestrator sends traffic elsewhere. Set `readiness: false` to keep it up.
+- **Logs and metrics:** the server logs a warning when shedding starts and an
+  info line when it stops. `http_requests_shed_total` counts refused requests
+  by reason.
+
+`provideHealthServer()` answers probes on its own port, so they are never shed.
+
 ## OpenAPI and Swagger UI
 
 Swagger UI is served at `/docs` and the document at `/docs/openapi.json`,
@@ -388,6 +420,7 @@ http:
   compression: { enabled: true, encodings: [zstd, br, gzip] }
   securityHeaders: { hsts: 180d, contentSecurityPolicy: "default-src 'none'" }
   rateLimit: { limit: 600, window: 1m, keyHeader: x-api-key }
+  loadShedding: { enabled: true, maxEventLoopDelay: 500ms }
   cors:
     origins: https://app.example.com, https://*.preview.example.com
     credentials: true
