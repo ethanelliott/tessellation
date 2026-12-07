@@ -8,9 +8,7 @@ export const AuthConfig = defineConfig(
 
 export const ProjectsConfig = defineConfig(
   'projects',
-  z
-    .object({
-      maxTasksPerProject: z.coerce.number().int().positive().default(100),
-    })
-    .default({ maxTasksPerProject: 100 }),
+  z.object({
+    maxTasksPerProject: z.coerce.number().int().positive().default(100),
+  }),
 );

@@ -31,16 +31,14 @@ const DatabaseConfig = defineConfig(
     url: z.string(),
     pool: z
       .object({ max: z.coerce.number().int().positive().default(10) })
-      .default({ max: 10 }),
+      .prefault({}),
     replicas: z.array(z.string()).default([]),
   }),
 );
 
 const HttpConfig = defineConfig(
   'http',
-  z
-    .object({ port: z.coerce.number().int().default(8080) })
-    .default({ port: 8080 }),
+  z.object({ port: z.coerce.number().int().default(8080) }),
 );
 
 const directories: string[] = [];
@@ -124,6 +122,14 @@ describe('config', () => {
       const injector = setup({ values: {} });
 
       expect(injector.get(HttpConfig)).toEqual({ port: 8080 });
+    });
+
+    it('applies schema defaults when a section is empty', () => {
+      const directory = writeConfig({ 'application.yaml': 'http:\n' });
+
+      expect(setup({ directory }, [HttpConfig]).get(HttpConfig)).toEqual({
+        port: 8080,
+      });
     });
 
     it('requires sections to be registered before they are injected', () => {

@@ -8,7 +8,6 @@ import {
   nested,
   record,
   type Settings,
-  settingsSchema,
   string,
 } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
@@ -48,10 +47,7 @@ const tracingShape = {
 export type TracingSettings = Settings<typeof tracingShape>;
 
 /** The `tracing` config section, registered by `provideTracing()`. */
-export const TracingConfig = defineConfig(
-  'tracing',
-  settingsSchema(tracingShape),
-);
+export const TracingConfig = defineConfig('tracing', tracingShape);
 
 /**
  * Turns tracing on, exporting spans to `exporters` and `tracing.otlp.url`.

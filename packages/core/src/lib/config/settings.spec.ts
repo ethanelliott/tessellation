@@ -11,6 +11,7 @@ import {
   type Provider,
   settings,
 } from '../../index.js';
+import { settingsSchema } from './settings-schema.js';
 
 interface Outcome {
   value?: unknown;
@@ -18,14 +19,14 @@ interface Outcome {
 }
 
 function validate(
-  schema: ReturnType<typeof settings.schema>,
+  schema: ReturnType<typeof settingsSchema>,
   value: unknown,
 ): Outcome {
   return schema['~standard'].validate(value) as Outcome;
 }
 
 describe('settings', () => {
-  const schema = settings.schema({
+  const schema = settingsSchema({
     tags: settings.list(settings.string()),
     ports: settings.list(settings.integer(1, 65_535)),
     limit: settings.size(),
@@ -90,7 +91,7 @@ describe('settings', () => {
   });
 
   describe('defaults', () => {
-    const withDefaults = settings.schema({
+    const withDefaults = settingsSchema({
       url: settings.string(),
       timeout: settings.duration().default('5s'),
       retry: settings
@@ -147,7 +148,7 @@ describe('settings', () => {
   describe('values from code', () => {
     const SearchConfig = defineConfig(
       'search',
-      settings.schema({
+      settingsSchema({
         url: settings.string(),
         timeout: settings.duration().default('5s'),
         retries: settings.integer(0, 5).default(1),
@@ -202,7 +203,7 @@ describe('settings', () => {
     });
 
     it('take one section per call', () => {
-      const Other = defineConfig('other', settings.schema({}));
+      const Other = defineConfig('other', settingsSchema({}));
 
       expect(() =>
         // @ts-expect-error -- a second section is not values.

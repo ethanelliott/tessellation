@@ -10,7 +10,6 @@ import {
   nested,
   record,
   type Settings,
-  settingsSchema,
   string,
 } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
@@ -47,10 +46,7 @@ const metricsShape = {
 export type MetricsSettings = Settings<typeof metricsShape>;
 
 /** The `metrics` config section, registered by `provideMetrics()`. */
-export const MetricsConfig = defineConfig(
-  'metrics',
-  settingsSchema(metricsShape),
-);
+export const MetricsConfig = defineConfig('metrics', metricsShape);
 
 /** The metrics registry, when `provideMetrics()` is used. Inject it optionally. */
 export const METRICS = new InjectionToken<MetricsRegistry>('METRICS');

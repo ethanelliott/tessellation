@@ -12,12 +12,7 @@ import {
   defineConfig,
   provideConfig,
 } from '../config/config-section.js';
-import {
-  integer,
-  type Settings,
-  settingsSchema,
-  string,
-} from '../config/settings-schema.js';
+import { integer, type Settings, string } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken, type ProvidedIn } from '../di/token.js';
@@ -40,7 +35,7 @@ const healthShape = {
 export type HealthSettings = Settings<typeof healthShape>;
 
 /** The `health` config section. */
-export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
+export const HealthConfig = defineConfig('health', healthShape);
 
 /** An extra endpoint on the health server, such as `/metrics`. */
 export interface HealthServerRoute {
