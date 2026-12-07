@@ -1,12 +1,8 @@
 import type { Logger, Span } from '@tessellation/core';
 
 import type { CorsPolicy } from './cors.js';
-import {
-  errorReply,
-  HttpError,
-  identifyProblem,
-  internalError,
-} from './errors.js';
+import { asHttpError, internalError } from './errors.js';
+import { errorReply, identifyProblem } from './problem-details.js';
 import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink } from './request.js';
@@ -75,7 +71,7 @@ export class Responder {
     }
     request.responded = true;
     try {
-      const response = errorReply(HttpError.from(error));
+      const response = errorReply(asHttpError(error));
       identifyProblem(response, request, undefined);
       this.addRequestId(request, response);
       sink.send({

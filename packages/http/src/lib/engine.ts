@@ -12,16 +12,14 @@ import {
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import type { CorsPolicy } from './cors.js';
+import type { ErrorMapper } from './error-mappers.js';
 import {
   ErrorResponder,
   noRoute,
   websocketRequired,
 } from './error-responder.js';
-import {
-  type ErrorMapper,
-  identifyProblem,
-  methodNotAllowed,
-} from './errors.js';
+import { methodNotAllowed } from './errors.js';
+import { identifyProblem } from './problem-details.js';
 import { Reply } from './reply.js';
 import { type RequestObserver, RequestRecorder } from './request-log.js';
 import {

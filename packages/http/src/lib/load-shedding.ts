@@ -5,7 +5,8 @@ import type { Counter, Logger, MetricsRegistry } from '@tessellation/core';
 
 import type { HttpSettings } from './config.js';
 import { documentErrors } from './documented-errors.js';
-import { errorReply, serviceUnavailable } from './errors.js';
+import { serviceUnavailable } from './errors.js';
+import { errorReply } from './problem-details.js';
 import type { Middleware } from './routes.js';
 
 type LoadSheddingSettings = HttpSettings['loadShedding'];

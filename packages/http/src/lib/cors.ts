@@ -1,6 +1,7 @@
 import type { HttpSettings } from './config.js';
-import { errorReply, forbidden } from './errors.js';
+import { forbidden } from './errors.js';
 import { appendVary as appendVaryHeader } from './headers.js';
+import { errorReply } from './problem-details.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 

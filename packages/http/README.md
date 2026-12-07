@@ -82,6 +82,11 @@ throw notFound(`No order ${id}.`, { code: 'order_not_found' });
 }
 ```
 
+`badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict` and
+`unprocessable` cover the common statuses; `new HttpError(status, message,
+options)` covers the rest. Options add a `code`, a problem `type`, extra
+`details` members, response `headers` and a `cause`.
+
 Errors that are not `HttpError`s become a 500, unless a mapper converts them:
 
 ```ts
@@ -94,6 +99,15 @@ provideErrorMappers(
 
 `http.errors.exposeInternal: true` lists internal causes in responses, for
 development.
+
+Middleware reads the error behind an error response from `reply.error`:
+
+```ts
+const response = await next();
+if (response.error?.status === 503) {
+  outages.increment();
+}
+```
 
 ## Middleware
 

@@ -1,13 +1,9 @@
 import type { Logger } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
-import {
-  type ErrorMapper,
-  errorReply,
-  HttpError,
-  notFound,
-  toHttpError,
-} from './errors.js';
+import { type ErrorMapper, toHttpError } from './error-mappers.js';
+import { HttpError, notFound } from './errors.js';
+import { errorReply } from './problem-details.js';
 import type { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 
