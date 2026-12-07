@@ -7,6 +7,7 @@ WORKDIR /repo
 COPY package.json bun.lock bunfig.toml ./
 COPY packages/core/package.json packages/core/
 COPY packages/http/package.json packages/http/
+COPY packages/orm/package.json packages/orm/
 COPY packages/postgres/package.json packages/postgres/
 COPY packages/bullmq/package.json packages/bullmq/
 COPY apps/example/package.json apps/example/
@@ -21,8 +22,8 @@ RUN bun install --frozen-lockfile \
  && rm -rf bun.lock packages/bullmq benchmarks
 
 COPY . .
-RUN bun nx run-many --target=build --projects=core,http,postgres \
- && for package in core http postgres; do \
+RUN bun nx run-many --target=build --projects=core,http,orm,postgres \
+ && for package in core http orm postgres; do \
       tarball="$(cd packages/$package && bun pm pack --quiet --destination /tmp)" \
       && tar -xzf "$tarball" -C /app/packages/$package --strip-components=1; \
     done \
