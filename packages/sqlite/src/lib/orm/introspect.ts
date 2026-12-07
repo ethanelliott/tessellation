@@ -6,10 +6,11 @@ import {
   type ForeignKeySchema,
   type IndexSchema,
   type ReferentialAction,
+  type SqlQuery,
   type TableSchema,
 } from '@tessellation/orm';
 
-import { sql, type SqlQuery } from '../sql.js';
+import { sql } from '../sql.js';
 import { isIdentity } from './columns.js';
 
 type Row = Readonly<Record<string, unknown>>;

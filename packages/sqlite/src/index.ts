@@ -7,9 +7,10 @@ export {
   type TransactionMode,
   type TransactionOptions,
 } from './lib/database.js';
+export { sql } from './lib/sql.js';
 export type {
   MigrationContext,
   MigrationModule,
-} from './lib/migration-files.js';
-export type { MigrationStatus } from './lib/migrations.js';
-export { sql, type SqlQuery } from './lib/sql.js';
+  MigrationStatus,
+  SqlQuery,
+} from '@tessellation/orm';

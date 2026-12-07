@@ -18,19 +18,21 @@ import {
 } from '@tessellation/core';
 import {
   type AnyTable,
+  type MigrationStatus,
   Repository,
   type SchemaChange,
   schemaChanges,
+  type SqlQuery,
 } from '@tessellation/orm';
+import { checkSchema, isSqlQuery } from '@tessellation/orm/dialect';
 
 import { SqliteConfig, type SqliteSettings } from './config.js';
-import { type MigrationStatus, Migrator } from './migrations.js';
-import { checkSchema } from './orm/check.js';
+import { sqliteMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { sqliteQueries } from './orm/query-dialect.js';
 import { sqliteSchema } from './orm/schema-dialect.js';
 import { toParameter } from './parameters.js';
-import { isSqlQuery, sql, type SqlQuery } from './sql.js';
+import { sql } from './sql.js';
 
 export interface QueryResult<Row> {
   readonly rows: Row[];
@@ -224,7 +226,7 @@ export class Database implements AsyncDisposable {
    */
   async migrate(directory: string): Promise<string[]> {
     return this.exclusive(async () =>
-      new Migrator(this.connection, this.log).migrate(directory),
+      sqliteMigrator(this.connection, this.log).migrate(directory),
     );
   }
 
@@ -234,14 +236,14 @@ export class Database implements AsyncDisposable {
    */
   async rollback(directory: string, steps = 1): Promise<string[]> {
     return this.exclusive(async () =>
-      new Migrator(this.connection, this.log).rollback(directory, steps),
+      sqliteMigrator(this.connection, this.log).rollback(directory, steps),
     );
   }
 
   /** The state of each migration in `directory`, without applying any. */
   async migrationStatus(directory: string): Promise<MigrationStatus[]> {
     return this.exclusive(async () =>
-      new Migrator(this.connection, this.log).status(directory),
+      sqliteMigrator(this.connection, this.log).status(directory),
     );
   }
 

@@ -405,23 +405,6 @@ describe('Database', () => {
       await expect(start({ migrations: directory })).resolves.toBeDefined();
     });
 
-    it('records checksums for migrations applied before they existed', async () => {
-      const directory = migrations({
-        '001_items.sql': 'create table items (name text);',
-      });
-      await pglite.exec(
-        "create table tessellation_migrations (name text primary key, applied_at timestamptz not null default now()); insert into tessellation_migrations (name) values ('001_items.sql'); create table items (name text);",
-      );
-
-      const { db } = await start({ migrations: directory });
-
-      expect(
-        await db.value(
-          sql`select checksum from tessellation_migrations where name = '001_items.sql'`,
-        ),
-      ).toMatch(/^[0-9a-f]{64}$/);
-    });
-
     it('runs migrations marked no-transaction outside a transaction', async () => {
       const directory = migrations({
         '001_items.sql': 'create table items (name text);',

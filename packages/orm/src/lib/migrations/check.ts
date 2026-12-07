@@ -1,22 +1,24 @@
-import type { Logger } from '@tessellation/core';
-import {
-  type AnyTable,
-  describeChange,
-  type SchemaChange,
-} from '@tessellation/orm';
+import { describeChange, type SchemaChange } from '../schema/diff.js';
+import type { AnyTable } from '../table.js';
+import type { MigrationLog } from './migrator.js';
 
+/** What to do when the database differs from the table definitions. */
 export type SchemaCheck = 'off' | 'warn' | 'fail';
 
 interface Introspectable {
   schemaChanges: (tables: readonly AnyTable[]) => Promise<SchemaChange[]>;
 }
 
+/**
+ * Compares the database with `tables`, then logs each difference (`warn`),
+ * throws (`fail`) or does nothing (`off`).
+ */
 export async function checkSchema(
   database: Introspectable,
   tables: readonly AnyTable[],
   options: {
     readonly mode: SchemaCheck;
-    readonly log: Logger;
+    readonly log: MigrationLog;
     readonly program: string;
   },
 ): Promise<void> {

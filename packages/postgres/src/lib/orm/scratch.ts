@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import type { PGlite } from '@electric-sql/pglite';
 import type { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import type { DatabaseSchema, Executor } from '@tessellation/orm';
+import type { DatabaseSchema, Executor, SqlQuery } from '@tessellation/orm';
+import type { MigrationLog } from '@tessellation/orm/dialect';
 import pg from 'pg';
 
-import { type MigrationLog, Migrator } from '../migrations.js';
-import type { SqlQuery } from '../sql.js';
+import { postgresMigrator } from '../migrations.js';
 import { introspect } from './introspect.js';
 import { quote } from './schema-dialect.js';
 
@@ -44,7 +44,7 @@ export async function migratedSchemaAt(
     await pool.query(`create schema ${schema}`);
     await pool.query(`set search_path to ${schema}`);
     try {
-      await new Migrator({ pool, log: quiet, lockTimeout: 60_000 }).migrate(
+      await postgresMigrator({ pool, log: quiet, lockTimeout: 60_000 }).migrate(
         directory,
       );
       return await introspect(poolExecutor(pool));
@@ -117,7 +117,7 @@ export async function rollbackAt(
 ): Promise<string[]> {
   const pool = new pg.Pool({ connectionString: url, max: 1 });
   try {
-    return await new Migrator({
+    return await postgresMigrator({
       pool,
       log: quiet,
       lockTimeout: 60_000,

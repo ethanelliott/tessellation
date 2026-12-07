@@ -1,6 +1,6 @@
-import type { ColumnConfig, QueryDialect } from '@tessellation/orm';
+import type { ColumnConfig, QueryDialect, SqlQuery } from '@tessellation/orm';
 
-import { sql, type SqlQuery } from '../sql.js';
+import { sql } from '../sql.js';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (value === null) {

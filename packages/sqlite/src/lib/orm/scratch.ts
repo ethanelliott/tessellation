@@ -1,10 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import type { DatabaseSchema, Executor } from '@tessellation/orm';
+import type { DatabaseSchema, Executor, SqlQuery } from '@tessellation/orm';
+import type { MigrationLog } from '@tessellation/orm/dialect';
 
-import { type MigrationLog, Migrator } from '../migrations.js';
+import { sqliteMigrator } from '../migrations.js';
 import { toParameter } from '../parameters.js';
-import type { SqlQuery } from '../sql.js';
 import { introspect } from './introspect.js';
 
 const quiet: MigrationLog = {
@@ -29,7 +29,7 @@ export async function migratedSchema(
     enableForeignKeyConstraints: true,
   });
   try {
-    await new Migrator(db, quiet).migrate(directory);
+    await sqliteMigrator(db, quiet).migrate(directory);
     return await introspect(connectionExecutor(db));
   } finally {
     db.close();
@@ -44,7 +44,7 @@ export async function rollbackAt(
 ): Promise<string[]> {
   const db = new DatabaseSync(path, { enableForeignKeyConstraints: true });
   try {
-    return await new Migrator(db, quiet).rollback(directory, steps);
+    return await sqliteMigrator(db, quiet).rollback(directory, steps);
   } finally {
     db.close();
   }
