@@ -220,6 +220,41 @@ every time and get a 304 while a file is unchanged. Hashed assets can set
 `maxAge` and `immutable` instead. `fallback` is sent, uncached, to browsers
 asking for a page that matches no file: `index.html` for a client-routed app.
 
+## Reverse proxy
+
+```ts
+routes('/', { middleware: [authenticated()] }, (r) => [
+  r.include(proxy('/weight', { target: 'http://weight:3000' })),
+  r.get('/report', {
+    handler: (context) =>
+      forward(context, 'http://reports:3000/latest', {
+        headers: { authorization: `Bearer ${serviceToken}` },
+      }),
+  }),
+]);
+```
+
+`proxy(path, { target })` forwards GET, HEAD, POST, PUT, PATCH and DELETE
+under `path`, keeping the rest of the path as sent and the query:
+`/weight/measurements?days=7` goes to `http://weight:3000/measurements?days=7`.
+`forward(context, url)` does the same for one request from a handler.
+
+The answer streams back, server-sent events included, and the upstream
+request is aborted when the client goes away. Request bodies stream too (up to
+`bodyLimit`).
+
+Only listed headers cross. On the way out: `accept`, `authorization`,
+`content-type`, the conditional and range headers, and `last-event-id`. On the
+way back: the content, caching and range headers, `location`, `retry-after`
+and `www-authenticate`. `requestHeaders` and `responseHeaders` add to those
+lists, `cookies: true` passes cookies both ways, and `headers` sets headers on
+the upstream request. The upstream request also gets `x-forwarded-for`,
+`x-forwarded-host` and a `traceparent` from its client span.
+
+If the upstream can't be reached the answer is a 502 (`upstream_unreachable`).
+If it hasn't sent its headers within `timeout` (default 30s) the answer is a
+504 (`upstream_timeout`).
+
 ## WebSockets
 
 ```ts

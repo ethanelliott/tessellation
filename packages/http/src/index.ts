@@ -72,6 +72,13 @@ export {
   type StaticFilesOptions,
 } from './lib/files/static-files.js';
 export {
+  forward,
+  type ForwardContext,
+  type ForwardOptions,
+  proxy,
+  type ProxyOptions,
+} from './lib/proxy.js';
+export {
   MemoryRateLimitStore,
   RATE_LIMIT_STORE,
   rateLimit,
