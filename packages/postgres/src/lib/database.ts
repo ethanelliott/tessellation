@@ -15,19 +15,25 @@ import {
 } from '@tessellation/core';
 import {
   type AnyTable,
+  type MigrationStatus,
   Repository,
   type SchemaChange,
   schemaChanges,
+  type SqlQuery,
 } from '@tessellation/orm';
+import {
+  checkSchema,
+  isSqlQuery,
+  type Migrator,
+} from '@tessellation/orm/dialect';
 import pg from 'pg';
 
 import { PostgresConfig, type PostgresSettings } from './config.js';
-import { type MigrationStatus, Migrator } from './migrations.js';
-import { checkSchema } from './orm/check.js';
+import { postgresMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { postgresQueries } from './orm/query-dialect.js';
 import { postgresSchema } from './orm/schema-dialect.js';
-import { isSqlQuery, sql, type SqlQuery } from './sql.js';
+import { sql } from './sql.js';
 
 export interface QueryResult<Row> {
   readonly rows: Row[];
@@ -412,7 +418,7 @@ export class Database implements AsyncDisposable {
   }
 
   private migrator(): Migrator {
-    return new Migrator({
+    return postgresMigrator({
       pool: this.pool,
       log: this.log,
       lockTimeout: this.settings.migrationLockTimeout,

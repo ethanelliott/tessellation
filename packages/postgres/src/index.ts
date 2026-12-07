@@ -8,9 +8,10 @@ export {
   type TransactionOptions,
 } from './lib/database.js';
 export { type JobLockOptions, provideJobLock } from './lib/job-lock.js';
+export { sql } from './lib/sql.js';
 export type {
   MigrationContext,
   MigrationModule,
-} from './lib/migration-files.js';
-export type { MigrationStatus } from './lib/migrations.js';
-export { sql, type SqlQuery } from './lib/sql.js';
+  MigrationStatus,
+  SqlQuery,
+} from '@tessellation/orm';

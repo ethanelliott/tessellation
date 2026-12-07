@@ -32,8 +32,8 @@ const CORE_LAYERS = [
 ];
 
 const DEEP_PACKAGE_IMPORT = {
-  regex: '^@tessellation/[^/]+/.+',
-  message: 'Import a package from its entry point, not its internals.',
+  regex: '^@tessellation/[^/]+/(?!dialect$).+',
+  message: 'Import a package from its entry points, not its internals.',
 };
 
 function coreLayerZones() {
@@ -276,9 +276,9 @@ export default defineConfig(
         {
           patterns: [
             {
-              regex: '^@tessellation/[^/]+/.+',
+              regex: '^@tessellation/[^/]+/(?!dialect$).+',
               message:
-                'Import a package from its entry point, not its internals.',
+                'Import a package from its entry points, not its internals.',
             },
             {
               regex: '^(\\.\\./){2,}',

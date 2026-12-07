@@ -35,6 +35,11 @@ export {
   type KeyColumns,
   unique,
 } from './lib/indexes.js';
+export type {
+  MigrationContext,
+  MigrationModule,
+} from './lib/migrations/files.js';
+export type { MigrationStatus } from './lib/migrations/migrator.js';
 export {
   type OneOptions,
   type RelationBuilder,
@@ -78,6 +83,7 @@ export {
   type TableSchema,
   tablesIn,
 } from './lib/schema/schema.js';
+export type { SqlQuery } from './lib/sql.js';
 export {
   type AnyTable,
   type Insert,

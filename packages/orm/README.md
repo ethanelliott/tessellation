@@ -233,3 +233,12 @@ make in place rebuild the table and keep its rows.
 Pass the tables to `provideDatabase({ tables })` to compare them with the
 database after migrations run on start. Differences are logged at warn, or fail
 the start with `checkSchema: fail`.
+
+## Database packages
+
+`@tessellation/postgres` and `@tessellation/sqlite` share their SQL layer
+through `@tessellation/orm/dialect`: the `sql` tag (`createSqlTag`), the
+migration runner (`Migrator` over a `MigrationStore`), migration files and the
+startup schema check. A driver package supplies the connection, its
+`QueryDialect` and `SchemaDialect`, and a `MigrationStore`. Applications do
+not import `/dialect`.

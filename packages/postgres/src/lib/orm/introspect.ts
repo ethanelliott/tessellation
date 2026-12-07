@@ -5,10 +5,11 @@ import type {
   ForeignKeySchema,
   IndexSchema,
   ReferentialAction,
+  SqlQuery,
   TableSchema,
 } from '@tessellation/orm';
 
-import { sql, type SqlQuery } from '../sql.js';
+import { sql } from '../sql.js';
 import { canonicalJson, quoteText } from './schema-dialect.js';
 
 type Rows = readonly Record<string, unknown>[];
