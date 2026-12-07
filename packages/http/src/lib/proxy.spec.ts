@@ -1,0 +1,299 @@
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import {
+  type Application,
+  createApplication,
+  type FinishedSpan,
+  provideConfigValues,
+  type Provider,
+  provideTracing,
+} from '@tessellation/core';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  forward,
+  HttpServer,
+  provideHttp,
+  proxy,
+  routes,
+  type RouteTree,
+  unauthorized,
+} from '../index.js';
+import { testTransports } from '../test-support/transports.js';
+
+const TRANSPORTS = await testTransports();
+
+interface Seen {
+  method: string;
+  url: string;
+  headers: IncomingMessage['headers'];
+  body: string;
+}
+
+type Respond = (request: Seen, response: ServerResponse) => void;
+
+const apps: Application[] = [];
+const servers: Server[] = [];
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+async function upstream(
+  respond: Respond = (_, response) => {
+    response.end('ok');
+  },
+): Promise<{ url: string; seen: Seen[]; server: Server }> {
+  const seen: Seen[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk: string) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      const entry = {
+        method: request.method ?? '',
+        url: request.url ?? '',
+        headers: request.headers,
+        body,
+      };
+      seen.push(entry);
+      respond(entry, response);
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, seen, server };
+}
+
+async function start(
+  tree: RouteTree,
+  transport: string,
+  extra: Provider[] = [],
+): Promise<string> {
+  const app = createApplication({
+    providers: [
+      provideConfigValues({
+        http: { port: 0, host: '127.0.0.1', transport },
+        logging: { level: 'error' },
+      }),
+      provideHttp({ routes: [tree] }),
+      ...extra,
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  return `http://127.0.0.1:${app.injector.get(HttpServer).port}`;
+}
+
+describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
+  it('forwards the rest of the path, the query and listed headers only', async () => {
+    const spans: FinishedSpan[] = [];
+    const target = await upstream((_, response) => {
+      response.writeHead(201, {
+        'content-type': 'application/json',
+        etag: '"v1"',
+        'x-internal': 'secret',
+        'set-cookie': 'upstream=1',
+      });
+      response.end('{"saved":true}');
+    });
+    const url = await start(
+      routes('/api', (r) => [
+        r.include(proxy('/weight', { target: `${target.url}/v2` })),
+      ]),
+      transport,
+      [provideTracing({ exporters: [{ export: (span) => spans.push(span) }] })],
+    );
+
+    const response = await fetch(
+      `${url}/api/weight/a%2Fb/caf%C3%A9?days=7&tag=x%26y`,
+      {
+        headers: {
+          authorization: 'Bearer token',
+          'x-secret': 'no',
+          cookie: 'session=1',
+          accept: 'application/json',
+          'x-forwarded-for': '10.0.0.9',
+        },
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ saved: true });
+    expect(response.headers.get('etag')).toBe('"v1"');
+    expect(response.headers.get('x-internal')).toBeNull();
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const [seen] = target.seen;
+    expect(seen.url).toBe('/v2/a%2Fb/caf%C3%A9?days=7&tag=x%26y');
+    expect(seen.headers).toMatchObject({
+      authorization: 'Bearer token',
+      accept: 'application/json',
+      'x-forwarded-for': '10.0.0.9, 127.0.0.1',
+      'x-forwarded-host': url.slice('http://'.length),
+    });
+    expect(seen.headers['x-secret']).toBeUndefined();
+    expect(seen.headers.cookie).toBeUndefined();
+    const client = spans.find((span) => span.name === 'proxy GET');
+    expect(client).toMatchObject({
+      kind: 'client',
+      attributes: { 'http.response.status_code': 201 },
+    });
+    expect(seen.headers['traceparent']).toContain(client?.spanId);
+  });
+
+  it('streams request bodies and passes upstream errors through', async () => {
+    const target = await upstream((request, response) => {
+      response.writeHead(request.method === 'PUT' ? 409 : 200, {
+        'content-type': 'text/plain',
+      });
+      response.end(`${request.method} ${request.body.length}`);
+    });
+    const url = await start(proxy('/', { target: target.url }), transport);
+    const big = 'x'.repeat(300_000);
+
+    const posted = await fetch(`${url}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: big,
+    });
+    const put = await fetch(`${url}/items/1`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const deleted = await fetch(`${url}/items/1`, { method: 'DELETE' });
+
+    expect(await posted.text()).toBe('POST 300000');
+    expect(target.seen[0]?.headers['content-type']).toBe('text/plain');
+    expect(put.status).toBe(409);
+    expect(await put.text()).toBe('PUT 2');
+    expect(await deleted.text()).toBe('DELETE 0');
+  });
+
+  it('streams server-sent events, and closes upstream when the client leaves', async () => {
+    const closed: PromiseWithResolvers<void> = Promise.withResolvers();
+    const target = await upstream((_, response) => {
+      response.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+      });
+      response.write('data: first\n\n');
+      response.on('close', () => {
+        closed.resolve();
+      });
+    });
+    const url = await start(proxy('/live', { target: target.url }), transport);
+    const controller = new AbortController();
+
+    const response = await fetch(`${url}/live/events`, {
+      signal: controller.signal,
+    });
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const { value } = await reader.read();
+
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    expect(new TextDecoder().decode(value)).toBe('data: first\n\n');
+    controller.abort();
+    await expect(closed.promise).resolves.toBeUndefined();
+  });
+
+  it('answers 502 when the upstream is unreachable and 504 when it is slow', async () => {
+    const slow = await upstream(() => undefined);
+    const gone = await upstream();
+    gone.server.close();
+    const url = await start(
+      routes('/', (r) => [
+        r.include(proxy('/gone', { target: gone.url })),
+        r.include(proxy('/slow', { target: slow.url, timeout: 100 })),
+      ]),
+      transport,
+    );
+
+    const unreachable = await fetch(`${url}/gone/x`);
+    const timedOut = await fetch(`${url}/slow/x`);
+
+    expect(unreachable.status).toBe(502);
+    expect(await unreachable.json()).toMatchObject({
+      code: 'upstream_unreachable',
+    });
+    expect(timedOut.status).toBe(504);
+    expect(await timedOut.json()).toMatchObject({ code: 'upstream_timeout' });
+  });
+
+  it('passes cookies when asked, and answers HEAD without a body', async () => {
+    const target = await upstream((request, response) => {
+      response.writeHead(200, {
+        'content-type': 'text/plain',
+        'set-cookie': ['a=1; Path=/', 'b=2; Path=/'],
+      });
+      response.end(request.method === 'HEAD' ? undefined : 'body');
+    });
+    const url = await start(
+      proxy('/', { target: target.url, cookies: true }),
+      transport,
+    );
+
+    const response = await fetch(`${url}/x`, {
+      headers: { cookie: 'session=1' },
+    });
+    const head = await fetch(`${url}/x`, { method: 'HEAD' });
+
+    expect(response.headers.getSetCookie()).toEqual([
+      'a=1; Path=/',
+      'b=2; Path=/',
+    ]);
+    expect(target.seen[0]?.headers.cookie).toBe('session=1');
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect(target.seen[1]?.method).toBe('HEAD');
+  });
+
+  it('runs middleware first, and forwards from a handler with its own headers', async () => {
+    const target = await upstream((request, response) => {
+      response.end(String(request.headers.authorization));
+    });
+    const url = await start(
+      routes('/', (r) => [
+        r.group(
+          '/private',
+          {
+            middleware: [
+              ({ request }, next) =>
+                request.header('authorization') === undefined
+                  ? Promise.reject(unauthorized('Sign in.'))
+                  : next(),
+            ],
+          },
+          (g) => [g.include(proxy('/', { target: target.url }))],
+        ),
+        r.get('/report', {
+          handler: (context) =>
+            forward(context, `${target.url}/report`, {
+              headers: { authorization: 'Bearer service' },
+            }),
+        }),
+      ]),
+      transport,
+    );
+
+    const refused = await fetch(`${url}/private/data`);
+    const report = await fetch(`${url}/report`);
+
+    expect(refused.status).toBe(401);
+    expect(await report.text()).toBe('Bearer service');
+    expect(target.seen).toHaveLength(1);
+  });
+});
