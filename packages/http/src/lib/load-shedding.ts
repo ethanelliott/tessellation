@@ -84,7 +84,7 @@ interface MonitorOptions {
 }
 
 /** Samples event-loop delay and memory, and holds the overload the last sample found. */
-export class LoadMonitor {
+class LoadMonitor {
   private readonly histogram = monitorEventLoopDelay({
     resolution: RESOLUTION,
   });
