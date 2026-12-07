@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { ColumnConfig, ReferentialAction } from '../columns.js';
+import type { IndexSpec } from '../indexes.js';
 import {
   type AnyColumn,
   type AnyRelation,
@@ -28,6 +29,12 @@ export interface IndexSchema {
   readonly name: string;
   readonly columns: readonly string[];
   readonly unique: boolean;
+  /** The columns ordered descending. */
+  readonly descending: readonly string[];
+  /** How the index is built, when not `btree`. */
+  readonly method: string | undefined;
+  /** The condition of a partial index, as written or as the database reports it. */
+  readonly predicate: string | undefined;
 }
 
 export interface ForeignKeySchema {
@@ -126,7 +133,11 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
     columns: columns.map((column) =>
       dialect.column(column.config, { name: columnName(column), primaryKey }),
     ),
-    indexes: indexesOf(name, columns, meta.indexes),
+    indexes: withRelationIndexes(
+      table,
+      [...primaryKey],
+      indexesOf(name, columns, meta.indexes),
+    ),
     foreignKeys: uniqueForeignKeys(
       Object.values(meta.relations).flatMap((relation) =>
         foreignKeyOf(table, relation),
@@ -138,28 +149,81 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
 function indexesOf(
   table: string,
   columns: readonly AnyColumn[],
-  extra: readonly {
-    readonly columns: readonly AnyColumn[];
-    readonly unique: boolean;
-  }[],
+  specs: readonly IndexSpec[],
 ): IndexSchema[] {
-  const definitions = [
+  const definitions: IndexSpec[] = [
     ...columns
       .filter((column) => column.config.unique || column.config.index)
-      .map((column) => ({ columns: [column], unique: column.config.unique })),
-    ...extra,
+      .map((column) => ({
+        columns: [{ column, descending: false }],
+        unique: column.config.unique,
+        method: undefined,
+        predicate: undefined,
+      })),
+    ...specs,
   ];
   return definitions.map((definition) => {
-    const names = definition.columns.map(columnName);
+    const names = definition.columns.map(({ column }) => columnName(column));
     return {
-      name: constraintName(
-        [table, ...names],
-        definition.unique ? 'key' : 'idx',
-      ),
+      name: indexName(table, names, definition),
       columns: names,
       unique: definition.unique,
+      descending: definition.columns
+        .filter(({ descending }) => descending)
+        .map(({ column }) => columnName(column)),
+      method: definition.method === 'btree' ? undefined : definition.method,
+      predicate: definition.predicate,
     };
   });
+}
+
+function indexName(
+  table: string,
+  columns: readonly string[],
+  definition: IndexSpec,
+): string {
+  const parts = [table, ...columns];
+  if (definition.predicate !== undefined) {
+    parts.push(
+      createHash('sha1').update(definition.predicate).digest('hex').slice(0, 8),
+    );
+  }
+  return constraintName(parts, definition.unique ? 'key' : 'idx');
+}
+
+function withRelationIndexes(
+  table: AnyTable,
+  primaryKey: readonly string[],
+  indexes: readonly IndexSchema[],
+): IndexSchema[] {
+  const leading = new Set(
+    [primaryKey, ...indexes.filter(isFull).map((index) => index.columns)]
+      .map((columns) => columns.at(0))
+      .filter((column) => column !== undefined),
+  );
+  const added: IndexSchema[] = [];
+  const relations = Object.values(metaOf(table).relations).filter(
+    (relation) => relation.kind === 'one' && relation.index,
+  );
+  for (const relation of relations) {
+    const from = columnName(columnOf(table, relation.from));
+    if (!leading.has(from)) {
+      leading.add(from);
+      added.push({
+        name: constraintName([tableName(table), from], 'idx'),
+        columns: [from],
+        unique: false,
+        descending: [],
+        method: undefined,
+        predicate: undefined,
+      });
+    }
+  }
+  return [...indexes, ...added];
+}
+
+function isFull(index: IndexSchema): boolean {
+  return index.predicate === undefined && index.method === undefined;
 }
 
 function foreignKeyOf(

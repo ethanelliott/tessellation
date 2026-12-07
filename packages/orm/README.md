@@ -72,18 +72,44 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
 `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`.
 `updatedAt()` is a timestamp set on insert and on every update through the
-ORM. Indexes and primary keys over several columns go in the third argument:
+ORM.
+
+### Indexes
+
+`.index()` and `.unique()` index one column. Anything else goes in the third
+argument, which also takes a primary key over several columns:
 
 ```ts
 table(
   'memberships',
-  { userId: integer(), teamId: integer() },
+  {
+    userId: integer(),
+    teamId: integer(),
+    joinedAt: timestamp(),
+    leftAt: timestamp().nullable(),
+    roles: json<string[]>().default([]),
+  },
   {
     primaryKey: (c) => [c.userId, c.teamId],
-    indexes: (c) => [index(c.teamId)],
+    indexes: (c) => [
+      index(c.teamId, c.joinedAt.desc()),
+      unique(c.userId).where(`${c.leftAt.sql} is null`),
+      index(c.roles).using('gin'),
+    ],
   },
 );
 ```
+
+- `c` holds only this table's columns, so `index()`, `unique()` and
+  `primaryKey` can't take a column of another table.
+- `.desc()` orders a column descending.
+- `.where()` makes a partial index. Its condition is SQL, with column names
+  from `c.<key>.sql`. The index's name carries a hash of the condition, so
+  changing it drops the old index and creates the new one.
+- `.using()` picks the method: `btree` (the default), `hash`, `gin`, `gist` or
+  `brin`. SQLite only has `btree`, and `generate` refuses anything else there.
+
+Indexes are named `<table>_<columns>_idx`, or `_key` when unique.
 
 ## Relations and foreign keys
 
@@ -97,6 +123,11 @@ loads rows and where the schema's foreign keys come from:
   `foreignKey: false` keeps the relation for `with` but adds no constraint.
   `r.one(target, from, to)` names the target column, for a unique column or a
   table without a single primary key.
+- `r.one()` also indexes its `from` column, since neither database does it
+  for a foreign key: without one, deleting a target row scans this table, as
+  does `r.many()` loading from the other side. It's skipped when the primary
+  key, or a btree index without `where`, already starts with the column.
+  `index: false` turns it off.
 - `r.many(target, to)` is the other side: rows of the target whose `to` column
   holds this table's primary key. It adds nothing to the schema, since the
   `r.one()` on the target already does.
@@ -114,6 +145,8 @@ use:
 - `r.one()` and `r.many()` take only keys whose values fit the other side:
   `r.one(users, 'authorName')` fails when `users` has an integer primary key,
   and a table with a composite primary key needs `to`.
+- `index()`, `unique()` and `primaryKey` take only the table's own columns,
+  and `.using()` only the methods listed above.
 - `where`, `orderBy`, `conflict` and `with` take only the table's columns and
   relations, and each `where` value must match its column: no `null` on a
   column that isn't nullable, no `like` on a number.

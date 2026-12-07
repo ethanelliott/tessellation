@@ -26,6 +26,16 @@ export type {
   SqlTag,
 } from './lib/dialect.js';
 export {
+  index,
+  type IndexColumn,
+  type IndexColumns,
+  type IndexDefinition,
+  type IndexMethod,
+  type KeyColumn,
+  type KeyColumns,
+  unique,
+} from './lib/indexes.js';
+export {
   type OneOptions,
   type RelationBuilder,
   relations,
@@ -70,7 +80,6 @@ export {
 } from './lib/schema/schema.js';
 export {
   type AnyTable,
-  index,
   type Insert,
   isTable,
   type Row,
@@ -78,7 +87,6 @@ export {
   table,
   tableName,
   type TableOptions,
-  unique,
   type Update,
 } from './lib/table.js';
 export {

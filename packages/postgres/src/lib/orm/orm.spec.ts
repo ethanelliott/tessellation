@@ -33,6 +33,7 @@ import {
   runSchemaCommand,
   table,
   text,
+  unique,
   updatedAt,
   uuid,
 } from '@tessellation/orm';
@@ -51,23 +52,23 @@ const users = table('users', {
   createdAt: createdAt(),
 });
 
-const recipeTable = table(
-  'recipes',
-  {
-    id: uuid().primaryKey().defaultFn(randomUUID),
-    title: text(),
-    servings: integer().default(2),
-    views: bigint().default(0n),
-    rating: real().nullable(),
-    tags: json<string[]>().default([]),
-    course: oneOf(['starter', 'main', 'dessert']),
-    cookedOn: date().nullable(),
-    photo: bytes().nullable(),
-    authorId: integer(),
-    updatedAt: updatedAt(),
-  },
-  { indexes: (columns) => [index(columns.authorId, columns.course)] },
-);
+const recipeColumns = {
+  id: uuid().primaryKey().defaultFn(randomUUID),
+  title: text(),
+  servings: integer().default(2),
+  views: bigint().default(0n),
+  rating: real().nullable(),
+  tags: json<string[]>().default([]),
+  course: oneOf(['starter', 'main', 'dessert']),
+  cookedOn: date().nullable(),
+  photo: bytes().nullable(),
+  authorId: integer(),
+  updatedAt: updatedAt(),
+};
+
+const recipeTable = table('recipes', recipeColumns, {
+  indexes: (columns) => [index(columns.authorId, columns.course)],
+});
 
 const stepTable = table('steps', {
   id: id(),
@@ -252,6 +253,47 @@ describe('postgres schema', () => {
     await expect(db.schemaChanges([changed, recipes, steps])).resolves.toEqual(
       [],
     );
+  });
+
+  it('builds descending, partial and gin indexes, and rolls them back', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const indexed = (rating: string): AnyTable[] => [
+      users,
+      steps,
+      relations(
+        table('recipes', recipeColumns, {
+          indexes: (c) => [
+            index(c.authorId, c.course),
+            index(c.servings.desc(), c.title),
+            unique(c.title).where(`${c.rating.sql} ${rating}`),
+            index(c.tags).using('gin'),
+          ],
+        }),
+        (r) => ({ author: r.one(users, 'authorId', { onDelete: 'cascade' }) }),
+      ),
+    ];
+    const second = await generate(indexed('is not null'), migrations, 'index');
+    expect(second).toContain(
+      'create index "recipes_servings_title_idx" on "recipes" ("servings" desc, "title")',
+    );
+    expect(second).toMatch(
+      /create unique index "recipes_title_[0-9a-f]{8}_key" on "recipes" \("title"\) where "rating" is not null/,
+    );
+    expect(second).toContain(
+      'create index "recipes_tags_idx" on "recipes" using gin ("tags")',
+    );
+    expect(second).toContain('drop index "recipes_tags_idx"');
+    const third = await generate(indexed('> 3'), migrations, 'reword');
+    expect(third).toMatch(/drop index "recipes_title_[0-9a-f]{8}_key"/);
+    expect(third).toContain('where "rating" > 3');
+
+    const { db } = await start(indexed('> 3'), { migrations });
+    await expect(db.schemaChanges(indexed('> 3'))).resolves.toEqual([]);
+    await db.rollback(migrations);
+    await expect(db.schemaChanges(indexed('is not null'))).resolves.toEqual([]);
+    await db.rollback(migrations);
+    await expect(db.schemaChanges(tables)).resolves.toEqual([]);
   });
 
   it('refuses to roll back a migration with no down step', async () => {

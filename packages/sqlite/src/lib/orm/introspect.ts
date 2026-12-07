@@ -59,22 +59,37 @@ async function indexesOf(
 ): Promise<IndexSchema[]> {
   const list = await rows(
     executor,
-    sql`select name, "unique" from pragma_index_list(${table}) where origin = 'c' and partial = 0 order by name`,
+    sql`select l.name, l."unique", s.sql from pragma_index_list(${table}) l
+      join sqlite_schema s on s.type = 'index' and s.name = l.name
+      where l.origin = 'c' order by l.name`,
   );
-  return Promise.all(
-    list.map(async (row): Promise<IndexSchema> => {
+  const indexes = await Promise.all(
+    list.map(async (row): Promise<IndexSchema | undefined> => {
       const name = text(row['name']);
       const columns = await rows(
         executor,
-        sql`select name from pragma_index_info(${name}) order by seqno`,
+        sql`select name, "desc" from pragma_index_xinfo(${name}) where key = 1 order by seqno`,
       );
+      if (columns.some((column) => column['name'] === null)) {
+        return undefined;
+      }
       return {
         name,
         unique: Number(row['unique']) === 1,
         columns: columns.map((column) => text(column['name'])),
+        descending: columns
+          .filter((column) => Number(column['desc']) === 1)
+          .map((column) => text(column['name'])),
+        method: undefined,
+        predicate: predicateOf(text(row['sql'])),
       };
     }),
   );
+  return indexes.filter((index) => index !== undefined);
+}
+
+function predicateOf(statement: string): string | undefined {
+  return /\)\s+where\s+([\s\S]+)$/i.exec(statement)?.[1]?.trim();
 }
 
 async function foreignKeysOf(

@@ -31,6 +31,7 @@ import {
   runSchemaCommand,
   table,
   text,
+  unique,
   updatedAt,
   uuid,
 } from '@tessellation/orm';
@@ -48,23 +49,23 @@ const users = table('users', {
   createdAt: createdAt(),
 });
 
-const recipeTable = table(
-  'recipes',
-  {
-    id: uuid().primaryKey().defaultFn(randomUUID),
-    title: text(),
-    servings: integer().default(2),
-    views: bigint().default(0n),
-    rating: real().nullable(),
-    tags: json<string[]>().default([]),
-    course: oneOf(['starter', 'main', 'dessert']),
-    cookedOn: date().nullable(),
-    photo: bytes().nullable(),
-    authorId: integer(),
-    updatedAt: updatedAt(),
-  },
-  { indexes: (columns) => [index(columns.authorId, columns.course)] },
-);
+const recipeColumns = {
+  id: uuid().primaryKey().defaultFn(randomUUID),
+  title: text(),
+  servings: integer().default(2),
+  views: bigint().default(0n),
+  rating: real().nullable(),
+  tags: json<string[]>().default([]),
+  course: oneOf(['starter', 'main', 'dessert']),
+  cookedOn: date().nullable(),
+  photo: bytes().nullable(),
+  authorId: integer(),
+  updatedAt: updatedAt(),
+};
+
+const recipeTable = table('recipes', recipeColumns, {
+  indexes: (columns) => [index(columns.authorId, columns.course)],
+});
 
 const stepTable = table('steps', {
   id: id(),
@@ -206,6 +207,61 @@ describe('sqlite schema', () => {
       { id: 1, email: 'ada@example.com', name: 'Ada', admin: false },
     ]);
     await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
+  });
+
+  it('builds descending and partial indexes, keeps them through a rebuild, and rolls them back', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const indexed = (
+      rating: string,
+      columns: typeof recipeColumns = recipeColumns,
+    ): AnyTable[] => [
+      users,
+      steps,
+      relations(
+        table('recipes', columns, {
+          indexes: (c) => [
+            index(c.authorId, c.course),
+            index(c.servings.desc(), c.title),
+            unique(c.title).where(`${c.rating.sql} ${rating}`),
+          ],
+        }),
+        (r) => ({ author: r.one(users, 'authorId', { onDelete: 'cascade' }) }),
+      ),
+    ];
+    const second = await generate(indexed('is not null'), migrations, 'index');
+    expect(second).toContain(
+      'create index "recipes_servings_title_idx" on "recipes" ("servings" desc, "title")',
+    );
+    expect(second).toMatch(
+      /create unique index "recipes_title_[0-9a-f]{8}_key" on "recipes" \("title"\) where "rating" is not null/,
+    );
+    const third = await generate(indexed('> 3'), migrations, 'reword');
+    expect(third).toMatch(/drop index "recipes_title_[0-9a-f]{8}_key"/);
+    const rebuilt = indexed('> 3', {
+      ...recipeColumns,
+      views: bigint().default(1n),
+    });
+    const fourth = await generate(rebuilt, migrations, 'rebuild');
+    expect(fourth).toContain('alter table "recipes__new" rename to "recipes"');
+
+    const { db } = await start(rebuilt, { path: ':memory:', migrations });
+    await expect(db.schemaChanges(rebuilt)).resolves.toEqual([]);
+    await db.rollback(migrations, 2);
+    await expect(db.schemaChanges(indexed('is not null'))).resolves.toEqual([]);
+    await db.rollback(migrations);
+    await expect(db.schemaChanges(tables)).resolves.toEqual([]);
+
+    const gin = table(
+      'notes',
+      { id: id(), tags: json<string[]>() },
+      {
+        indexes: (c) => [index(c.tags).using('gin')],
+      },
+    );
+    await expect(generate([gin], scratch(), 'gin')).rejects.toThrow(
+      'Index notes_tags_idx uses gin; SQLite only builds btree indexes.',
+    );
   });
 
   it('rolls back a failed migration that manages its own transaction', async () => {

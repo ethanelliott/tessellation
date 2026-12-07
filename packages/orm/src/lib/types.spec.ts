@@ -2,30 +2,45 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   type AnyTable,
+  type Column,
   describeTables,
   gte,
   id,
   ilike,
+  index,
+  type IndexColumn,
   integer,
+  type KeyColumns,
   type Loaded,
   relations,
   type Repository,
   type Row,
   table,
+  type TableSchema,
   text,
+  unique,
   uuid,
 } from '../index.js';
 
 const users = table('users', { id: id(), name: text() });
 const tags = table('tags', { slug: text().primaryKey(), name: text() });
-const postTable = table('posts', {
-  id: uuid().primaryKey(),
-  authorId: integer(),
-  editorId: integer().nullable(),
-  authorName: text(),
-  tagSlug: text().nullable(),
-  parentId: uuid().nullable(),
-});
+const postTable = table(
+  'posts',
+  {
+    id: uuid().primaryKey(),
+    authorId: integer(),
+    editorId: integer().nullable(),
+    authorName: text(),
+    tagSlug: text().nullable(),
+    parentId: uuid().nullable(),
+  },
+  {
+    indexes: (c) => [
+      index(c.editorId, c.authorId.desc()),
+      unique(c.tagSlug).where(`${c.tagSlug.sql} is not null`),
+    ],
+  },
+);
 const comments = table('comments', {
   id: id(),
   postId: uuid(),
@@ -42,10 +57,27 @@ const posts = relations(postTable, (r) => ({
   editor: r.one(users, 'editorId'),
   byName: r.one(users, 'authorName', 'name', { foreignKey: false }),
   tag: r.one(tags, 'tagSlug'),
-  parent: r.one(postTable, 'parentId'),
+  parent: r.one(postTable, 'parentId', { index: false }),
   comments: r.many(comments, 'postId'),
   pairs: r.many(pairs, 'a', 'editorId'),
 }));
+
+function describedPosts(): TableSchema {
+  const schema = describeTables([posts, users, tags, comments, pairs], {
+    column: (_, { name }) => ({
+      name,
+      type: 'any',
+      nullable: false,
+      default: undefined,
+      identity: false,
+    }),
+  });
+  const described = schema.tables.find((found) => found.name === 'posts');
+  if (described === undefined) {
+    throw new Error('posts is not described');
+  }
+  return described;
+}
 
 describe('relation keys', () => {
   // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
@@ -71,23 +103,94 @@ describe('relation keys', () => {
   });
 
   it('declare foreign keys from one(), unless foreignKey is false', () => {
-    const schema = describeTables([posts, users, tags, comments, pairs], {
-      column: (_, { name }) => ({
-        name,
-        type: 'any',
-        nullable: false,
-        default: undefined,
-        identity: false,
-      }),
-    });
-    const keys = schema.tables
-      .find((described) => described.name === 'posts')
-      ?.foreignKeys.map((key) => [key.columns, key.table, key.onDelete]);
+    const keys = describedPosts().foreignKeys.map((key) => [
+      key.columns,
+      key.table,
+      key.onDelete,
+    ]);
     expect(keys).toEqual([
       [['author_id'], 'users', 'cascade'],
       [['editor_id'], 'users', 'no action'],
       [['tag_slug'], 'tags', 'no action'],
       [['parent_id'], 'posts', 'no action'],
+    ]);
+  });
+});
+
+describe('indexes', () => {
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('accept only the columns of their own table', () => {
+    const declare = (foreign: IndexColumn<{ z: Column<string> }>): unknown => [
+      table(
+        'a',
+        { x: integer() },
+        {
+          // @ts-expect-error users.name is a column of another table.
+          indexes: (c) => [index(c.x, users.name)],
+        },
+      ),
+      table(
+        'b',
+        { x: integer() },
+        {
+          // @ts-expect-error foreign belongs to another table's indexes.
+          indexes: (c) => [index(c.x, foreign)],
+        },
+      ),
+      table(
+        'c',
+        { x: integer() },
+        {
+          // @ts-expect-error an index needs a column.
+          indexes: () => [index()],
+        },
+      ),
+      table(
+        'd',
+        { x: integer() },
+        {
+          // @ts-expect-error bitmap is not an index method.
+          indexes: (c) => [index(c.x).using('bitmap')],
+        },
+      ),
+      table(
+        'e',
+        { x: integer() },
+        {
+          // @ts-expect-error users.id is a column of another table.
+          primaryKey: () => [users.id],
+        },
+      ),
+    ];
+    expectTypeOf(declare).toBeFunction();
+    expectTypeOf<KeyColumns<{ x: Column<number> }>['x']>().not.toHaveProperty(
+      'desc',
+    );
+  });
+
+  it('describe order, predicate and method, and index the columns of one()', () => {
+    const indexes = describedPosts().indexes.map((described) => [
+      described.name,
+      described.columns,
+      described.descending,
+      described.predicate,
+    ]);
+    expect(indexes).toEqual([
+      [
+        'posts_editor_id_author_id_idx',
+        ['editor_id', 'author_id'],
+        ['author_id'],
+        undefined,
+      ],
+      [
+        expect.stringMatching(/^posts_tag_slug_[0-9a-f]{8}_key$/),
+        ['tag_slug'],
+        [],
+        '"tag_slug" is not null',
+      ],
+      ['posts_author_id_idx', ['author_id'], [], undefined],
+      ['posts_author_name_idx', ['author_name'], [], undefined],
+      ['posts_tag_slug_idx', ['tag_slug'], [], undefined],
     ]);
   });
 });

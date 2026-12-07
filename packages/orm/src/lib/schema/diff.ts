@@ -148,7 +148,20 @@ function sameColumn(a: ColumnSchema, b: ColumnSchema): boolean {
 }
 
 function sameIndex(a: IndexSchema, b: IndexSchema): boolean {
-  return a.unique === b.unique && sameList(a.columns, b.columns);
+  return (
+    a.unique === b.unique &&
+    a.method === b.method &&
+    sameList(a.columns, b.columns) &&
+    sameList(a.descending, b.descending) &&
+    samePredicate(a, b)
+  );
+}
+
+function samePredicate(a: IndexSchema, b: IndexSchema): boolean {
+  if (a.predicate === undefined || b.predicate === undefined) {
+    return a.predicate === b.predicate;
+  }
+  return a.name === b.name;
 }
 
 function sameForeignKey(a: ForeignKeySchema, b: ForeignKeySchema): boolean {

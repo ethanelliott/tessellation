@@ -53,12 +53,18 @@ type SoleKey<T extends AnyTable> = [PrimaryKeys<T>] extends [never]
     ? never
     : PrimaryKeys<T>;
 
-/** The foreign key a `one()` relation adds to the schema. */
+/** The foreign key and index a `one()` relation adds to the schema. */
 export interface OneOptions {
   /** What happens to this row when the row it points to is deleted. Defaults to `no action`. */
   onDelete?: ReferentialAction;
   /** Set false to leave the foreign key out of the schema. */
   foreignKey?: boolean;
+  /**
+   * Set false to leave out the index on the relation's column. It is added
+   * unless an index already starts with that column, and speeds up deletes
+   * the foreign key checks and `many()` loads from the other side.
+   */
+  index?: boolean;
 }
 
 /**
@@ -141,6 +147,7 @@ export function relations<T extends AnyTable, const R extends Relations>(
           options.foreignKey === false
             ? undefined
             : (options.onDelete ?? 'no action'),
+        index: options.index ?? true,
       };
     },
     many: (target: AnyTable, to: string, from?: string): AnyRelation => {

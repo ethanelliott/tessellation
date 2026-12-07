@@ -119,7 +119,13 @@ function createTable(table: TableSchema): string {
 }
 
 function createIndex(table: string, index: IndexSchema): string {
-  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)} (${list(index.columns)})`;
+  const columns = index.columns.map((name) =>
+    index.descending.includes(name) ? `${quote(name)} desc` : quote(name),
+  );
+  const using = index.method === undefined ? '' : ` using ${index.method}`;
+  const where =
+    index.predicate === undefined ? '' : ` where ${index.predicate}`;
+  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)}${using} (${columns.join(', ')})${where}`;
 }
 
 function addForeignKey(table: string, foreignKey: ForeignKeySchema): string {

@@ -1,15 +1,18 @@
 import type { Column, ReferentialAction } from './columns.js';
+import {
+  indexColumn,
+  type IndexColumns,
+  type IndexDefinition,
+  type IndexSpec,
+  type KeyColumn,
+  type KeyColumns,
+} from './indexes.js';
 
 export const TABLE = Symbol.for('tessellation.table');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a column of any value, nullability and optionality.
 export type AnyColumn = Column<any>;
 export type Columns = Record<string, AnyColumn>;
-
-export interface IndexDefinition {
-  readonly columns: readonly AnyColumn[];
-  readonly unique: boolean;
-}
 
 export interface One<Target extends AnyTable, Null extends boolean> {
   readonly kind: 'one';
@@ -18,6 +21,8 @@ export interface One<Target extends AnyTable, Null extends boolean> {
   readonly to: string;
   /** The foreign key's action on delete, or undefined for no foreign key. */
   readonly onDelete: ReferentialAction | undefined;
+  /** Whether the schema indexes `from`. */
+  readonly index: boolean;
   readonly phantom?: Null;
 }
 
@@ -36,7 +41,7 @@ export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly columns: C;
   readonly keys: readonly string[];
   readonly primaryKey: readonly string[];
-  readonly indexes: readonly IndexDefinition[];
+  readonly indexes: readonly IndexSpec[];
   readonly relations: Relations;
   readonly phantom?: R;
 }
@@ -93,10 +98,10 @@ export type Update<T extends AnyTable> = Simplify<{
 export interface TableOptions<C extends Columns> {
   /** How keys become column names: `snake_case` (the default) or `preserve`. */
   casing?: 'snake_case' | 'preserve';
-  /** Indexes over several columns. */
-  indexes?: (columns: C) => readonly IndexDefinition[];
+  /** Indexes beyond `.index()` and `.unique()` on a column: over several columns, partial, descending or with another method. */
+  indexes?: (columns: IndexColumns<C>) => readonly IndexDefinition<C>[];
   /** A primary key over several columns. */
-  primaryKey?: (columns: C) => readonly AnyColumn[];
+  primaryKey?: (columns: KeyColumns<C>) => readonly KeyColumn<C>[];
 }
 
 const RESERVED = new Set(['and', 'or', 'not']);
@@ -136,8 +141,9 @@ export function table<const C extends Columns>(
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- every key of C was bound above.
   const typed = bound as C;
   const keys = Object.keys(columns);
+  const references = indexColumns(typed);
   const primaryKey =
-    options.primaryKey?.(typed).map(keyOf) ??
+    options.primaryKey?.(references).map(({ column }) => keyOf(column)) ??
     keys.filter((key) => typed[key].config.primaryKey);
   return {
     ...typed,
@@ -146,20 +152,19 @@ export function table<const C extends Columns>(
       columns: typed,
       keys,
       primaryKey,
-      indexes: options.indexes?.(typed) ?? [],
+      indexes: options.indexes?.(references) ?? [],
       relations: {},
     },
   };
 }
 
-/** An index over columns, in order. */
-export function index(...columns: AnyColumn[]): IndexDefinition {
-  return { columns, unique: false };
-}
-
-/** A unique index over columns, in order. */
-export function unique(...columns: AnyColumn[]): IndexDefinition {
-  return { columns, unique: true };
+function indexColumns<C extends Columns>(columns: C): IndexColumns<C> {
+  const references: Partial<Record<keyof C, IndexColumns<C>[keyof C]>> = {};
+  for (const key of Object.keys(columns) as (keyof C & string)[]) {
+    references[key] = indexColumn(columns[key], columnName(columns[key]));
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- every key of C was set above.
+  return references as IndexColumns<C>;
 }
 
 export function isTable(value: unknown): value is AnyTable {

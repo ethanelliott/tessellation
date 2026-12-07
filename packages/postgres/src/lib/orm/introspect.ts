@@ -80,10 +80,15 @@ function readColumn(row: Record<string, unknown>): ColumnSchema {
 }
 
 function readIndex(row: Record<string, unknown>): IndexSchema {
+  const method = text(row['method']);
+  const predicate = row['predicate'];
   return {
     name: text(row['name']),
     columns: strings(row['columns']),
     unique: row['unique'] === true,
+    descending: strings(row['descending']),
+    method: method === 'btree' ? undefined : method,
+    predicate: typeof predicate === 'string' ? predicate : undefined,
   };
 }
 
@@ -126,15 +131,20 @@ function constraintsQuery(schema: string | undefined): SqlQuery {
 }
 
 function indexesQuery(schema: string | undefined): SqlQuery {
-  return sql`select t.relname as "table", i.relname as name, x.indisunique as "unique",
+  return sql`select t.relname as "table", i.relname as name, x.indisunique as "unique", m.amname as method,
+      pg_get_expr(x.indpred, x.indrelid) as predicate,
       array(select a.attname::text from unnest(x.indkey::int2[]) with ordinality k(attnum, position)
-        join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum order by k.position) as columns
+        join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum order by k.position) as columns,
+      array(select a.attname::text from unnest(x.indkey::int2[], x.indoption::int2[]) with ordinality k(attnum, option, position)
+        join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum
+        where k.option & 1 = 1 order by k.position) as descending
     from pg_index x
     join pg_class i on i.oid = x.indexrelid
     join pg_class t on t.oid = x.indrelid
+    join pg_am m on m.oid = i.relam
     join pg_namespace n on n.oid = t.relnamespace
     where n.nspname = coalesce(${schema ?? null}::text, current_schema())
-      and not x.indisprimary and x.indexprs is null and x.indpred is null
+      and not x.indisprimary and x.indexprs is null
     order by t.relname, i.relname`;
 }
 

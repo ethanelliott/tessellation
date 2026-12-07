@@ -32,7 +32,17 @@ function createTable(table: TableSchema, name = table.name): string {
 }
 
 function createIndex(table: string, index: IndexSchema): string {
-  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)} (${list(index.columns)})`;
+  if (index.method !== undefined) {
+    throw new Error(
+      `Index ${index.name} uses ${index.method}; SQLite only builds btree indexes.`,
+    );
+  }
+  const columns = index.columns.map((name) =>
+    index.descending.includes(name) ? `${quote(name)} desc` : quote(name),
+  );
+  const where =
+    index.predicate === undefined ? '' : ` where ${index.predicate}`;
+  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)} (${columns.join(', ')})${where}`;
 }
 
 function addsInPlace(change: TableChange): boolean {
