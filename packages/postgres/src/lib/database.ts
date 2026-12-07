@@ -1,13 +1,12 @@
 import {
   AsyncContext,
+  type ConfigValues,
   type Counter,
   type Histogram,
   inject,
-  InjectionToken,
   Logger,
   METRICS,
   onStart,
-  provide,
   provideConfig,
   type ProvidedIn,
   type Provider,
@@ -80,13 +79,6 @@ function ended(): Error {
 
 const CurrentTransaction = new AsyncContext<Transaction>('transaction');
 
-const DATABASE_OPTIONS = new InjectionToken<PostgresSettings>(
-  'DATABASE_OPTIONS',
-  {
-    factory: () => ({}),
-  },
-);
-
 /**
  * A PostgreSQL connection pool, queried with `sql` templates.
  *
@@ -105,10 +97,7 @@ export class Database implements AsyncDisposable {
   private readonly retriesCounter: Counter | undefined;
 
   constructor() {
-    this.settings = {
-      ...inject(DATABASE_OPTIONS),
-      ...inject(PostgresConfig, { optional: true }),
-    };
+    this.settings = inject(PostgresConfig);
     const s = this.settings;
     this.pool = new pg.Pool({
       ...(s.url === undefined ? {} : { connectionString: s.url }),
@@ -121,9 +110,9 @@ export class Database implements AsyncDisposable {
       ...(s.statementTimeout === undefined
         ? {}
         : { statement_timeout: s.statementTimeout }),
-      max: s.max ?? 10,
-      idleTimeoutMillis: s.idleTimeout ?? 30_000,
-      connectionTimeoutMillis: s.connectionTimeout ?? 5000,
+      max: s.max,
+      idleTimeoutMillis: s.idleTimeout,
+      connectionTimeoutMillis: s.connectionTimeout,
     });
     this.pool.on('error', (error) =>
       this.log.error('Idle connection failed', { err: error }),
@@ -191,7 +180,7 @@ export class Database implements AsyncDisposable {
         } finally {
           const elapsed = performance.now() - started;
           this.durations?.observe(elapsed / 1000, { operation, outcome });
-          if (elapsed >= (this.settings.slowQuery ?? 1000)) {
+          if (elapsed >= this.settings.slowQuery) {
             this.log.warn('Slow query', {
               durationMs: Math.round(elapsed),
               operation,
@@ -252,7 +241,7 @@ export class Database implements AsyncDisposable {
       return this.savepoint(outer, fn);
     }
 
-    const retries = options.retries ?? this.settings.transactionRetries ?? 0;
+    const retries = options.retries ?? this.settings.transactionRetries;
     if (!Number.isInteger(retries) || retries < 0) {
       throw new TypeError(
         `transaction() needs retries to be a whole number of 0 or more, not ${retries}.`,
@@ -372,7 +361,7 @@ export class Database implements AsyncDisposable {
   }
 
   async connect(log: Logger): Promise<void> {
-    const attempts = this.settings.connectAttempts ?? 5;
+    const attempts = this.settings.connectAttempts;
     for (let attempt = 1; ; attempt += 1) {
       try {
         await this.ping();
@@ -426,7 +415,7 @@ export class Database implements AsyncDisposable {
     return new Migrator({
       pool: this.pool,
       log: this.log,
-      lockTimeout: this.settings.migrationLockTimeout ?? 300_000,
+      lockTimeout: this.settings.migrationLockTimeout,
     });
   }
 
@@ -439,11 +428,11 @@ export class Database implements AsyncDisposable {
   }
 
   get schemaCheck(): 'off' | 'warn' | 'fail' {
-    return this.settings.checkSchema ?? 'warn';
+    return this.settings.checkSchema;
   }
 }
 
-export interface DatabaseOptions extends PostgresSettings {
+export interface DatabaseOptions extends ConfigValues<typeof PostgresConfig> {
   /** Table definitions to compare with the database on start, per `checkSchema`. */
   tables?: readonly AnyTable[];
 }
@@ -451,13 +440,13 @@ export interface DatabaseOptions extends PostgresSettings {
 /**
  * Connects to PostgreSQL for the lifetime of the application, applying
  * migrations on start, comparing the result with `tables`, and adding a
- * `postgres` readiness check.
+ * `postgres` readiness check. Settings other than `tables` are defaults that
+ * the `postgres` config section overrides.
  */
 export function provideDatabase(options: DatabaseOptions = {}): Provider[] {
   const { tables = [], ...settings } = options;
   return [
-    provide(DATABASE_OPTIONS, { useValue: settings }),
-    provideConfig(PostgresConfig),
+    provideConfig(PostgresConfig, settings),
     Database,
     onStart(async () => {
       const database = inject(Database);

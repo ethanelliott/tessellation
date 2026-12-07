@@ -19,18 +19,13 @@ export {
   principal,
   requirePrincipal,
 } from './lib/auth/strategy.js';
-export {
-  type CompressionOptions,
-  Compressor,
-  type Encoding,
-} from './lib/compression.js';
+export type { Encoding } from './lib/compression.js';
 export { HttpConfig, type HttpSettings } from './lib/config.js';
 export {
   type CookieOptions,
   parseCookies,
   serializeCookie,
 } from './lib/cookies.js';
-export { type CorsOptions, CorsPolicy } from './lib/cors.js';
 export {
   type DocumentedError,
   type DocumentedErrors,
@@ -123,12 +118,7 @@ export {
   type WebSocketRouteOptions,
 } from './lib/routes.js';
 export {
-  type SecurityHeaderOptions,
-  securityHeaders,
-} from './lib/security-headers.js';
-export {
   HTTP_MIDDLEWARE,
-  HTTP_OPTIONS,
   type HttpOptions,
   HttpServer,
   provideHttp,

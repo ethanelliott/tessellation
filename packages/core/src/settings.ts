@@ -1,6 +1,8 @@
 export {
   boolean,
+  type Duration,
   duration,
+  field,
   type FieldParser,
   integer,
   list,
@@ -11,6 +13,8 @@ export {
   record,
   settingsSchema as schema,
   type Settings,
+  type SettingsInput,
+  type Size,
   size,
   string,
 } from './lib/config/settings-schema.js';

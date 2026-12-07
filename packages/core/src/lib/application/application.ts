@@ -20,16 +20,6 @@ export interface ApplicationOptions {
   providers?: readonly Provider[];
   /** Used for the root injector and in error messages. */
   name?: string;
-  /**
-   * Milliseconds shutdown hooks and cleanup may take before `stop()` rejects
-   * with `ShutdownTimeoutError`. Defaults to 10s; `Infinity` disables it.
-   */
-  shutdownTimeout?: number;
-  /**
-   * Milliseconds between no longer being ready and running shutdown hooks,
-   * so load balancers stop sending traffic. Defaults to 0.
-   */
-  shutdownDelay?: number;
 }
 
 /** `stop()` did not finish within the shutdown timeout. */
@@ -76,8 +66,6 @@ export function createApplication(
   return new StandardApplication(options);
 }
 
-const DEFAULT_SHUTDOWN_TIMEOUT = 10_000;
-
 class StandardApplication extends Application {
   readonly injector: Injector;
 
@@ -86,18 +74,17 @@ class StandardApplication extends Application {
   private startPromise?: Promise<void>;
   private stopPromise?: Promise<void>;
   private hooksStarted = false;
-  private shutdownTimeout: number;
-  private shutdownDelay: number;
+  private shutdownTimeout = Infinity;
+  private shutdownDelay = 0;
   private log?: Logger;
 
   constructor(options: ApplicationOptions) {
     super();
-    this.shutdownTimeout = options.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT;
-    this.shutdownDelay = options.shutdownDelay ?? 0;
     this.injector = Injector.create({
       name: options.name ?? 'application',
       providers: [
-        provideConfig(ApplicationConfig, LoggingConfig),
+        provideConfig(ApplicationConfig),
+        provideConfig(LoggingConfig),
         ...(options.providers ?? []),
         provide(Application, { useValue: this }),
       ],
@@ -188,8 +175,9 @@ class StandardApplication extends Application {
       .validate(this.injector.get(CONFIG_SECTIONS, { optional: true }) ?? []);
 
     const settings = this.injector.get(ApplicationConfig);
-    this.shutdownTimeout = settings.shutdownTimeout ?? this.shutdownTimeout;
-    this.shutdownDelay = settings.shutdownDelay ?? this.shutdownDelay;
+    this.shutdownTimeout =
+      settings.shutdownTimeout === 0 ? Infinity : settings.shutdownTimeout;
+    this.shutdownDelay = settings.shutdownDelay;
     this.log = this.injector.get(Logger).child('application');
   }
 

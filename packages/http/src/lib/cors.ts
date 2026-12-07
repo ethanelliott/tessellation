@@ -1,43 +1,30 @@
+import type { HttpSettings } from './config.js';
 import { errorReply, forbidden } from './errors.js';
 import { appendVary as appendVaryHeader } from './headers.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 
-export interface CorsOptions {
-  /** Allowed origins: exact, `https://*.example.com` or `*`. CORS is off when empty. */
-  origins?: readonly string[];
-  /** Methods allowed in preflight responses. Defaults to the methods the path supports. */
-  methods?: readonly string[];
-  /** Request headers allowed. Defaults to whatever the preflight asks for. */
-  allowedHeaders?: readonly string[];
-  /** Response headers the browser may read, beyond the CORS-safelisted ones. */
-  exposedHeaders?: readonly string[];
-  /** Allow cookies and authorization headers. With `*`, the request's origin is echoed back. */
-  credentials?: boolean;
-  /** How long, in milliseconds, browsers may cache a preflight response. */
-  maxAge?: number;
-}
+type CorsSettings = HttpSettings['cors'];
 
-/** Cross-origin resource sharing for every response and preflight request. */
 export class CorsPolicy {
   private readonly any: boolean;
   private readonly exact: Set<string>;
   private readonly patterns: RegExp[];
   private readonly variesByOrigin: boolean;
 
-  constructor(private readonly options: CorsOptions) {
-    const origins = options.origins ?? [];
+  constructor(private readonly options: CorsSettings) {
+    const { origins } = options;
     this.any = origins.includes('*');
     this.exact = new Set(origins.filter((origin) => !origin.includes('*')));
     this.patterns = origins
       .filter((origin) => origin !== '*' && origin.includes('*'))
       .map(originPattern);
-    this.variesByOrigin = !(this.any && options.credentials !== true);
+    this.variesByOrigin = !(this.any && !options.credentials);
   }
 
   /** Whether `*` is combined with credentials. */
   get allowsAnyOriginWithCredentials(): boolean {
-    return this.any && this.options.credentials === true;
+    return this.any && this.options.credentials;
   }
 
   get enabled(): boolean {
@@ -104,10 +91,7 @@ export class CorsPolicy {
       return;
     }
     this.setOrigin(response, allowed);
-    if (
-      this.options.exposedHeaders !== undefined &&
-      this.options.exposedHeaders.length > 0
-    ) {
+    if (this.options.exposedHeaders.length > 0) {
       response.header(
         'access-control-expose-headers',
         this.options.exposedHeaders.join(', '),
@@ -123,7 +107,7 @@ export class CorsPolicy {
       return origin;
     }
     if (this.any) {
-      return this.options.credentials === true ? origin : '*';
+      return this.options.credentials ? origin : '*';
     }
     return undefined;
   }
@@ -133,7 +117,7 @@ export class CorsPolicy {
     if (allowed !== '*') {
       appendVary(response, 'Origin');
     }
-    if (this.options.credentials === true) {
+    if (this.options.credentials) {
       response.header('access-control-allow-credentials', 'true');
     }
   }

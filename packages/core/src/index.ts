@@ -29,6 +29,7 @@ export {
 export {
   CONFIG_SECTIONS,
   ConfigSection,
+  type ConfigValues,
   defineConfig,
   provideConfig,
 } from './lib/config/config-section.js';
@@ -80,11 +81,9 @@ export {
   type Type,
 } from './lib/di/token.js';
 export {
-  HEALTH_SERVER_OPTIONS,
   HEALTH_SERVER_ROUTES,
   HealthConfig,
   HealthServer,
-  type HealthServerOptions,
   type HealthServerResponse,
   type HealthServerRoute,
   type HealthSettings,

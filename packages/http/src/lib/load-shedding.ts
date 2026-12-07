@@ -8,7 +8,7 @@ import { documentErrors } from './documented-errors.js';
 import { errorReply, serviceUnavailable } from './errors.js';
 import type { Middleware } from './routes.js';
 
-export type LoadSheddingSettings = NonNullable<HttpSettings['loadShedding']>;
+type LoadSheddingSettings = HttpSettings['loadShedding'];
 
 type OverloadReason = 'event_loop_delay' | 'heap_used' | 'rss';
 
@@ -41,11 +41,11 @@ const LABELS: Readonly<Record<OverloadReason, string>> = {
 
 function limitsOf(settings: LoadSheddingSettings): LoadLimits {
   return {
-    eventLoopDelay: settings.maxEventLoopDelay ?? 500,
+    eventLoopDelay: settings.maxEventLoopDelay,
     heapUsed:
       settings.maxHeapUsed ??
       Math.floor(getHeapStatistics().heap_size_limit * HEAP_SHARE),
-    rss: settings.maxRss ?? 0,
+    rss: settings.maxRss,
   };
 }
 
@@ -192,14 +192,14 @@ export interface LoadShedding {
 }
 
 export function loadShedding(
-  settings: LoadSheddingSettings | undefined,
+  settings: LoadSheddingSettings,
   context: { logger: Logger; metrics: MetricsRegistry | null },
 ): LoadShedding | undefined {
-  if (settings?.enabled !== true) {
+  if (!settings.enabled) {
     return undefined;
   }
   const monitor = new LoadMonitor(limitsOf(settings), {
-    interval: settings.sampleInterval ?? 1000,
+    interval: settings.sampleInterval,
     logger: context.logger,
   });
   const shed = context.metrics?.counter(
@@ -209,7 +209,7 @@ export function loadShedding(
   );
   return {
     monitor,
-    middleware: shedLoad(monitor, settings.retryAfter ?? 10_000, shed),
-    readiness: settings.readiness ?? true,
+    middleware: shedLoad(monitor, settings.retryAfter, shed),
+    readiness: settings.readiness,
   };
 }

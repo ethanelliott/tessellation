@@ -3,118 +3,154 @@ import { defineConfig, settings } from '@tessellation/core';
 const path = settings.string(/^\/\S*$/, 'a path starting with "/"');
 
 const httpShape = {
-  /** Port to listen on. Defaults to 8080; 0 picks a free port. */
-  port: settings.integer(0, 65_535),
+  /** Port to listen on; 0 picks a free port. */
+  port: settings.integer(0, 65_535).default(8080),
   /** Interface to bind. Defaults to all interfaces. */
   host: settings.string(/\S/, 'a host name or address'),
-  /** `auto` (the default: `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
-  transport: settings.oneOf(['auto', 'uws', 'node', 'none']),
-  /** Generate weak ETags and answer If-None-Match with 304. Defaults to false. */
-  etag: settings.boolean(),
-  /** Maximum request body size. Defaults to 1mb. */
-  bodyLimit: settings.size(),
-  /** Log every request at info level. Defaults to false. */
-  accessLog: settings.boolean(),
-  /** How long idle keep-alive connections stay open (node transport). Defaults to 65s. */
-  keepAliveTimeout: settings.duration(),
-  /** How long a client may take to send request headers (node transport). Defaults to 66s. */
-  headersTimeout: settings.duration(),
-  /** How long a client may take to send a whole request (node transport). Defaults to 5m; 0 disables. */
-  receiveTimeout: settings.duration(),
-  /** Proxies in front of the server, trusted for client IPs. Defaults to 0. */
-  trustProxy: settings.integer(0, 10),
-  /** Answer 503 and abort the request's signal after this long. Off by default. */
-  requestTimeout: settings.duration(),
-  /** On shutdown, how long to wait for in-flight requests before aborting them. Defaults to 5s. */
-  drainTimeout: settings.duration(),
-  requestId: settings.nested({
-    /** Tag requests and their logs with an id. Defaults to true. */
-    enabled: settings.boolean(),
-    /** Header read (when valid) and returned. Defaults to x-request-id. */
-    header: settings.string(/^[\w-]+$/, 'a header name'),
-  }),
-  compression: settings.nested({
-    /** Compress responses. Defaults to false. */
-    enabled: settings.boolean(),
-    /** Smallest body worth compressing. Defaults to 1kb. */
-    threshold: settings.size(),
-    /** Encodings offered, most preferred first. Defaults to zstd, br, gzip. */
-    encodings: settings.list(settings.oneOf(['zstd', 'br', 'gzip'])),
-  }),
-  securityHeaders: settings.nested({
-    /** Add security headers to every response. Defaults to true. */
-    enabled: settings.boolean(),
-    /** Enables strict-transport-security with this max-age, such as 180d. */
-    hsts: settings.duration(),
-    frameOptions: settings.oneOf(['DENY', 'SAMEORIGIN']),
-    referrerPolicy: settings.string(
-      /^[\w-]+(,\s*[\w-]+)*$/,
-      'a referrer policy',
-    ),
-    contentSecurityPolicy: settings.string(/\S/, 'a content security policy'),
-  }),
-  rateLimit: settings.nested({
-    /** Requests per window for every route; off unless set. */
-    limit: settings.integer(1, 1_000_000_000),
-    /** Window length. Defaults to 1m. */
-    window: settings.duration(),
-    /** Count by this header (such as x-api-key) instead of the client IP. */
-    keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
-  }),
-  loadShedding: settings.nested({
-    /** Answer 503 with Retry-After while the process is overloaded. Defaults to false. */
-    enabled: settings.boolean(),
-    /** Shed while the mean event-loop delay over a sample is above this. Defaults to 500ms; 0 disables. */
-    maxEventLoopDelay: settings.duration(),
-    /** Shed while the V8 heap in use is above this. Defaults to 90% of the heap limit; 0 disables. */
-    maxHeapUsed: settings.size(),
-    /** Shed while resident memory is above this. Off unless set. */
-    maxRss: settings.size(),
-    /** Sent as Retry-After, rounded up to whole seconds. Defaults to 10s. */
-    retryAfter: settings.duration(),
-    /** How often load is sampled. Defaults to 1s. */
-    sampleInterval: settings.duration(),
-    /** Report not ready while overloaded. Defaults to true. */
-    readiness: settings.boolean(),
-  }),
-  cors: settings.nested({
-    /** Allowed origins; CORS is off when empty. Exact, `https://*.example.com` or `*`. */
-    origins: settings.list(
-      settings.string(
-        /^(\*|https?:\/\/\S+)$/,
-        'an origin such as https://app.example.com, or *',
+  /** `auto` (`uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
+  transport: settings.oneOf(['auto', 'uws', 'node', 'none']).default('auto'),
+  /** Generate weak ETags and answer If-None-Match with 304. */
+  etag: settings.boolean().default(false),
+  /** Maximum request body size. */
+  bodyLimit: settings.size().default('1mb'),
+  /** Log every request at info level. */
+  accessLog: settings.boolean().default(false),
+  /** How long idle keep-alive connections stay open (node transport). */
+  keepAliveTimeout: settings.duration().default('65s'),
+  /** How long a client may take to send request headers (node transport). */
+  headersTimeout: settings.duration().default('66s'),
+  /** How long a client may take to send a whole request (node transport); 0 disables. */
+  receiveTimeout: settings.duration().default('5m'),
+  /** Proxies in front of the server, trusted for client IPs. */
+  trustProxy: settings.integer(0, 10).default(0),
+  /** Answer 503 and abort the request's signal after this long; 0 disables. */
+  requestTimeout: settings.duration().default(0),
+  /** On shutdown, how long to wait for in-flight requests before aborting them. */
+  drainTimeout: settings.duration().default('5s'),
+  requestId: settings
+    .nested({
+      /** Tag requests and their logs with an id. */
+      enabled: settings.boolean().default(true),
+      /** Header read (when valid) and returned. */
+      header: settings
+        .string(/^[\w-]+$/, 'a header name')
+        .default('x-request-id'),
+    })
+    .default({}),
+  compression: settings
+    .nested({
+      /** Compress responses. */
+      enabled: settings.boolean().default(false),
+      /** Smallest body worth compressing. */
+      threshold: settings.size().default('1kb'),
+      /** Encodings offered, most preferred first. */
+      encodings: settings
+        .list(settings.oneOf(['zstd', 'br', 'gzip']))
+        .default(['zstd', 'br', 'gzip']),
+    })
+    .default({}),
+  securityHeaders: settings
+    .nested({
+      /** Add security headers to every response. */
+      enabled: settings.boolean().default(true),
+      /** Enables strict-transport-security with this max-age, such as 180d; 0 leaves it off. Only for HTTPS. */
+      hsts: settings.duration().default(0),
+      /** `x-frame-options`. */
+      frameOptions: settings.oneOf(['DENY', 'SAMEORIGIN']).default('DENY'),
+      /** `referrer-policy`. */
+      referrerPolicy: settings
+        .string(/^[\w-]+(,\s*[\w-]+)*$/, 'a referrer policy')
+        .default('no-referrer'),
+      /** `content-security-policy`. Off unless set. */
+      contentSecurityPolicy: settings.string(/\S/, 'a content security policy'),
+    })
+    .default({}),
+  rateLimit: settings
+    .nested({
+      /** Requests per window for every route; off unless set. */
+      limit: settings.integer(1, 1_000_000_000),
+      /** Window length. */
+      window: settings.duration().default('1m'),
+      /** Count by this header (such as x-api-key) instead of the client IP. */
+      keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
+    })
+    .default({}),
+  loadShedding: settings
+    .nested({
+      /** Answer 503 with Retry-After while the process is overloaded. */
+      enabled: settings.boolean().default(false),
+      /** Shed while the mean event-loop delay over a sample is above this; 0 disables. */
+      maxEventLoopDelay: settings.duration().default('500ms'),
+      /** Shed while the V8 heap in use is above this; 0 disables. Defaults to 90% of the heap limit. */
+      maxHeapUsed: settings.size(),
+      /** Shed while resident memory is above this; 0 disables. */
+      maxRss: settings.size().default(0),
+      /** Sent as Retry-After, rounded up to whole seconds. */
+      retryAfter: settings.duration().default('10s'),
+      /** How often load is sampled. */
+      sampleInterval: settings.duration().default('1s'),
+      /** Report not ready while overloaded. */
+      readiness: settings.boolean().default(true),
+    })
+    .default({}),
+  cors: settings
+    .nested({
+      /** Allowed origins; CORS is off when empty. Exact, `https://*.example.com` or `*`. */
+      origins: settings
+        .list(
+          settings.string(
+            /^(\*|https?:\/\/\S+)$/,
+            'an origin such as https://app.example.com, or *',
+          ),
+        )
+        .default([]),
+      /** Methods allowed in preflight responses. Defaults to the methods the path supports. */
+      methods: settings.list(
+        settings.string(/^[A-Z]+$/, 'an upper-case method'),
       ),
-    ),
-    methods: settings.list(settings.string(/^[A-Z]+$/, 'an upper-case method')),
-    allowedHeaders: settings.list(settings.string(/^[\w-]+$/, 'a header name')),
-    exposedHeaders: settings.list(settings.string(/^[\w-]+$/, 'a header name')),
-    credentials: settings.boolean(),
-    /** How long browsers may cache preflight responses, such as 10m. */
-    maxAge: settings.duration(),
-  }),
-  errors: settings.nested({
-    /** List non-`HttpError` causes in error responses. Defaults to false; development only. */
-    exposeInternal: settings.boolean(),
-  }),
-  websocket: settings.nested({
-    /** Largest accepted message. Defaults to 64kb. */
-    maxPayload: settings.size(),
-    /** Close connections whose client stops answering pings. Defaults to 2m; 0 disables. */
-    idleTimeout: settings.duration(),
-  }),
-  docs: settings.nested({
-    /** Serve Swagger UI and the OpenAPI document. Defaults to true. */
-    enabled: settings.boolean(),
-    /** Where Swagger UI is served. Defaults to /docs. */
-    path,
-    title: settings.string(),
-    version: settings.string(),
-    description: settings.string(),
-  }),
+      /** Request headers allowed. Defaults to whatever the preflight asks for. */
+      allowedHeaders: settings.list(
+        settings.string(/^[\w-]+$/, 'a header name'),
+      ),
+      /** Response headers the browser may read, beyond the CORS-safelisted ones. */
+      exposedHeaders: settings
+        .list(settings.string(/^[\w-]+$/, 'a header name'))
+        .default([]),
+      /** Allow cookies and authorization headers. With `*`, the request's origin is echoed back. */
+      credentials: settings.boolean().default(false),
+      /** How long browsers may cache preflight responses, such as 10m. */
+      maxAge: settings.duration(),
+    })
+    .default({}),
+  errors: settings
+    .nested({
+      /** List non-`HttpError` causes in error responses. Development only. */
+      exposeInternal: settings.boolean().default(false),
+    })
+    .default({}),
+  websocket: settings
+    .nested({
+      /** Largest accepted message. */
+      maxPayload: settings.size().default('64kb'),
+      /** Close connections whose client stops answering pings; 0 disables. */
+      idleTimeout: settings.duration().default('2m'),
+    })
+    .default({}),
+  docs: settings
+    .nested({
+      /** Serve Swagger UI and the OpenAPI document. */
+      enabled: settings.boolean().default(true),
+      /** Where Swagger UI is served. */
+      path: path.default('/docs'),
+      title: settings.string().default('API'),
+      version: settings.string().default('1.0.0'),
+      description: settings.string(),
+    })
+    .default({}),
 };
 
 /** Settings under the `http` config section. */
 export type HttpSettings = settings.Settings<typeof httpShape>;
 
-/** The `http` config section. Overrides the options passed in code. */
+/** The `http` config section. Overrides the settings passed to `provideHttp()`. */
 export const HttpConfig = defineConfig('http', settings.schema(httpShape));

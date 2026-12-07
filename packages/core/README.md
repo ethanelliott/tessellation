@@ -104,6 +104,32 @@ Each module defines its section with any
 the schema (`z.coerce.number()`, `z.stringbool()`). Every section is validated
 before startup, and all problems are reported together in one `ConfigError`.
 
+`settings.schema()` builds a section schema without another dependency.
+Defaults live in it, settings with one are always present, and durations and
+sizes accept text such as `5s` and `64kb`:
+
+```ts
+export const SearchConfig = defineConfig(
+  'search',
+  settings.schema({
+    url: settings.string(/^https?:\/\//, 'an http(s) URL'),
+    timeout: settings.duration().default('5s'),
+    retries: settings.integer(0, 5).default(2),
+  }),
+);
+```
+
+Code can give a section values with `provideConfig(section, values)`. Those
+are the lowest layer: files, placeholders and `provideConfigValues()` override
+them key by key, and they are validated like any other value. Every
+`provideX(settings)` in Tessellation works this way, so anything set in code
+can still be changed by configuration.
+
+```ts
+provideConfig(SearchConfig, { timeout: '10s' });
+provideHttp({ routes, port: 3000 }); // http.port in a file still wins
+```
+
 In tests, `provideConfigValues({ ... })` supplies the whole configuration.
 
 Core reads the `application`, `logging`, `health`, `metrics`, `tracing`,
@@ -119,7 +145,8 @@ process.
 - `onShutdown(fn)` runs in reverse order when stopping, and after a failed start.
 - `shutdownDelay` (default 0) waits before shutdown hooks, so load balancers
   stop sending requests.
-- `shutdownTimeout` (default 10s) bounds shutdown hooks and cleanup.
+- `shutdownTimeout` (default 10s, 0 for none) bounds shutdown hooks and
+  cleanup.
 
 ```yaml
 application:

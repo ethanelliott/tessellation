@@ -23,6 +23,7 @@ const CONFIG_EXTENSIONS = new Set([
 ]);
 
 export interface LoadOptions {
+  layers: readonly { readonly key: string; readonly values: ConfigTree }[];
   directory: string | null;
   directoryRequired: boolean;
   profiles: readonly string[];
@@ -44,6 +45,14 @@ export function loadConfig(options: LoadOptions): LoadedConfig {
     files: [],
     issues: [],
   };
+
+  for (const layer of options.layers) {
+    merge(
+      loaded.tree,
+      { [layer.key]: layer.values },
+      { path: [], origin: 'code', loaded },
+    );
+  }
 
   if (options.directory !== null) {
     loadFiles(options.directory, options, loaded);

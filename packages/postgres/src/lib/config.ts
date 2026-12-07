@@ -10,30 +10,30 @@ const shape = {
   password: settings.string(),
   /** Require TLS. */
   ssl: settings.boolean(),
-  /** Pool size. Defaults to 10. */
-  max: settings.integer(1, 1000),
-  /** Close idle connections after this long. Defaults to 30s. */
-  idleTimeout: settings.duration(),
-  /** Give up connecting after this long. Defaults to 5s. */
-  connectionTimeout: settings.duration(),
-  /** Connection attempts on start, with backoff. Defaults to 5. */
-  connectAttempts: settings.integer(1, 100),
+  /** Pool size. */
+  max: settings.integer(1, 1000).default(10),
+  /** Close idle connections after this long. */
+  idleTimeout: settings.duration().default('30s'),
+  /** Give up connecting after this long. */
+  connectionTimeout: settings.duration().default('5s'),
+  /** Connection attempts on start, with backoff. */
+  connectAttempts: settings.integer(1, 100).default(5),
   /** Cancel statements running longer than this (statement_timeout). */
   statementTimeout: settings.duration(),
-  /** Log queries slower than this at warn level. Defaults to 1s. */
-  slowQuery: settings.duration(),
-  /** Default for `transaction()`'s `retries`. Defaults to 0. */
-  transactionRetries: settings.integer(0, 10),
+  /** Log queries slower than this at warn level. */
+  slowQuery: settings.duration().default('1s'),
+  /** Default for `transaction()`'s `retries`. */
+  transactionRetries: settings.integer(0, 10).default(0),
   /** Directory of `.sql` migration files, applied in name order on start. */
   migrations: settings.string(/\S/, 'a directory'),
-  /** How long to wait for another instance's migrations. Defaults to 5m. */
-  migrationLockTimeout: settings.duration(),
-  /** What to do on start when the database differs from `tables`: `warn` (the default), `fail` or `off`. */
-  checkSchema: settings.oneOf(['off', 'warn', 'fail']),
+  /** How long to wait for another instance's migrations. */
+  migrationLockTimeout: settings.duration().default('5m'),
+  /** What to do on start when the database differs from `tables`: `warn`, `fail` or `off`. */
+  checkSchema: settings.oneOf(['off', 'warn', 'fail']).default('warn'),
 };
 
 /** Settings under the `postgres` config section. */
 export type PostgresSettings = settings.Settings<typeof shape>;
 
-/** The `postgres` config section. Overrides the options passed in code. */
+/** The `postgres` config section. Overrides the settings passed to `provideDatabase()`. */
 export const PostgresConfig = defineConfig('postgres', settings.schema(shape));

@@ -27,8 +27,9 @@ sqlite:
 
 The file and its directory are created if missing; `:memory:` gives a
 database that lasts as long as the application. Defaults: write-ahead logging,
-`synchronous = normal`, foreign keys enforced and a 5s busy timeout. Options
-passed to `provideDatabase()` are overridden by config.
+`synchronous = normal`, foreign keys enforced and a 5s busy timeout. Settings
+passed to `provideDatabase()` are defaults that the `sqlite` section
+overrides.
 
 ## Queries
 

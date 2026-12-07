@@ -23,7 +23,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
-  Compressor,
   HttpServer,
   MemoryRateLimitStore,
   type Middleware,
@@ -36,6 +35,7 @@ import {
   type RouteTree,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
+import { Compressor } from './compression.js';
 
 const TRANSPORTS = await testTransports();
 
@@ -119,7 +119,10 @@ const tree = routes('/', (r) => [
 ]);
 
 describe('Compressor.negotiate', () => {
-  const compressor = new Compressor();
+  const compressor = new Compressor({
+    encodings: ['zstd', 'br', 'gzip'],
+    threshold: 1024,
+  });
 
   it('picks the most preferred encoding the client accepts', () => {
     expect(compressor.negotiate('gzip, deflate, br, zstd')).toBe('zstd');
@@ -134,9 +137,11 @@ describe('Compressor.negotiate', () => {
     expect(compressor.negotiate('br;q=0, gzip')).toBe('gzip');
     expect(compressor.negotiate('*')).toBe('zstd');
     expect(compressor.negotiate('*;q=0')).toBeUndefined();
-    expect(new Compressor({ encodings: ['gzip'] }).negotiate('br, gzip')).toBe(
-      'gzip',
-    );
+    expect(
+      new Compressor({ encodings: ['gzip'], threshold: 1024 }).negotiate(
+        'br, gzip',
+      ),
+    ).toBe('gzip');
   });
 });
 

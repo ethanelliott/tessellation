@@ -1,4 +1,5 @@
 import {
+  type ConfigValues,
   inject,
   InjectionToken,
   Injector,
@@ -42,36 +43,19 @@ import type {
   TransportOptions,
 } from './transports/transport.js';
 
-type NestedSettings =
-  | 'websocket'
-  | 'docs'
-  | 'cors'
-  | 'requestId'
-  | 'compression'
-  | 'securityHeaders'
-  | 'rateLimit'
-  | 'errors';
-
-export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
+export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
   /** Route trees to serve. */
   routes: readonly RouteTree[];
   /** Path prefix for every route, such as `/api`. */
   prefix?: string;
   /** Middleware for every route, outermost first. */
   middleware?: readonly Middleware[];
-  docs?: HttpSettings['docs'];
-  /** Cross-origin resource sharing; off unless origins are given. */
-  cors?: HttpSettings['cors'];
-  requestId?: HttpSettings['requestId'];
-  compression?: HttpSettings['compression'];
-  securityHeaders?: HttpSettings['securityHeaders'];
-  /** A rate limit for every route; off unless `limit` is given. */
-  rateLimit?: HttpSettings['rateLimit'];
-  /** Answer 503 with Retry-After while the process is overloaded; off unless `enabled`. */
-  loadShedding?: HttpSettings['loadShedding'];
-  websocket?: HttpSettings['websocket'];
-  /** How errors are reported to clients. */
-  errors?: HttpSettings['errors'];
+}
+
+interface HttpApp {
+  readonly routes: readonly RouteTree[];
+  readonly prefix: string | undefined;
+  readonly middleware: readonly Middleware[];
 }
 
 /** Global middleware from other modules, run before `provideHttp()`'s. */
@@ -86,33 +70,8 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
   );
 }
 
-export const HTTP_OPTIONS = new InjectionToken<HttpOptions>('HTTP_OPTIONS');
+const HTTP_APP = new InjectionToken<HttpApp>('HTTP_APP');
 
-function mergeOptions(
-  code: HttpOptions,
-  config: Partial<HttpSettings>,
-): HttpOptions {
-  return {
-    ...code,
-    ...config,
-    errors: { ...code.errors, ...config.errors },
-    websocket: { ...code.websocket, ...config.websocket },
-    docs: { ...code.docs, ...config.docs },
-    cors: { ...code.cors, ...config.cors },
-    requestId: { ...code.requestId, ...config.requestId },
-    compression: { ...code.compression, ...config.compression },
-    securityHeaders: { ...code.securityHeaders, ...config.securityHeaders },
-    rateLimit: { ...code.rateLimit, ...config.rateLimit },
-    loadShedding: { ...code.loadShedding, ...config.loadShedding },
-  };
-}
-
-type DocsSettings = NonNullable<HttpSettings['docs']> & {
-  readonly path: string;
-  readonly enabled: boolean;
-};
-
-const DEFAULT_BODY_LIMIT = 1024 * 1024;
 const ABORT_GRACE = 1000;
 
 async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
@@ -131,8 +90,9 @@ async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
 export class HttpServer implements AsyncDisposable {
   static readonly providedIn: ProvidedIn = null;
 
-  /** Code options with the `http` config section applied on top. */
-  readonly options: HttpOptions;
+  /** The `http` config section, over the settings given to `provideHttp()`. */
+  readonly settings: HttpSettings = inject(HttpConfig);
+  private readonly app = inject(HTTP_APP);
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
   private readonly plugins = inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
@@ -146,12 +106,6 @@ export class HttpServer implements AsyncDisposable {
   private shedding: LoadShedding | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
-
-  constructor() {
-    const code = inject(HTTP_OPTIONS);
-    const config = inject(HttpConfig, { optional: true }) ?? {};
-    this.options = mergeOptions(code, config);
-  }
 
   /** The bound port, once listening. */
   get port(): number | undefined {
@@ -168,8 +122,8 @@ export class HttpServer implements AsyncDisposable {
       return;
     }
 
-    const { options } = this;
-    this.shedding = loadShedding(options.loadShedding, {
+    const { settings } = this;
+    this.shedding = loadShedding(settings.loadShedding, {
       logger: this.log,
       metrics: this.metrics,
     });
@@ -178,7 +132,7 @@ export class HttpServer implements AsyncDisposable {
     this.engine = engine;
     this.shedding?.monitor.start();
 
-    if (options.transport === 'none') {
+    if (settings.transport === 'none') {
       this.transportName = 'none';
       this.log.info('HTTP server ready without a transport', {
         routes: routes.length,
@@ -193,7 +147,7 @@ export class HttpServer implements AsyncDisposable {
       engine.handle,
     );
 
-    const docs = this.docsSettings();
+    const { docs } = settings;
     this.log.info('HTTP server listening', {
       port: this.server.port,
       transport: transport.name,
@@ -203,12 +157,11 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private compile(): CompiledRoute[] {
-    const { options } = this;
-    const routes = compileRoutes(options.routes, {
-      prefix: options.prefix,
+    const routes = compileRoutes(this.app.routes, {
+      prefix: this.app.prefix,
       middleware: this.globalMiddleware(),
     });
-    const docs = this.docsSettings();
+    const { docs } = this.settings;
     if (docs.enabled) {
       routes.push(
         ...docsRoutes(routes, {
@@ -218,8 +171,8 @@ export class HttpServer implements AsyncDisposable {
               .filter((strategy) => strategy.scheme !== undefined)
               .map((strategy) => [strategy.name, strategy.scheme]),
           ),
-          title: docs.title ?? 'API',
-          version: docs.version ?? '1.0.0',
+          title: docs.title,
+          version: docs.version,
           ...(docs.description === undefined
             ? {}
             : { description: docs.description }),
@@ -229,24 +182,15 @@ export class HttpServer implements AsyncDisposable {
     return routes;
   }
 
-  private docsSettings(): DocsSettings {
-    const docs = this.options.docs ?? {};
-    return {
-      ...docs,
-      path: docs.path ?? '/docs',
-      enabled: docs.enabled ?? true,
-    };
-  }
-
   private createEngine(routes: readonly CompiledRoute[]): HttpEngine {
-    const { options } = this;
-    const cors = new CorsPolicy(options.cors ?? {});
+    const { settings } = this;
+    const cors = new CorsPolicy(settings.cors);
     if (cors.allowsAnyOriginWithCredentials) {
       this.log.warn(
         "CORS allows any origin with credentials: any website can send requests with your users' cookies. List the allowed origins instead.",
       );
     }
-    if (options.errors?.exposeInternal === true) {
+    if (settings.errors.exposeInternal) {
       this.log.warn(
         'Error responses list internal causes (http.errors.exposeInternal); do not enable this in production.',
       );
@@ -254,44 +198,38 @@ export class HttpServer implements AsyncDisposable {
     return new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
-      accessLog: options.accessLog ?? false,
+      accessLog: settings.accessLog,
       cors,
-      requestIdHeader:
-        options.requestId?.enabled === false
-          ? undefined
-          : (options.requestId?.header ?? 'x-request-id').toLowerCase(),
-      requestTimeout: options.requestTimeout ?? 0,
-      bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
-      trustProxy: options.trustProxy ?? 0,
-      securityHeaders:
-        options.securityHeaders?.enabled === false
-          ? []
-          : securityHeaders(options.securityHeaders),
-      compressor:
-        options.compression?.enabled === true
-          ? new Compressor(options.compression)
-          : undefined,
+      requestIdHeader: settings.requestId.enabled
+        ? settings.requestId.header.toLowerCase()
+        : undefined,
+      requestTimeout: settings.requestTimeout,
+      bodyLimit: settings.bodyLimit,
+      trustProxy: settings.trustProxy,
+      securityHeaders: settings.securityHeaders.enabled
+        ? securityHeaders(settings.securityHeaders)
+        : [],
+      compressor: settings.compression.enabled
+        ? new Compressor(settings.compression)
+        : undefined,
       observe: this.requestMetrics(),
-      etag: options.etag ?? false,
+      etag: settings.etag,
       tracer: this.tracer.enabled ? this.tracer : undefined,
       errorMappers: this.errorMappers,
-      exposeInternalErrors: options.errors?.exposeInternal ?? false,
+      exposeInternalErrors: settings.errors.exposeInternal,
     });
   }
 
   private transportOptions(): TransportOptions {
-    const { options } = this;
+    const { settings } = this;
     return {
-      port: options.port ?? 8080,
-      host: options.host,
-      bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
-      keepAliveTimeout: options.keepAliveTimeout ?? 65_000,
-      headersTimeout: options.headersTimeout ?? 66_000,
-      receiveTimeout: options.receiveTimeout ?? 300_000,
-      websocket: {
-        maxPayload: options.websocket?.maxPayload ?? 64 * 1024,
-        idleTimeout: options.websocket?.idleTimeout ?? 120_000,
-      },
+      port: settings.port,
+      host: settings.host,
+      bodyLimit: settings.bodyLimit,
+      keepAliveTimeout: settings.keepAliveTimeout,
+      headersTimeout: settings.headersTimeout,
+      receiveTimeout: settings.receiveTimeout,
+      websocket: settings.websocket,
     };
   }
 
@@ -317,18 +255,18 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private globalMiddleware(): Middleware[] {
-    const { rateLimit: limits, middleware = [] } = this.options;
+    const limits = this.settings.rateLimit;
     const global: Middleware[] = [];
     if (this.shedding !== undefined) {
       global.push(this.shedding.middleware);
     }
 
-    if (limits?.limit !== undefined) {
+    if (limits.limit !== undefined) {
       const header = limits.keyHeader?.toLowerCase();
       global.push(
         rateLimit({
           limit: limits.limit,
-          window: limits.window ?? 60_000,
+          window: limits.window,
           name: 'global',
           ...(header === undefined
             ? {}
@@ -344,7 +282,7 @@ export class HttpServer implements AsyncDisposable {
       );
     }
 
-    global.push(...this.plugins, ...middleware);
+    global.push(...this.plugins, ...this.app.middleware);
     return global;
   }
 
@@ -386,7 +324,7 @@ export class HttpServer implements AsyncDisposable {
       new DOMException('The server is shutting down.', 'AbortError'),
     );
     if (engine.pending > 0) {
-      const drainTimeout = this.options.drainTimeout ?? 5000;
+      const { drainTimeout } = this.settings;
       this.log.info('Waiting for in-flight requests', {
         pending: engine.pending,
         timeoutMs: drainTimeout,
@@ -419,7 +357,7 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private async selectTransport(): Promise<Transport> {
-    const choice = this.options.transport ?? 'auto';
+    const choice = this.settings.transport;
     if (choice === 'node') {
       return nodeTransport;
     }
@@ -442,16 +380,19 @@ export class HttpServer implements AsyncDisposable {
 }
 
 /**
- * Serves routes over HTTP for the lifetime of the application.
+ * Serves routes over HTTP for the lifetime of the application. Settings
+ * other than `routes`, `prefix` and `middleware` are defaults that the
+ * `http` config section overrides.
  *
  * ```ts
- * provideHttp({ prefix: '/api', routes: [userRoutes] })
+ * provideHttp({ prefix: '/api', routes: [userRoutes], port: 3000 })
  * ```
  */
 export function provideHttp(options: HttpOptions): Provider[] {
+  const { routes, prefix, middleware = [], ...settings } = options;
   return [
-    provide(HTTP_OPTIONS, { useValue: options }),
-    provideConfig(HttpConfig),
+    provide(HTTP_APP, { useValue: { routes, prefix, middleware } }),
+    provideConfig(HttpConfig, settings),
     HttpServer,
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();

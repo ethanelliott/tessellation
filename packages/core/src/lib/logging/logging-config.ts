@@ -27,28 +27,28 @@ export type LogThreshold = LogLevel | 'silent';
 const threshold = oneOf<LogThreshold>([...LOG_LEVELS, 'silent']);
 
 const loggingShape = {
-  /** Minimum level for all loggers. Defaults to `info`. */
-  level: threshold,
+  /** Minimum level for all loggers. */
+  level: threshold.default('info'),
   /** Minimum level per logger name, including its children. */
-  levels: record(threshold),
-  /** `json`, `pretty`, or `auto` (the default): `pretty` on a terminal. */
-  format: oneOf(['auto', 'json', 'pretty']),
+  levels: record(threshold).default({}),
+  /** `json`, `pretty`, or `auto`: `pretty` on a terminal. */
+  format: oneOf(['auto', 'json', 'pretty']).default('auto'),
   redact: nested({
-    /** Redact sensitive fields such as `authorization` and `password`. Defaults to true. */
-    enabled: boolean(),
+    /** Redact sensitive fields such as `authorization` and `password`. */
+    enabled: boolean().default(true),
     /** More field names to redact, compared without case, `-` or `_`. */
-    keys: list(string(/^[\w-]+$/, 'a field name')),
-  }),
+    keys: list(string(/^[\w-]+$/, 'a field name')).default([]),
+  }).default({}),
   /** Also send log records to an OpenTelemetry collector over OTLP/HTTP. */
   otlp: nested({
     /** Such as http://otel-collector:4318/v1/logs. Export is off when unset or empty. */
     url: string(/^(https?:\/\/\S+)?$/, 'an http(s) URL'),
-    headers: record(string()),
-    /** Minimum level exported, above `level`. Defaults to every record logged. */
-    level: oneOf(LOG_LEVELS),
-    /** `service.name` of exported records. Defaults to `app`. */
-    serviceName: string(/\S/, 'a service name'),
-  }),
+    headers: record(string()).default({}),
+    /** Minimum level exported, above `level`. */
+    level: oneOf(LOG_LEVELS).default('trace'),
+    /** `service.name` of exported records. */
+    serviceName: string(/\S/, 'a service name').default('app'),
+  }).default({}),
 };
 
 /** Settings under the `logging` config section. */

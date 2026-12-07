@@ -7,7 +7,11 @@ import {
 import type { AddressInfo } from 'node:net';
 
 import { onStart } from '../application/hooks.js';
-import { defineConfig, provideConfig } from '../config/config-section.js';
+import {
+  type ConfigValues,
+  defineConfig,
+  provideConfig,
+} from '../config/config-section.js';
 import {
   integer,
   type Settings,
@@ -15,40 +19,27 @@ import {
   string,
 } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
-import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken, type ProvidedIn } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import { HealthService } from './health.js';
 
-export interface HealthServerOptions {
-  /** Port to listen on. Defaults to 8081. Use 0 for a random port. */
-  port?: number;
-  /** Host to bind. Defaults to all interfaces. */
-  host?: string;
-  /** Path of the liveness probe. Defaults to `/livez`. */
-  livenessPath?: string;
-  /** Path of the readiness probe. Defaults to `/readyz`. */
-  readinessPath?: string;
-}
-
-export const HEALTH_SERVER_OPTIONS = new InjectionToken<HealthServerOptions>(
-  'HEALTH_SERVER_OPTIONS',
-  { factory: () => ({}) },
-);
-
 const probePath = string(/^\/\S*$/, 'a path starting with "/"');
 const healthShape = {
-  port: integer(0, 65_535),
+  /** Port to listen on; 0 picks a free port. */
+  port: integer(0, 65_535).default(8081),
+  /** Interface to bind. Defaults to all interfaces. */
   host: string(/\S/, 'a host name or address'),
-  livenessPath: probePath,
-  readinessPath: probePath,
+  /** Path of the liveness probe. */
+  livenessPath: probePath.default('/livez'),
+  /** Path of the readiness probe. */
+  readinessPath: probePath.default('/readyz'),
 };
 
 /** Settings under the `health` config section. */
 export type HealthSettings = Settings<typeof healthShape>;
 
-/** The `health` config section. Overrides the options passed in code. */
+/** The `health` config section. */
 export const HealthConfig = defineConfig('health', settingsSchema(healthShape));
 
 /** An extra endpoint on the health server, such as `/metrics`. */
@@ -81,10 +72,7 @@ export class HealthServer implements AsyncDisposable {
       route,
     ]),
   );
-  private readonly options: HealthServerOptions = {
-    ...inject(HEALTH_SERVER_OPTIONS),
-    ...inject(HealthConfig, { optional: true }),
-  };
+  private readonly settings = inject(HealthConfig);
   private server?: Server;
 
   /** The bound address, once listening. */
@@ -111,13 +99,13 @@ export class HealthServer implements AsyncDisposable {
 
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(this.options.port ?? 8081, this.options.host, () => {
+      server.listen(this.settings.port, this.settings.host, () => {
         server.off('error', reject);
         resolve();
       });
     });
 
-    const { livenessPath = '/livez', readinessPath = '/readyz' } = this.options;
+    const { livenessPath, readinessPath } = this.settings;
     this.log.info('Health server listening', {
       port: this.address?.port,
       livenessPath,
@@ -148,7 +136,7 @@ export class HealthServer implements AsyncDisposable {
     response: ServerResponse,
   ): Promise<void> {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
-    const { livenessPath = '/livez', readinessPath = '/readyz' } = this.options;
+    const { livenessPath, readinessPath } = this.settings;
     const probe = probeAt(pathname, livenessPath, readinessPath);
 
     const extra = probe === undefined ? this.routes.get(pathname) : undefined;
@@ -186,14 +174,18 @@ export class HealthServer implements AsyncDisposable {
 
 /**
  * Serves liveness and readiness probes on their own port. List it first so
- * probes answer during startup.
+ * probes answer during startup. `settings` are defaults that the `health`
+ * config section overrides.
+ *
+ * ```ts
+ * provideHealthServer({ port: 9000 })
+ * ```
  */
 export function provideHealthServer(
-  options: HealthServerOptions = {},
+  settings?: ConfigValues<typeof HealthConfig>,
 ): Provider[] {
   return [
-    provide(HEALTH_SERVER_OPTIONS, { useValue: options }),
-    provideConfig(HealthConfig),
+    provideConfig(HealthConfig, settings),
     HealthServer,
     onStart(() => inject(HealthServer).listen()),
   ];

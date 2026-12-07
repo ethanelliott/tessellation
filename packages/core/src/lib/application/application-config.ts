@@ -6,10 +6,10 @@ import {
 } from '../config/settings-schema.js';
 
 const shape = {
-  /** Overrides `ApplicationOptions.shutdownTimeout`. */
-  shutdownTimeout: duration(),
-  /** Overrides `ApplicationOptions.shutdownDelay`. */
-  shutdownDelay: duration(),
+  /** How long shutdown hooks and cleanup may take before `stop()` rejects with `ShutdownTimeoutError`; 0 waits forever. */
+  shutdownTimeout: duration().default('10s'),
+  /** How long to wait between no longer being ready and running shutdown hooks, so load balancers stop sending traffic. */
+  shutdownDelay: duration().default(0),
 };
 
 /** Settings under the `application` config section. */

@@ -5,11 +5,9 @@ import { appendVary } from './headers.js';
 
 export type Encoding = 'zstd' | 'br' | 'gzip';
 
-export interface CompressionOptions {
-  /** Encodings to offer, most preferred first. Defaults to zstd, br, gzip. */
-  encodings?: readonly Encoding[];
-  /** Smallest body worth compressing, in bytes. Defaults to 1024. */
-  threshold?: number;
+interface CompressionSettings {
+  readonly encodings: readonly Encoding[];
+  readonly threshold: number;
 }
 
 const COMPRESSORS: Record<Encoding, (data: Buffer) => Promise<Buffer>> = {
@@ -36,9 +34,9 @@ export class Compressor {
   private readonly threshold: number;
   private readonly cache = new WeakMap<Uint8Array, Map<Encoding, Buffer>>();
 
-  constructor(options: CompressionOptions = {}) {
-    this.encodings = options.encodings ?? ['zstd', 'br', 'gzip'];
-    this.threshold = options.threshold ?? 1024;
+  constructor(settings: CompressionSettings) {
+    this.encodings = settings.encodings;
+    this.threshold = settings.threshold;
   }
 
   /** Compresses `body` if the client accepts it, updating the headers. Returns the body to send. */

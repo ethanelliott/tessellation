@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import {
   Application,
+  ApplicationConfig,
   ApplicationStateError,
   ConfigError,
   createApplication,
@@ -232,8 +233,10 @@ describe('Application', () => {
 
   it('rejects with ShutdownTimeoutError when shutdown takes too long', async () => {
     const app = createApplication({
-      shutdownTimeout: 20,
-      providers: [onShutdown(() => new Promise(() => undefined))],
+      providers: [
+        provideConfig(ApplicationConfig, { shutdownTimeout: 20 }),
+        onShutdown(() => new Promise(() => undefined)),
+      ],
     });
     await app.start();
 
@@ -301,10 +304,10 @@ describe('Application', () => {
       await app.stop();
     });
 
-    it('reads shutdownTimeout from the application section', async () => {
+    it('lets the application section override values from code', async () => {
       const app = createApplication({
-        shutdownTimeout: 60_000,
         providers: [
+          provideConfig(ApplicationConfig, { shutdownTimeout: '1m' }),
           provideConfigValues({ application: { shutdownTimeout: '20ms' } }),
           onShutdown(() => new Promise(() => undefined)),
         ],
@@ -338,7 +341,9 @@ describe('Application', () => {
     });
 
     it('skips the shutdown delay when the application never started', async () => {
-      const app = createApplication({ shutdownDelay: 60_000 });
+      const app = createApplication({
+        providers: [provideConfig(ApplicationConfig, { shutdownDelay: '1m' })],
+      });
 
       await app.stop();
 

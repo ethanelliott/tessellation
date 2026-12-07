@@ -4,23 +4,129 @@ import type {
   StandardSchemaV1,
 } from './standard-schema.js';
 
-/** Parses one field; returns undefined after pushing an issue on failure. */
-export type FieldParser<T> = (
+type Parse<T> = (
   value: unknown,
   path: readonly PropertyKey[],
   issues: StandardSchemaIssue[],
 ) => T | undefined;
 
-type Parsed<P> = P extends FieldParser<infer T> ? T : never;
+/**
+ * Parses one setting, pushing an issue and returning undefined on failure.
+ * `In` is what code may pass for it; `HasDefault` marks a setting that is
+ * always present once parsed.
+ */
+export interface FieldParser<T, In = T, HasDefault extends boolean = boolean> {
+  (
+    value: unknown,
+    path: readonly PropertyKey[],
+    issues: StandardSchemaIssue[],
+  ): T | undefined;
+  /** Whether a missing value is filled in by `default()`. */
+  readonly hasDefault: HasDefault;
+  /** The same setting, `value` when it is missing. */
+  default: (value: In) => FieldParser<T, In, true>;
+}
 
-export type Settings<Shape extends Record<string, FieldParser<unknown>>> = {
-  -readonly [K in keyof Shape]?: Parsed<Shape[K]>;
+type AnyField = FieldParser<unknown, never>;
+type Shape = Record<string, AnyField>;
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+type OutputOf<F> = F extends FieldParser<infer T, never> ? T : never;
+type InputOf<F> = F extends { default: (value: infer In) => unknown }
+  ? In
+  : never;
+type DefaultedKeys<S extends Shape> = {
+  [K in keyof S]: S[K]['hasDefault'] extends true ? K : never;
+}[keyof S];
+
+/** The parsed settings of a shape: settings with a default are always present. */
+export type Settings<S extends Shape> = Simplify<
+  { -readonly [K in DefaultedKeys<S>]: OutputOf<S[K]> } & {
+    -readonly [K in Exclude<keyof S, DefaultedKeys<S>>]?: OutputOf<S[K]>;
+  }
+>;
+
+/** What code may pass for a shape: every setting optional. */
+export type SettingsInput<S extends Shape> = {
+  [K in keyof S]?: InputOf<S[K]>;
 };
 
-/** A mapping of optional keys. A missing section is `{}`; unknown keys are rejected. */
-export function settingsSchema<
-  Shape extends Record<string, FieldParser<unknown>>,
->(shape: Shape): StandardSchemaV1<unknown, Settings<Shape>> {
+/** A length of time: milliseconds, or text such as `500ms`, `5s`, `1m`, `2h` or `180d`. */
+export type Duration = number | `${number}${'ms' | 's' | 'm' | 'h' | 'd'}`;
+
+/** A number of bytes, or text such as `64kb` or `1gb` (binary units). */
+export type Size =
+  number | `${number}${'b' | 'kb' | 'mb' | 'gb' | 'B' | 'KB' | 'MB' | 'GB'}`;
+
+/**
+ * A custom setting from a parse function.
+ *
+ * ```ts
+ * const ratio = settings.field<number, number>((value, path, issues) => ...);
+ * ```
+ */
+export function field<T, In = T>(parse: Parse<T>): FieldParser<T, In, false> {
+  return withDefault<T, In, false>(parse, undefined, false);
+}
+
+function withDefault<T, In, HasDefault extends boolean>(
+  parse: Parse<T>,
+  fallback: { readonly value: T } | undefined,
+  hasDefault: HasDefault,
+): FieldParser<T, In, HasDefault> {
+  const parser = (
+    value: unknown,
+    path: readonly PropertyKey[],
+    issues: StandardSchemaIssue[],
+  ): T | undefined =>
+    value === undefined && fallback !== undefined
+      ? structuredClone(fallback.value)
+      : parse(value, path, issues);
+  return Object.assign(parser, {
+    hasDefault,
+    default: (value: In) =>
+      withDefault<T, In, true>(
+        parse,
+        { value: parseDefault(parse, value) },
+        true,
+      ),
+  });
+}
+
+function parseDefault<T>(parse: Parse<T>, value: unknown): T {
+  const issues: StandardSchemaIssue[] = [];
+  const parsed = parse(value, [], issues);
+  if (parsed === undefined) {
+    throw new TypeError(
+      `Invalid default ${JSON.stringify(value)}: ${issues.map((issue) => issue.message).join(' ')}`,
+    );
+  }
+  return parsed;
+}
+
+function required<T>(parse: Parse<T>): Parse<T> {
+  return (value, path, issues) => {
+    const parsed = parse(value, path, issues);
+    if (parsed === undefined && value === undefined) {
+      fail(issues, path, 'Expected a value.');
+    }
+    return parsed;
+  };
+}
+
+/**
+ * A config section schema from its settings. A missing section is `{}`,
+ * unknown keys are rejected, and settings with a default are filled in.
+ *
+ * ```ts
+ * export const SearchConfig = defineConfig('search', settings.schema({
+ *   url: settings.string(/^https?:\/\//, 'an http(s) URL'),
+ *   timeout: settings.duration().default('5s'),
+ * }));
+ * ```
+ */
+export function settingsSchema<S extends Shape>(
+  shape: S,
+): StandardSchemaV1<SettingsInput<S>, Settings<S>> {
   return {
     '~standard': {
       version: 1,
@@ -30,30 +136,29 @@ export function settingsSchema<
   };
 }
 
-type ShapeResult<Shape extends Record<string, FieldParser<unknown>>> =
-  | { value: Settings<Shape>; issues?: undefined }
+type ShapeResult<S extends Shape> =
+  | { value: Settings<S>; issues?: undefined }
   | { issues: readonly StandardSchemaIssue[] };
 
-function validateShape<Shape extends Record<string, FieldParser<unknown>>>(
-  shape: Shape,
+function validateShape<S extends Shape>(
+  shape: S,
   value: unknown,
-): ShapeResult<Shape> {
-  if (value === undefined || value === null) {
-    return { value: {} };
-  }
-  if (!isPlainObject(value)) {
+): ShapeResult<S> {
+  const given = value ?? {};
+  if (!isPlainObject(given)) {
     return { issues: [{ message: 'Expected a mapping.' }] };
   }
 
   const issues: StandardSchemaIssue[] = [];
   const settings: Record<string, unknown> = {};
 
-  for (const [key, raw] of Object.entries(value)) {
+  const keys = new Set([...Object.keys(given), ...Object.keys(shape)]);
+  for (const key of keys) {
     if (!Object.hasOwn(shape, key)) {
       issues.push({ message: 'Unknown key.', path: [key] });
       continue;
     }
-    const parsed = shape[key](raw, [key], issues);
+    const parsed = shape[key](given[key], [key], issues);
     if (parsed !== undefined) {
       settings[key] = parsed;
     }
@@ -62,7 +167,7 @@ function validateShape<Shape extends Record<string, FieldParser<unknown>>>(
   return issues.length > 0
     ? { issues }
     : // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each key was parsed by its own field parser.
-      { value: settings as Settings<Shape> };
+      { value: settings as Settings<S> };
 }
 
 function fail(
@@ -72,6 +177,11 @@ function fail(
 ): undefined {
   issues.push({ message, path });
   return undefined;
+}
+
+function optional<T>(parse: Parse<T>): Parse<T> {
+  return (value, path, issues) =>
+    value === undefined ? undefined : parse(value, path, issues);
 }
 
 const UNITS: Record<string, number> = {
@@ -98,91 +208,111 @@ export function parseDuration(value: unknown): number | undefined {
   return undefined;
 }
 
-export function duration(): FieldParser<number> {
-  return (value, path, issues) =>
-    parseDuration(value) ??
-    fail(
-      issues,
-      path,
-      'Expected a duration such as 5000, "500ms", "5s" or "1m".',
-    );
+export function duration(): FieldParser<number, Duration, false> {
+  return field<number, Duration>(
+    optional(
+      (value, path, issues) =>
+        parseDuration(value) ??
+        fail(
+          issues,
+          path,
+          'Expected a duration such as 5000, "500ms", "5s" or "1m".',
+        ),
+    ),
+  );
 }
 
-export function integer(min: number, max: number): FieldParser<number> {
-  return (value, path, issues) => {
-    const number =
-      typeof value === 'string' && /^\s*-?\d+\s*$/.test(value)
-        ? Number(value)
-        : value;
-    if (
-      typeof number === 'number' &&
-      Number.isInteger(number) &&
-      number >= min &&
-      number <= max
-    ) {
-      return number;
-    }
-    fail(issues, path, `Expected an integer from ${min} to ${max}.`);
-    return undefined;
-  };
+export function integer(
+  min: number,
+  max: number,
+): FieldParser<number, number, false> {
+  return field<number>(
+    optional((value, path, issues) => {
+      const number =
+        typeof value === 'string' && /^\s*-?\d+\s*$/.test(value)
+          ? Number(value)
+          : value;
+      if (
+        typeof number === 'number' &&
+        Number.isInteger(number) &&
+        number >= min &&
+        number <= max
+      ) {
+        return number;
+      }
+      fail(issues, path, `Expected an integer from ${min} to ${max}.`);
+      return;
+    }),
+  );
 }
 
 export function string(
   pattern?: RegExp,
   description = 'a string',
-): FieldParser<string> {
-  return (value, path, issues) =>
-    typeof value === 'string' && (pattern === undefined || pattern.test(value))
-      ? value
-      : fail(issues, path, `Expected ${description}.`);
+): FieldParser<string, string, false> {
+  return field<string>(
+    optional((value, path, issues) =>
+      typeof value === 'string' &&
+      (pattern === undefined || pattern.test(value))
+        ? value
+        : fail(issues, path, `Expected ${description}.`),
+    ),
+  );
 }
 
 export function oneOf<const T extends string>(
   values: readonly T[],
-): FieldParser<T> {
+): FieldParser<T, T, false> {
   const allowed = new Set<unknown>(values);
   const isAllowed = (value: unknown): value is T => allowed.has(value);
-  return (value, path, issues) =>
-    isAllowed(value)
-      ? value
-      : fail(issues, path, `Expected one of: ${values.join(', ')}.`);
+  return field<T>(
+    optional((value, path, issues) =>
+      isAllowed(value)
+        ? value
+        : fail(issues, path, `Expected one of: ${values.join(', ')}.`),
+    ),
+  );
 }
 
-export function record<T>(
-  parseValue: FieldParser<T>,
-): FieldParser<Record<string, T>> {
-  return (value, path, issues) => {
-    if (!isPlainObject(value)) {
-      fail(issues, path, 'Expected a mapping.');
-      return;
-    }
-
-    const result: Record<string, T> = {};
-    let ok = true;
-    for (const [key, raw] of Object.entries(value)) {
-      const parsed = parseValue(raw, [...path, key], issues);
-      if (parsed === undefined) {
-        ok = false;
-      } else {
-        result[key] = parsed;
+export function record<T, In>(
+  parseValue: FieldParser<T, In>,
+): FieldParser<Record<string, T>, Readonly<Record<string, In>>, false> {
+  return field<Record<string, T>, Readonly<Record<string, In>>>(
+    optional((value, path, issues) => {
+      if (!isPlainObject(value)) {
+        fail(issues, path, 'Expected a mapping.');
+        return;
       }
-    }
-    return ok ? result : undefined;
-  };
+
+      const result: Record<string, T> = {};
+      let ok = true;
+      for (const [key, raw] of Object.entries(value)) {
+        const parsed = required(parseValue)(raw, [...path, key], issues);
+        if (parsed === undefined) {
+          ok = false;
+        } else {
+          result[key] = parsed;
+        }
+      }
+      return ok ? result : undefined;
+    }),
+  );
 }
 
 /** Accepts `true`/`false`, including as strings from placeholders. */
-export function boolean(): FieldParser<boolean> {
-  return (value, path, issues) => {
-    if (typeof value === 'boolean') {
-      return value;
-    }
-    if (value === 'true' || value === 'false') {
-      return value === 'true';
-    }
-    fail(issues, path, 'Expected true or false.');
-    return undefined;
-  };
+export function boolean(): FieldParser<boolean, boolean, false> {
+  return field<boolean>(
+    optional((value, path, issues) => {
+      if (typeof value === 'boolean') {
+        return value;
+      }
+      if (value === 'true' || value === 'false') {
+        return value === 'true';
+      }
+      fail(issues, path, 'Expected true or false.');
+      return;
+    }),
+  );
 }
 
 const SIZE_UNITS: Record<string, number> = {
@@ -207,56 +337,66 @@ export function parseSize(value: unknown): number | undefined {
   return undefined;
 }
 
-export function size(): FieldParser<number> {
-  return (value, path, issues) =>
-    parseSize(value) ??
-    fail(issues, path, 'Expected a size such as 1024, "64kb" or "1mb".');
+export function size(): FieldParser<number, Size, false> {
+  return field<number, Size>(
+    optional(
+      (value, path, issues) =>
+        parseSize(value) ??
+        fail(issues, path, 'Expected a size such as 1024, "64kb" or "1mb".'),
+    ),
+  );
 }
 
-/** A nested mapping with its own optional keys; unknown keys are rejected. */
-export function nested<Shape extends Record<string, FieldParser<unknown>>>(
-  shape: Shape,
-): FieldParser<Settings<Shape>> {
-  return (value, path, issues) => {
-    const result = validateShape(shape, value);
-    if (result.issues === undefined) {
-      return result.value;
-    }
-    for (const issue of result.issues) {
-      issues.push({
-        message: issue.message,
-        path: [...path, ...(issue.path ?? [])],
-      });
-    }
-    return undefined;
-  };
+/** A nested mapping with its own settings; unknown keys are rejected. */
+export function nested<S extends Shape>(
+  shape: S,
+): FieldParser<Settings<S>, SettingsInput<S>, false> {
+  return field<Settings<S>, SettingsInput<S>>(
+    optional((value, path, issues) => {
+      const result = validateShape(shape, value);
+      if (result.issues === undefined) {
+        return result.value;
+      }
+      for (const issue of result.issues) {
+        issues.push({
+          message: issue.message,
+          path: [...path, ...(issue.path ?? [])],
+        });
+      }
+      return undefined;
+    }),
+  );
 }
 
 /** A list, also given as comma-separated text such as `${env:ALLOWED_ORIGINS}`. */
-export function list<T>(parseItem: FieldParser<T>): FieldParser<T[]> {
-  return (value, path, issues) => {
-    const items =
-      typeof value === 'string'
-        ? value
-            .split(',')
-            .map((item) => item.trim())
-            .filter((item) => item !== '')
-        : value;
-    if (!Array.isArray(items)) {
-      fail(issues, path, 'Expected a list, or comma-separated text.');
-      return;
-    }
-
-    const result: T[] = [];
-    let ok = true;
-    for (const [index, item] of (items as unknown[]).entries()) {
-      const parsed = parseItem(item, [...path, index], issues);
-      if (parsed === undefined) {
-        ok = false;
-      } else {
-        result.push(parsed);
+export function list<T, In>(
+  parseItem: FieldParser<T, In>,
+): FieldParser<T[], readonly In[] | string, false> {
+  return field<T[], readonly In[] | string>(
+    optional((value, path, issues) => {
+      const items =
+        typeof value === 'string'
+          ? value
+              .split(',')
+              .map((item) => item.trim())
+              .filter((item) => item !== '')
+          : value;
+      if (!Array.isArray(items)) {
+        fail(issues, path, 'Expected a list, or comma-separated text.');
+        return;
       }
-    }
-    return ok ? result : undefined;
-  };
+
+      const result: T[] = [];
+      let ok = true;
+      for (const [index, item] of (items as unknown[]).entries()) {
+        const parsed = required(parseItem)(item, [...path, index], issues);
+        if (parsed === undefined) {
+          ok = false;
+        } else {
+          result.push(parsed);
+        }
+      }
+      return ok ? result : undefined;
+    }),
+  );
 }

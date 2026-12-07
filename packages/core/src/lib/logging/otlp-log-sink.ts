@@ -5,9 +5,9 @@ import type { LogLevel } from './logging-config.js';
 
 export interface OtlpLogSettings {
   readonly url: string;
-  readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly level?: LogLevel | undefined;
-  readonly serviceName?: string | undefined;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly level: LogLevel;
+  readonly serviceName: string;
 }
 
 const SEVERITY: Record<LogLevel, number> = {
@@ -30,8 +30,8 @@ export function otlpLogSink(
   sink: LogSink,
   settings: OtlpLogSettings,
 ): OtlpLogSink {
-  const floor = SEVERITY[settings.level ?? 'trace'];
-  const serviceName = settings.serviceName ?? 'app';
+  const floor = SEVERITY[settings.level];
+  const { serviceName } = settings;
   const batch = new OtlpBatch<LogRecord>({
     url: settings.url,
     headers: settings.headers,
