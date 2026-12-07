@@ -5,9 +5,9 @@ import type { MetricsRegistry } from './registry.js';
 
 export interface OtlpMetricSettings {
   readonly url: string;
-  readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly interval?: number | undefined;
-  readonly serviceName?: string | undefined;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly interval: number;
+  readonly serviceName: string;
 }
 
 const CUMULATIVE = 2;
@@ -26,7 +26,7 @@ export class OtlpMetricExporter {
   start(): void {
     this.timer ??= setInterval(
       () => void this.export(),
-      this.settings.interval ?? 30_000,
+      this.settings.interval,
     ).unref();
   }
 
@@ -48,7 +48,7 @@ export class OtlpMetricExporter {
     const failure = await postOtlp(this.settings, {
       resourceMetrics: [
         {
-          resource: resource(this.settings.serviceName ?? 'app'),
+          resource: resource(this.settings.serviceName),
           scopeMetrics: [
             {
               scope: { name: 'tessellation' },

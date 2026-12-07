@@ -1,5 +1,7 @@
+import type { ConfigValues } from '@tessellation/core';
 import { describe, expect, it } from 'vitest';
 
+import { HttpConfig } from './config.js';
 import { CorsPolicy } from './cors.js';
 import { Reply } from './reply.js';
 import { HttpRequest } from './request.js';
@@ -19,6 +21,16 @@ class FakeRequest extends HttpRequest {
   }
 }
 
+function corsPolicy(
+  cors: NonNullable<ConfigValues<typeof HttpConfig>['cors']>,
+): CorsPolicy {
+  const result = HttpConfig.schema['~standard'].validate({ cors });
+  if (result instanceof Promise || result.issues !== undefined) {
+    throw new Error('Invalid CORS settings.');
+  }
+  return new CorsPolicy(result.value.cors);
+}
+
 function headersFor(
   policy: CorsPolicy,
   origin: string,
@@ -30,13 +42,13 @@ function headersFor(
 
 describe('CorsPolicy', () => {
   it('is off without origins', () => {
-    expect(new CorsPolicy({}).enabled).toBe(false);
-    expect(new CorsPolicy({ origins: [] }).enabled).toBe(false);
-    expect(new CorsPolicy({ origins: ['*'] }).enabled).toBe(true);
+    expect(corsPolicy({}).enabled).toBe(false);
+    expect(corsPolicy({ origins: [] }).enabled).toBe(false);
+    expect(corsPolicy({ origins: ['*'] }).enabled).toBe(true);
   });
 
   it('allows exact origins and varies on Origin', () => {
-    const policy = new CorsPolicy({ origins: ['https://app.example.com'] });
+    const policy = corsPolicy({ origins: ['https://app.example.com'] });
 
     expect(headersFor(policy, 'https://app.example.com')).toEqual({
       'access-control-allow-origin': 'https://app.example.com',
@@ -48,7 +60,7 @@ describe('CorsPolicy', () => {
   });
 
   it('matches subdomain patterns without matching look-alikes', () => {
-    const policy = new CorsPolicy({ origins: ['https://*.example.com'] });
+    const policy = corsPolicy({ origins: ['https://*.example.com'] });
     const allowed = (origin: string): boolean =>
       headersFor(policy, origin)['access-control-allow-origin'] === origin;
 
@@ -61,14 +73,14 @@ describe('CorsPolicy', () => {
   });
 
   it('answers * for any origin, but echoes the origin with credentials', () => {
-    expect(
-      headersFor(new CorsPolicy({ origins: ['*'] }), 'https://x.dev'),
-    ).toEqual({
-      'access-control-allow-origin': '*',
-    });
+    expect(headersFor(corsPolicy({ origins: ['*'] }), 'https://x.dev')).toEqual(
+      {
+        'access-control-allow-origin': '*',
+      },
+    );
     expect(
       headersFor(
-        new CorsPolicy({ origins: ['*'], credentials: true }),
+        corsPolicy({ origins: ['*'], credentials: true }),
         'https://x.dev',
       ),
     ).toEqual({
@@ -79,7 +91,7 @@ describe('CorsPolicy', () => {
   });
 
   it('exposes headers', () => {
-    const policy = new CorsPolicy({
+    const policy = corsPolicy({
       origins: ['*'],
       exposedHeaders: ['x-total', 'etag'],
     });
@@ -90,7 +102,7 @@ describe('CorsPolicy', () => {
   });
 
   it('answers preflight requests', () => {
-    const policy = new CorsPolicy({
+    const policy = corsPolicy({
       origins: ['https://app.example.com'],
       maxAge: 600_000,
     });
@@ -113,7 +125,7 @@ describe('CorsPolicy', () => {
   });
 
   it('uses configured methods and headers in preflights', () => {
-    const policy = new CorsPolicy({
+    const policy = corsPolicy({
       origins: ['*'],
       methods: ['GET'],
       allowedHeaders: ['content-type'],
@@ -134,7 +146,7 @@ describe('CorsPolicy', () => {
   });
 
   it('rejects preflights from other origins', () => {
-    const response = new CorsPolicy({
+    const response = corsPolicy({
       origins: ['https://app.example.com'],
     }).preflight(
       new FakeRequest('OPTIONS', {
@@ -148,7 +160,7 @@ describe('CorsPolicy', () => {
   });
 
   it('only treats OPTIONS with Origin and a requested method as a preflight', () => {
-    const policy = new CorsPolicy({ origins: ['*'] });
+    const policy = corsPolicy({ origins: ['*'] });
 
     expect(
       policy.isPreflight(

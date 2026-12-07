@@ -4,13 +4,12 @@ import { backup, DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import {
   AsyncContext,
+  type ConfigValues,
   type Histogram,
   inject,
-  InjectionToken,
   Logger,
   METRICS,
   onStart,
-  provide,
   provideConfig,
   type ProvidedIn,
   type Provider,
@@ -58,11 +57,6 @@ interface Transaction {
 
 const CurrentTransaction = new AsyncContext<Transaction>('sqlite transaction');
 
-const DATABASE_OPTIONS = new InjectionToken<SqliteSettings>(
-  'SQLITE_DATABASE_OPTIONS',
-  { factory: () => ({}) },
-);
-
 function ended(): Error {
   return new Error(
     'This query belongs to a transaction that has already ended. Await all work inside transaction() before it returns.',
@@ -89,10 +83,7 @@ export class Database implements AsyncDisposable {
   private gate: Promise<void> = Promise.resolve();
 
   constructor() {
-    this.settings = {
-      ...inject(DATABASE_OPTIONS),
-      ...inject(SqliteConfig, { optional: true }),
-    };
+    this.settings = inject(SqliteConfig);
     this.durations = inject(METRICS, { optional: true })?.histogram(
       'db_query_duration_seconds',
       'Database query duration in seconds, by operation.',
@@ -186,7 +177,7 @@ export class Database implements AsyncDisposable {
     if (this.db !== undefined) {
       return;
     }
-    const { path, readOnly = false } = this.settings;
+    const { path, readOnly } = this.settings;
     if (path === undefined) {
       throw new Error(
         'Set sqlite.path, or pass path to provideDatabase(): a database file, or :memory:.',
@@ -197,12 +188,12 @@ export class Database implements AsyncDisposable {
     }
     const db = new DatabaseSync(path, {
       readOnly,
-      timeout: this.settings.busyTimeout ?? 5000,
+      timeout: this.settings.busyTimeout,
       enableForeignKeyConstraints: true,
     });
     if (!readOnly) {
-      db.exec(`pragma journal_mode = ${this.settings.journalMode ?? 'wal'}`);
-      db.exec(`pragma synchronous = ${this.settings.synchronous ?? 'normal'}`);
+      db.exec(`pragma journal_mode = ${this.settings.journalMode}`);
+      db.exec(`pragma synchronous = ${this.settings.synchronous}`);
     }
     this.db = db;
     this.log.info('Opened', { path, readOnly });
@@ -260,7 +251,7 @@ export class Database implements AsyncDisposable {
   }
 
   get schemaCheck(): 'off' | 'warn' | 'fail' {
-    return this.settings.checkSchema ?? 'warn';
+    return this.settings.checkSchema;
   }
 
   /**
@@ -293,7 +284,7 @@ export class Database implements AsyncDisposable {
     this.db = undefined;
     this.statements.clear();
     if (db.isOpen) {
-      if (this.settings.readOnly !== true) {
+      if (!this.settings.readOnly) {
         db.exec('pragma optimize');
       }
       db.close();
@@ -385,7 +376,7 @@ export class Database implements AsyncDisposable {
         } finally {
           const elapsed = performance.now() - started;
           this.durations?.observe(elapsed / 1000, { operation, outcome });
-          if (elapsed >= (this.settings.slowQuery ?? 1000)) {
+          if (elapsed >= this.settings.slowQuery) {
             this.log.warn('Slow query', {
               durationMs: Math.round(elapsed),
               operation,
@@ -419,7 +410,7 @@ export class Database implements AsyncDisposable {
   }
 
   private prepare(text: string): StatementSync {
-    const limit = this.settings.statementCache ?? 100;
+    const limit = this.settings.statementCache;
     const cached = this.statements.get(text);
     if (cached !== undefined) {
       this.statements.delete(text);
@@ -438,7 +429,7 @@ export class Database implements AsyncDisposable {
   }
 }
 
-export interface DatabaseOptions extends SqliteSettings {
+export interface DatabaseOptions extends ConfigValues<typeof SqliteConfig> {
   /** Table definitions to compare with the database on start, per `checkSchema`. */
   tables?: readonly AnyTable[];
 }
@@ -446,13 +437,13 @@ export interface DatabaseOptions extends SqliteSettings {
 /**
  * Opens a SQLite database for the lifetime of the application, applying
  * migrations on start, comparing the result with `tables`, and adding a
- * `sqlite` readiness check.
+ * `sqlite` readiness check. Settings other than `tables` are defaults that
+ * the `sqlite` config section overrides.
  */
 export function provideDatabase(options: DatabaseOptions = {}): Provider[] {
   const { tables = [], ...settings } = options;
   return [
-    provide(DATABASE_OPTIONS, { useValue: settings }),
-    provideConfig(SqliteConfig),
+    provideConfig(SqliteConfig, settings),
     Database,
     onStart(async () => {
       const database = inject(Database);

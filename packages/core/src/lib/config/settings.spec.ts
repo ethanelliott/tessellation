@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { settings } from '../../index.js';
+import {
+  type ConfigError,
+  createApplication,
+  defineConfig,
+  inject,
+  onStart,
+  provideConfig,
+  provideConfigValues,
+  type Provider,
+  settings,
+} from '../../index.js';
 
 interface Outcome {
   value?: unknown;
@@ -77,5 +87,129 @@ describe('settings', () => {
     expect(validate(schema, { toString: 'x' }).issues).toEqual([
       { message: 'Unknown key.', path: ['toString'] },
     ]);
+  });
+
+  describe('defaults', () => {
+    const withDefaults = settings.schema({
+      url: settings.string(),
+      timeout: settings.duration().default('5s'),
+      retry: settings
+        .nested({
+          attempts: settings.integer(0, 10).default(3),
+          backoff: settings.duration(),
+        })
+        .default({}),
+      tags: settings.list(settings.string()).default(['a']),
+    });
+
+    it('fills in missing settings, nested ones included', () => {
+      expect(validate(withDefaults, undefined).value).toEqual({
+        timeout: 5000,
+        retry: { attempts: 3 },
+        tags: ['a'],
+      });
+      expect(
+        validate(withDefaults, { timeout: 10, retry: { backoff: '1s' } }).value,
+      ).toEqual({
+        timeout: 10,
+        retry: { attempts: 3, backoff: 1000 },
+        tags: ['a'],
+      });
+    });
+
+    it('gives each section its own copy of a default', () => {
+      const first = validate(withDefaults, {}).value as { tags: string[] };
+      first.tags.push('changed');
+
+      expect(validate(withDefaults, {}).value).toMatchObject({ tags: ['a'] });
+    });
+
+    it('types settings with a default as always present', () => {
+      type Parsed = settings.Settings<{
+        url: ReturnType<typeof settings.string>;
+        timeout: ReturnType<ReturnType<typeof settings.duration>['default']>;
+      }>;
+
+      expectTypeOf<Parsed>().toEqualTypeOf<{
+        timeout: number;
+        url?: string;
+      }>();
+      expect(settings.duration().default('5s').hasDefault).toBe(true);
+    });
+
+    it('refuses an invalid default', () => {
+      expect(() => settings.integer(1, 10).default(0)).toThrow(
+        'Invalid default 0: Expected an integer from 1 to 10.',
+      );
+    });
+  });
+
+  describe('values from code', () => {
+    const SearchConfig = defineConfig(
+      'search',
+      settings.schema({
+        url: settings.string(),
+        timeout: settings.duration().default('5s'),
+        retries: settings.integer(0, 5).default(1),
+      }),
+    );
+
+    async function search(providers: Provider[]): Promise<unknown> {
+      let seen: unknown;
+      const app = createApplication({
+        providers: [
+          ...providers,
+          onStart(() => {
+            seen = inject(SearchConfig);
+          }),
+        ],
+      });
+      await app.start();
+      await app.stop();
+      return seen;
+    }
+
+    it('sit beneath the configuration, key by key', async () => {
+      expect(
+        await search([
+          provideConfig(SearchConfig, { url: 'code', timeout: '1m' }),
+          provideConfigValues({ search: { timeout: '2s' } }),
+        ]),
+      ).toEqual({ url: 'code', timeout: 2000, retries: 1 });
+    });
+
+    it('are validated, naming the code as their source', async () => {
+      const app = createApplication({
+        providers: [
+          provideConfigValues({}),
+          // @ts-expect-error -- extra is not a setting of the section.
+          provideConfig(SearchConfig, { retries: 9, extra: true }),
+        ],
+      });
+
+      const error = (await app
+        .start()
+        .catch((caughtError: unknown) => caughtError)) as ConfigError;
+
+      expect(error.issues).toEqual([
+        {
+          path: 'search.retries',
+          message: 'Expected an integer from 0 to 5.',
+          source: 'code',
+        },
+        { path: 'search.extra', message: 'Unknown key.', source: 'code' },
+      ]);
+    });
+
+    it('take one section per call', () => {
+      const Other = defineConfig('other', settings.schema({}));
+
+      expect(() =>
+        // @ts-expect-error -- a second section is not values.
+        provideConfig(SearchConfig, Other),
+      ).toThrow(
+        'provideConfig() takes one section and its values; register "other" with its own provideConfig().',
+      );
+    });
   });
 });

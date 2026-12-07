@@ -404,8 +404,9 @@ expect(response.status).toBe(201);
 
 ## Configuration
 
-`provideHttp()` registers the `http` config section, which overrides the
-options passed in code.
+`provideHttp()` registers the `http` config section. Settings given to
+`provideHttp()` are its defaults, so `provideHttp({ routes, port: 3000 })` still
+listens wherever `http.port` says.
 
 ```yaml
 http:

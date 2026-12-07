@@ -1,3 +1,4 @@
+import { defaultsOf } from '../config/config-section.js';
 import { inject } from '../di/inject.js';
 import { DestroyRef } from '../di/injector.js';
 import { InjectionToken } from '../di/token.js';
@@ -25,7 +26,7 @@ export interface LogSink {
 /** Where log records go. Defaults to stdout, formatted per `logging.format`. */
 export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
   factory: () => {
-    const format = settingsOrDefaults().format ?? 'auto';
+    const { format } = loggingSettings();
     const stream = process.stdout;
     const pretty = format === 'pretty' || (format === 'auto' && stream.isTTY);
     const colors = pretty && stream.isTTY && stream.hasColors();
@@ -167,26 +168,23 @@ export class Logger {
 }
 
 function rootState(): LoggerState {
-  const settings = settingsOrDefaults();
+  const settings = loggingSettings();
   return {
     sink: withExport(inject(LOG_SINK), settings),
     settings,
     name: '',
     bindings: {},
     threshold: thresholdFor('', settings),
-    redact:
-      settings.redact?.enabled === false
-        ? undefined
-        : new Set(
-            [...DEFAULT_REDACTED_KEYS, ...(settings.redact?.keys ?? [])].map(
-              normalizeKey,
-            ),
-          ),
+    redact: settings.redact.enabled
+      ? new Set(
+          [...DEFAULT_REDACTED_KEYS, ...settings.redact.keys].map(normalizeKey),
+        )
+      : undefined,
   };
 }
 
 function withExport(sink: LogSink, settings: LoggingSettings): LogSink {
-  const url = settings.otlp?.url;
+  const { url } = settings.otlp;
   if (url === undefined || url === '') {
     return sink;
   }
@@ -195,13 +193,13 @@ function withExport(sink: LogSink, settings: LoggingSettings): LogSink {
   return exporting;
 }
 
-function settingsOrDefaults(): LoggingSettings {
-  return inject(LoggingConfig, { optional: true }) ?? {};
+function loggingSettings(): LoggingSettings {
+  return inject(LoggingConfig, { optional: true }) ?? defaultsOf(LoggingConfig);
 }
 
 function thresholdFor(name: string, settings: LoggingSettings): number {
   const levels: Readonly<Record<string, LogThreshold | undefined>> =
-    settings.levels ?? {};
+    settings.levels;
   const segments = name === '' ? [] : name.split('.');
 
   for (let length = segments.length; length > 0; length -= 1) {
@@ -211,5 +209,5 @@ function thresholdFor(name: string, settings: LoggingSettings): number {
     }
   }
 
-  return SEVERITY[settings.level ?? 'info'];
+  return SEVERITY[settings.level];
 }

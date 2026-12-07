@@ -68,7 +68,7 @@ function setup(
   return Injector.create({
     providers: [
       provideConfigOptions({ env: {}, profiles: [], ...options }),
-      provideConfig(...sections),
+      sections.map((section) => provideConfig(section)),
       ...extra,
     ],
   });

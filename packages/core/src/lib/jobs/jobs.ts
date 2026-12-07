@@ -67,14 +67,16 @@ export const JOB_LOCK = new InjectionToken<JobLock>('JOB_LOCK');
 const JOBS = new InjectionToken<JobDefinition[]>('JOBS');
 
 const jobsShape = {
-  /** Run scheduled jobs in this instance. Defaults to true. */
-  enabled: boolean(),
+  /** Run scheduled jobs in this instance. */
+  enabled: boolean().default(true),
   /** Names of jobs not to run. */
-  disabled: list(string()),
+  disabled: list(string()).default([]),
   /** Schedule overrides by job name: a cron expression or an interval such as 30s. */
-  schedules: record(string(/\S/, 'a cron expression or a duration')),
-  /** Time zone for cron expressions. Defaults to utc. */
-  timezone: oneOf(['utc', 'local']),
+  schedules: record(string(/\S/, 'a cron expression or a duration')).default(
+    {},
+  ),
+  /** Time zone for cron expressions. */
+  timezone: oneOf(['utc', 'local']).default('utc'),
 };
 
 /** Settings under the `jobs` config section. */
@@ -140,7 +142,7 @@ export class Scheduler {
   private readonly tracer = inject(Tracer);
   private readonly metrics = inject(METRICS, { optional: true });
   private readonly definitions = inject(JOBS, { optional: true }) ?? [];
-  private readonly settings = inject(JobsConfig, { optional: true }) ?? {};
+  private readonly settings = inject(JobsConfig);
   private readonly lock = inject(JOB_LOCK, { optional: true });
   private readonly states = new Map<string, JobState>();
   private started = false;
@@ -152,7 +154,7 @@ export class Scheduler {
     }
     this.started = true;
 
-    if (this.settings.enabled === false) {
+    if (!this.settings.enabled) {
       this.log.info('Scheduled jobs are disabled in this instance');
       return;
     }
@@ -172,8 +174,8 @@ export class Scheduler {
   private warnAboutUnknownJobs(): void {
     const names = new Set(this.definitions.map((job) => job.name));
     for (const name of [
-      ...(this.settings.disabled ?? []),
-      ...Object.keys(this.settings.schedules ?? {}),
+      ...this.settings.disabled,
+      ...Object.keys(this.settings.schedules),
     ]) {
       if (!names.has(name)) {
         this.log.warn('The jobs config names a job that does not exist', {
@@ -192,7 +194,7 @@ export class Scheduler {
         `Job "${job.name}" is exclusive, which needs a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres.`,
       );
     }
-    if (this.settings.disabled?.includes(job.name) === true) {
+    if (this.settings.disabled.includes(job.name)) {
       this.log.info('Job disabled', { job: job.name });
       return;
     }
@@ -265,8 +267,10 @@ export class Scheduler {
   }
 
   private scheduleFor(job: JobDefinition): Schedule {
-    const override = this.settings.schedules?.[job.name];
-    const source = override ?? job.schedule;
+    const { schedules } = this.settings;
+    const source = Object.hasOwn(schedules, job.name)
+      ? schedules[job.name]
+      : job.schedule;
     const every = intervalOf(source);
     if (every !== undefined && every > 0) {
       return {
@@ -277,7 +281,7 @@ export class Scheduler {
     if (typeof source !== 'string') {
       throw new TypeError(`Job "${job.name}" has an invalid interval.`);
     }
-    const cron = new CronSchedule(source, this.settings.timezone ?? 'utc');
+    const cron = new CronSchedule(source, this.settings.timezone);
     return { describe: source, next: (after) => cron.next(after) };
   }
 

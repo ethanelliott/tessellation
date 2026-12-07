@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ApplicationConfig,
   bootstrapApplication,
   LOG_SINK,
   type LogRecord,
   onShutdown,
   onStart,
   provide,
+  provideConfig,
   type Provider,
 } from '../../index.js';
 
@@ -122,8 +124,8 @@ describe('bootstrapApplication', () => {
     const logs = captureLogs();
     const app = await bootstrapApplication({
       signals: [SIGNAL],
-      shutdownTimeout: 10,
       providers: [
+        provideConfig(ApplicationConfig, { shutdownTimeout: 10 }),
         logs.provider,
         onShutdown(() => new Promise(() => undefined)),
       ],

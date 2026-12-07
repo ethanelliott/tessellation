@@ -10,7 +10,7 @@ import {
   isWithin,
   pathKey,
 } from './config-error.js';
-import { CONFIG_OPTIONS } from './config-options.js';
+import { CONFIG_LAYERS, CONFIG_OPTIONS } from './config-options.js';
 import type { ConfigSection } from './config-section.js';
 import { CONFIG_FORMATS, formatsByExtension } from './formats.js';
 import { type ConfigTree, loadConfig } from './loader.js';
@@ -54,6 +54,7 @@ export class ConfigService {
         : (options.directory ?? environmentDirectory ?? 'config');
 
     const loaded = loadConfig({
+      layers: inject(CONFIG_LAYERS, { optional: true }) ?? [],
       directory,
       directoryRequired:
         options.directory !== undefined || environmentDirectory !== undefined,

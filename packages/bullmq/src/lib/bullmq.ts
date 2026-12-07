@@ -1,11 +1,10 @@
 import {
+  type ConfigValues,
   type Gauge,
   inject,
-  InjectionToken,
   Logger,
   METRICS,
   onStart,
-  provide,
   provideConfig,
   type ProvidedIn,
   type Provider,
@@ -25,10 +24,6 @@ const JOB_STATES = [
   'completed',
 ] as const;
 
-const BULLMQ_OPTIONS = new InjectionToken<BullMQSettings>('BULLMQ_OPTIONS', {
-  factory: () => ({}),
-});
-
 function redisOptions(s: BullMQSettings, timeout: number): RedisOptions {
   return {
     ...(s.host === undefined ? {} : { host: s.host }),
@@ -36,7 +31,7 @@ function redisOptions(s: BullMQSettings, timeout: number): RedisOptions {
     ...(s.username === undefined ? {} : { username: s.username }),
     ...(s.password === undefined ? {} : { password: s.password }),
     ...(s.db === undefined ? {} : { db: s.db }),
-    ...(s.tls === true ? { tls: {} } : {}),
+    ...(s.tls ? { tls: {} } : {}),
     connectTimeout: timeout,
     lazyConnect: true,
     enableOfflineQueue: false,
@@ -56,10 +51,7 @@ export class BullMQ implements AsyncDisposable {
   private lastError: string | undefined;
 
   constructor() {
-    this.settings = {
-      ...inject(BULLMQ_OPTIONS),
-      ...inject(BullMQConfig, { optional: true }),
-    };
+    this.settings = inject(BullMQConfig);
     const { url } = this.settings;
     const options = redisOptions(this.settings, this.timeout);
     this.redis =
@@ -105,16 +97,16 @@ export class BullMQ implements AsyncDisposable {
 
   /** Key prefix for every queue. */
   get prefix(): string {
-    return this.settings.prefix ?? 'bull';
+    return this.settings.prefix;
   }
 
   /** Whether this instance runs workers. */
   get workersEnabled(): boolean {
-    return this.settings.workers ?? true;
+    return this.settings.workers;
   }
 
   keyName(name: string): string {
-    return this.settings.hashtags === true ? `{${name}}` : name;
+    return this.settings.hashtags ? `{${name}}` : name;
   }
 
   workerConnection(): Redis {
@@ -141,7 +133,7 @@ export class BullMQ implements AsyncDisposable {
   }
 
   async connect(): Promise<void> {
-    const attempts = this.settings.connectAttempts ?? 5;
+    const attempts = this.settings.connectAttempts;
     for (let attempt = 1; ; attempt += 1) {
       try {
         await this.ping();
@@ -184,7 +176,7 @@ export class BullMQ implements AsyncDisposable {
   }
 
   private get timeout(): number {
-    return this.settings.connectTimeout ?? 5000;
+    return this.settings.connectTimeout;
   }
 
   private async ready(): Promise<void> {
@@ -224,11 +216,16 @@ function withTimeout<T>(
   ]).finally(() => clearTimeout(timer));
 }
 
-/** Connects to Redis for BullMQ for the lifetime of the application, with a `redis` readiness check. */
-export function provideBullMQ(options: BullMQSettings = {}): Provider[] {
+/**
+ * Connects to Redis for BullMQ for the lifetime of the application, with a
+ * `redis` readiness check. `settings` are defaults that the `bullmq` config
+ * section overrides.
+ */
+export function provideBullMQ(
+  settings?: ConfigValues<typeof BullMQConfig>,
+): Provider[] {
   return [
-    provide(BULLMQ_OPTIONS, { useValue: options }),
-    provideConfig(BullMQConfig),
+    provideConfig(BullMQConfig, settings),
     BullMQ,
     onStart(() => inject(BullMQ).connect()),
     readinessCheck('redis', () => inject(BullMQ).ping(), { timeout: 2000 }),

@@ -16,6 +16,14 @@ export interface ConfigOptions {
   env?: Readonly<Record<string, string | undefined>>;
 }
 
+/** Values given in code for one section, merged beneath every config file. */
+export interface ConfigLayer {
+  readonly key: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+export const CONFIG_LAYERS = new InjectionToken<ConfigLayer[]>('CONFIG_LAYERS');
+
 export const CONFIG_OPTIONS = new InjectionToken<ConfigOptions>(
   'CONFIG_OPTIONS',
   { factory: () => ({}) },

@@ -31,7 +31,8 @@ export function appProviders(): Provider[] {
     provideMetrics(),
     provideTracing(),
 
-    provideConfig(AuthConfig, ProjectsConfig),
+    provideConfig(AuthConfig),
+    provideConfig(ProjectsConfig),
 
     provideDatabase(),
     provideJobLock(),

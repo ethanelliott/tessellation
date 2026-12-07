@@ -7,24 +7,26 @@ const shape = {
   port: settings.integer(1, 65_535),
   username: settings.string(/\S/, 'a user name'),
   password: settings.string(),
-  /** Database number. Defaults to 0. */
+  /** Database number. */
   db: settings.integer(0, 1000),
   /** Use TLS. */
-  tls: settings.boolean(),
-  /** Prefix of every key BullMQ writes. Defaults to `bull`. */
-  prefix: settings.string(/^\S+$/, 'a key prefix without spaces'),
+  tls: settings.boolean().default(false),
+  /** Prefix of every key BullMQ writes. */
+  prefix: settings
+    .string(/^\S+$/, 'a key prefix without spaces')
+    .default('bull'),
   /** Wrap queue names in a hashtag (`{emails}`), for Dragonfly and Redis Cluster. */
-  hashtags: settings.boolean(),
-  /** Run workers in this instance. Defaults to true. */
-  workers: settings.boolean(),
-  /** Connection attempts on start, with backoff. Defaults to 5. */
-  connectAttempts: settings.integer(1, 100),
-  /** Timeout of a connection attempt or readiness ping. Defaults to 5s. */
-  connectTimeout: settings.duration(),
+  hashtags: settings.boolean().default(false),
+  /** Run workers in this instance. */
+  workers: settings.boolean().default(true),
+  /** Connection attempts on start, with backoff. */
+  connectAttempts: settings.integer(1, 100).default(5),
+  /** Timeout of a connection attempt or readiness ping. */
+  connectTimeout: settings.duration().default('5s'),
 };
 
 /** Settings under the `bullmq` config section. */
 export type BullMQSettings = settings.Settings<typeof shape>;
 
-/** The `bullmq` config section. Overrides the options passed in code. */
+/** The `bullmq` config section. Overrides the settings passed to `provideBullMQ()`. */
 export const BullMQConfig = defineConfig('bullmq', settings.schema(shape));
