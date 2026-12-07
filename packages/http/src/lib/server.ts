@@ -10,6 +10,7 @@ import {
   provideConfig,
   type ProvidedIn,
   type Provider,
+  readinessCheck,
   Tracer,
 } from '@tessellation/core';
 
@@ -21,6 +22,11 @@ import { CorsPolicy } from './cors.js';
 import { docsRoutes } from './docs.js';
 import { type EngineOptions, HttpEngine } from './engine.js';
 import { HTTP_ERROR_MAPPERS } from './errors.js';
+import {
+  describeOverload,
+  type LoadShedding,
+  loadShedding,
+} from './load-shedding.js';
 import { rateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
@@ -61,6 +67,8 @@ export interface HttpOptions extends Omit<HttpSettings, NestedSettings> {
   securityHeaders?: HttpSettings['securityHeaders'];
   /** A rate limit for every route; off unless `limit` is given. */
   rateLimit?: HttpSettings['rateLimit'];
+  /** Answer 503 with Retry-After while the process is overloaded; off unless `enabled`. */
+  loadShedding?: HttpSettings['loadShedding'];
   websocket?: HttpSettings['websocket'];
   /** How errors are reported to clients. */
   errors?: HttpSettings['errors'];
@@ -95,6 +103,7 @@ function mergeOptions(
     compression: { ...code.compression, ...config.compression },
     securityHeaders: { ...code.securityHeaders, ...config.securityHeaders },
     rateLimit: { ...code.rateLimit, ...config.rateLimit },
+    loadShedding: { ...code.loadShedding, ...config.loadShedding },
   };
 }
 
@@ -134,6 +143,7 @@ export class HttpServer implements AsyncDisposable {
   private readonly authStrategies =
     inject(AUTH_STRATEGIES, { optional: true }) ?? [];
   private engine: HttpEngine | undefined;
+  private shedding: LoadShedding | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
 
@@ -159,9 +169,14 @@ export class HttpServer implements AsyncDisposable {
     }
 
     const { options } = this;
+    this.shedding = loadShedding(options.loadShedding, {
+      logger: this.log,
+      metrics: this.metrics,
+    });
     const routes = this.compile();
     const engine = this.createEngine(routes);
     this.engine = engine;
+    this.shedding?.monitor.start();
 
     if (options.transport === 'none') {
       this.transportName = 'none';
@@ -304,6 +319,9 @@ export class HttpServer implements AsyncDisposable {
   private globalMiddleware(): Middleware[] {
     const { rateLimit: limits, middleware = [] } = this.options;
     const global: Middleware[] = [];
+    if (this.shedding !== undefined) {
+      global.push(this.shedding.middleware);
+    }
 
     if (limits?.limit !== undefined) {
       const header = limits.keyHeader?.toLowerCase();
@@ -328,6 +346,17 @@ export class HttpServer implements AsyncDisposable {
 
     global.push(...this.plugins, ...middleware);
     return global;
+  }
+
+  /** Throws while load shedding is on, reported to readiness, and the server is overloaded. */
+  checkLoad(): void {
+    const overload =
+      this.shedding?.readiness === true
+        ? this.shedding.monitor.current
+        : undefined;
+    if (overload !== undefined) {
+      throw new Error(`Overloaded: ${describeOverload(overload)}.`);
+    }
   }
 
   /** Sends a request through the full pipeline in memory, without a socket. */
@@ -380,6 +409,7 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private async forceClose(): Promise<void> {
+    this.shedding?.monitor.stop();
     const { server } = this;
     if (server === undefined) {
       return;
@@ -423,6 +453,9 @@ export function provideHttp(options: HttpOptions): Provider[] {
     provide(HTTP_OPTIONS, { useValue: options }),
     provideConfig(HttpConfig),
     HttpServer,
+    readinessCheck('http-load', () => {
+      inject(HttpServer).checkLoad();
+    }),
     onStart(() => inject(HttpServer).listen()),
     onShutdown(() => inject(HttpServer).close()),
   ];
