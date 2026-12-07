@@ -29,4 +29,4 @@ const shape = {
 export type SqliteSettings = settings.Settings<typeof shape>;
 
 /** The `sqlite` config section. Overrides the settings passed to `provideDatabase()`. */
-export const SqliteConfig = defineConfig('sqlite', settings.schema(shape));
+export const SqliteConfig = defineConfig('sqlite', shape);

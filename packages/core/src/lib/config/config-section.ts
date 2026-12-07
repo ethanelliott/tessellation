@@ -5,6 +5,12 @@ import { InjectionToken } from '../di/token.js';
 import { isPlainObject } from '../util/objects.js';
 import { CONFIG_LAYERS } from './config-options.js';
 import { ConfigService } from './config-service.js';
+import {
+  type Settings,
+  type SettingsInput,
+  settingsSchema,
+  type Shape,
+} from './settings-schema.js';
 import type {
   InferSchemaInput,
   InferSchemaOutput,
@@ -40,24 +46,40 @@ export const CONFIG_SECTIONS = new InjectionToken<ConfigSection<unknown>[]>(
 );
 
 /**
- * Defines a config section from its top-level key and a synchronous Standard
- * Schema, such as `settings.schema()` or a Zod schema.
+ * Defines a config section from its top-level key and its settings, or any
+ * synchronous Standard Schema such as a Zod schema. A missing or empty
+ * section is validated as `{}`, so the schema's defaults fill it in.
  *
  * ```ts
+ * export const SearchConfig = defineConfig('search', {
+ *   url: settings.string(/^https?:\/\//, 'an http(s) URL'),
+ *   timeout: settings.duration().default('5s'),
+ * });
  * export const DatabaseConfig = defineConfig('database', z.object({ url: z.url() }));
  * ```
  */
+export function defineConfig<S extends Shape>(
+  key: string,
+  shape: S,
+): ConfigSection<Settings<S>, SettingsInput<S>>;
 export function defineConfig<Schema extends StandardSchemaV1>(
   key: string,
   schema: Schema,
-): ConfigSection<InferSchemaOutput<Schema>, InferSchemaInput<Schema>> {
+): ConfigSection<InferSchemaOutput<Schema>, InferSchemaInput<Schema>>;
+export function defineConfig(
+  key: string,
+  definition: Shape | StandardSchemaV1,
+): ConfigSection<unknown> {
   if (!/^[A-Za-z][\w-]*$/.test(key)) {
     throw new Error(
       `Invalid config section key "${key}". Use letters, digits, "_" and "-", starting with a letter.`,
     );
   }
 
-  return new ConfigSection(key, schema);
+  return new ConfigSection(
+    key,
+    isStandardSchema(definition) ? definition : settingsSchema(definition),
+  );
 }
 
 /**
@@ -95,7 +117,7 @@ export function provideConfig<T, In>(
 }
 
 export function defaultsOf<T>(section: ConfigSection<T>): T {
-  const result = section.schema['~standard'].validate(undefined);
+  const result = section.schema['~standard'].validate({});
   if (result instanceof Promise || result.issues !== undefined) {
     throw new Error(`Config section "${section.key}" has no defaults.`);
   }
@@ -108,4 +130,10 @@ function toRecord(values: unknown): Readonly<Record<string, unknown>> {
       ([, value]) => value !== undefined,
     ),
   );
+}
+
+function isStandardSchema(
+  definition: Shape | StandardSchemaV1,
+): definition is StandardSchemaV1 {
+  return '~standard' in definition;
 }

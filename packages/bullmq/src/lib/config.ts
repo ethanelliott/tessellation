@@ -29,4 +29,4 @@ const shape = {
 export type BullMQSettings = settings.Settings<typeof shape>;
 
 /** The `bullmq` config section. Overrides the settings passed to `provideBullMQ()`. */
-export const BullMQConfig = defineConfig('bullmq', settings.schema(shape));
+export const BullMQConfig = defineConfig('bullmq', shape);

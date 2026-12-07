@@ -6,7 +6,6 @@ import {
   oneOf,
   record,
   type Settings,
-  settingsSchema,
   string,
 } from '../config/settings-schema.js';
 
@@ -55,7 +54,4 @@ const loggingShape = {
 export type LoggingSettings = Settings<typeof loggingShape>;
 
 /** The `logging` config section, registered by every application. */
-export const LoggingConfig = defineConfig(
-  'logging',
-  settingsSchema(loggingShape),
-);
+export const LoggingConfig = defineConfig('logging', loggingShape);

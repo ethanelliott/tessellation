@@ -36,4 +36,4 @@ const shape = {
 export type PostgresSettings = settings.Settings<typeof shape>;
 
 /** The `postgres` config section. Overrides the settings passed to `provideDatabase()`. */
-export const PostgresConfig = defineConfig('postgres', settings.schema(shape));
+export const PostgresConfig = defineConfig('postgres', shape);

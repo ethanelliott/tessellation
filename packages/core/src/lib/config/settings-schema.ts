@@ -28,7 +28,8 @@ export interface FieldParser<T, In = T, HasDefault extends boolean = boolean> {
 }
 
 type AnyField = FieldParser<unknown, never>;
-type Shape = Record<string, AnyField>;
+/** Settings by name, as `defineConfig()` and `settings.nested()` take them. */
+export type Shape = Record<string, AnyField>;
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 type OutputOf<F> = F extends FieldParser<infer T, never> ? T : never;
 type InputOf<F> = F extends { default: (value: infer In) => unknown }
@@ -113,17 +114,6 @@ function required<T>(parse: Parse<T>): Parse<T> {
   };
 }
 
-/**
- * A config section schema from its settings. A missing section is `{}`,
- * unknown keys are rejected, and settings with a default are filled in.
- *
- * ```ts
- * export const SearchConfig = defineConfig('search', settings.schema({
- *   url: settings.string(/^https?:\/\//, 'an http(s) URL'),
- *   timeout: settings.duration().default('5s'),
- * }));
- * ```
- */
 export function settingsSchema<S extends Shape>(
   shape: S,
 ): StandardSchemaV1<SettingsInput<S>, Settings<S>> {

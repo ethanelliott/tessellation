@@ -98,24 +98,32 @@ database:
   password: ${file:/var/run/secrets/db/password}
 ```
 
-Each module defines its section with any
-[Standard Schema](https://standardschema.dev) and registers it with
-`provideConfig()`. Environment and file values are strings, so coerce them in
-the schema (`z.coerce.number()`, `z.stringbool()`). Every section is validated
-before startup, and all problems are reported together in one `ConfigError`.
+Each module defines its section and registers it with `provideConfig()`.
+Every section is validated before startup, and all problems are reported
+together in one `ConfigError`. A section that is missing or empty in every
+file is validated as `{}`, so its defaults fill it in.
 
-`settings.schema()` builds a section schema without another dependency.
-Defaults live in it, settings with one are always present, and durations and
+Define a section from its settings, with no other dependency. Defaults live
+on the settings, settings with one are always present, and durations and
 sizes accept text such as `5s` and `64kb`:
 
 ```ts
-export const SearchConfig = defineConfig(
-  'search',
-  settings.schema({
-    url: settings.string(/^https?:\/\//, 'an http(s) URL'),
-    timeout: settings.duration().default('5s'),
-    retries: settings.integer(0, 5).default(2),
-  }),
+export const SearchConfig = defineConfig('search', {
+  url: settings.string(/^https?:\/\//, 'an http(s) URL'),
+  timeout: settings.duration().default('5s'),
+  retries: settings.integer(0, 5).default(2),
+  limits: settings.nested({ results: settings.integer(1, 100).default(20) }),
+});
+```
+
+Any synchronous [Standard Schema](https://standardschema.dev), such as Zod,
+works too. Environment and file values are strings, so coerce them in the
+schema (`z.coerce.number()`, `z.stringbool()`):
+
+```ts
+export const DatabaseConfig = defineConfig(
+  'database',
+  z.object({ url: z.url(), max: z.coerce.number().int().default(10) }),
 );
 ```
 

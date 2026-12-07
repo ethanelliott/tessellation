@@ -6,7 +6,6 @@ import {
   oneOf,
   record,
   type Settings,
-  settingsSchema,
   string,
 } from '../config/settings-schema.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
@@ -83,7 +82,7 @@ const jobsShape = {
 export type JobsSettings = Settings<typeof jobsShape>;
 
 /** The `jobs` config section, registered by `provideJob()`. */
-export const JobsConfig = defineConfig('jobs', settingsSchema(jobsShape));
+export const JobsConfig = defineConfig('jobs', jobsShape);
 
 /**
  * Schedules a job for the lifetime of the application.
