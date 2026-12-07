@@ -179,6 +179,33 @@ r.get('/orders/events', {
 });
 ```
 
+## Files and static assets
+
+```ts
+r.get('/clips/:id', {
+  handler: async ({ params }) => file(await inject(Clips).path(params.id)),
+});
+
+provideHttp({
+  routes: [api, staticFiles('/', { root: 'public', fallback: 'index.html' })],
+});
+```
+
+`file()` streams a file from disk with a type found from its extension. It
+answers `If-None-Match` and `If-Modified-Since` with 304 and a single `Range`
+with 206 or 416, honouring `If-Range`. It rejects with a 404 if the path is not
+a file. Options: `contentType`, `download` (`true` or a file name), `maxAge`,
+`immutable` and `headers`.
+
+`staticFiles(path, options)` serves a directory as routes left out of the
+OpenAPI document. It never serves paths that leave the directory, or names
+that start with a dot other than `.well-known` unless `dotfiles` is set. A
+directory gets its `index` (default `index.html`), and its path without a
+trailing slash redirects to the path with one. By default, clients revalidate
+every time and get a 304 while a file is unchanged. Hashed assets can set
+`maxAge` and `immutable` instead. `fallback` is sent, uncached, to browsers
+asking for a page that matches no file: `index.html` for a client-routed app.
+
 ## WebSockets
 
 ```ts

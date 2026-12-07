@@ -66,6 +66,11 @@ export {
   unauthorized,
   unprocessable,
 } from './lib/errors.js';
+export { file, FileBody, type FileOptions } from './lib/files/file.js';
+export {
+  staticFiles,
+  type StaticFilesOptions,
+} from './lib/files/static-files.js';
 export {
   MemoryRateLimitStore,
   RATE_LIMIT_STORE,

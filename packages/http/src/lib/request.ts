@@ -89,7 +89,10 @@ export interface OutgoingResponse {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string | Uint8Array | undefined;
-  /** Leave the body out, as for a HEAD request. */
+  /**
+   * Leave the body out, as for a HEAD request. Without a body, a
+   * `content-length` header then gives the length of the one left out.
+   */
   readonly head: boolean;
   /** `Set-Cookie` values, each sent as its own header. */
   readonly cookies?: readonly string[];
