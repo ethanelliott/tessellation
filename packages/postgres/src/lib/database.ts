@@ -1,16 +1,10 @@
 import {
   AsyncContext,
-  type ConfigValues,
   type Counter,
   type Histogram,
   inject,
   Logger,
   METRICS,
-  onStart,
-  provideConfig,
-  type ProvidedIn,
-  type Provider,
-  readinessCheck,
   Tracer,
 } from '@tessellation/core';
 import {
@@ -21,18 +15,15 @@ import {
   schemaChanges,
   type SqlQuery,
 } from '@tessellation/orm';
-import {
-  checkSchema,
-  isSqlQuery,
-  type Migrator,
-} from '@tessellation/orm/dialect';
+import { isSqlQuery, type Migrator } from '@tessellation/orm/dialect';
 import pg from 'pg';
 
-import { PostgresConfig, type PostgresSettings } from './config.js';
+import type { PostgresSettings } from './config.js';
 import { postgresMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { postgresQueries } from './orm/query-dialect.js';
 import { postgresSchema } from './orm/schema-dialect.js';
+import { POOLS } from './pools.js';
 import { sql } from './sql.js';
 
 export interface QueryResult<Row> {
@@ -83,8 +74,6 @@ function ended(): Error {
   );
 }
 
-const CurrentTransaction = new AsyncContext<Transaction>('transaction');
-
 /**
  * A PostgreSQL connection pool, queried with `sql` templates.
  *
@@ -92,19 +81,22 @@ const CurrentTransaction = new AsyncContext<Transaction>('transaction');
  * inject(Database).one<Project>(sql`select * from projects where id = ${id}`);
  * ```
  */
-export class Database implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
+export class PostgresDatabase implements AsyncDisposable {
   readonly pool: pg.Pool;
-  private readonly settings: PostgresSettings;
-  private readonly log = inject(Logger).child('postgres');
+  private readonly log: Logger;
   private readonly tracer = inject(Tracer);
   private readonly durations: Histogram | undefined;
   private readonly retriesCounter: Counter | undefined;
+  private readonly current: AsyncContext<Transaction>;
 
-  constructor() {
-    this.settings = inject(PostgresConfig);
-    const s = this.settings;
+  constructor(
+    /** The database's config section, such as `postgres`. */
+    readonly name: string,
+    private readonly settings: PostgresSettings,
+  ) {
+    this.log = inject(Logger).child(name);
+    this.current = new AsyncContext<Transaction>(`${name} transaction`);
+    const s = settings;
     this.pool = new pg.Pool({
       ...(s.url === undefined ? {} : { connectionString: s.url }),
       ...(s.host === undefined ? {} : { host: s.host }),
@@ -129,23 +121,14 @@ export class Database implements AsyncDisposable {
       this.retriesCounter = metrics.counter(
         'db_transaction_retries_total',
         'Transactions run again after a serialization failure or deadlock.',
-        { labels: ['reason'] },
+        { labels: ['database', 'reason'] },
       );
       this.durations = metrics.histogram(
         'db_query_duration_seconds',
         'Database query duration in seconds, by operation.',
-        { labels: ['operation', 'outcome'] },
+        { labels: ['database', 'operation', 'outcome'] },
       );
-      metrics.gauge('db_pool_connections', 'Pool connections by state.', {
-        labels: ['state'],
-        collect: (gauge) => {
-          gauge.set(this.pool.totalCount - this.pool.idleCount, {
-            state: 'busy',
-          });
-          gauge.set(this.pool.idleCount, { state: 'idle' });
-          gauge.set(this.pool.waitingCount, { state: 'waiting' });
-        },
-      });
+      inject(POOLS).add(this);
     }
   }
 
@@ -168,7 +151,7 @@ export class Database implements AsyncDisposable {
         span.setAttribute('db.query.text', text);
         let outcome = 'success';
         try {
-          const transaction = CurrentTransaction.get();
+          const transaction = this.current.get();
           if (transaction?.done === true) {
             throw ended();
           }
@@ -185,7 +168,11 @@ export class Database implements AsyncDisposable {
           throw error;
         } finally {
           const elapsed = performance.now() - started;
-          this.durations?.observe(elapsed / 1000, { operation, outcome });
+          this.durations?.observe(elapsed / 1000, {
+            database: this.name,
+            operation,
+            outcome,
+          });
           if (elapsed >= this.settings.slowQuery) {
             this.log.warn('Slow query', {
               durationMs: Math.round(elapsed),
@@ -242,7 +229,7 @@ export class Database implements AsyncDisposable {
     fn: () => Promise<R>,
     options: TransactionOptions = {},
   ): Promise<R> {
-    const outer = CurrentTransaction.get();
+    const outer = this.current.get();
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
     }
@@ -273,6 +260,7 @@ export class Database implements AsyncDisposable {
           delayMs: Math.round(delay),
         });
         this.retriesCounter?.inc({
+          database: this.name,
           reason: state === '40001' ? 'serialization' : 'deadlock',
         });
         await new Promise((resolve) => setTimeout(resolve, delay));
@@ -293,7 +281,7 @@ export class Database implements AsyncDisposable {
     };
     let broken = false;
     try {
-      return await CurrentTransaction.run(transaction, async () => {
+      return await this.current.run(transaction, async () => {
         const mode = [
           options.isolation === undefined
             ? ''
@@ -349,7 +337,7 @@ export class Database implements AsyncDisposable {
         throw ended();
       }
       const name = sql.identifier(`sp_${(outer.savepoints.count += 1)}`);
-      return await CurrentTransaction.run(inner, async () => {
+      return await this.current.run(inner, async () => {
         await this.query(sql`savepoint ${name}`);
         try {
           const result = await fn();
@@ -436,40 +424,4 @@ export class Database implements AsyncDisposable {
   get schemaCheck(): 'off' | 'warn' | 'fail' {
     return this.settings.checkSchema;
   }
-}
-
-export interface DatabaseOptions extends ConfigValues<typeof PostgresConfig> {
-  /** Table definitions to compare with the database on start, per `checkSchema`. */
-  tables?: readonly AnyTable[];
-}
-
-/**
- * Connects to PostgreSQL for the lifetime of the application, applying
- * migrations on start, comparing the result with `tables`, and adding a
- * `postgres` readiness check. Settings other than `tables` are defaults that
- * the `postgres` config section overrides.
- */
-export function provideDatabase(options: DatabaseOptions = {}): Provider[] {
-  const { tables = [], ...settings } = options;
-  return [
-    provideConfig(PostgresConfig, settings),
-    Database,
-    onStart(async () => {
-      const database = inject(Database);
-      const log = inject(Logger).child('postgres');
-      await database.connect(log);
-      if (database.migrationsDirectory !== undefined) {
-        await database.migrate(database.migrationsDirectory);
-      }
-      await checkSchema(database, tables, {
-        mode: database.schemaCheck,
-        log,
-        program: 'tessellation-postgres',
-      });
-    }),
-    readinessCheck('postgres', () => inject(Database).ping(), {
-      timeout: 2000,
-      cache: 1000,
-    }),
-  ];
 }

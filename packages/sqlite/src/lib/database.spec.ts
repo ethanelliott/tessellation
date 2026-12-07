@@ -20,7 +20,13 @@ import {
 } from '@tessellation/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Database, provideDatabase, type QueryResult, sql } from '../index.js';
+import {
+  Database,
+  defineDatabase,
+  provideDatabase,
+  type QueryResult,
+  sql,
+} from '../index.js';
 
 const apps: Application[] = [];
 let directory: string;
@@ -400,7 +406,7 @@ describe('Database', () => {
     expect(readiness.checks['sqlite'].status).toBe('up');
     const metrics = await app.injector.get(MetricsRegistry).render();
     expect(metrics).toContain(
-      'db_query_duration_seconds_count{operation="SELECT",outcome="success"} 1',
+      'db_query_duration_seconds_count{database="sqlite",operation="SELECT",outcome="success"} 1',
     );
     expect(spans.find((span) => span.name === 'db SELECT')).toMatchObject({
       kind: 'client',
@@ -409,5 +415,30 @@ describe('Database', () => {
     expect(
       logs.find((record) => record.message === 'Slow query')?.fields,
     ).toMatchObject({ operation: 'SELECT', query: 'select ?' });
+  });
+
+  it('runs a database defined by name, with its own config and transactions', async () => {
+    const Cache = defineDatabase('cache');
+    const { app, db } = await start({}, [
+      provideDatabase(Cache, { path: join(directory, 'cache.db') }),
+    ]);
+    const cache = app.injector.get(Cache);
+    await db.query(sql`create table items (name text)`);
+    await cache.query(sql`create table items (name text)`);
+
+    await db.transaction(async () => {
+      await db.query(sql`insert into items values (${'main'})`);
+      await cache.query(sql`insert into items values (${'cache'})`);
+    });
+
+    expect(cache.name).toBe('cache');
+    expect(await db.many(sql`select name from items`)).toEqual([
+      { name: 'main' },
+    ]);
+    expect(await cache.many(sql`select name from items`)).toEqual([
+      { name: 'cache' },
+    ]);
+    const readiness = await app.injector.get(HealthService).readiness();
+    expect(readiness.checks['cache'].status).toBe('up');
   });
 });

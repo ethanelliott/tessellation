@@ -1,6 +1,6 @@
-import { defineConfig, settings } from '@tessellation/core';
+import { settings } from '@tessellation/core';
 
-const shape = {
+export const postgresShape = {
   /** Connection URL, such as `postgres://user:pass@host:5432/db`. */
   url: settings.string(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'),
   host: settings.string(/\S/, 'a host name'),
@@ -32,8 +32,5 @@ const shape = {
   checkSchema: settings.oneOf(['off', 'warn', 'fail']).default('warn'),
 };
 
-/** Settings under the `postgres` config section. */
-export type PostgresSettings = settings.Settings<typeof shape>;
-
-/** The `postgres` config section. Overrides the settings passed to `provideDatabase()`. */
-export const PostgresConfig = defineConfig('postgres', shape);
+/** Settings of a PostgreSQL database, under its config section. */
+export type PostgresSettings = settings.Settings<typeof postgresShape>;

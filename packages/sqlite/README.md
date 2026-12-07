@@ -130,8 +130,26 @@ await db.backup(`backups/${new Date().toISOString().slice(0, 10)}.db`);
 Copies the database while the application keeps running; queries wait until
 the copy finishes.
 
+## Several databases
+
+`Database` is configured under `sqlite`. `defineDatabase(name)` defines
+another, configured under its own section, with its own connection,
+transactions, migrations and readiness check:
+
+```ts
+export const Cache = defineDatabase('cache');
+
+providers: [
+  provideDatabase(),
+  provideDatabase(Cache, { path: 'data/cache.db' }),
+];
+
+await inject(Cache).query(sql`delete from entries where expires < ${now}`);
+```
+
 ## Observability
 
-With `provideMetrics()`: `db_query_duration_seconds`. With `provideTracing()`:
-a span per query. Queries slower than `slowQuery` are logged at warn. The
-`sqlite` readiness check runs `select 1`.
+With `provideMetrics()`: `db_query_duration_seconds`, labelled with the
+`database` name. With `provideTracing()`: a span per query. Queries slower than
+`slowQuery` are logged at warn. Each database adds a readiness check under its
+name that runs `select 1`.
