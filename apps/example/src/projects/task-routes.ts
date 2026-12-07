@@ -38,13 +38,12 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
       handler: async ({ params, body }) => {
-        const live = announcer(params.projectId);
         const task = await inject(ProjectStore).addTask(
           params.projectId,
           body.title,
           requirePrincipal().id,
         );
-        live('task.created', task);
+        announce(params.projectId, 'task.created', task);
         return created(task);
       },
     }),
@@ -58,21 +57,21 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
         .partial(),
       response: Task,
       handler: async ({ params, body }) => {
-        const live = announcer(params.projectId);
         const task = await inject(ProjectStore).updateTask(
           params.projectId,
           params.taskId,
           body,
         );
-        live('task.updated', task);
+        announce(params.projectId, 'task.updated', task);
         return task;
       },
     }),
   ],
 );
 
-function announcer(projectId: string): (type: string, task: unknown) => void {
-  const server = inject(HttpServer);
-  return (type, task) =>
-    server.publish(`project:${projectId}`, JSON.stringify({ type, task }));
+function announce(projectId: string, type: string, task: unknown): void {
+  inject(HttpServer).publish(
+    `project:${projectId}`,
+    JSON.stringify({ type, task }),
+  );
 }

@@ -319,18 +319,80 @@ describe('Injector', () => {
       expect(() => inject(URL_TOKEN)).toThrow(InjectionContextError);
     });
 
-    it('ends the context at the first await', async () => {
+    it('keeps the context across awaits', async () => {
       const injector = Injector.create({
         providers: [{ provide: URL_TOKEN, useValue: 'x' }],
       });
 
       const result = runInInjectionContext(injector, async () => {
-        inject(URL_TOKEN);
         await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 1));
         return inject(URL_TOKEN);
       });
 
-      await expect(result).rejects.toThrow(InjectionContextError);
+      await expect(result).resolves.toBe('x');
+      expect(() => inject(URL_TOKEN)).toThrow(InjectionContextError);
+    });
+
+    it('restores the outer context after a nested one, across awaits', async () => {
+      const outer = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'outer' }],
+      });
+      const inner = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'inner' }],
+      });
+
+      const seen = await runInInjectionContext(outer, async () => {
+        const nested = await runInInjectionContext(inner, async () => {
+          await Promise.resolve();
+          return inject(URL_TOKEN);
+        });
+        await Promise.resolve();
+        return [nested, inject(URL_TOKEN)];
+      });
+
+      expect(seen).toEqual(['inner', 'outer']);
+    });
+
+    it("gives a service's async work the injector that created it", async () => {
+      const ready = Promise.withResolvers<string>();
+      class Warmup {
+        constructor() {
+          void this.warm();
+        }
+
+        private async warm(): Promise<void> {
+          await Promise.resolve();
+          ready.resolve(inject(URL_TOKEN));
+        }
+      }
+      const parent = Injector.create({
+        providers: [Warmup, { provide: URL_TOKEN, useValue: 'parent' }],
+      });
+      const child = Injector.create({
+        parent,
+        providers: [{ provide: URL_TOKEN, useValue: 'child' }],
+      });
+
+      runInInjectionContext(child, () => inject(Warmup));
+
+      await expect(ready.promise).resolves.toBe('parent');
+    });
+
+    it('refuses late work once its injector is destroyed', async () => {
+      const injector = Injector.create({
+        providers: [{ provide: URL_TOKEN, useValue: 'x' }],
+      });
+      const gate = Promise.withResolvers<undefined>();
+
+      const late = runInInjectionContext(injector, async () => {
+        await gate.promise;
+        return inject(URL_TOKEN);
+      });
+      await injector.destroy();
+      gate.resolve(undefined);
+
+      await expect(late).rejects.toThrow(InjectorDestroyedError);
     });
   });
 

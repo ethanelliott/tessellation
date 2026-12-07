@@ -63,9 +63,13 @@ abstract class Clock {
 }
 ```
 
-`inject()` works in field initializers, constructors, provider factories and
-`runInInjectionContext()`, but not after an `await`. Its options are
-`optional`, `self` and `skipSelf`.
+`inject()` works in field initializers, constructors and provider factories,
+and in everything the framework runs for you: route handlers, middleware,
+lifecycle hooks, jobs, workers and health checks. The injection context
+carries across `await`, so inject wherever it reads best. Code the framework
+didn't start, such as a module-level timer, has no context; wrap it in
+`runInInjectionContext(injector, fn)`. Its options are `optional`, `self` and
+`skipSelf`.
 
 `injector.destroy()` disposes created instances (`Symbol.dispose` /
 `Symbol.asyncDispose`) and runs `inject(DestroyRef).onDestroy()` callbacks,

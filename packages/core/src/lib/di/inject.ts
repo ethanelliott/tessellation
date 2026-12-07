@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { InjectionContextError } from './errors.js';
 import type { Injector } from './injector.js';
 import type { ProviderToken } from './token.js';
@@ -11,25 +13,26 @@ export interface InjectOptions {
   skipSelf?: boolean;
 }
 
-let currentInjector: Injector | undefined;
-
-export function setCurrentInjector(
-  injector: Injector | undefined,
-): Injector | undefined {
-  const previous = currentInjector;
-  currentInjector = injector;
-  return previous;
-}
+const context = new AsyncLocalStorage<Injector>();
 
 /**
  * Resolves a dependency from the current injection context: a field
- * initializer, constructor, provider factory or `runInInjectionContext()`.
- * Not available after an `await`.
+ * initializer, constructor or provider factory, or anything run by
+ * `runInInjectionContext()`, including after an `await`. Route handlers,
+ * middleware, lifecycle hooks, jobs and health checks run in one.
  *
  * ```ts
  * class UserService {
  *   private readonly db = inject(Database);
  * }
+ *
+ * r.post('/users', {
+ *   handler: async ({ body }) => {
+ *     const user = await inject(UserService).create(body);
+ *     inject(Mailer).welcome(user);
+ *     return created(user);
+ *   },
+ * });
  * ```
  */
 export function inject<T>(
@@ -41,26 +44,25 @@ export function inject<T>(
   token: ProviderToken<T>,
   options?: InjectOptions,
 ): T | null {
-  if (currentInjector === undefined) {
+  const injector = context.getStore();
+  if (injector === undefined) {
     throw new InjectionContextError('inject');
   }
 
-  return currentInjector.get(token, options);
+  return injector.get(token, options);
 }
 
-/** Runs the synchronous part of `fn` with `injector` as the injection context. */
+/**
+ * Runs `fn` with `injector` as the injection context, which carries across
+ * its awaits and into callbacks it schedules.
+ */
 export function runInInjectionContext<R>(injector: Injector, fn: () => R): R {
-  const previous = setCurrentInjector(injector);
-  try {
-    return fn();
-  } finally {
-    setCurrentInjector(previous);
-  }
+  return context.run(injector, fn);
 }
 
 /** Throws unless called from an injection context. */
 export function assertInInjectionContext(fn: string): void {
-  if (currentInjector === undefined) {
+  if (context.getStore() === undefined) {
     throw new InjectionContextError(fn);
   }
 }
