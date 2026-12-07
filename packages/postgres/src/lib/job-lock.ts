@@ -9,14 +9,17 @@ import {
   randomHex,
   settings,
 } from '@tessellation/core';
+import type pg from 'pg';
 
-import { Database } from './database.js';
+import { Database, type DatabaseDefinition } from './definition.js';
 
 export interface JobLockOptions {
   /** How long a lease lasts without renewal, such as `"30s"`. Defaults to 60s. */
   ttl?: settings.Duration;
   /** The table that holds the leases. Defaults to `tessellation_job_locks`. */
   table?: string;
+  /** The database that holds the table. Defaults to `Database`. */
+  database?: DatabaseDefinition;
 }
 
 const DEFAULT_TABLE = 'tessellation_job_locks';
@@ -40,16 +43,23 @@ export function provideJobLock(options: JobLockOptions = {}): Provider[] {
     );
   }
   return [
-    provide(JOB_LOCK, { useFactory: () => new PostgresJobLock(ttl, table) }),
+    provide(JOB_LOCK, {
+      useFactory: () =>
+        new PostgresJobLock(
+          inject(options.database ?? Database).pool,
+          ttl,
+          table,
+        ),
+    }),
   ];
 }
 
 class PostgresJobLock implements JobLock {
-  private readonly pool = inject(Database).pool;
   private readonly log = inject(Logger).child('postgres.jobs');
   private ready: Promise<void> | undefined;
 
   constructor(
+    private readonly pool: pg.Pool,
     private readonly ttl: number,
     private readonly table: string,
   ) {}

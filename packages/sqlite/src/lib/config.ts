@@ -1,6 +1,6 @@
-import { defineConfig, settings } from '@tessellation/core';
+import { settings } from '@tessellation/core';
 
-const shape = {
+export const sqliteShape = {
   /** The database file, created if missing, or `:memory:`. */
   path: settings.string(/\S/, 'a file path or :memory:'),
   /** Open the file read-only. */
@@ -25,8 +25,5 @@ const shape = {
   checkSchema: settings.oneOf(['off', 'warn', 'fail']).default('warn'),
 };
 
-/** Settings under the `sqlite` config section. */
-export type SqliteSettings = settings.Settings<typeof shape>;
-
-/** The `sqlite` config section. Overrides the settings passed to `provideDatabase()`. */
-export const SqliteConfig = defineConfig('sqlite', shape);
+/** Settings of a SQLite database, under its config section. */
+export type SqliteSettings = settings.Settings<typeof sqliteShape>;

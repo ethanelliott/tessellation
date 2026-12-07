@@ -21,7 +21,14 @@ import {
 } from '@tessellation/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { Database, provideDatabase, type QueryResult, sql } from '../index.js';
+import {
+  Database,
+  defineDatabase,
+  PostgresDatabase,
+  provideDatabase,
+  type QueryResult,
+  sql,
+} from '../index.js';
 
 let pglite: PGlite;
 let server: PGLiteSocketServer;
@@ -470,6 +477,37 @@ describe('Database', () => {
     ).rejects.toThrow('Could not connect to PostgreSQL.');
   });
 
+  it('runs a database defined by name, configured under its own section', async () => {
+    const Reporting = defineDatabase('reporting');
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          reporting: {
+            url: `postgres://postgres@127.0.0.1:${port}/postgres`,
+            max: 1,
+          },
+        }),
+        provideMetrics({ processMetrics: false }),
+        provideDatabase(Reporting),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const reporting = app.injector.get(Reporting);
+
+    expect(reporting).toBeInstanceOf(PostgresDatabase);
+    expect(reporting.name).toBe('reporting');
+    expect(await reporting.value(sql`select ${2}::int`)).toBe(2);
+    expect(
+      (await app.injector.get(HealthService).readiness()).checks['reporting']
+        .status,
+    ).toBe('up');
+    expect(await app.injector.get(MetricsRegistry).render()).toContain(
+      'db_query_duration_seconds_count{database="reporting",operation="SELECT",outcome="success"} 1',
+    );
+    expect(() => app.injector.get(Database)).toThrow();
+  });
+
   it('reports readiness, metrics, spans and slow queries', async () => {
     const spans: FinishedSpan[] = [];
     const { app, db, logs } = await start({ slowQuery: 0 }, [
@@ -483,9 +521,11 @@ describe('Database', () => {
     expect(readiness.checks['postgres'].status).toBe('up');
     const metrics = await app.injector.get(MetricsRegistry).render();
     expect(metrics).toContain(
-      'db_query_duration_seconds_count{operation="SELECT",outcome="success"} 1',
+      'db_query_duration_seconds_count{database="postgres",operation="SELECT",outcome="success"} 1',
     );
-    expect(metrics).toMatch(/db_pool_connections\{state="idle"\} 1/);
+    expect(metrics).toMatch(
+      /db_pool_connections\{database="postgres",state="idle"\} 1/,
+    );
     expect(spans[0]).toMatchObject({
       name: 'db SELECT',
       kind: 'client',

@@ -4,16 +4,10 @@ import { backup, DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import {
   AsyncContext,
-  type ConfigValues,
   type Histogram,
   inject,
   Logger,
   METRICS,
-  onStart,
-  provideConfig,
-  type ProvidedIn,
-  type Provider,
-  readinessCheck,
   Tracer,
 } from '@tessellation/core';
 import {
@@ -24,9 +18,9 @@ import {
   schemaChanges,
   type SqlQuery,
 } from '@tessellation/orm';
-import { checkSchema, isSqlQuery } from '@tessellation/orm/dialect';
+import { isSqlQuery } from '@tessellation/orm/dialect';
 
-import { SqliteConfig, type SqliteSettings } from './config.js';
+import type { SqliteSettings } from './config.js';
 import { sqliteMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { sqliteQueries } from './orm/query-dialect.js';
@@ -57,8 +51,6 @@ interface Transaction {
   done: boolean;
 }
 
-const CurrentTransaction = new AsyncContext<Transaction>('sqlite transaction');
-
 function ended(): Error {
   return new Error(
     'This query belongs to a transaction that has already ended. Await all work inside transaction() before it returns.',
@@ -73,23 +65,26 @@ function ended(): Error {
  * inject(Database).one<Recipe>(sql`select * from recipes where id = ${id}`);
  * ```
  */
-export class Database implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
-  private readonly settings: SqliteSettings;
-  private readonly log = inject(Logger).child('sqlite');
+export class SqliteDatabase implements AsyncDisposable {
+  private readonly log: Logger;
   private readonly tracer = inject(Tracer);
   private readonly durations: Histogram | undefined;
   private readonly statements = new Map<string, StatementSync>();
+  private readonly current: AsyncContext<Transaction>;
   private db: DatabaseSync | undefined;
   private gate: Promise<void> = Promise.resolve();
 
-  constructor() {
-    this.settings = inject(SqliteConfig);
+  constructor(
+    /** The database's config section, such as `sqlite`. */
+    readonly name: string,
+    private readonly settings: SqliteSettings,
+  ) {
+    this.log = inject(Logger).child(name);
+    this.current = new AsyncContext<Transaction>(`${name} transaction`);
     this.durations = inject(METRICS, { optional: true })?.histogram(
       'db_query_duration_seconds',
       'Database query duration in seconds, by operation.',
-      { labels: ['operation', 'outcome'] },
+      { labels: ['database', 'operation', 'outcome'] },
     );
   }
 
@@ -100,7 +95,7 @@ export class Database implements AsyncDisposable {
     if (!isSqlQuery(query)) {
       throw new TypeError('Database queries must be sql`...` templates.');
     }
-    const transaction = CurrentTransaction.get();
+    const transaction = this.current.get();
     if (transaction === undefined) {
       return this.exclusive(() => this.execute<Row>(query));
     }
@@ -137,7 +132,7 @@ export class Database implements AsyncDisposable {
     fn: () => Promise<R>,
     options: TransactionOptions = {},
   ): Promise<R> {
-    const outer = CurrentTransaction.get();
+    const outer = this.current.get();
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
     }
@@ -155,7 +150,7 @@ export class Database implements AsyncDisposable {
       done: false,
     };
     try {
-      return await CurrentTransaction.run(transaction, async () => {
+      return await this.current.run(transaction, async () => {
         this.execute(sql.unsafe(`begin ${mode}`));
         try {
           const result = await fn();
@@ -182,7 +177,7 @@ export class Database implements AsyncDisposable {
     const { path, readOnly } = this.settings;
     if (path === undefined) {
       throw new Error(
-        'Set sqlite.path, or pass path to provideDatabase(): a database file, or :memory:.',
+        `Set ${this.name}.path, or pass path to provideDatabase(): a database file, or :memory:.`,
       );
     }
     if (path !== ':memory:' && !readOnly) {
@@ -341,7 +336,7 @@ export class Database implements AsyncDisposable {
         throw ended();
       }
       const name = sql.identifier(`sp_${(outer.savepoints.count += 1)}`);
-      return await CurrentTransaction.run(inner, async () => {
+      return await this.current.run(inner, async () => {
         this.execute(sql`savepoint ${name}`);
         try {
           const result = await fn();
@@ -377,7 +372,11 @@ export class Database implements AsyncDisposable {
           throw error;
         } finally {
           const elapsed = performance.now() - started;
-          this.durations?.observe(elapsed / 1000, { operation, outcome });
+          this.durations?.observe(elapsed / 1000, {
+            database: this.name,
+            operation,
+            outcome,
+          });
           if (elapsed >= this.settings.slowQuery) {
             this.log.warn('Slow query', {
               durationMs: Math.round(elapsed),
@@ -429,40 +428,4 @@ export class Database implements AsyncDisposable {
     }
     return statement;
   }
-}
-
-export interface DatabaseOptions extends ConfigValues<typeof SqliteConfig> {
-  /** Table definitions to compare with the database on start, per `checkSchema`. */
-  tables?: readonly AnyTable[];
-}
-
-/**
- * Opens a SQLite database for the lifetime of the application, applying
- * migrations on start, comparing the result with `tables`, and adding a
- * `sqlite` readiness check. Settings other than `tables` are defaults that
- * the `sqlite` config section overrides.
- */
-export function provideDatabase(options: DatabaseOptions = {}): Provider[] {
-  const { tables = [], ...settings } = options;
-  return [
-    provideConfig(SqliteConfig, settings),
-    Database,
-    onStart(async () => {
-      const database = inject(Database);
-      const log = inject(Logger).child('sqlite');
-      database.open();
-      if (database.migrationsDirectory !== undefined) {
-        await database.migrate(database.migrationsDirectory);
-      }
-      await checkSchema(database, tables, {
-        mode: database.schemaCheck,
-        log,
-        program: 'tessellation-sqlite',
-      });
-    }),
-    readinessCheck('sqlite', async () => inject(Database).ping(), {
-      timeout: 2000,
-      cache: 1000,
-    }),
-  ];
 }

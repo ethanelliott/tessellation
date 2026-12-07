@@ -122,6 +122,27 @@ writes the migration the tables need. With `provideDatabase({ tables })`, the
 database is compared with them on start: differences are logged at warn, or
 fail the start with `checkSchema: fail`.
 
+## Several databases
+
+`Database` is configured under `postgres`. `defineDatabase(name)` defines
+another, configured under its own section, with its own pool, transactions,
+migrations and readiness check:
+
+```ts
+export const Reporting = defineDatabase('reporting');
+
+providers: [provideDatabase(), provideDatabase(Reporting, { max: 5 })];
+
+const rows = await inject(Reporting).many(sql`select * from daily_totals`);
+```
+
+```yaml
+reporting:
+  url: ${env:REPORTING_URL}
+```
+
+`provideJobLock({ database: Reporting })` keeps job locks there.
+
 ## Exclusive jobs
 
 `provideJobLock()` provides the `JOB_LOCK` that jobs with `exclusive: true`
@@ -142,6 +163,7 @@ providers: [
 
 ## Observability
 
-With `provideMetrics()`: `db_query_duration_seconds` and `db_pool_connections`.
-With `provideTracing()`: a span per query. Queries slower than `slowQuery` are
-logged at warn.
+With `provideMetrics()`: `db_query_duration_seconds` and `db_pool_connections`,
+labelled with the `database` name. With `provideTracing()`: a span per query.
+Queries slower than `slowQuery` are logged at warn. Each database adds a
+readiness check under its name.

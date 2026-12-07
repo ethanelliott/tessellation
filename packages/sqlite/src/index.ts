@@ -1,12 +1,17 @@
-export { SqliteConfig, type SqliteSettings } from './lib/config.js';
+export type { SqliteSettings } from './lib/config.js';
 export {
-  Database,
-  type DatabaseOptions,
-  provideDatabase,
   type QueryResult,
+  SqliteDatabase,
   type TransactionMode,
   type TransactionOptions,
 } from './lib/database.js';
+export {
+  Database,
+  DatabaseDefinition,
+  type DatabaseOptions,
+  defineDatabase,
+  provideDatabase,
+} from './lib/definition.js';
 export { sql } from './lib/sql.js';
 export type {
   MigrationContext,
