@@ -9,6 +9,7 @@ import { isProblem } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { FileBody } from './files/file.js';
 import { planFile, readFile } from './files/send-file.js';
+import { Html } from './html.js';
 import { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink, ResponseStream } from './request.js';
@@ -283,6 +284,10 @@ function serializePayload(
   if (typeof body === 'string') {
     headers['content-type'] ??= 'text/plain; charset=utf-8';
     return body;
+  }
+  if (body instanceof Html) {
+    headers['content-type'] ??= 'text/html; charset=utf-8';
+    return body.value;
   }
   if (body instanceof Uint8Array) {
     headers['content-type'] ??= 'application/octet-stream';

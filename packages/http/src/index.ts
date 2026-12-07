@@ -71,6 +71,7 @@ export {
   staticFiles,
   type StaticFilesOptions,
 } from './lib/files/static-files.js';
+export { html, Html } from './lib/html.js';
 export {
   forward,
   type ForwardContext,

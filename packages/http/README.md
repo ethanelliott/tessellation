@@ -255,6 +255,31 @@ If the upstream can't be reached the answer is a 502 (`upstream_unreachable`).
 If it hasn't sent its headers within `timeout` (default 30s) the answer is a
 504 (`upstream_timeout`).
 
+## Server-rendered HTML
+
+```ts
+const row = (recipe: Recipe) =>
+  html`<li><a href="/recipes/${recipe.id}">${recipe.name}</a></li>`;
+
+r.get('/recipes', {
+  handler: async () =>
+    html`<ul>
+      ${(await inject(Recipes).all()).map(row)}
+    </ul>`,
+});
+```
+
+`html` escapes every interpolated string, in text and in quoted attributes.
+Interpolated `html` fragments stay markup, so components are plain functions.
+Lists render item by item, `null`, `undefined` and booleans render nothing, and
+objects and promises are refused. `html.unsafe(markup)` passes trusted markup
+through as is.
+
+A handler that returns `html` sends `text/html; charset=utf-8`, with ETags
+and compression as for any other body; `reply(404, page)` sets the
+status. `html` is also sent as is as server-sent event data. Escaping doesn't
+make a URL safe: check the scheme of user-supplied links yourself.
+
 ## WebSockets
 
 ```ts
