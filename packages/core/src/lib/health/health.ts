@@ -106,6 +106,8 @@ export interface HealthReport {
  * `failed`, and every liveness check passes.
  */
 export class HealthService {
+  static readonly providedIn = 'root';
+
   private readonly app = inject(Application);
   private readonly readinessChecks = uniqueChecks(
     inject(READINESS_CHECKS, { optional: true }),

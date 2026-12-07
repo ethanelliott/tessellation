@@ -16,7 +16,6 @@ import {
   type LogRecord,
   provide,
   provideConfigValues,
-  type ProvidedIn,
   type Provider,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -249,7 +248,6 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       const reason = Promise.withResolvers<string>();
       let destroyed = false;
       class Scoped {
-        static readonly providedIn: ProvidedIn = null;
         constructor() {
           inject(DestroyRef).onDestroy(() => {
             destroyed = true;

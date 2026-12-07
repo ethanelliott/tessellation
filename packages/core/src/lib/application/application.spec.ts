@@ -74,6 +74,7 @@ describe('Application', () => {
   it('stops: shutdown hooks in reverse order, then the injector', async () => {
     const log: string[] = [];
     class Resource {
+      static readonly providedIn = 'root';
       constructor() {
         inject(DestroyRef).onDestroy(() => {
           log.push('destroy resource');

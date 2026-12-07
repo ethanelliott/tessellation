@@ -133,7 +133,6 @@ Providers on a route or group are created once per request and can inject
 
 ```ts
 class CurrentUser {
-  static readonly providedIn: ProvidedIn = null;
   readonly id = verifyToken(inject(HttpRequest).header('authorization'));
 }
 

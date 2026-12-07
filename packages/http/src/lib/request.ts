@@ -1,13 +1,9 @@
-import type { ProvidedIn } from '@tessellation/core';
-
 import { parseCookies } from './cookies.js';
 import { HttpError } from './errors.js';
 import type { WebSocketSession } from './websocket.js';
 
 /** An incoming request. Injectable in request-scoped providers. */
 export abstract class HttpRequest {
-  static readonly providedIn: ProvidedIn = null;
-
   /** Upper-case method, such as `GET`. */
   abstract readonly method: string;
   /** Path without the query string, as sent (not decoded). */

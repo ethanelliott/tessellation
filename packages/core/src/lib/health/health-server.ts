@@ -15,7 +15,7 @@ import {
 import { integer, type Settings, string } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
-import { InjectionToken, type ProvidedIn } from '../di/token.js';
+import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import { HealthService } from './health.js';
 
@@ -57,8 +57,6 @@ export const HEALTH_SERVER_ROUTES = new InjectionToken<HealthServerRoute[]>(
 
 /** An HTTP server for probes: 200 when up, 503 when down, with the report as JSON. */
 export class HealthServer implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
   private readonly health = inject(HealthService);
   private readonly log = inject(Logger).child('health');
   private readonly routes = new Map(

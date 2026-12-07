@@ -4,7 +4,7 @@ import { type InjectOptions, runInInjectionContext } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
-import type { ProvidedIn, ProviderToken } from '../di/token.js';
+import type { ProviderToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import { LoggingConfig } from '../logging/logging-config.js';
 import { withTimeout } from '../util/timeout.js';
@@ -38,8 +38,6 @@ export class ApplicationStateError extends Error {
 
 /** A set of providers with a lifecycle. Inject it with `inject(Application)`. */
 export abstract class Application implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
   /** The application's root injector. */
   abstract readonly injector: Injector;
   abstract readonly state: ApplicationState;
