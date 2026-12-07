@@ -170,7 +170,7 @@ class NodeSink implements ResponseSink {
     });
   }
 
-  send({ status, headers, body, cookies = [] }: OutgoingResponse): void {
+  send({ status, headers, body, head, cookies = [] }: OutgoingResponse): void {
     const { response } = this;
     const outgoing: Record<string, string | string[]> = { ...headers };
     if (cookies.length > 0) {
@@ -181,7 +181,11 @@ class NodeSink implements ResponseSink {
       outgoing['content-length'] = String(
         typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength,
       );
-    } else if (status !== 204 && status !== 304) {
+    } else if (
+      status !== 204 &&
+      status !== 304 &&
+      !(head && Object.hasOwn(headers, 'content-length'))
+    ) {
       outgoing['content-length'] = '0';
     }
     if (this.request.closeConnection) {

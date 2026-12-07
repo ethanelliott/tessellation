@@ -210,6 +210,8 @@ export class UwsSink implements ResponseSink {
       if (body === undefined) {
         if (status === 204 || status === 304) {
           response.endWithoutBody(undefined, close);
+        } else if (head && Object.hasOwn(headers, 'content-length')) {
+          response.endWithoutBody(Number(headers['content-length']), close);
         } else {
           response.end(undefined, close);
         }

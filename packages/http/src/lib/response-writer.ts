@@ -1,3 +1,5 @@
+import { open } from 'node:fs/promises';
+
 import { type Logger, runInInjectionContext } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
@@ -5,7 +7,9 @@ import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
 import { isProblem } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
-import type { Reply } from './reply.js';
+import { FileBody } from './files/file.js';
+import { planFile, readFile } from './files/send-file.js';
+import { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink, ResponseStream } from './request.js';
 import { StreamBody, type StreamChunk } from './streaming.js';
@@ -71,6 +75,9 @@ export class ResponseWriter {
     checkHeaders(headers);
     if (body instanceof StreamBody) {
       return this.sendStream(delivery, response, body);
+    }
+    if (body instanceof FileBody) {
+      return this.sendFile(delivery, response, body);
     }
     const payload = serializePayload(response, delivery.route);
     this.finishHeaders(headers);
@@ -159,6 +166,41 @@ export class ResponseWriter {
       return undefined;
     }
     return this.pump(delivery, response, body);
+  }
+
+  private async sendFile(
+    delivery: Delivery,
+    response: Reply,
+    body: FileBody,
+  ): Promise<void> {
+    const handle = await open(body.path, 'r');
+    try {
+      const plan = planFile(delivery.request, response, await handle.stat());
+      const { headers } = plan;
+      this.finishHeaders(headers);
+      if (plan.status !== 304) {
+        headers['content-length'] = String(plan.length);
+      }
+      if (!plan.withBody) {
+        delivery.sink.send({
+          status: plan.status,
+          headers,
+          body: undefined,
+          head: true,
+          cookies: response.cookies,
+        });
+        return;
+      }
+      const reply = new Reply(
+        plan.status,
+        new StreamBody((signal) => readFile(handle, plan, signal)),
+        headers,
+      );
+      reply.cookies.push(...response.cookies);
+      await this.pump(delivery, reply, reply.body);
+    } finally {
+      await handle.close();
+    }
   }
 
   private async pump(
