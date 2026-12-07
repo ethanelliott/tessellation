@@ -12,6 +12,7 @@ export {
   type MigrationStore,
   Migrator,
 } from './lib/migrations/migrator.js';
+export { atMostOne } from './lib/rows.js';
 export { runSchemaCommand } from './lib/schema/command.js';
 export {
   generateMigration,
@@ -29,4 +30,3 @@ export {
   type TableSchema,
 } from './lib/schema/schema.js';
 export { createSqlTag, isSqlQuery } from './lib/sql.js';
-export { atMostOne } from './lib/rows.js';
