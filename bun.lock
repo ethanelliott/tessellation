@@ -108,6 +108,13 @@
         "@types/pg": "^8.23.1",
       },
     },
+    "packages/sqlite": {
+      "name": "@tessellation/sqlite",
+      "version": "2.4.0",
+      "dependencies": {
+        "@tessellation/core": "workspace:*",
+      },
+    },
   },
   "trustedDependencies": [
     "nx",
@@ -643,6 +650,8 @@
     "@tessellation/http-benchmarks": ["@tessellation/http-benchmarks@workspace:benchmarks/http"],
 
     "@tessellation/postgres": ["@tessellation/postgres@workspace:packages/postgres"],
+
+    "@tessellation/sqlite": ["@tessellation/sqlite@workspace:packages/sqlite"],
 
     "@tybys/wasm-util": ["@tybys/wasm-util@0.9.0", "", { "dependencies": { "tslib": "2.9.1" } }, "sha512-6+7nlbMVX/PVDCwaIQ8nTOPveOcFLSt8GcXdx8hD0bt39uWxYT88uXzqTd4fTvqta7oeUJqudepapKNt2DYJFw=="],
 

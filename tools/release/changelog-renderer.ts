@@ -8,7 +8,13 @@ const DefaultChangelogRenderer: typeof nxRenderer =
       (nxRenderer as unknown as { default: typeof nxRenderer }).default
     : nxRenderer;
 
-const RELEASED_PROJECTS = new Set(['core', 'http', 'postgres', 'bullmq']);
+const RELEASED_PROJECTS = new Set([
+  'core',
+  'http',
+  'postgres',
+  'sqlite',
+  'bullmq',
+]);
 const UNPUBLISHED_SCOPES = new Set([
   'example',
   'benchmarks',

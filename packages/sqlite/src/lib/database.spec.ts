@@ -1,0 +1,413 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import {
+  type Application,
+  createApplication,
+  type FinishedSpan,
+  HealthService,
+  inject,
+  LOG_SINK,
+  type LogRecord,
+  MetricsRegistry,
+  provide,
+  provideConfigValues,
+  provideMetrics,
+  type Provider,
+  provideTracing,
+} from '@tessellation/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { Database, provideDatabase, type QueryResult, sql } from '../index.js';
+
+const apps: Application[] = [];
+let directory: string;
+let file: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'sqlite-'));
+  file = join(directory, 'data', 'app.db');
+});
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function start(
+  sqlite: Record<string, unknown> = {},
+  extra: Provider[] = [],
+): Promise<{ app: Application; db: Database; logs: LogRecord[] }> {
+  const logs: LogRecord[] = [];
+  const app = createApplication({
+    providers: [
+      provideConfigValues({ sqlite: { path: file, ...sqlite } }),
+      provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+      provideDatabase(),
+      ...extra,
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  return { app, db: app.injector.get(Database), logs };
+}
+
+function migrations(files: Record<string, string>): string {
+  const folder = mkdtempSync(join(directory, 'migrations-'));
+  for (const [name, text] of Object.entries(files)) {
+    writeFileSync(join(folder, name), text);
+  }
+  return folder;
+}
+
+describe('sql', () => {
+  it('uses positional placeholders across embedded fragments', () => {
+    const filter = sql`name = ${'a'}`;
+    expect(sql`select * from items where ${filter} and size > ${2}`).toEqual(
+      expect.objectContaining({
+        text: 'select * from items where name = ? and size > ?',
+        values: ['a', 2],
+      }),
+    );
+  });
+});
+
+describe('Database', () => {
+  it('queries with parameters, so values cannot inject SQL', async () => {
+    const { db } = await start();
+    await db.query(
+      sql`create table items (id integer primary key, name text not null)`,
+    );
+
+    const evil = "x'); drop table items; --";
+    const inserted = await db.one<{ id: number; name: string }>(
+      sql`insert into items (name) values (${evil}) returning *`,
+    );
+    const plain = await db.query(
+      sql`insert into items (name) values (${'plain'})`,
+    );
+
+    expect(inserted).toEqual({ id: 1, name: evil });
+    expect(plain).toEqual({ rows: [], rowCount: 1, lastInsertRowid: 2 });
+    expect(await db.value<number>(sql`select count(*) from items`)).toBe(2);
+    expect(await db.many(sql`select name from items order by id`)).toEqual([
+      { name: evil },
+      { name: 'plain' },
+    ]);
+    await expect(db.query('select 1' as never)).rejects.toThrow(
+      'must be sql`...` templates',
+    );
+  });
+
+  it('converts booleans, dates, objects and bytes to SQLite values', async () => {
+    const { db } = await start();
+    const at = new Date('2026-12-07T10:00:00.000Z');
+
+    const row = await db.one(
+      sql`select ${true} as yes, ${false} as no, ${at} as at, ${{ a: [1] }} as json, ${new Uint8Array([1, 2])} as bytes, ${null} as missing, ${2n ** 40n} as big`,
+    );
+
+    expect(row).toEqual({
+      yes: 1,
+      no: 0,
+      at: '2026-12-07T10:00:00.000Z',
+      json: '{"a":[1]}',
+      bytes: new Uint8Array([1, 2]),
+      missing: null,
+      big: 2 ** 40,
+    });
+    await expect(db.query(sql`select ${undefined}`)).rejects.toThrow(
+      'Query parameter 1 is undefined; use null for a missing value.',
+    );
+  });
+
+  it('commits and rolls back transactions, for every service inside', async () => {
+    const { app, db } = await start();
+    await db.query(sql`create table items (name text)`);
+    class ItemsRepository {
+      private readonly db = inject(Database);
+      add(name: string): Promise<QueryResult<Record<string, unknown>>> {
+        return this.db.query(sql`insert into items values (${name})`);
+      }
+    }
+    const repository = app.injector.get(ItemsRepository);
+
+    await db.transaction(async () => {
+      await repository.add('kept');
+      await db.query(sql`insert into items values (${'also kept'})`);
+    });
+    await expect(
+      db.transaction(async () => {
+        await repository.add('discarded');
+        throw new Error('changed my mind');
+      }),
+    ).rejects.toThrow('changed my mind');
+
+    expect(await db.many(sql`select name from items order by name`)).toEqual([
+      { name: 'also kept' },
+      { name: 'kept' },
+    ]);
+  });
+
+  it('makes queries from outside wait for a running transaction', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+    const inside: PromiseWithResolvers<void> = Promise.withResolvers();
+    const order: string[] = [];
+
+    const transaction = db.transaction(async () => {
+      await db.query(sql`insert into items values ('inside')`);
+      await inside.promise;
+      order.push('transaction done');
+      throw new Error('rolled back');
+    });
+    const outside = db.many(sql`select name from items`).then((rows) => {
+      order.push('outside read');
+      return rows;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    inside.resolve();
+
+    await expect(transaction).rejects.toThrow('rolled back');
+    expect(await outside).toEqual([]);
+    expect(order).toEqual(['transaction done', 'outside read']);
+  });
+
+  it('uses savepoints for nested transactions, one after another', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+
+    await db.transaction(
+      async () => {
+        await db.query(sql`insert into items values ('outer')`);
+        await Promise.allSettled([
+          db.transaction(async () => {
+            await db.query(sql`insert into items values ('first')`);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            throw new Error('first fails');
+          }),
+          db.transaction(async () => {
+            await db.query(sql`insert into items values ('second')`);
+          }),
+        ]);
+      },
+      { mode: 'exclusive' },
+    );
+
+    expect(await db.many(sql`select name from items`)).toEqual([
+      { name: 'outer' },
+      { name: 'second' },
+    ]);
+    await expect(
+      db.transaction(async () => 1, { mode: 'serializable' as never }),
+    ).rejects.toThrow('needs a mode of deferred, immediate or exclusive');
+  });
+
+  it('refuses queries from work that outlives its transaction', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+    const stray: PromiseWithResolvers<void> = Promise.withResolvers();
+    let late: Promise<unknown> | undefined;
+
+    await db.transaction(async () => {
+      late = stray.promise.then(() =>
+        db.query(sql`insert into items values ('stray')`),
+      );
+    });
+    stray.resolve();
+
+    await expect(late).rejects.toThrow(
+      'belongs to a transaction that has already ended',
+    );
+    expect(await db.many(sql`select name from items`)).toEqual([]);
+  });
+
+  it('enforces foreign keys and uses write-ahead logging', async () => {
+    const { db } = await start();
+    await db.query(sql`create table parents (id integer primary key)`);
+    await db.query(
+      sql`create table children (parent integer references parents (id))`,
+    );
+
+    await expect(
+      db.query(sql`insert into children values (${7})`),
+    ).rejects.toThrow('FOREIGN KEY constraint failed');
+    expect(await db.value(sql`pragma journal_mode`)).toBe('wal');
+  });
+
+  it('copies the database with backup()', async () => {
+    const { db } = await start();
+    await db.query(sql`create table items (name text)`);
+    await db.query(sql`insert into items values ('saved')`);
+    const copy = join(directory, 'backups', 'copy.db');
+
+    expect(await db.backup(copy)).toBeGreaterThan(0);
+
+    const opened = new DatabaseSync(copy, { readOnly: true });
+    expect(opened.prepare('select name from items').all()).toEqual([
+      { name: 'saved' },
+    ]);
+    opened.close();
+  });
+
+  it('fails to start clearly without a path', async () => {
+    const app = createApplication({ providers: [provideDatabase()] });
+    apps.push(app);
+
+    await expect(app.start()).rejects.toThrow(
+      'Set sqlite.path, or pass path to provideDatabase()',
+    );
+  });
+
+  it('takes options in code, overridden by config', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ sqlite: { journalMode: 'delete' } }),
+        provideDatabase({ path: ':memory:', journalMode: 'truncate' }),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const db = app.injector.get(Database);
+
+    expect(await db.value(sql`pragma journal_mode`)).toBe('memory');
+    await db.query(sql`create table items (name text)`);
+    expect(await db.value(sql`select count(*) from items`)).toBe(0);
+  });
+
+  describe('migrations', () => {
+    it('applies migrations once, in order, and reports failures', async () => {
+      const folder = migrations({
+        '001_items.sql': 'create table items (name text);',
+        '002_seed.sql': "insert into items values ('seeded');",
+      });
+
+      const { logs, app } = await start({ migrations: folder });
+      expect(
+        logs
+          .filter((record) => record.message === 'Applied migration')
+          .map((record) => record.fields['migration']),
+      ).toEqual(['001_items.sql', '002_seed.sql']);
+      await app.stop();
+
+      writeFileSync(
+        join(folder, '003_broken.sql'),
+        "insert into items values ('partial'); insert into missing_table values (1);",
+      );
+      await expect(start({ migrations: folder })).rejects.toThrow(
+        'Migration 003_broken.sql failed.',
+      );
+      const { db } = await start();
+      expect(
+        await db.many(
+          sql`select name from tessellation_migrations order by name`,
+        ),
+      ).toEqual([{ name: '001_items.sql' }, { name: '002_seed.sql' }]);
+      expect(await db.many(sql`select name from items`)).toEqual([
+        { name: 'seeded' },
+      ]);
+    });
+
+    it('refuses to start when an applied migration was changed', async () => {
+      const folder = migrations({
+        '001_items.sql': 'create table items (name text);',
+      });
+      const { app } = await start({ migrations: folder });
+      await app.stop();
+
+      writeFileSync(
+        join(folder, '001_items.sql'),
+        'create table items (name text, extra int);',
+      );
+      await expect(start({ migrations: folder })).rejects.toThrow(
+        'Migration 001_items.sql was changed after it was applied',
+      );
+
+      writeFileSync(
+        join(folder, '001_items.sql'),
+        'create table items (name text);'.replaceAll('\n', '\r\n'),
+      );
+      await expect(start({ migrations: folder })).resolves.toBeDefined();
+    });
+
+    it('runs migrations marked no-transaction outside a transaction', async () => {
+      const folder = migrations({
+        '001_items.sql': 'create table items (name text);',
+        '002_vacuum.sql':
+          '-- Reclaims space.\n-- tessellation: no-transaction\nvacuum;',
+      });
+
+      const { logs, app } = await start({ migrations: folder });
+
+      expect(
+        logs
+          .filter((record) => record.message === 'Applied migration')
+          .map((record) => record.fields),
+      ).toEqual([
+        { migration: '001_items.sql', transactional: true },
+        { migration: '002_vacuum.sql', transactional: false },
+      ]);
+      await app.stop();
+
+      const plain = migrations({ '003_vacuum.sql': 'vacuum;' });
+      await expect(start({ migrations: plain })).rejects.toThrow(
+        'Migration 003_vacuum.sql failed.',
+      );
+    });
+
+    it('reports migration status without applying anything', async () => {
+      const folder = migrations({
+        '001_items.sql': 'create table items (name text);',
+        '002_more.sql': 'alter table items add column size int;',
+      });
+      const { db } = await start();
+      expect(
+        (await db.migrationStatus(folder)).map((entry) => entry.state),
+      ).toEqual(['pending', 'pending']);
+
+      await db.migrate(folder);
+      writeFileSync(join(folder, '002_more.sql'), 'select 1;');
+      writeFileSync(join(folder, '003_new.sql'), 'select 2;');
+      rmSync(join(folder, '001_items.sql'));
+
+      expect(await db.migrationStatus(folder)).toEqual([
+        {
+          name: '001_items.sql',
+          state: 'missing',
+          appliedAt: expect.any(Date),
+        },
+        { name: '002_more.sql', state: 'changed', appliedAt: expect.any(Date) },
+        { name: '003_new.sql', state: 'pending' },
+      ]);
+      expect(
+        await db.value(sql`select count(*) from tessellation_migrations`),
+      ).toBe(2);
+    });
+  });
+
+  it('reports readiness, metrics, spans and slow queries', async () => {
+    const spans: FinishedSpan[] = [];
+    const { app, db, logs } = await start({ slowQuery: 0 }, [
+      provideMetrics({ processMetrics: false }),
+      provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+    ]);
+
+    await db.value(sql`select ${1}`);
+
+    const readiness = await app.injector.get(HealthService).readiness();
+    expect(readiness.checks['sqlite'].status).toBe('up');
+    const metrics = await app.injector.get(MetricsRegistry).render();
+    expect(metrics).toContain(
+      'db_query_duration_seconds_count{operation="SELECT",outcome="success"} 1',
+    );
+    expect(spans.find((span) => span.name === 'db SELECT')).toMatchObject({
+      kind: 'client',
+      attributes: { 'db.system': 'sqlite', 'db.query.text': 'select ?' },
+    });
+    expect(
+      logs.find((record) => record.message === 'Slow query')?.fields,
+    ).toMatchObject({ operation: 'SELECT', query: 'select ?' });
+  });
+});
