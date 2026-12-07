@@ -358,6 +358,11 @@ export default defineConfig(
   },
 
   {
+    files: ['**/migrations/**'],
+    rules: { 'unicorn/filename-case': 'off' },
+  },
+
+  {
     files: TEST_FILES,
     extends: [vitest.configs.recommended],
     rules: {

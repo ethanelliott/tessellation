@@ -50,10 +50,7 @@ const projectByIdRoutes = routes(
         return { projectId: params.projectId };
       },
       open: (socket) =>
-        socket.subscribe(inject(ProjectEvents), {
-          key: socket.data.projectId,
-          encode: ({ type, task }) => JSON.stringify({ type, task }),
-        }),
+        socket.subscribe(inject(ProjectEvents), { key: socket.data.projectId }),
     }),
   ],
 );

@@ -15,6 +15,7 @@ import { apiKeys } from './auth.ts';
 import { AuthConfig, ProjectsConfig } from './config.ts';
 import { meRoutes, projectRoutes } from './projects/project-routes.ts';
 import { ProjectStore } from './projects/project-store.ts';
+import { projects, tasks } from './projects/schema.ts';
 
 const serverTiming: Middleware = async (_context, next) => {
   const started = performance.now();
@@ -34,7 +35,7 @@ export function appProviders(): Provider[] {
     provideConfig(AuthConfig),
     provideConfig(ProjectsConfig),
 
-    provideDatabase(),
+    provideDatabase({ tables: [projects, tasks] }),
     provideJobLock(),
 
     provideJob({

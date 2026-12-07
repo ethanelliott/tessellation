@@ -14,6 +14,7 @@ export const TABLE = Symbol.for('tessellation.table');
 export type AnyColumn = Column<any>;
 export type Columns = Record<string, AnyColumn>;
 
+/** A relation to one row of `Target`, made by `r.one()`. */
 export interface One<Target extends AnyTable, Null extends boolean> {
   readonly kind: 'one';
   readonly target: Target;
@@ -26,6 +27,7 @@ export interface One<Target extends AnyTable, Null extends boolean> {
   readonly phantom?: Null;
 }
 
+/** A relation to the rows of `Target` that point at this one, made by `r.many()`. */
 export interface Many<Target extends AnyTable> {
   readonly kind: 'many';
   readonly target: Target;

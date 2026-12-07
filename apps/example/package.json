@@ -6,6 +6,7 @@
   "dependencies": {
     "@tessellation/core": "workspace:*",
     "@tessellation/http": "workspace:*",
+    "@tessellation/orm": "workspace:*",
     "@tessellation/postgres": "workspace:*",
     "zod": "^4.6.7"
   },

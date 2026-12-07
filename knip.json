@@ -12,6 +12,9 @@
     "benchmarks/http": {
       "entry": ["engine.mjs", "servers/*.mjs"],
       "project": ["**/*.mjs"]
+    },
+    "apps/example": {
+      "entry": ["migrations/*.ts"]
     }
   }
 }

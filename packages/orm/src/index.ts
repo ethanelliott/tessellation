@@ -29,6 +29,8 @@ export type { SqlQuery } from './lib/sql.js';
 export {
   type AnyTable,
   type Insert,
+  type Many,
+  type One,
   type Row,
   type Table,
   table,
