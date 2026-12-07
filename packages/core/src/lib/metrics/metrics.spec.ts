@@ -4,9 +4,11 @@ import {
   type Application,
   createApplication,
   HealthServer,
+  inject,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
+  onStart,
   provide,
   provideConfigValues,
   provideHealthServer,
@@ -161,6 +163,27 @@ describe('provideMetrics', () => {
     expect(text).toContain(
       `nodejs_version_info{service="test",version="${process.version}"} 1`,
     );
+  });
+
+  it('serves metrics recorded by modules provided before it', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ health: { port: 0, host: '127.0.0.1' } }),
+        onStart(() => {
+          inject(MetricsRegistry).counter('early_total', 'Early.').inc();
+        }),
+        provideHealthServer(),
+        provideMetrics({ processMetrics: false }),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+
+    const response = await fetch(
+      `http://127.0.0.1:${app.injector.get(HealthServer).address?.port}/metrics`,
+    );
+
+    expect(await response.text()).toContain('early_total 1');
   });
 
   it('can move the path and skip process metrics', async () => {

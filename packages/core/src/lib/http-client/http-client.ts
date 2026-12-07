@@ -1,7 +1,7 @@
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
 import type { Histogram } from '../metrics/metrics.js';
-import { METRICS } from '../metrics/provide-metrics.js';
+import { MetricsRegistry } from '../metrics/registry.js';
 import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
 import { errorMessage } from '../util/errors.js';
 import { CircuitBreaker } from './circuit-breaker.js';
@@ -46,7 +46,7 @@ export class HttpClient {
   private readonly fetch: typeof fetch;
   private readonly tracer = inject(Tracer);
   private readonly log = inject(Logger).child('http-client');
-  private readonly durations: Histogram | undefined;
+  private readonly durations: Histogram;
   private readonly breaker: CircuitBreaker | undefined;
 
   constructor(options: HttpClientOptions = {}) {
@@ -66,7 +66,7 @@ export class HttpClient {
         `HttpClient "${this.name}" needs retries of 0 or more, not ${String(options.retries)}.`,
       );
     }
-    this.durations = inject(METRICS, { optional: true })?.histogram(
+    this.durations = inject(MetricsRegistry).histogram(
       'http_client_request_duration_seconds',
       'Outgoing HTTP request duration in seconds, per attempt.',
       { labels: ['client', 'method', 'status'] },
@@ -261,7 +261,7 @@ export class HttpClient {
         durationOption(options.resetAfter, 'circuitBreaker.resetAfter') ??
         30_000,
       log: this.log,
-      gauge: inject(METRICS, { optional: true })?.gauge(
+      gauge: inject(MetricsRegistry).gauge(
         'http_client_circuit_open',
         'Whether a client stops sending requests after repeated failures: 1 open, 0 closed.',
         { labels: ['client'] },
@@ -317,7 +317,7 @@ export class HttpClient {
           }
           throw error;
         } finally {
-          this.durations?.observe((performance.now() - started) / 1000, {
+          this.durations.observe((performance.now() - started) / 1000, {
             client: this.name,
             method,
             status: outcome,

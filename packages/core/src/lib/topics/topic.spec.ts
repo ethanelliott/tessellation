@@ -5,7 +5,7 @@ import {
   Injector,
   LOG_SINK,
   type LogRecord,
-  METRICS,
+  MetricsRegistry,
   provide,
   provideConfigValues,
   provideMetrics,
@@ -169,7 +169,7 @@ describe('Topic', () => {
     topic.subscribe(() => undefined);
     topic.publish('a');
 
-    const metrics = await injector.get(METRICS).render();
+    const metrics = await injector.get(MetricsRegistry).render();
     expect(metrics).toContain('topic_subscribers{topic="messages"} 1');
     expect(metrics).toContain('topic_messages_total{topic="messages"} 1');
   });

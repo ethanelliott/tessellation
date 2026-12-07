@@ -175,7 +175,6 @@ export {
 } from './lib/metrics/metrics.js';
 export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
 export {
-  METRICS,
   MetricsConfig,
   type MetricsSettings,
   provideMetrics,
@@ -216,6 +215,5 @@ export {
   type SpanOptions,
   traceHeaders,
   Tracer,
-  TRACING,
 } from './lib/tracing/tracing.js';
 export * as settings from './settings.js';

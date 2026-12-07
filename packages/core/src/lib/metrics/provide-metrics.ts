@@ -1,4 +1,4 @@
-import { onStart } from '../application/hooks.js';
+import { onStart, type StopHook } from '../application/hooks.js';
 import {
   type ConfigValues,
   defineConfig,
@@ -13,7 +13,6 @@ import {
   string,
 } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
-import { DestroyRef } from '../di/injector.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
@@ -48,33 +47,19 @@ export type MetricsSettings = Settings<typeof metricsShape>;
 /** The `metrics` config section, registered by `provideMetrics()`. */
 export const MetricsConfig = defineConfig('metrics', metricsShape);
 
-/** The metrics registry, when `provideMetrics()` is used. Inject it optionally. */
-export const METRICS = new InjectionToken<MetricsRegistry>('METRICS');
-
 /**
- * Serves metrics in the Prometheus format on the health server, and pushes
- * them over OTLP when `metrics.otlp.url` is set. `settings` are defaults that
- * the `metrics` config section overrides.
+ * Serves the {@link MetricsRegistry} in the Prometheus format on the health
+ * server, and pushes it over OTLP when `metrics.otlp.url` is set. `settings`
+ * are defaults that the `metrics` config section overrides.
  */
 export function provideMetrics(
   settings?: ConfigValues<typeof MetricsConfig>,
 ): Provider[] {
   return [
     provideConfig(MetricsConfig, settings),
-    provide(METRICS, {
-      useFactory: () => {
-        const { defaultLabels, processMetrics } = inject(MetricsConfig);
-        const registry = inject(MetricsRegistry);
-        registry.setDefaultLabels(defaultLabels);
-        if (processMetrics) {
-          inject(DestroyRef).onDestroy(registerProcessMetrics(registry));
-        }
-        return registry;
-      },
-    }),
     provide(HEALTH_SERVER_ROUTES, {
       useFactory: () => {
-        const registry = inject(METRICS);
+        const registry = inject(MetricsRegistry);
         return {
           path: inject(MetricsConfig).path,
           handle: async () => ({
@@ -86,23 +71,30 @@ export function provideMetrics(
       },
       multi: true,
     }),
-    onStart(() => {
-      inject(METRICS);
-      const exporter = inject(OTLP_METRIC_EXPORTER);
-      if (exporter !== null) {
-        exporter.start();
-        return () => exporter.stop();
-      }
-      if (inject(HealthServer, { optional: true }) === null) {
-        inject(Logger)
-          .child('metrics')
-          .warn(
-            'Metrics are collected but not served: add provideHealthServer() to expose /metrics.',
-          );
-      }
-      return undefined;
-    }),
+    onStart(startMetrics),
   ];
+}
+
+function startMetrics(): StopHook {
+  const { defaultLabels, processMetrics } = inject(MetricsConfig);
+  const registry = inject(MetricsRegistry);
+  registry.setDefaultLabels(defaultLabels);
+  const stopProcessMetrics = processMetrics
+    ? registerProcessMetrics(registry)
+    : undefined;
+  const exporter = inject(OTLP_METRIC_EXPORTER);
+  exporter?.start();
+  if (exporter === null && inject(HealthServer, { optional: true }) === null) {
+    inject(Logger)
+      .child('metrics')
+      .warn(
+        'Metrics are collected but not served: add provideHealthServer() to expose /metrics.',
+      );
+  }
+  return async () => {
+    await exporter?.stop();
+    stopProcessMetrics?.();
+  };
 }
 
 const OTLP_METRIC_EXPORTER = new InjectionToken<OtlpMetricExporter | null>(
@@ -114,7 +106,7 @@ const OTLP_METRIC_EXPORTER = new InjectionToken<OtlpMetricExporter | null>(
         return null;
       }
       return new OtlpMetricExporter(
-        inject(METRICS),
+        inject(MetricsRegistry),
         { ...settings, url: settings.url },
         inject(Logger).child('metrics'),
       );

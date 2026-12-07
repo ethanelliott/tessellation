@@ -259,7 +259,10 @@ const tenantId = Tenant.require().id;
 
 ## Metrics
 
-`provideMetrics()` serves Prometheus metrics on the health server.
+Record metrics on `inject(MetricsRegistry)` from anywhere. `provideMetrics()`
+serves them in the Prometheus format on the health server and, when
+configured, pushes them over OTLP. Without it they are recorded but not
+served.
 
 ```ts
 const sent = inject(MetricsRegistry).counter(
@@ -293,7 +296,8 @@ metrics:
 ## Tracing
 
 `provideTracing()` turns on W3C Trace Context tracing for HTTP requests, jobs
-and queries, and adds `traceId` and `spanId` to logs.
+and queries, and adds `traceId` and `spanId` to logs. `inject(Tracer)` works
+without it: its spans are then no-ops, and `Tracer.enabled` is false.
 
 ```ts
 await inject(Tracer).span('price order', async (span) => {

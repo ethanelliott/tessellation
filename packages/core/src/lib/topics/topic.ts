@@ -2,7 +2,7 @@ import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import type { Counter, Gauge } from '../metrics/metrics.js';
-import { METRICS } from '../metrics/provide-metrics.js';
+import { MetricsRegistry } from '../metrics/registry.js';
 
 /** Receives the values published to a topic. A listener that throws is logged and the others still run. */
 export type TopicListener<T> = (value: T) => unknown;
@@ -58,26 +58,26 @@ export class Topic<T, K = never> {
   private readonly listeners = new Map<K | typeof ALL, Set<TopicListener<T>>>();
   private readonly retained = new Map<K | typeof ALL, Slot<T>>();
   private readonly log = inject(Logger).child('topics');
-  private readonly subscribers: Gauge | undefined;
-  private readonly published: Counter | undefined;
+  private readonly subscribers: Gauge;
+  private readonly published: Counter;
   private count = 0;
 
   constructor(
     readonly name: string,
     private readonly options: TopicOptions<T, K> = {},
   ) {
-    const metrics = inject(METRICS, { optional: true });
-    this.subscribers = metrics?.gauge(
+    const metrics = inject(MetricsRegistry);
+    this.subscribers = metrics.gauge(
       'topic_subscribers',
       'Subscribers to a topic in this process.',
       { labels: ['topic'] },
     );
-    this.published = metrics?.counter(
+    this.published = metrics.counter(
       'topic_messages_total',
       'Values published to a topic in this process.',
       { labels: ['topic'] },
     );
-    this.subscribers?.set(0, { topic: name });
+    this.subscribers.set(0, { topic: name });
   }
 
   /** Subscribers now listening. */
@@ -87,7 +87,7 @@ export class Topic<T, K = never> {
 
   /** Delivers a value to every subscriber of it. Returns how many there were. */
   publish(value: T): number {
-    this.published?.inc({ topic: this.name });
+    this.published.inc({ topic: this.name });
     const key = this.keyOf(value);
     if (this.options.replay === true) {
       this.retained.set(key, { value });
@@ -234,7 +234,7 @@ export class Topic<T, K = never> {
 
   private changeCount(change: number): void {
     this.count += change;
-    this.subscribers?.set(this.count, { topic: this.name });
+    this.subscribers.set(this.count, { topic: this.name });
   }
 
   private deliver(listener: TopicListener<T>, value: T): void {

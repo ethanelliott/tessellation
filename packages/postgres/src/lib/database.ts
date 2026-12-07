@@ -4,7 +4,7 @@ import {
   type Histogram,
   inject,
   Logger,
-  METRICS,
+  MetricsRegistry,
   Tracer,
 } from '@tessellation/core';
 import {
@@ -89,8 +89,8 @@ export class PostgresDatabase implements AsyncDisposable {
   readonly pool: pg.Pool;
   private readonly log: Logger;
   private readonly tracer = inject(Tracer);
-  private readonly durations: Histogram | undefined;
-  private readonly retriesCounter: Counter | undefined;
+  private readonly durations: Histogram;
+  private readonly retriesCounter: Counter;
   private readonly current: AsyncContext<Transaction>;
 
   constructor(
@@ -120,20 +120,18 @@ export class PostgresDatabase implements AsyncDisposable {
       this.log.error('Idle connection failed', { err: error }),
     );
 
-    const metrics = inject(METRICS, { optional: true });
-    if (metrics !== null) {
-      this.retriesCounter = metrics.counter(
-        'db_transaction_retries_total',
-        'Transactions run again after a serialization failure or deadlock.',
-        { labels: ['database', 'reason'] },
-      );
-      this.durations = metrics.histogram(
-        'db_query_duration_seconds',
-        'Database query duration in seconds, by operation.',
-        { labels: ['database', 'operation', 'outcome'] },
-      );
-      inject(POOLS).add(this);
-    }
+    const metrics = inject(MetricsRegistry);
+    this.retriesCounter = metrics.counter(
+      'db_transaction_retries_total',
+      'Transactions run again after a serialization failure or deadlock.',
+      { labels: ['database', 'reason'] },
+    );
+    this.durations = metrics.histogram(
+      'db_query_duration_seconds',
+      'Database query duration in seconds, by operation.',
+      { labels: ['database', 'operation', 'outcome'] },
+    );
+    inject(POOLS).add(this);
   }
 
   /** Runs a query and returns its rows and row count. */
@@ -172,7 +170,7 @@ export class PostgresDatabase implements AsyncDisposable {
           throw error;
         } finally {
           const elapsed = performance.now() - started;
-          this.durations?.observe(elapsed / 1000, {
+          this.durations.observe(elapsed / 1000, {
             database: this.name,
             operation,
             outcome,
@@ -270,7 +268,7 @@ export class PostgresDatabase implements AsyncDisposable {
           retries,
           delayMs: Math.round(delay),
         });
-        this.retriesCounter?.inc({
+        this.retriesCounter.inc({
           database: this.name,
           reason: state === '40001' ? 'serialization' : 'deadlock',
         });

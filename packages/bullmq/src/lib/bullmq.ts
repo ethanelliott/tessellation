@@ -3,7 +3,7 @@ import {
   type Gauge,
   inject,
   Logger,
-  METRICS,
+  MetricsRegistry,
   onStart,
   provideConfig,
   provideJobBackend,
@@ -56,7 +56,7 @@ export class BullMQ implements AsyncDisposable {
     this.redis =
       url === undefined ? new Redis(options) : new Redis(url, options);
     this.watchConnection();
-    inject(METRICS, { optional: true })?.gauge(
+    inject(MetricsRegistry).gauge(
       'queue_jobs',
       'Jobs in each queue by state. The same on every instance: aggregate with max, not sum.',
       { labels: ['queue', 'state'], collect: (gauge) => this.countJobs(gauge) },
