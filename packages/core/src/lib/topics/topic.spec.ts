@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type Application,
+  createApplication,
   defineTopic,
   Injector,
   LOG_SINK,
@@ -11,6 +13,7 @@ import {
   provideMetrics,
   TopicOverflowError,
 } from '../../index.js';
+import { provideTopicBackend, type TopicBackend } from '../../integration.js';
 
 interface Reading {
   readonly strap: string;
@@ -181,6 +184,97 @@ describe('Topic', () => {
     const topic = setup().injector.get(Messages);
     await expect(topic.watch({ buffer: 0 }).next()).rejects.toThrow(
       'needs a watch buffer of at least 1',
+    );
+  });
+});
+
+class MemoryBus {
+  private readonly channels = new Map<string, Set<(message: string) => void>>();
+  closed = 0;
+
+  backend(): TopicBackend {
+    return {
+      publish: (topic, message) => {
+        for (const receive of this.channels.get(topic) ?? []) {
+          receive(message);
+        }
+      },
+      subscribe: (topic, receive) => {
+        let receivers = this.channels.get(topic);
+        if (receivers === undefined) {
+          receivers = new Set();
+          this.channels.set(topic, receivers);
+        }
+        receivers.add(receive);
+        return () => receivers.delete(receive);
+      },
+      close: () => {
+        this.closed += 1;
+        return Promise.resolve();
+      },
+    };
+  }
+}
+
+async function instance(
+  bus: MemoryBus,
+  backend = 'memory',
+): Promise<Application> {
+  const app = createApplication({
+    providers: [
+      provideConfigValues({ topics: { backend } }),
+      provideTopicBackend('memory', () => bus.backend()),
+    ],
+  });
+  await app.start();
+  return app;
+}
+
+describe('topic backends', () => {
+  it('delivers values to the other instances, once each', async () => {
+    const bus = new MemoryBus();
+    const first = await instance(bus);
+    const second = await instance(bus);
+    const seen: string[] = [];
+    first.get(Messages).subscribe((message) => seen.push(`first ${message}`));
+    second.get(Messages).subscribe((message) => seen.push(`second ${message}`));
+
+    first.get(Messages).publish('hello');
+
+    expect(seen).toEqual(['first hello', 'second hello']);
+    await first.stop();
+    await second.stop();
+    expect(bus.closed).toBe(2);
+  });
+
+  it('keys, replays and decodes values that arrive from another instance', async () => {
+    const bus = new MemoryBus();
+    const first = await instance(bus);
+    const second = await instance(bus);
+    const Dates = defineTopic<Date>('dates', {
+      encode: (date) => date.toISOString(),
+      decode: (text) => new Date(text),
+    });
+    const dates: Date[] = [];
+    second.get(Dates).subscribe((date) => dates.push(date));
+    const readings = second.get(Readings);
+
+    first.get(Readings).publish({ strap: 'a', bpm: 60 });
+    first.get(Dates).publish(new Date(0));
+
+    expect(readings.latest('a')).toEqual({ strap: 'a', bpm: 60 });
+    expect(dates).toEqual([new Date(0)]);
+    await first.stop();
+    await second.stop();
+  });
+
+  it('fails on start when topics.backend is not provided', async () => {
+    const app = createApplication({
+      providers: [provideConfigValues({ topics: { backend: 'redis' } })],
+    });
+
+    await expect(app.start()).rejects.toThrow(
+      'topics.backend is "redis", which is not provided. Provided: local.',
     );
   });
 });

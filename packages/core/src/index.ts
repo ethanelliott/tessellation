@@ -163,6 +163,7 @@ export {
 } from './lib/metrics/provide-metrics.js';
 export { MetricsRegistry } from './lib/metrics/registry.js';
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
+export { TopicsConfig } from './lib/topics/topic-backend.js';
 export {
   defineTopic,
   type SubscribeOptions,
