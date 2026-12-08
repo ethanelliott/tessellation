@@ -42,7 +42,7 @@ export interface HttpClientOptions {
   circuitBreaker?: CircuitBreakerOptions;
 }
 
-export interface HttpRequestOptions {
+export interface HttpClientRequestOptions {
   /** Defaults to `GET`. */
   method?: string;
   /** Added to the URL's query string; `undefined` and `null` values are left out. */
@@ -66,8 +66,8 @@ export interface HttpRequestOptions {
   throwOnError?: boolean;
 }
 
-export interface JsonRequestOptions<T> extends Omit<
-  HttpRequestOptions,
+export interface HttpClientJsonOptions<T> extends Omit<
+  HttpClientRequestOptions,
   'method' | 'throwOnError'
 > {
   /** Validates the response body; an invalid one throws `HttpClientError` with `kind: 'invalid_response'`. */
@@ -84,7 +84,7 @@ export interface PreparedRequest {
   readonly method: string;
   readonly url: URL;
   readonly target: string;
-  readonly options: HttpRequestOptions;
+  readonly options: HttpClientRequestOptions;
   readonly timeout: number;
   readonly acceptJson: boolean;
 }
