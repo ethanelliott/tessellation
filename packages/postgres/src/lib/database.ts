@@ -22,7 +22,7 @@ import {
 } from '@tessellation/orm/dialect';
 import pg from 'pg';
 
-import type { PostgresSettings } from './config.js';
+import { poolOptions, type PostgresSettings } from './config.js';
 import { postgresMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { postgresQueries } from './orm/query-dialect.js';
@@ -100,22 +100,7 @@ export class PostgresDatabase implements AsyncDisposable {
   ) {
     this.log = inject(Logger).child(name);
     this.current = new AsyncContext<Transaction>(`${name} transaction`);
-    const s = settings;
-    this.pool = new pg.Pool({
-      ...(s.url === undefined ? {} : { connectionString: s.url }),
-      ...(s.host === undefined ? {} : { host: s.host }),
-      ...(s.port === undefined ? {} : { port: s.port }),
-      ...(s.database === undefined ? {} : { database: s.database }),
-      ...(s.user === undefined ? {} : { user: s.user }),
-      ...(s.password === undefined ? {} : { password: s.password }),
-      ...(s.ssl === true ? { ssl: true } : {}),
-      ...(s.statementTimeout === undefined
-        ? {}
-        : { statement_timeout: s.statementTimeout }),
-      max: s.max,
-      idleTimeoutMillis: s.idleTimeout,
-      connectionTimeoutMillis: s.connectionTimeout,
-    });
+    this.pool = new pg.Pool(poolOptions(settings));
     this.pool.on('error', (error) =>
       this.log.error('Idle connection failed', { err: error }),
     );
@@ -392,26 +377,36 @@ export class PostgresDatabase implements AsyncDisposable {
   }
 
   /**
-   * Applies pending migrations from `directory` in name order, each in a
-   * transaction unless it opts out: `.sql` files starting with
-   * `-- tessellation: no-transaction`, or modules exporting
+   * Applies pending migrations from the `migrations` directory in name
+   * order, each in a transaction unless it opts out: `.sql` files starting
+   * with `-- tessellation: no-transaction`, or modules exporting
    * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
-  async migrate(directory: string): Promise<string[]> {
-    return this.migrator().migrate(directory);
+  async migrate(): Promise<string[]> {
+    return this.migrator().migrate(this.migrationsDirectory());
   }
 
   /**
    * Undoes the last `steps` applied migrations, newest first, with their
    * `down` steps. Refuses one without a `down`, or changed since it was applied.
    */
-  async rollback(directory: string, steps = 1): Promise<string[]> {
-    return this.migrator().rollback(directory, steps);
+  async rollback(steps = 1): Promise<string[]> {
+    return this.migrator().rollback(this.migrationsDirectory(), steps);
   }
 
-  /** The state of each migration in `directory`, without applying any. */
-  async migrationStatus(directory: string): Promise<MigrationStatus[]> {
-    return this.migrator().status(directory);
+  /** The state of each migration in the `migrations` directory, without applying any. */
+  async migrationStatus(): Promise<MigrationStatus[]> {
+    return this.migrator().status(this.migrationsDirectory());
+  }
+
+  private migrationsDirectory(): string {
+    const directory = this.settings.migrations;
+    if (directory === undefined) {
+      throw new Error(
+        `The ${this.name} database has no migrations directory: set ${this.name}.migrations.`,
+      );
+    }
+    return directory;
   }
 
   private migrator(): Migrator {
@@ -424,10 +419,6 @@ export class PostgresDatabase implements AsyncDisposable {
 
   async [Symbol.asyncDispose](): Promise<void> {
     await this.pool.end();
-  }
-
-  get migrationsDirectory(): string | undefined {
-    return this.settings.migrations;
   }
 
   get schemaCheck(): 'off' | 'warn' | 'fail' {

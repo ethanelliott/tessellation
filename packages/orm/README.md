@@ -7,7 +7,7 @@ through their `Database`, so its queries join the ambient transaction and are
 traced like any other. Needs Node.js 26 or later.
 
 ```sh
-pnpm add @tessellation/orm @tessellation/postgres
+pnpm add @tessellation/core @tessellation/orm @tessellation/postgres
 ```
 
 ## Tables
@@ -187,13 +187,23 @@ is the row, or null when the key is nullable, and `r.many()` an array.
 
 ## Migrations
 
-Each database package has a command that writes the migration from the
-schema its existing migrations produce to the one the tables define:
+Each database package has a command, `tessellation-postgres` or
+`tessellation-sqlite`. It reads the migrations directory and the database
+from the application's config files, as the application would: the
+`postgres` or `sqlite` section, or another with `--config <section>`.
+`--migrations` and `--database` override them.
 
 ```sh
-bun tessellation-postgres generate add_recipe_tags --schema src/schema.ts --migrations migrations
-bun tessellation-sqlite check --schema src/schema.ts --migrations migrations
+bun tessellation-postgres generate add_recipe_tags --schema src/schema.ts
+bun tessellation-postgres check --schema src/schema.ts
+bun tessellation-postgres migrate
+bun tessellation-postgres status
+bun tessellation-postgres rollback --steps 2
+TESSELLATION_PROFILES=prod bun tessellation-postgres migrate --config reporting
 ```
+
+Set `migrations` in the config files rather than only in
+`provideDatabase()`, so the command finds it.
 
 `generate` applies the existing migrations to a scratch database, compares it
 with the tables `--schema` exports, and writes the next numbered module, with
@@ -220,10 +230,11 @@ ships: a renamed column shows up as a drop and an add, and can be rewritten as
 a rename. It is an ordinary module, so it can be edited, or written by hand.
 `check` exits 1 when a migration is missing, for CI.
 
-`rollback --database <url or path>` runs the newest migration's `down` and
-forgets it; `--steps` rolls back more than one. It refuses a migration whose
-file changed after it was applied or that has no `down`. `.sql` migrations
-still work and are forward only.
+`migrate` applies the pending migrations, which is what the application does
+on start, and `status` lists each one and whether it is applied. `rollback`
+runs the newest migration's `down` and forgets it; `--steps` rolls back more
+than one. It refuses a migration whose file changed after it was applied or
+that has no `down`. `.sql` migrations still work and are forward only.
 
 PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `@electric-sql/pglite-socket`), or with `--url`, in a temporary schema of a

@@ -1,6 +1,7 @@
 export { CONFIG_OPTIONS } from './lib/config/config-options.js';
 export { CONFIG_SECTIONS } from './lib/config/config-section.js';
 export { CONFIG_FORMATS } from './lib/config/formats.js';
+export { readConfigSection } from './lib/config/read-config-section.js';
 export {
   HEALTH_SERVER_ROUTES,
   type HealthServerResponse,
