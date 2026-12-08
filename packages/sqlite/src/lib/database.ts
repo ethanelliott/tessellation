@@ -17,7 +17,11 @@ import {
   type SchemaChange,
   type SqlQuery,
 } from '@tessellation/orm';
-import { isSqlQuery, schemaChanges } from '@tessellation/orm/dialect';
+import {
+  atMostOne,
+  isSqlQuery,
+  schemaChanges,
+} from '@tessellation/orm/dialect';
 
 import type { SqliteSettings } from './config.js';
 import { sqliteMigrator } from './migrations.js';
@@ -109,14 +113,21 @@ export class SqliteDatabase implements AsyncDisposable {
     return (await this.query<Row>(query)).rows;
   }
 
-  /** The first row, or undefined. */
+  /** The only row, or undefined when there is none. Throws when the query returns more than one row. */
   async one<Row = Record<string, unknown>>(
+    query: SqlQuery,
+  ): Promise<Row | undefined> {
+    return atMostOne((await this.query<Row>(query)).rows);
+  }
+
+  /** The first row, or undefined: for a query that may return several rows when one will do. */
+  async first<Row = Record<string, unknown>>(
     query: SqlQuery,
   ): Promise<Row | undefined> {
     return (await this.query<Row>(query)).rows[0];
   }
 
-  /** The first column of the first row, or undefined. */
+  /** The first column of the only row, or undefined. Throws when the query returns more than one row. */
   async value<T = unknown>(query: SqlQuery): Promise<T | undefined> {
     const row = await this.one(query);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the column type, as with query().

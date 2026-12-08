@@ -130,6 +130,18 @@ describe('Database', () => {
     );
   });
 
+  it('expects at most one row from one(), and takes the first from first()', async () => {
+    const { db } = await start();
+    const twoRows = sql`select 1 as n union all select 2`;
+
+    await expect(db.one(twoRows)).rejects.toThrow(
+      'Expected at most one row, got 2. Use first()',
+    );
+    await expect(db.value(twoRows)).rejects.toThrow('Expected at most one row');
+    expect(await db.first(twoRows)).toEqual({ n: 1 });
+    expect(await db.one(sql`select 1 as n where false`)).toBeUndefined();
+  });
+
   it('commits and rolls back transactions, for every service inside', async () => {
     const { app, db } = await start();
     await db.query(sql`create table items (name text)`);
