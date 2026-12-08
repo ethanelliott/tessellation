@@ -457,8 +457,24 @@ for await (const ride of inject(RideState).watch({ key: riderId, signal })) {
   subscriber first. `latest(key)` reads it and `forget(key)` drops it.
 - `watch()` buffers up to `buffer` values (default 1000) for a slow consumer,
   then throws `TopicOverflowError`.
-- Replicas do not share topics. With `provideMetrics()`: `topic_subscribers`
-  and `topic_messages_total`.
+- With `provideMetrics()`: `topic_subscribers` and `topic_messages_total`.
+
+By default a topic reaches the subscribers in its own process. Set
+`topics.backend: redis` (from `provideBullMQ()` in `@tessellation/bullmq`) to
+reach every replica too:
+
+```yaml
+topics:
+  backend: redis
+```
+
+- Subscribers in the publishing process still get each value synchronously.
+  Other replicas get it a moment later, through Redis pub/sub, and only once
+  they have injected the topic. Delivery is best effort: a replica that is
+  disconnected misses what was published meanwhile.
+- Values cross as JSON. Give the topic `encode` and `decode` for anything
+  else, such as dates.
+- Each replica keeps its own `replay` values, from what it has received.
 
 ## Scheduled jobs
 

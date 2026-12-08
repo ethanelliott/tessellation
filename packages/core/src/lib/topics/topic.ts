@@ -3,6 +3,7 @@ import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import type { Counter, Gauge } from '../metrics/metrics.js';
 import { MetricsRegistry } from '../metrics/registry.js';
+import { TopicBroker } from './topic-backend.js';
 
 /** Receives the values published to a topic. A listener that throws is logged and the others still run. */
 export type TopicListener<T> = (value: T) => unknown;
@@ -12,6 +13,10 @@ export interface TopicOptions<T, K> {
   replay?: boolean;
   /** The key of a value. Subscribers can listen to one key, such as one device or one user. */
   key?: (value: T) => K;
+  /** Turns a value into text for a shared `topics.backend`. Defaults to `JSON.stringify`. */
+  encode?: (value: T) => string;
+  /** Turns text from a shared `topics.backend` back into a value. Defaults to `JSON.parse`. */
+  decode?: (text: string) => T;
 }
 
 export interface SubscribeOptions<K> {
@@ -49,10 +54,12 @@ interface Slot<T> {
 }
 
 /**
- * Publishes values to the subscribers in this process, as they happen: live
- * state for server-sent events and WebSockets, or changes one service makes
- * that another reacts to. Values are delivered synchronously, in subscription
- * order. Create topics with `defineTopic()`.
+ * Publishes values to subscribers as they happen: live state for
+ * server-sent events and WebSockets, or changes one service makes that
+ * another reacts to. Subscribers in this process get each value
+ * synchronously, in subscription order. With a shared `topics.backend`
+ * such as `redis`, subscribers on other instances get it too, encoded as
+ * JSON unless the topic says otherwise. Create topics with `defineTopic()`.
  */
 export class Topic<T, K = never> {
   private readonly listeners = new Map<K | typeof ALL, Set<TopicListener<T>>>();
@@ -61,11 +68,15 @@ export class Topic<T, K = never> {
   private readonly subscribers: Gauge;
   private readonly published: Counter;
   private count = 0;
+  private readonly forward: ((message: string) => void) | undefined;
 
   constructor(
     readonly name: string,
     private readonly options: TopicOptions<T, K> = {},
   ) {
+    this.forward = inject(TopicBroker).join(name, (message) =>
+      this.received(message),
+    );
     const metrics = inject(MetricsRegistry);
     this.subscribers = metrics.gauge(
       'topic_subscribers',
@@ -85,9 +96,21 @@ export class Topic<T, K = never> {
     return this.count;
   }
 
-  /** Delivers a value to every subscriber of it. Returns how many there were. */
+  /**
+   * Delivers a value to every subscriber of it, and to the other instances
+   * through a shared `topics.backend`. Returns how many subscribers there
+   * were in this process.
+   */
   publish(value: T): number {
     this.published.inc({ topic: this.name });
+    const delivered = this.deliverHere(value);
+    if (this.forward !== undefined) {
+      this.forwardValue(this.forward, value);
+    }
+    return delivered;
+  }
+
+  private deliverHere(value: T): number {
     const key = this.keyOf(value);
     if (this.options.replay === true) {
       this.retained.set(key, { value });
@@ -222,6 +245,39 @@ export class Topic<T, K = never> {
     }
   }
 
+  private forwardValue(forward: (message: string) => void, value: T): void {
+    try {
+      forward(this.options.encode?.(value) ?? JSON.stringify(value));
+    } catch (error) {
+      this.log.error('Could not encode a topic value for other instances', {
+        topic: this.name,
+        err: error,
+      });
+    }
+  }
+
+  private received(message: string): void {
+    let value: T;
+    try {
+      value = this.decode(message);
+    } catch (error) {
+      this.log.error('Could not decode a topic value from another instance', {
+        topic: this.name,
+        err: error,
+      });
+      return;
+    }
+    this.deliverHere(value);
+  }
+
+  private decode(message: string): T {
+    if (this.options.decode !== undefined) {
+      return this.options.decode(message);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- messages on a topic's channel are its own values, JSON-encoded by publish().
+    return JSON.parse(message) as T;
+  }
+
   private keyOf(value: T): K | typeof ALL {
     return this.options.key === undefined ? ALL : this.options.key(value);
   }
@@ -260,8 +316,8 @@ export class Topic<T, K = never> {
 
 /**
  * Defines a topic. Inject it to publish and subscribe; every injection in
- * the application shares one topic. Delivery stays within the process, so
- * replicas each have their own subscribers.
+ * the application shares one topic. Delivery stays within the process
+ * unless `topics.backend` names a shared backend such as `redis`.
  *
  * ```ts
  * export const RideState = defineTopic<Ride, string>('ride-state', {

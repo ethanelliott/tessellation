@@ -71,6 +71,13 @@ schedules live in the `scheduled-jobs` queue. An instance that starts removes
 the schedules of jobs it does not schedule, so a job deleted from the code
 stops running after the next deploy.
 
+## Topics
+
+`provideBullMQ()` also provides the `redis` topic backend. With
+`topics.backend: redis`, the values published to a core `defineTopic()` topic
+reach its subscribers on every instance, through Redis pub/sub, on channels
+under `bullmq.prefix`.
+
 ## Configuration
 
 | Setting           | Default | Meaning                                                                               |

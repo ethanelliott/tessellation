@@ -19,6 +19,11 @@ export { LOG_LEVELS } from './lib/logging/logging-config.js';
 export { DEFAULT_REDACTED_KEYS, REDACTED } from './lib/logging/redact.js';
 export { DEFAULT_BUCKETS } from './lib/metrics/metrics.js';
 export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
+export {
+  provideTopicBackend,
+  type TopicBackend,
+  type TopicBackendProvider,
+} from './lib/topics/topic-backend.js';
 export { randomHex } from './lib/tracing/ids.js';
 export {
   OtlpExporter,
