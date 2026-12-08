@@ -172,7 +172,7 @@ describe('OtlpExporter', () => {
     const url = `http://127.0.0.1:${(collector.address() as AddressInfo).port}/v1/traces`;
     const exporter = new OtlpExporter({
       url,
-      serviceName: 'orders',
+      resource: { 'service.name': 'orders' },
       headers: { 'x-key': 'k' },
     });
 
@@ -246,17 +246,9 @@ describe('OtlpExporter', () => {
     ]);
   });
 
-  it('is configured from the tracing section', () => {
+  it('turns on with provideTracing()', () => {
     const injector = Injector.create({
-      providers: [
-        provideConfigValues({
-          tracing: {
-            serviceName: 'svc',
-            otlp: { url: 'http://collector:4318/v1/traces' },
-          },
-        }),
-        provideTracing(),
-      ],
+      providers: [provideConfigValues({ tracing: {} }), provideTracing()],
     });
 
     expect(injector.get(Tracer).enabled).toBe(true);

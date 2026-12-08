@@ -2,6 +2,7 @@ import { defaultsOf } from '../config/config-section.js';
 import { inject } from '../di/inject.js';
 import { DestroyRef } from '../di/injector.js';
 import { InjectionToken } from '../di/token.js';
+import { OtelConfig, otlpTarget } from '../otlp/otel-config.js';
 import {
   formatJson,
   formatPretty,
@@ -172,7 +173,7 @@ export class Logger {
 function rootState(): LoggerState {
   const settings = loggingSettings();
   return {
-    sink: withExport(inject(LOG_SINK), settings),
+    sink: withExport(inject(LOG_SINK)),
     settings,
     name: '',
     bindings: {},
@@ -185,12 +186,13 @@ function rootState(): LoggerState {
   };
 }
 
-function withExport(sink: LogSink, settings: LoggingSettings): LogSink {
-  const { url } = settings.otlp;
-  if (url === undefined || url === '') {
+function withExport(sink: LogSink): LogSink {
+  const target = otlpTarget('logs');
+  const otel = inject(OtelConfig, { optional: true });
+  if (target === undefined || otel === null) {
     return sink;
   }
-  const exporting = otlpLogSink(sink, { ...settings.otlp, url });
+  const exporting = otlpLogSink(sink, { ...target, level: otel.logs.level });
   inject(DestroyRef).onDestroy(exporting.close);
   return exporting;
 }

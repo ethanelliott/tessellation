@@ -83,8 +83,10 @@ export async function postOtlp(
   }
 }
 
-export function resource(serviceName: string): { attributes: OtlpKeyValue[] } {
-  return { attributes: otlpAttributes({ 'service.name': serviceName }) };
+export function resource(attributes: Readonly<Record<string, string>>): {
+  attributes: OtlpKeyValue[];
+} {
+  return { attributes: otlpAttributes(attributes) };
 }
 
 export function nanos(milliseconds: number): string {

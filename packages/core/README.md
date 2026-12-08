@@ -168,7 +168,7 @@ provideHttp({ routes, port: 3000 }); // http.port in a file still wins
 
 In tests, `provideConfigValues({ ... })` supplies the whole configuration.
 
-Core reads the `application`, `logging`, `health`, `metrics`, `tracing`,
+Core reads the `application`, `logging`, `otel`, `health`, `metrics`, `tracing`,
 `jobs` and `httpClients` sections.
 
 ## Lifecycle
@@ -205,9 +205,14 @@ Stopping happens in two steps:
 
 ```yaml
 application:
+  name: orders # service.name in exported telemetry; default "app"
   shutdownDelay: 5s
   shutdownTimeout: 20s
 ```
+
+`createApplication({ name })` and `bootstrapApplication({ name })` set the
+default for `application.name`; `OTEL_SERVICE_NAME` and config files override
+it.
 
 ## Health probes
 
@@ -250,18 +255,11 @@ Sensitive fields (`authorization`, `password`, `token`, ...) are redacted. Provi
 `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
 every record logged inside `fn`.
 
-`logging.otlp.url` also sends records, after redaction, to an OpenTelemetry
-collector over OTLP/HTTP. Records logged in a span carry its trace and span
-ids, so a failed request's trace links to its log lines. `level` exports only
-records at or above it, while `LOG_SINK` still gets everything:
-
-```yaml
-logging:
-  otlp:
-    url: ${env:OTLP_LOGS_URL:-}
-    level: warn
-    serviceName: ${tracing.serviceName}
-```
+Once the `otel` section has an endpoint (see
+[OpenTelemetry export](#opentelemetry-export)), records are also exported,
+after redaction. Records logged in a span carry its trace and span ids, so a
+failed request's trace links to its log lines. `otel.logs.level` exports only
+records at or above it, while `LOG_SINK` still gets everything.
 
 ## Async context
 
@@ -299,16 +297,8 @@ metrics:
   defaultLabels: { service: orders }
 ```
 
-`metrics.otlp.url` also pushes every metric to an OpenTelemetry collector over
-OTLP/HTTP, on an interval and once more on shutdown:
-
-```yaml
-metrics:
-  otlp:
-    url: ${env:OTLP_METRICS_URL:-}
-    interval: 30s
-    serviceName: orders
-```
+Once the `otel` section has an endpoint, every metric is also pushed over
+OTLP, every `otel.metrics.interval` and once more on shutdown.
 
 ## Tracing
 
@@ -325,11 +315,39 @@ await inject(Tracer).span('price order', async (span) => {
 
 ```yaml
 tracing:
-  serviceName: orders
   sampleRate: 0.1
-  otlp:
-    url: ${env:OTLP_TRACES_URL:-}
 ```
+
+Once the `otel` section has an endpoint, sampled spans are exported over OTLP.
+
+## OpenTelemetry export
+
+Logs, metrics and traces go to one OTLP/HTTP collector, configured once in
+the `otel` section. Nothing is exported until an endpoint is set. Every
+exported resource carries `service.name` from `application.name`.
+
+```yaml
+otel:
+  endpoint: http://otel-collector:4318 # signals post to /v1/logs, /v1/metrics, /v1/traces
+  headers: { x-api-key: '${env:OTEL_API_KEY}' }
+  resource: { deployment.environment: prod }
+  logs: { level: warn } # or exporter: none
+  metrics: { interval: 30s }
+  traces: { endpoint: http://tempo:4318/v1/traces } # a signal's own URL
+```
+
+The standard environment variables give the defaults, so an application runs
+unchanged under an OpenTelemetry operator. Config files override them.
+
+| Variable                                            | Setting                  |
+| --------------------------------------------------- | ------------------------ |
+| `OTEL_SERVICE_NAME`                                 | `application.name`       |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                       | `otel.endpoint`          |
+| `OTEL_EXPORTER_OTLP_HEADERS`                        | `otel.headers`           |
+| `OTEL_RESOURCE_ATTRIBUTES`                          | `otel.resource`          |
+| `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_ENDPOINT` | `otel.<signal>.endpoint` |
+| `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter` |
+| `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`  |
 
 ## HTTP clients
 

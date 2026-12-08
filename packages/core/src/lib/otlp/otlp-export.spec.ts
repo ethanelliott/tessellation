@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  ApplicationConfig,
   createApplication,
   inject,
   LOG_SINK,
@@ -11,7 +12,9 @@ import {
   type LogRecord,
   MetricsRegistry,
   onStart,
+  OtelConfig,
   provide,
+  provideConfigOptions,
   provideConfigValues,
   provideMetrics,
   provideTracing,
@@ -93,19 +96,14 @@ function attribute(record: Record<string, unknown>, key: string): unknown {
   return found === undefined ? undefined : Object.values(found.value)[0];
 }
 
-describe('logging.otlp', () => {
+describe('otel logs', () => {
   it('exports records at or above its level, with trace ids, still writing them to the sink', async () => {
     const written: LogRecord[] = [];
     const app = createApplication({
       providers: [
         provideConfigValues({
-          logging: {
-            otlp: {
-              url: `${otel.url}/v1/logs`,
-              level: 'warn',
-              serviceName: 'orders',
-            },
-          },
+          application: { name: 'orders' },
+          otel: { endpoint: otel.url, logs: { level: 'warn' } },
           tracing: {},
         }),
         provideTracing(),
@@ -158,7 +156,7 @@ describe('logging.otlp', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({
-          logging: { otlp: { url: `${otel.url}/v1/logs` } },
+          otel: { logs: { endpoint: `${otel.url}/v1/logs` } },
         }),
         provide(LOG_SINK, { useValue: { write: () => undefined } }),
         onStart(() => {
@@ -183,7 +181,7 @@ describe('logging.otlp', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({
-          logging: { otlp: { url: `${otel.url}/v1/logs` } },
+          otel: { endpoint: otel.url },
         }),
         provide(LOG_SINK, {
           useValue: { write: (record) => written.push(record) },
@@ -216,10 +214,12 @@ describe('logging.otlp', () => {
     ).toBe(false);
   });
 
-  it('is off without a url', async () => {
+  it('is off with exporter none', async () => {
     const app = createApplication({
       providers: [
-        provideConfigValues({ logging: { otlp: { url: '' } } }),
+        provideConfigValues({
+          otel: { endpoint: otel.url, logs: { exporter: 'none' } },
+        }),
         provide(LOG_SINK, { useValue: { write: () => undefined } }),
         onStart(() => {
           inject(Logger).warn('Not exported');
@@ -234,16 +234,18 @@ describe('logging.otlp', () => {
   });
 });
 
-describe('metrics.otlp', () => {
+describe('otel metrics', () => {
   it('pushes counters, gauges and histograms on shutdown', async () => {
     const app = createApplication({
       providers: [
         provideConfigValues({
-          metrics: {
-            processMetrics: false,
-            defaultLabels: { region: 'home' },
-            otlp: { url: `${otel.url}/v1/metrics`, serviceName: 'orders' },
+          application: { name: 'orders' },
+          otel: {
+            endpoint: `${otel.url}/`,
+            resource: 'deployment.environment=test',
+            logs: { exporter: 'none' },
           },
+          metrics: { processMetrics: false, defaultLabels: { region: 'home' } },
         }),
         provide(LOG_SINK, { useValue: { write: () => undefined } }),
         provideMetrics(),
@@ -306,7 +308,10 @@ describe('metrics.otlp', () => {
       },
     });
     expect(resourceMetrics[0]?.resource).toEqual({
-      attributes: [{ key: 'service.name', value: { stringValue: 'orders' } }],
+      attributes: [
+        { key: 'deployment.environment', value: { stringValue: 'test' } },
+        { key: 'service.name', value: { stringValue: 'orders' } },
+      ],
     });
   });
 
@@ -314,10 +319,12 @@ describe('metrics.otlp', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({
-          metrics: {
-            processMetrics: false,
-            otlp: { url: `${otel.url}/v1/metrics`, interval: '20ms' },
+          otel: {
+            endpoint: otel.url,
+            logs: { exporter: 'none' },
+            metrics: { interval: '20ms' },
           },
+          metrics: { processMetrics: false },
         }),
         provide(LOG_SINK, { useValue: { write: () => undefined } }),
         provideMetrics(),
@@ -329,5 +336,62 @@ describe('metrics.otlp', () => {
       .poll(() => otel.received.get('/v1/metrics')?.length ?? 0)
       .toBeGreaterThanOrEqual(2);
     await app.stop();
+  });
+});
+
+describe('OTEL_* environment variables', () => {
+  it('configure the service name, endpoint, headers and signals', async () => {
+    const app = createApplication({
+      name: 'from-code',
+      providers: [
+        provideConfigOptions({
+          directory: null,
+          env: {
+            OTEL_SERVICE_NAME: 'from-env',
+            OTEL_EXPORTER_OTLP_ENDPOINT: otel.url,
+            OTEL_EXPORTER_OTLP_HEADERS: 'x-api-key=s%3Dcret',
+            OTEL_LOGS_EXPORTER: 'none',
+            OTEL_METRIC_EXPORT_INTERVAL: '60000',
+          },
+        }),
+        provide(LOG_SINK, { useValue: { write: () => undefined } }),
+        provideMetrics({ processMetrics: false }),
+      ],
+    });
+
+    await app.start();
+    const settings = app.get(OtelConfig);
+    const { name } = app.get(ApplicationConfig);
+    await app.stop();
+
+    expect(name).toBe('from-env');
+    expect(settings.headers).toEqual({ 'x-api-key': 's=cret' });
+    expect(settings.metrics.interval).toBe(60_000);
+    expect(otel.received.has('/v1/logs')).toBe(false);
+    expect(otel.received.get('/v1/metrics')).toHaveLength(1);
+  });
+
+  it('are overridden by config files', () => {
+    const app = createApplication({
+      name: 'from-code',
+      providers: [
+        provideConfigOptions({
+          directory: null,
+          env: { OTEL_SERVICE_NAME: 'from-env' },
+          values: { application: { name: 'from-file' } },
+        }),
+      ],
+    });
+
+    expect(app.get(ApplicationConfig).name).toBe('from-file');
+  });
+
+  it('leave the name given in code when unset', () => {
+    const app = createApplication({
+      name: 'from-code',
+      providers: [provideConfigOptions({ directory: null, env: {} })],
+    });
+
+    expect(app.get(ApplicationConfig).name).toBe('from-code');
   });
 });

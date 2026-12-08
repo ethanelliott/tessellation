@@ -7,7 +7,7 @@ export interface OtlpLogSettings {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly level: LogLevel;
-  readonly serviceName: string;
+  readonly resource: Readonly<Record<string, string>>;
 }
 
 const SEVERITY: Record<LogLevel, number> = {
@@ -31,11 +31,11 @@ export function otlpLogSink(
   settings: OtlpLogSettings,
 ): OtlpLogSink {
   const floor = SEVERITY[settings.level];
-  const { serviceName } = settings;
+  const attributes = settings.resource;
   const batch = new OtlpBatch<LogRecord>({
     url: settings.url,
     headers: settings.headers,
-    payload: (records) => payload(serviceName, records),
+    payload: (records) => payload(attributes, records),
     failed: (reason, count) => {
       sink.write({
         time: new Date(),
@@ -57,12 +57,15 @@ export function otlpLogSink(
   };
 }
 
-function payload(serviceName: string, records: LogRecord[]): unknown {
+function payload(
+  attributes: Readonly<Record<string, string>>,
+  records: LogRecord[],
+): unknown {
   const byLogger = Map.groupBy(records, (record) => record.logger);
   return {
     resourceLogs: [
       {
-        resource: resource(serviceName),
+        resource: resource(attributes),
         scopeLogs: [...byLogger].map(([logger, scoped]) => ({
           scope: { name: logger === '' ? 'tessellation' : logger },
           logRecords: scoped.map(logRecord),
