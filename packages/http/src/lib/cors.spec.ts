@@ -8,7 +8,7 @@ import { HttpRequest } from './request.js';
 
 class FakeRequest extends HttpRequest {
   readonly path = '/';
-  readonly query = '';
+  readonly queryString = '';
   readonly remoteAddress = '';
   constructor(
     readonly method: string,

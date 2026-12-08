@@ -303,7 +303,7 @@ function upstreamUrl(base: URL, request: HttpRequest, rest: string): URL {
     ? target.pathname
     : `${target.pathname}/`;
   target.pathname = prefix + rawSuffix(request.path, rest);
-  target.search = request.query;
+  target.search = request.queryString;
   return target;
 }
 

@@ -28,7 +28,7 @@ export interface TestResponse {
 class TestRequest extends HttpRequest {
   readonly method: string;
   readonly path: string;
-  readonly query: string;
+  readonly queryString: string;
   readonly headers: Record<string, string | undefined>;
   readonly remoteAddress: string;
   private readonly bytes: Uint8Array;
@@ -38,7 +38,7 @@ class TestRequest extends HttpRequest {
     const queryStart = init.path.indexOf('?');
     this.method = (init.method ?? 'GET').toUpperCase();
     this.path = queryStart === -1 ? init.path : init.path.slice(0, queryStart);
-    this.query = queryStart === -1 ? '' : init.path.slice(queryStart + 1);
+    this.queryString = queryStart === -1 ? '' : init.path.slice(queryStart + 1);
     this.remoteAddress = init.remoteAddress ?? '127.0.0.1';
     this.headers = {};
     for (const [name, value] of Object.entries(init.headers ?? {})) {
