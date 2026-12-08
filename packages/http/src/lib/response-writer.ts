@@ -5,11 +5,12 @@ import { type Logger, runInInjectionContext } from '@tessellation/core';
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
+import type { HttpError } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { FileBody } from './files/file.js';
 import { planFile, readFile } from './files/send-file.js';
 import { Html } from './html.js';
-import { Reply } from './reply.js';
+import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink, ResponseStream } from './request.js';
 import { StreamBody, type StreamChunk } from './streaming.js';
@@ -22,6 +23,14 @@ export interface WriterOptions {
   readonly securityHeaders: readonly (readonly [string, string])[];
   readonly compressor: Compressor | undefined;
   readonly etag: boolean;
+}
+
+interface Outgoing {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers: Record<string, string>;
+  readonly cookies: readonly string[];
+  readonly error: HttpError | undefined;
 }
 
 interface ActiveStream {
@@ -67,12 +76,13 @@ export class ResponseWriter {
     }
   }
 
-  send(delivery: Delivery, response: Reply): Promise<void> | undefined {
+  send(delivery: Delivery, reply: Reply): Promise<void> | undefined {
     if (delivery.sink.aborted) {
       return undefined;
     }
+    checkHeaders(reply.headers);
+    const response = outgoing(reply);
     const { headers, body } = response;
-    checkHeaders(headers);
     if (body instanceof StreamBody) {
       return this.sendStream(delivery, response, body);
     }
@@ -97,7 +107,7 @@ export class ResponseWriter {
 
   private sendPayload(
     { request, sink }: Delivery,
-    response: Reply,
+    response: Outgoing,
     payload: string | Uint8Array | undefined,
   ): Promise<void> | undefined {
     const { status, headers, cookies } = response;
@@ -148,7 +158,7 @@ export class ResponseWriter {
 
   private sendStream(
     delivery: Delivery,
-    response: Reply,
+    response: Outgoing,
     body: StreamBody,
   ): Promise<void> | undefined {
     const { headers } = response;
@@ -170,7 +180,7 @@ export class ResponseWriter {
 
   private async sendFile(
     delivery: Delivery,
-    response: Reply,
+    response: Outgoing,
     body: FileBody,
   ): Promise<void> {
     const handle = await open(body.path, 'r');
@@ -191,13 +201,12 @@ export class ResponseWriter {
         });
         return;
       }
-      const reply = new Reply(
-        plan.status,
-        new StreamBody((signal) => readFile(handle, plan, signal)),
-        headers,
+      const stream = new StreamBody((signal) => readFile(handle, plan, signal));
+      await this.pump(
+        delivery,
+        { ...response, status: plan.status, body: stream, headers },
+        stream,
       );
-      reply.cookies.push(...response.cookies);
-      await this.pump(delivery, reply, reply.body);
     } finally {
       await handle.close();
     }
@@ -205,7 +214,7 @@ export class ResponseWriter {
 
   private async pump(
     delivery: Delivery,
-    response: Reply,
+    response: Outgoing,
     body: StreamBody,
   ): Promise<void> {
     const { sink } = delivery;
@@ -272,8 +281,18 @@ export class ResponseWriter {
   }
 }
 
+function outgoing(reply: Reply): Outgoing {
+  return {
+    status: reply.status,
+    body: reply.body,
+    headers: { ...reply.headers },
+    cookies: reply.cookies,
+    error: reply.error,
+  };
+}
+
 function serializePayload(
-  response: Reply,
+  response: Outgoing,
   route: CompiledRoute | undefined,
 ): string | Uint8Array | undefined {
   const { headers, body, status } = response;
@@ -352,7 +371,7 @@ function endStream(out: ResponseStream, destroy: boolean): void {
   }
 }
 
-function collect(sink: ResponseSink, response: Reply): ResponseStream {
+function collect(sink: ResponseSink, response: Outgoing): ResponseStream {
   const chunks: Buffer[] = [];
   return {
     write(chunk) {

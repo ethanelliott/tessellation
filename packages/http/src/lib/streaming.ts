@@ -40,8 +40,10 @@ export function stream(
   options: StreamOptions = {},
 ): Reply<StreamBody> {
   return new Reply(options.status ?? 200, new StreamBody(() => source), {
-    ...lowerCaseKeys(options.headers),
-    'content-type': options.contentType ?? 'application/octet-stream',
+    headers: {
+      ...lowerCaseKeys(options.headers),
+      'content-type': options.contentType ?? 'application/octet-stream',
+    },
   });
 }
 
@@ -132,10 +134,12 @@ export function sse(
     true,
   );
   return new Reply(200, body, {
-    ...lowerCaseKeys(options.headers),
-    'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-cache',
-    'x-accel-buffering': 'no',
+    headers: {
+      ...lowerCaseKeys(options.headers),
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache',
+      'x-accel-buffering': 'no',
+    },
   });
 }
 

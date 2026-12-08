@@ -1,6 +1,6 @@
 import type { HttpSettings } from './config.js';
 import { forbidden } from './errors.js';
-import { appendVary as appendVaryHeader } from './headers.js';
+import { mergeVary } from './headers.js';
 import { errorReply } from './problem-details.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
@@ -50,13 +50,10 @@ export class CorsPolicy {
           code: 'origin_not_allowed',
         }),
       );
-      appendVary(refused, 'Origin');
-      return refused;
+      return vary(refused, 'Origin');
     }
 
-    const response = new Reply(204, undefined);
-    this.setOrigin(response, allowed);
-    response.header(
+    let response = this.setOrigin(new Reply(204, undefined), allowed).header(
       'access-control-allow-methods',
       (this.options.methods ?? methods).join(', '),
     );
@@ -64,40 +61,36 @@ export class CorsPolicy {
     const requested = request.headers['access-control-request-headers'];
     const headers = this.options.allowedHeaders?.join(', ') ?? requested;
     if (headers !== undefined && headers !== '') {
-      response.header('access-control-allow-headers', headers);
+      response = response.header('access-control-allow-headers', headers);
     }
     if (this.options.maxAge !== undefined) {
-      response.header(
+      response = response.header(
         'access-control-max-age',
         String(Math.floor(this.options.maxAge / 1000)),
       );
     }
     if (this.options.allowedHeaders === undefined) {
-      appendVary(response, 'Access-Control-Request-Headers');
+      response = vary(response, 'Access-Control-Request-Headers');
     }
     return response;
   }
 
   /** Adds CORS headers to a response for an allowed origin. */
-  apply(request: HttpRequest, response: Reply): void {
-    if (this.variesByOrigin) {
-      appendVary(response, 'Origin');
-    }
+  apply(request: HttpRequest, response: Reply): Reply {
+    const varied = this.variesByOrigin ? vary(response, 'Origin') : response;
     const origin = request.headers['origin'];
-    if (origin === undefined) {
-      return;
-    }
-    const allowed = this.allowedOrigin(origin);
+    const allowed =
+      origin === undefined ? undefined : this.allowedOrigin(origin);
     if (allowed === undefined) {
-      return;
+      return varied;
     }
-    this.setOrigin(response, allowed);
-    if (this.options.exposedHeaders.length > 0) {
-      response.header(
-        'access-control-expose-headers',
-        this.options.exposedHeaders.join(', '),
-      );
-    }
+    const withOrigin = this.setOrigin(varied, allowed);
+    return this.options.exposedHeaders.length > 0
+      ? withOrigin.header(
+          'access-control-expose-headers',
+          this.options.exposedHeaders.join(', '),
+        )
+      : withOrigin;
   }
 
   private allowedOrigin(origin: string): string | undefined {
@@ -113,14 +106,12 @@ export class CorsPolicy {
     return undefined;
   }
 
-  private setOrigin(response: Reply, allowed: string): void {
-    response.header('access-control-allow-origin', allowed);
-    if (allowed !== '*') {
-      appendVary(response, 'Origin');
-    }
-    if (this.options.credentials) {
-      response.header('access-control-allow-credentials', 'true');
-    }
+  private setOrigin(response: Reply, allowed: string): Reply {
+    const withOrigin = response.header('access-control-allow-origin', allowed);
+    const varied = allowed === '*' ? withOrigin : vary(withOrigin, 'Origin');
+    return this.options.credentials
+      ? varied.header('access-control-allow-credentials', 'true')
+      : varied;
   }
 }
 
@@ -132,6 +123,6 @@ function originPattern(pattern: string): RegExp {
   return new RegExp(`^${source}$`, 'i');
 }
 
-function appendVary(response: Reply, value: string): void {
-  appendVaryHeader(response.headers, value);
+function vary(response: Reply, value: string): Reply {
+  return response.header('vary', mergeVary(response.headers['vary'], value));
 }

@@ -58,7 +58,7 @@ export async function file(
       options.download === true ? basename(path) : options.download,
     );
   }
-  return new Reply(200, new FileBody(path), headers);
+  return new Reply(200, new FileBody(path), { headers });
 }
 
 export async function statIfPresent(path: string): Promise<Stats | undefined> {

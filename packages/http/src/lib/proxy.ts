@@ -220,26 +220,23 @@ function reply(
     }
   }
   const { body } = response;
-  const result =
-    body === null || request.method === 'HEAD'
-      ? new Reply<StreamBody | undefined>(response.status, undefined, headers)
-      : new Reply<StreamBody | undefined>(
-          response.status,
-          new StreamBody(
-            () => chunks(body),
-            response.headers
-              .get('content-type')
-              ?.startsWith('text/event-stream') ?? false,
-          ),
-          headers,
-        );
+  const cookies =
+    options.cookies === true ? response.headers.getSetCookie() : [];
   if (body !== null && request.method === 'HEAD') {
     void body.cancel();
   }
-  if (options.cookies === true) {
-    result.cookies.push(...response.headers.getSetCookie());
-  }
-  return result;
+  return new Reply<StreamBody | undefined>(
+    response.status,
+    body === null || request.method === 'HEAD'
+      ? undefined
+      : new StreamBody(
+          () => chunks(body),
+          response.headers
+            .get('content-type')
+            ?.startsWith('text/event-stream') ?? false,
+        ),
+    { headers, cookies },
+  );
 }
 
 async function* chunks(
