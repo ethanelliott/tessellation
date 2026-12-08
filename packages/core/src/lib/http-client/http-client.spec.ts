@@ -19,7 +19,7 @@ import {
   Injector,
   LOG_SINK,
   type LogRecord,
-  METRICS,
+  MetricsRegistry,
   provide,
   provideConfigValues,
   provideHttpClients,
@@ -356,7 +356,7 @@ describe('HttpClient', () => {
       'answered 404',
     );
 
-    expect(await injector.get(METRICS).render()).toContain(
+    expect(await injector.get(MetricsRegistry).render()).toContain(
       'http_client_request_duration_seconds_count{client="test",method="GET",status="404"} 1',
     );
   });
@@ -427,7 +427,7 @@ describe('circuit breaker', () => {
         resetAfterMs: 100,
       },
     });
-    expect(await injector.get(METRICS).render()).toContain(
+    expect(await injector.get(MetricsRegistry).render()).toContain(
       'http_client_circuit_open{client="test"} 1',
     );
   });
@@ -451,7 +451,7 @@ describe('circuit breaker', () => {
 
     expect(server.requests).toHaveLength(5);
     expect(logs.some((log) => log.message === 'Circuit closed')).toBe(true);
-    expect(await injector.get(METRICS).render()).toContain(
+    expect(await injector.get(MetricsRegistry).render()).toContain(
       'http_client_circuit_open{client="test"} 0',
     );
   });

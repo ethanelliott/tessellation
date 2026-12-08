@@ -4,7 +4,7 @@ import {
   InjectionToken,
   Injector,
   Logger,
-  METRICS,
+  MetricsRegistry,
   onStart,
   provide,
   provideConfig,
@@ -95,7 +95,7 @@ export class HttpServer implements AsyncDisposable {
   private readonly log = inject(Logger).child('http');
   private readonly middleware =
     inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
-  private readonly metrics = inject(METRICS, { optional: true });
+  private readonly metrics = inject(MetricsRegistry);
   private readonly tracer = inject(Tracer);
   private readonly errorMappers =
     inject(HTTP_ERROR_MAPPERS, { optional: true }) ?? [];
@@ -234,9 +234,6 @@ export class HttpServer implements AsyncDisposable {
 
   private requestMetrics(): EngineOptions['observe'] {
     const { metrics } = this;
-    if (metrics === null) {
-      return undefined;
-    }
     const duration = metrics.histogram(
       'http_request_duration_seconds',
       'HTTP request duration in seconds, by method, route pattern and status.',

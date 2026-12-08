@@ -3,7 +3,7 @@ import {
   inject,
   Injector,
   Logger,
-  METRICS,
+  MetricsRegistry,
   onStart,
   parseTraceparent,
   type Provider,
@@ -80,13 +80,13 @@ class QueueWorkers {
   private readonly injector = inject(Injector);
   private readonly tracer = inject(Tracer);
   private readonly log = inject(Logger).child('bullmq');
-  private readonly durations: Histogram | undefined;
+  private readonly durations: Histogram;
   private readonly workers = new Map<string, RunningWorker>();
   private closing: Promise<void> | undefined;
   private announcedDisabled = false;
 
   constructor() {
-    this.durations = inject(METRICS, { optional: true })?.histogram(
+    this.durations = inject(MetricsRegistry).histogram(
       'queue_job_duration_seconds',
       'Queue job processing duration in seconds, by queue and outcome.',
       {
@@ -190,7 +190,7 @@ class QueueWorkers {
       this.logFailure(job, error, started);
       throw error;
     } finally {
-      this.durations?.observe((performance.now() - started) / 1000, {
+      this.durations.observe((performance.now() - started) / 1000, {
         queue,
         outcome,
       });

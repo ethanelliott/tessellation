@@ -8,20 +8,20 @@ import {
   type MetricOptions,
 } from './metrics.js';
 
-/**
- * The application's metrics. Asking for an existing metric returns it.
- *
- * ```ts
- * inject(MetricsRegistry).counter('mails_sent_total', 'Mails sent.').inc();
- * ```
- */
-
 interface MetricIdentity<M extends Metric<unknown>> {
   readonly name: string;
   readonly type: M['type'];
   readonly labels: readonly string[] | undefined;
 }
 
+/**
+ * The application's metrics. Asking for an existing metric returns it.
+ * Metrics are always recorded; `provideMetrics()` serves and exports them.
+ *
+ * ```ts
+ * inject(MetricsRegistry).counter('mails_sent_total', 'Mails sent.').inc();
+ * ```
+ */
 export class MetricsRegistry {
   static readonly providedIn = 'root';
 

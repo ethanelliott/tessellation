@@ -155,7 +155,7 @@ class LoadMonitor {
 function shedLoad(
   monitor: LoadMonitor,
   retryAfter: number,
-  shed: Counter | undefined,
+  shed: Counter,
 ): Middleware {
   const seconds = String(Math.max(1, Math.ceil(retryAfter / 1000)));
   return documentErrors((_, next) => {
@@ -164,7 +164,7 @@ function shedLoad(
       return next();
     }
     monitor.countShed();
-    shed?.inc({ reason: overload.reason });
+    shed.inc({ reason: overload.reason });
     return errorReply(
       serviceUnavailable(
         `The server is overloaded; try again in ${seconds} seconds.`,
@@ -194,7 +194,7 @@ export interface LoadShedding {
 
 export function loadShedding(
   settings: LoadSheddingSettings,
-  context: { logger: Logger; metrics: MetricsRegistry | null },
+  context: { logger: Logger; metrics: MetricsRegistry },
 ): LoadShedding | undefined {
   if (!settings.enabled) {
     return undefined;
@@ -203,7 +203,7 @@ export function loadShedding(
     interval: settings.sampleInterval,
     logger: context.logger,
   });
-  const shed = context.metrics?.counter(
+  const shed = context.metrics.counter(
     'http_requests_shed_total',
     'HTTP requests answered 503 because the server was overloaded, by reason.',
     { labels: ['reason'] },

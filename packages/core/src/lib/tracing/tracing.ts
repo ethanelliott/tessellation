@@ -49,7 +49,6 @@ export const SPAN_EXPORTERS = new InjectionToken<SpanExporter[]>(
   'SPAN_EXPORTERS',
 );
 
-/** Tracing settings, provided by `provideTracing()`. Absent means tracing is off. */
 export const TRACING = new InjectionToken<{ sampleRate: number }>('TRACING');
 
 /** The span the current code runs in. */

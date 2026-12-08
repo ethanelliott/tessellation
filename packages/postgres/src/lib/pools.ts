@@ -1,4 +1,4 @@
-import { inject, InjectionToken, METRICS } from '@tessellation/core';
+import { inject, InjectionToken, MetricsRegistry } from '@tessellation/core';
 import type pg from 'pg';
 
 interface PooledDatabase {
@@ -9,7 +9,7 @@ interface PooledDatabase {
 export const POOLS = new InjectionToken<Set<PooledDatabase>>('POSTGRES_POOLS', {
   factory: () => {
     const pools = new Set<PooledDatabase>();
-    inject(METRICS, { optional: true })?.gauge(
+    inject(MetricsRegistry).gauge(
       'db_pool_connections',
       'Pool connections by database and state.',
       {

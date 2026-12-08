@@ -7,7 +7,7 @@ import {
   type Histogram,
   inject,
   Logger,
-  METRICS,
+  MetricsRegistry,
   Tracer,
 } from '@tessellation/core';
 import {
@@ -71,7 +71,7 @@ function ended(): Error {
 export class SqliteDatabase implements AsyncDisposable {
   private readonly log: Logger;
   private readonly tracer = inject(Tracer);
-  private readonly durations: Histogram | undefined;
+  private readonly durations: Histogram;
   private readonly statements = new Map<string, StatementSync>();
   private readonly current: AsyncContext<Transaction>;
   private db: DatabaseSync | undefined;
@@ -84,7 +84,7 @@ export class SqliteDatabase implements AsyncDisposable {
   ) {
     this.log = inject(Logger).child(name);
     this.current = new AsyncContext<Transaction>(`${name} transaction`);
-    this.durations = inject(METRICS, { optional: true })?.histogram(
+    this.durations = inject(MetricsRegistry).histogram(
       'db_query_duration_seconds',
       'Database query duration in seconds, by operation.',
       { labels: ['database', 'operation', 'outcome'] },
@@ -382,7 +382,7 @@ export class SqliteDatabase implements AsyncDisposable {
           throw error;
         } finally {
           const elapsed = performance.now() - started;
-          this.durations?.observe(elapsed / 1000, {
+          this.durations.observe(elapsed / 1000, {
             database: this.name,
             operation,
             outcome,

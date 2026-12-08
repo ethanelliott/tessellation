@@ -6,7 +6,7 @@ import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
-import { METRICS } from '../metrics/provide-metrics.js';
+import { MetricsRegistry } from '../metrics/registry.js';
 import { randomHex } from '../tracing/ids.js';
 import { type Span, Tracer } from '../tracing/tracing.js';
 import {
@@ -87,7 +87,7 @@ export class Jobs {
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('jobs');
   private readonly tracer = inject(Tracer);
-  private readonly metrics = inject(METRICS, { optional: true });
+  private readonly metrics = inject(MetricsRegistry);
   private readonly definitions = inject(JOBS, { optional: true }) ?? [];
   private readonly backends = inject(JOB_BACKENDS, { optional: true }) ?? [];
   private readonly settings = inject(JobsConfig);
@@ -289,7 +289,7 @@ export class Jobs {
     });
     state.lastOutcome = 'skipped';
     this.metrics
-      ?.counter(
+      .counter(
         'job_runs_skipped_total',
         'Job runs skipped because the previous run was still going.',
         { labels: ['job'] },
@@ -348,7 +348,7 @@ export class Jobs {
     state.lastDurationMs = performance.now() - run.started;
     if (run.lockedElsewhere) {
       this.metrics
-        ?.counter(
+        .counter(
           'job_runs_locked_total',
           'Exclusive job runs skipped because another instance held the lock.',
           { labels: ['job'] },
@@ -357,7 +357,7 @@ export class Jobs {
       return;
     }
     this.metrics
-      ?.histogram('job_duration_seconds', 'Job run duration in seconds.', {
+      .histogram('job_duration_seconds', 'Job run duration in seconds.', {
         labels: ['job', 'outcome'],
         buckets: [0.01, 0.1, 0.5, 1, 5, 15, 60, 300, 900, 3600],
       })
