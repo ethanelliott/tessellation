@@ -272,7 +272,7 @@ export class HttpEngine {
       );
     }
 
-    this.responder.annotate(request, response, span);
+    response = this.responder.annotate(request, response, span);
     const delivered = this.responder.deliver(this.delivery(exchange), response);
     const sent = delivered instanceof Reply ? delivered : await delivered;
     if (exchange.requestInjector !== undefined) {

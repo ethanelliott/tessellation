@@ -1,7 +1,7 @@
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip, zstdCompress } from 'node:zlib';
 
-import { appendVary } from './headers.js';
+import { mergeVary } from './headers.js';
 
 export type Encoding = 'zstd' | 'br' | 'gzip';
 
@@ -54,7 +54,7 @@ export class Compressor {
       return body;
     }
 
-    appendVary(headers, 'Accept-Encoding');
+    headers['vary'] = mergeVary(headers['vary'], 'Accept-Encoding');
 
     const size =
       typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;

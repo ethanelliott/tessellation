@@ -354,12 +354,19 @@ in its async context.
 ## Cookies
 
 ```ts
-ok(user).cookie('sid', session.id, { maxAge: '7d' });
+reply(200, user).cookie('sid', session.id, { maxAge: '7d' });
 noContent().clearCookie('sid');
 request.cookie('sid');
 ```
 
 Cookies are `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/` by default.
+A `Reply` is immutable: `header()`, `cookie()` and `clearCookie()` return a
+copy, so middleware returns the reply it changed:
+
+```ts
+const response = await next();
+return response.header('x-frame-options', 'DENY');
+```
 
 ## Authentication
 

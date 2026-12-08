@@ -36,7 +36,7 @@ export class Responder {
     request: HttpRequest,
     response: Reply,
     span: Span | undefined,
-  ): void {
+  ): Reply {
     if (span !== undefined) {
       span.setAttribute('http.response.status_code', response.status);
       if (response.status >= 500) {
@@ -44,8 +44,7 @@ export class Responder {
       }
     }
     identifyProblem(response, request, span?.traceId);
-    this.cors?.apply(request, response);
-    this.addRequestId(request, response);
+    return this.addRequestId(request, this.withCors(request, response));
   }
 
   deliver(delivery: Delivery, response: Reply): Reply | Promise<Reply> {
@@ -75,9 +74,9 @@ export class Responder {
     }
     requestState(request).responded = true;
     try {
-      const response = errorReply(asHttpError(error));
-      identifyProblem(response, request, undefined);
-      this.addRequestId(request, response);
+      const problem = errorReply(asHttpError(error));
+      identifyProblem(problem, request, undefined);
+      const response = this.addRequestId(request, problem);
       sink.send({
         status: response.status,
         headers: response.headers,
@@ -91,10 +90,16 @@ export class Responder {
     }
   }
 
-  private addRequestId(request: HttpRequest, response: Reply): void {
-    if (request.id !== undefined && this.requestIdHeader !== undefined) {
-      response.header(this.requestIdHeader, request.id);
-    }
+  private addRequestId(request: HttpRequest, response: Reply): Reply {
+    return request.id === undefined || this.requestIdHeader === undefined
+      ? response
+      : response.header(this.requestIdHeader, request.id);
+  }
+
+  private withCors(request: HttpRequest, response: Reply): Reply {
+    return this.cors === undefined
+      ? response
+      : this.cors.apply(request, response);
   }
 
   private async sendFailed(
@@ -109,14 +114,16 @@ export class Responder {
       status: response.status,
       err: error,
     });
-    const fallback = errorReply(
+    const problem = errorReply(
       internalError('The response could not be sent.', {
         code: 'response_failed',
       }),
     );
-    identifyProblem(fallback, request, undefined);
-    this.cors?.apply(request, fallback);
-    this.addRequestId(request, fallback);
+    identifyProblem(problem, request, undefined);
+    const fallback = this.addRequestId(
+      request,
+      this.withCors(request, problem),
+    );
     const sent = this.writer.send(
       { ...delivery, route: undefined, scope: undefined },
       fallback,

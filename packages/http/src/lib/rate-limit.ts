@@ -140,12 +140,12 @@ export function rateLimit(options: RateLimitOptions): Middleware {
 
     const response = await next();
     const inner = response.headers['ratelimit-remaining'] as string | undefined;
-    if (inner === undefined || Number(inner) > limit - hit.count) {
-      for (const [name, value] of Object.entries(headers)) {
-        response.header(name, value);
-      }
-    }
-    return response;
+    return inner === undefined || Number(inner) > limit - hit.count
+      ? Object.entries(headers).reduce(
+          (current, [name, value]) => current.header(name, value),
+          response,
+        )
+      : response;
   }, RATE_LIMITED);
 }
 
