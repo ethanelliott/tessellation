@@ -70,6 +70,10 @@ await bootstrapApplication({
 - Handlers run in the injection context. Return a value (200), `undefined`
   (204), a string, bytes, or a `Reply` from `created()`, `noContent()`,
   `redirect()`, `reply()`, `stream()` or `sse()`.
+- `name` names a route; `urlFor(name, params, query?)` builds its path with
+  the server's prefix and encoded params, such as
+  `created(project, urlFor('project', { projectId: project.id }))`. A name is
+  also the route's OpenAPI `operationId` unless one is set.
 - With a `response` schema, only declared properties are sent, and the
   handler may only return the statuses it declares: a single schema is the
   200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
