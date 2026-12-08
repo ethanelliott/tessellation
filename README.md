@@ -34,6 +34,7 @@ dependency. If your package manager skips it, the server falls back to
 `node:http`.
 
 [Getting started](docs/getting-started.md) builds a small API step by step,
-from the first route to tests and production probes.
+from the first route to tests and production probes. The
+[configuration reference](docs/config-reference.md) lists every setting.
 
 Release notes are in [CHANGELOG.md](CHANGELOG.md).
