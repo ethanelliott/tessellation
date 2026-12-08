@@ -4,7 +4,7 @@ import type {
   StandardSchemaV1,
 } from '@tessellation/core';
 
-import type { Reply } from './reply.js';
+import type { RedirectStatus, Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 import type { Upload, UploadBody } from './upload.js';
 import {
@@ -36,15 +36,22 @@ type OwnParams<Path extends string, ParamsSchema> = ParamsSchema extends Schema
 
 export type ResponseSchemas = Schema | Readonly<Record<number, Schema>>;
 
-type ResponseBody<R> = R extends Schema
-  ? Output<R>
+type DeclaredResult<R> = R extends Schema
+  ? Output<R> | Reply<Output<R>, 200>
   : R extends Readonly<Record<number, Schema>>
-    ? Output<R[keyof R]>
+    ? | { [S in keyof R & number]: Reply<Output<R[S]>, S> }[keyof R & number]
+      | (R extends { readonly 200: infer Ok extends Schema }
+          ? Output<Ok>
+          : never)
     : unknown;
 
-/** A body (200), a `Reply`, or `undefined` (204). */
+/**
+ * What a handler returns: a body (200) or a `Reply` with a status its
+ * `response` declares, or a reply without a body: `undefined` (204),
+ * `noContent()` or `redirect()`.
+ */
 export type HandlerResult<R> =
-  ResponseBody<R> | Reply<ResponseBody<R>> | Reply<undefined> | undefined;
+  DeclaredResult<R> | Reply<undefined, 204 | RedirectStatus> | undefined;
 
 /** A request body format a route accepts. */
 export type BodyType = 'json' | 'form' | 'multipart';
