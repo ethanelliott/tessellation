@@ -24,7 +24,6 @@ import {
   HttpServer,
   mapError,
   notFound,
-  type ProblemDetails,
   provideAuth,
   provideErrorMappers,
   provideHttp,
@@ -38,6 +37,13 @@ import { compileRoutes } from './compile.js';
 import type { CorsPolicy } from './cors.js';
 import { HttpEngine } from './engine.js';
 import { dispatch } from './testing.js';
+
+const Problem = z.looseObject({
+  type: z.string(),
+  title: z.string(),
+  status: z.number(),
+  causes: z.array(z.record(z.string(), z.unknown())).optional(),
+});
 
 const apps: Application[] = [];
 
@@ -84,7 +90,7 @@ class Orders {
 interface ProblemCase {
   readonly method: string;
   readonly path: string;
-  readonly body?: unknown;
+  readonly json?: unknown;
   readonly status: number;
   readonly code: string;
 }
@@ -142,7 +148,7 @@ describe('error responses', () => {
     {
       method: 'POST',
       path: '/items',
-      body: { name: 1 },
+      json: { name: 1 },
       status: 400,
       code: 'validation_failed',
     },
@@ -158,7 +164,7 @@ describe('error responses', () => {
     { method: 'GET', path: '/docs/nope.js', status: 404, code: 'not_found' },
   ])(
     '$method $path answers problem details',
-    async ({ method, path, body, status, code }) => {
+    async ({ method, path, json, status, code }) => {
       const { server } = await start(
         { routes: [tree] },
         {
@@ -170,11 +176,11 @@ describe('error responses', () => {
       if (path === '/limited') {
         await server.request({ path });
       }
-      const response = await server.request({ method, path, body });
+      const response = await server.request({ method, path, json });
 
       expect(response.status).toBe(status);
       expect(response.headers['content-type']).toBe('application/problem+json');
-      const problem = response.json<ProblemDetails>();
+      const problem = response.json(Problem);
       expect(problem).toMatchObject({
         type: 'about:blank',
         title: expect.any(String),
@@ -194,7 +200,7 @@ describe('error responses', () => {
     const invalid = await server.request({
       method: 'POST',
       path: '/items',
-      body: { name: 1 },
+      json: { name: 1 },
     });
     expect(invalid.json()).toMatchObject({
       detail: expect.stringMatching(
@@ -304,7 +310,7 @@ describe('error chains', () => {
     });
 
     expect(response.status).toBe(502);
-    const problem = response.json<ProblemDetails>();
+    const problem = response.json(Problem);
     expect(problem).toMatchObject({
       code: 'checkout_failed',
       detail: 'The order could not be placed.',
@@ -322,7 +328,9 @@ describe('error chains', () => {
       ],
     });
     expect(response.text()).not.toContain('10.0.0.5');
-    expect(Object.keys(problem).at(-1)).toBe('causes');
+    expect(
+      Object.keys(response.json(z.record(z.string(), z.unknown()))).at(-1),
+    ).toBe('causes');
     const logged = logs.find((record) => record.message === 'Request failed');
     expect(logged?.fields).toMatchObject({
       status: 502,
@@ -347,7 +355,7 @@ describe('error chains', () => {
       method: 'POST',
       path: '/checkout',
     });
-    expect(checkout.json<ProblemDetails>().causes?.at(-1)).toEqual({
+    expect(checkout.json(Problem).causes?.at(-1)).toEqual({
       name: 'Error',
       detail: 'connect ECONNREFUSED 10.0.0.5:5432',
     });
@@ -373,7 +381,7 @@ describe('error chains', () => {
 
     const response = await server.request({ path: '/loop' });
 
-    expect(response.json<ProblemDetails>().causes).toEqual([
+    expect(response.json(Problem).causes).toEqual([
       { status: 400, code: 'bad_request', detail: 'b' },
     ]);
   });

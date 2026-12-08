@@ -8,7 +8,11 @@ import {
   type TestApplication,
 } from '@tessellation/core/testing';
 import { HttpServer } from '@tessellation/http';
-import { type TestClient, testClient } from '@tessellation/http/testing';
+import {
+  readJson,
+  type TestClient,
+  testClient,
+} from '@tessellation/http/testing';
 import { Database } from '@tessellation/postgres';
 import {
   afterAll,
@@ -20,6 +24,7 @@ import {
   it,
 } from 'vitest';
 import { WebSocket as Client } from 'ws';
+import { z } from 'zod';
 
 import { appProviders } from './app.ts';
 import { projects } from './projects/schema.ts';
@@ -51,42 +56,52 @@ afterAll(async () => {
   await pglite.close();
 });
 
-interface Project {
-  id: string;
-  name: string;
-  owner: string;
-  createdAt: string;
-  taskCount: number;
-}
+const Project = z.object({
+  id: z.string(),
+  name: z.string(),
+  owner: z.string(),
+  createdAt: z.string(),
+  taskCount: z.number(),
+});
 
-interface Task {
-  id: string;
-  title: string;
-  done: boolean;
-  createdBy: string;
-}
+const Task = z.object({
+  id: z.string(),
+  title: z.string(),
+  done: z.boolean(),
+  createdBy: z.string(),
+});
 
-interface Problem {
-  detail: string;
-  issues?: { in: string; path: string; message: string }[];
-}
+const Problem = z.object({
+  detail: z.string(),
+  issues: z
+    .array(z.object({ in: z.string(), path: z.string(), message: z.string() }))
+    .optional(),
+});
 
-interface OpenApiSpec {
-  info: { title: string };
-  paths: Record<string, Record<string, { security?: unknown }>>;
-  components: { schemas: object; securitySchemes?: unknown };
+const OpenApiSpec = z.object({
+  info: z.object({ title: z.string() }),
+  paths: z.record(
+    z.string(),
+    z.record(z.string(), z.object({ security: z.unknown().optional() })),
+  ),
+  components: z.object({
+    schemas: z.object({}).loose(),
+    securitySchemes: z.unknown().optional(),
+  }),
+});
+
+async function bodyOf(
+  response: Response | Promise<Response>,
+): Promise<unknown> {
+  return (await response).json();
 }
 
 let anonymous: TestClient;
 let ada: TestClient;
 let grace: TestClient;
 
-async function json<T>(response: Response | Promise<Response>): Promise<T> {
-  return (await (await response).json()) as T;
-}
-
 async function createProject(name = 'Launch'): Promise<string> {
-  return (await json<Project>(ada.post('/api/projects', { name }))).id;
+  return (await readJson(ada.post('/api/projects', { name }), Project)).id;
 }
 
 describe('example app', () => {
@@ -145,7 +160,7 @@ describe('example app', () => {
 
   it('creates and lists projects, without leaking internal fields', async () => {
     const response = await ada.post('/api/projects', { name: ' Launch ' });
-    const created = await json<Project>(response);
+    const created = await readJson(response, Project);
 
     expect(response.status).toBe(201);
     expect(response.headers.get('location')).toBe(
@@ -158,9 +173,9 @@ describe('example app', () => {
       createdAt: expect.any(String),
       taskCount: 0,
     });
-    expect(await json(anonymous.get('/api/projects'))).toEqual([created]);
+    expect(await bodyOf(anonymous.get('/api/projects'))).toEqual([created]);
     expect(
-      await json(anonymous.get(`/api/projects/${created.id}`)),
+      await bodyOf(anonymous.get(`/api/projects/${created.id}`)),
     ).not.toHaveProperty('auditTrail');
 
     const row = await app
@@ -179,14 +194,14 @@ describe('example app', () => {
     );
 
     expect(missing.status).toBe(401);
-    expect((await json<Problem>(missing)).detail).toBe(
+    expect((await readJson(missing, Problem)).detail).toBe(
       'Authentication is required.',
     );
     expect(wrong.status).toBe(401);
-    expect((await json<Problem>(wrong)).detail).toBe(
+    expect((await readJson(wrong, Problem)).detail).toBe(
       'The API key is not valid.',
     );
-    expect(await json(grace.get('/api/me'))).toEqual({ name: 'grace' });
+    expect(await bodyOf(grace.get('/api/me'))).toEqual({ name: 'grace' });
   });
 
   it('manages tasks under a project', async () => {
@@ -194,7 +209,7 @@ describe('example app', () => {
     const tasks = `/api/projects/${projectId}/tasks`;
 
     const response = await grace.post(tasks, { title: 'Write docs' });
-    const task = await json<Task>(response);
+    const task = await readJson(response, Task);
     expect(response.status).toBe(201);
     expect(task).toMatchObject({
       title: 'Write docs',
@@ -202,15 +217,20 @@ describe('example app', () => {
       createdBy: 'grace',
     });
 
-    const updated = await json<Task>(
+    const updated = await readJson(
       ada.patch(`${tasks}/${task.id}`, { done: true }),
+      Task,
     );
     expect(updated.done).toBe(true);
 
-    expect(await json(anonymous.get(`${tasks}?done=true`))).toHaveLength(1);
-    expect(await json(anonymous.get(`${tasks}?done=false`))).toHaveLength(0);
     expect(
-      (await json<Project>(anonymous.get(`/api/projects/${projectId}`)))
+      await bodyOf(anonymous.get(tasks, { query: { done: true } })),
+    ).toHaveLength(1);
+    expect(
+      await bodyOf(anonymous.get(tasks, { query: { done: false } })),
+    ).toHaveLength(0);
+    expect(
+      (await readJson(anonymous.get(`/api/projects/${projectId}`), Project))
         .taskCount,
     ).toBe(1);
   });
@@ -225,7 +245,7 @@ describe('example app', () => {
     const third = await add();
 
     expect(third.status).toBe(409);
-    expect((await json<Problem>(third)).detail).toBe(
+    expect((await readJson(third, Problem)).detail).toBe(
       'A project can have at most 2 tasks.',
     );
   });
@@ -233,7 +253,7 @@ describe('example app', () => {
   it('validates input and reports missing resources', async () => {
     const badId = await anonymous.get('/api/projects/not-a-uuid');
     expect(badId.status).toBe(400);
-    expect((await json<Problem>(badId)).issues).toEqual([
+    expect((await readJson(badId, Problem)).issues).toEqual([
       { in: 'params', path: 'projectId', message: 'Invalid UUID' },
     ]);
 
@@ -242,7 +262,7 @@ describe('example app', () => {
 
     const emptyName = await ada.post('/api/projects', { name: '  ' });
     expect(emptyName.status).toBe(400);
-    expect((await json<Problem>(emptyName)).issues?.[0]).toMatchObject({
+    expect((await readJson(emptyName, Problem)).issues?.[0]).toMatchObject({
       in: 'body',
       path: 'name',
     });
@@ -295,7 +315,10 @@ describe('example app', () => {
   });
 
   it('documents the API, including its security', async () => {
-    const spec = await json<OpenApiSpec>(anonymous.get('/docs/openapi.json'));
+    const spec = await readJson(
+      anonymous.get('/docs/openapi.json'),
+      OpenApiSpec,
+    );
 
     expect(spec.info.title).toBe('Example Projects API');
     expect(Object.keys(spec.paths)).toEqual([
@@ -346,7 +369,7 @@ describe('live updates', () => {
       const server = live.get(HttpServer);
       const ada = testClient(live, { headers: { 'x-api-key': ADA } });
       const created = await ada.post('/api/projects', { name: 'Live' });
-      const projectId = (await json<Project>(created)).id;
+      const projectId = (await readJson(created, Project)).id;
 
       const client = new Client(
         `ws://127.0.0.1:${server.port}/api/projects/${projectId}/live`,

@@ -1,12 +1,16 @@
 import type { Application } from '@tessellation/core';
 
 import { HttpServer } from './server.js';
-import type { TestRequestInit, TestResponse } from './testing.js';
+import type { TestQuery, TestRequestInit, TestResponse } from './testing.js';
 
 export interface TestRequestOptions {
+  /** Query parameters, appended to any query string in the path. */
+  query?: TestQuery;
   headers?: Record<string, string>;
-  /** A string or bytes are sent as-is; anything else as JSON. */
-  body?: unknown;
+  /** The body, sent as-is. */
+  body?: string | Uint8Array;
+  /** A value sent as a JSON body, with `content-type: application/json` unless set. */
+  json?: unknown;
   /** The client address the server sees. Defaults to `127.0.0.1`. */
   remoteAddress?: string;
 }
@@ -46,28 +50,31 @@ export class TestClient {
     return this.fetch(path, { ...options, method: 'DELETE' });
   }
 
+  /** Sends a POST request with `json` as its JSON body. */
   post(
     path: string,
-    body?: unknown,
+    json?: unknown,
     options?: TestRequestOptions,
   ): Promise<Response> {
-    return this.fetch(path, { ...options, body, method: 'POST' });
+    return this.fetch(path, { ...withJson(options, json), method: 'POST' });
   }
 
+  /** Sends a PUT request with `json` as its JSON body. */
   put(
     path: string,
-    body?: unknown,
+    json?: unknown,
     options?: TestRequestOptions,
   ): Promise<Response> {
-    return this.fetch(path, { ...options, body, method: 'PUT' });
+    return this.fetch(path, { ...withJson(options, json), method: 'PUT' });
   }
 
+  /** Sends a PATCH request with `json` as its JSON body. */
   patch(
     path: string,
-    body?: unknown,
+    json?: unknown,
     options?: TestRequestOptions,
   ): Promise<Response> {
-    return this.fetch(path, { ...options, body, method: 'PATCH' });
+    return this.fetch(path, { ...withJson(options, json), method: 'PATCH' });
   }
 
   /** A client that also sends `headers`, such as another user's credentials. */
@@ -76,6 +83,13 @@ export class TestClient {
       headers: { ...this.defaults.headers, ...headers },
     });
   }
+}
+
+function withJson(
+  options: TestRequestOptions | undefined,
+  json: unknown,
+): TestRequestOptions {
+  return json === undefined ? { ...options } : { ...options, json };
 }
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);

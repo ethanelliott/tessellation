@@ -494,7 +494,7 @@ port is opened; set it in the test's `config` to serve over a real socket.
 
 ```ts
 import { createTestApplication } from '@tessellation/core/testing';
-import { testClient } from '@tessellation/http/testing';
+import { readJson, testClient } from '@tessellation/http/testing';
 
 await using app = await createTestApplication({
   providers: appProviders(),
@@ -503,15 +503,31 @@ const ada = testClient(app, { headers: { 'x-api-key': adaKey } });
 
 const response = await ada.post('/api/projects', { name: 'Launch' });
 expect(response.status).toBe(201);
-expect(await response.json()).toMatchObject({ name: 'Launch' });
+expect(await readJson(response, Project)).toMatchObject({ name: 'Launch' });
+
+const page = await ada.get('/api/projects', {
+  query: { page: 2, tag: ['a', 'b'] },
+});
 
 const grace = ada.withHeaders({ 'x-api-key': graceKey });
 expect((await grace.delete(`/api/projects/${id}`)).status).toBe(403);
 ```
 
 `get`, `post`, `put`, `patch` and `delete` are shortcuts for `fetch(path,
-{ method, headers, body })`. A string or bytes body is sent as is; anything
-else as JSON.
+{ method, ... })`. Requests take:
+
+- `query`: parameters appended to the path's query string. Arrays repeat the
+  name; `undefined` values are left out.
+- `json`: a value sent as JSON, even a string, with `content-type:
+application/json` unless a header sets it. The second argument of `post`,
+  `put` and `patch` is this value.
+- `body`: a string or bytes, sent as is.
+
+`readJson(response, schema)` parses a response body and validates it with a
+Standard Schema such as Zod, so a test reads typed values and fails on an
+unexpected shape. `app.get(HttpServer).request(init)` dispatches one request
+with the same options and answers with a `TestResponse`, whose `json(schema)`
+checks the body the same way.
 
 ## Configuration
 
