@@ -13,7 +13,7 @@ describe('HttpRequest', () => {
     ]);
     await using app = await createTestApplication({
       providers: [provideRoutes(tree), provideHttp()],
-      config: { http: { transport: 'none', trustProxy: 1 } },
+      config: { http: { trustProxy: 1 } },
     });
 
     const response = await testClient(app).get('/whoami', {

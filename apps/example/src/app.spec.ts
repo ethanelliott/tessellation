@@ -95,7 +95,6 @@ describe('example app', () => {
       providers: appProviders(),
       config: {
         http: {
-          transport: 'none',
           cors: { origins: ['https://app.example.com'] },
           docs: { title: 'Example Projects API' },
         },

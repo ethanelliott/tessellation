@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  createApplication,
   defineConfig,
   inject,
   Logger,
   onStart,
   provideConfig,
+  provideConfigValues,
   settings,
 } from '../../index.js';
+import { provideTestConfig } from '../../integration.js';
 import { createTestApplication } from '../../testing.js';
 
 const Greeting = defineConfig('greeting', {
@@ -43,6 +46,35 @@ describe('createTestApplication', () => {
         fields: expect.objectContaining({ ready: true }),
       }),
     );
+  });
+
+  it('applies test config above code defaults and beneath its config', async () => {
+    const providers = [
+      provideConfig(Greeting, { text: 'hello from code' }),
+      provideTestConfig(Greeting, { text: 'hello from tests' }),
+    ];
+
+    await using tested = await createTestApplication({ providers });
+    await using configured = await createTestApplication({
+      providers,
+      config: { greeting: { text: 'hello from config' } },
+    });
+
+    expect(tested.get(Greeter).greet('ada')).toBe('hello from tests, ada');
+    expect(configured.get(Greeter).greet('ada')).toBe('hello from config, ada');
+  });
+
+  it('ignores test config outside a test application', async () => {
+    await using app = createApplication({
+      providers: [
+        provideConfig(Greeting, { text: 'hello from code' }),
+        provideTestConfig(Greeting, { text: 'hello from tests' }),
+        provideConfigValues({}),
+      ],
+    });
+    await app.start();
+
+    expect(app.get(Greeter).greet('ada')).toBe('hello from code, ada');
   });
 
   it('stops when disposed', async () => {

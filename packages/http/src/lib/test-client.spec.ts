@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   apiKeyAuth,
   created,
+  HttpServer,
   noContent,
   principal,
   provideAuth,
@@ -32,14 +33,16 @@ const tree = routes('/notes', (r) => [
   r.delete('/:id', { handler: () => noContent() }),
 ]);
 
-async function start(): Promise<TestApplication> {
+async function start(
+  config?: Record<string, unknown>,
+): Promise<TestApplication> {
   return createTestApplication({
     providers: [
       provideRoutes(tree),
-      provideHttp(),
+      provideHttp({ port: 3000 }),
       provideAuth(apiKeyAuth({ keys: { ada: 'ada-key', grace: 'grace-key' } })),
     ],
-    config: { http: { transport: 'none' } },
+    config,
   });
 }
 
@@ -87,5 +90,21 @@ describe('testClient', () => {
     );
     expect(deleted.status).toBe(204);
     expect(await deleted.text()).toBe('');
+  });
+
+  it('serves in memory by default in a test application', async () => {
+    await using app = await start();
+
+    expect(app.get(HttpServer).transport).toBe('none');
+    expect(app.get(HttpServer).port).toBeUndefined();
+  });
+
+  it('serves over a socket when config sets a transport', async () => {
+    await using app = await start({
+      http: { transport: 'node', port: 0, host: '127.0.0.1' },
+    });
+
+    expect(app.get(HttpServer).transport).toBe('node');
+    expect(app.get(HttpServer).port).toBeGreaterThan(0);
   });
 });
