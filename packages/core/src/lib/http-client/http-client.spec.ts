@@ -300,6 +300,36 @@ describe('HttpClient', () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  it('stops waiting to retry when the caller aborts', async () => {
+    server.respond(json(503, {}));
+    const { client } = setup();
+    const controller = new AbortController();
+    const reason = new Error('the user went away');
+    const started = performance.now();
+
+    const pending = client({ retryDelay: '1m', maxRetryDelay: '1m' }).get(
+      '/unavailable',
+      { signal: controller.signal },
+    );
+    setTimeout(() => {
+      controller.abort(reason);
+    }, 20);
+
+    await expect(pending).rejects.toBe(reason);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it('does not retry a request whose signal is already aborted', async () => {
+    const { client } = setup();
+    const reason = new Error('cancelled before it started');
+
+    await expect(
+      client().get('/never', { signal: AbortSignal.abort(reason) }),
+    ).rejects.toBe(reason);
+    expect(server.requests).toHaveLength(0);
+  });
+
   it('streams a response body past the timeout', async () => {
     server.respond((_, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
