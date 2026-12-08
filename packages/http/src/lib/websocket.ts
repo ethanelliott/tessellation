@@ -12,7 +12,7 @@ import {
 import { Reply } from './reply.js';
 
 /** A WebSocket connection, as seen by handlers. */
-export interface WebSocket<Data = unknown> {
+export interface WebSocketConnection<Data = unknown> {
   /** Unique per connection; also on log records written by its handlers. */
   readonly id: string;
   /** What the route's `upgrade` returned. */
@@ -32,11 +32,11 @@ export interface WebSocket<Data = unknown> {
    */
   subscribe: <T, K>(
     topic: Topic<T, K>,
-    options?: SocketSubscribeOptions<T, K>,
+    options?: WebSocketSubscribeOptions<T, K>,
   ) => () => void;
 }
 
-export interface SocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
+export interface WebSocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
   /** Turns a value into a message. Defaults to `JSON.stringify`. */
   encode?: (value: T) => string | Uint8Array;
 }
@@ -49,10 +49,17 @@ export interface TransportSocket {
 }
 
 export interface WebSocketHandlers<Data> {
-  open?: (socket: WebSocket<Data>) => unknown;
+  open?: (socket: WebSocketConnection<Data>) => unknown;
   /** Text frames arrive as strings, binary frames as bytes. */
-  message?: (socket: WebSocket<Data>, message: string | Uint8Array) => unknown;
-  close?: (socket: WebSocket<Data>, code: number, reason: string) => unknown;
+  message?: (
+    socket: WebSocketConnection<Data>,
+    message: string | Uint8Array,
+  ) => unknown;
+  close?: (
+    socket: WebSocketConnection<Data>,
+    code: number,
+    reason: string,
+  ) => unknown;
 }
 
 /** The reply that accepts an upgrade; the transport completes the handshake. */
@@ -158,7 +165,7 @@ export class WebSocketSession {
     event: string,
     invoke: (
       handlers: WebSocketHandlers<unknown>,
-      socket: WebSocket,
+      socket: WebSocketConnection,
     ) => unknown,
   ): Promise<void> | undefined {
     const socket = this.socket;
@@ -196,7 +203,7 @@ export class WebSocketSession {
   }
 }
 
-class WebSocketFacade implements WebSocket {
+class WebSocketFacade implements WebSocketConnection {
   closed: boolean | 'reported' = false;
   private readonly subscriptions = new Set<() => void>();
 
@@ -223,7 +230,7 @@ class WebSocketFacade implements WebSocket {
 
   subscribe<T, K>(
     topic: Topic<T, K>,
-    options: SocketSubscribeOptions<T, K> = {},
+    options: WebSocketSubscribeOptions<T, K> = {},
   ): () => void {
     if (this.closed !== false) {
       return () => undefined;
