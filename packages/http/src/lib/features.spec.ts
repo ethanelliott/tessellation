@@ -27,6 +27,7 @@ import {
   type Middleware,
   provideHttp,
   provideHttpMiddleware,
+  provideRoutes,
   RATE_LIMIT_STORE,
   rateLimit,
   reply,
@@ -62,7 +63,8 @@ async function start(
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       ...(options.providers ?? []),
       provideHttpMiddleware(...(options.middleware ?? [])),
-      provideHttp({ routes: trees }),
+      provideRoutes(...trees),
+      provideHttp(),
     ],
   });
   apps.push(app);
@@ -578,7 +580,8 @@ describe('in-process requests', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({ http: { transport: 'none' } }),
-        provideHttp({ routes: [tree, echo] }),
+        provideRoutes(tree, echo),
+        provideHttp(),
       ],
     });
     apps.push(app);
@@ -623,7 +626,8 @@ describe('in-process requests', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({ http: { transport: 'none' } }),
-        provideHttp({ routes: [tree] }),
+        provideRoutes(tree),
+        provideHttp(),
       ],
     });
     apps.push(app);

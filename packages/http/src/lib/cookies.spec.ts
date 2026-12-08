@@ -11,6 +11,7 @@ import {
   ok,
   parseCookies,
   provideHttp,
+  provideRoutes,
   reply,
   routes,
   serializeCookie,
@@ -107,7 +108,8 @@ describe('in-process requests', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({ http: { transport: 'none' } }),
-        provideHttp({ routes: [tree] }),
+        provideRoutes(tree),
+        provideHttp(),
       ],
     });
     apps.push(app);
@@ -138,7 +140,8 @@ describe.each(TRANSPORTS)('cookies over %s', (transport) => {
         provideConfigValues({
           http: { port: 0, host: '127.0.0.1', transport },
         }),
-        provideHttp({ routes: [tree] }),
+        provideRoutes(tree),
+        provideHttp(),
       ],
     });
     apps.push(app);

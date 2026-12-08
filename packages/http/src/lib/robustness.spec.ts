@@ -21,6 +21,7 @@ import {
   type Middleware,
   notFound,
   provideHttp,
+  provideRoutes,
   reply,
   routes,
 } from '../index.js';
@@ -45,7 +46,8 @@ async function start(
       provideConfigValues({ http: { transport: 'none', ...options.http } }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       ...(options.providers ?? []),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);

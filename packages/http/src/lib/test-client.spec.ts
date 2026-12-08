@@ -12,6 +12,7 @@ import {
   principal,
   provideAuth,
   provideHttp,
+  provideRoutes,
   routes,
 } from '../index.js';
 import { testClient } from '../testing.js';
@@ -34,7 +35,8 @@ const tree = routes('/notes', (r) => [
 async function start(): Promise<TestApplication> {
   return createTestApplication({
     providers: [
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
       provideAuth(apiKeyAuth({ keys: { ada: 'ada-key', grace: 'grace-key' } })),
     ],
     config: { http: { transport: 'none' } },

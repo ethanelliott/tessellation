@@ -14,7 +14,13 @@ import {
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { HttpServer, notFound, provideHttp, routes } from '../index.js';
+import {
+  HttpServer,
+  notFound,
+  provideHttp,
+  provideRoutes,
+  routes,
+} from '../index.js';
 
 const apps: Application[] = [];
 afterEach(async () => {
@@ -50,7 +56,8 @@ describe('HTTP tracing', () => {
         provide(LOG_SINK, {
           useValue: { write: (record) => logs.push(record) },
         }),
-        provideHttp({ routes: [tree] }),
+        provideRoutes(tree),
+        provideHttp(),
       ],
     });
     apps.push(app);
