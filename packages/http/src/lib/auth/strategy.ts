@@ -33,18 +33,26 @@ export const AUTH_STRATEGIES = new InjectionToken<AuthStrategy[]>(
   'AUTH_STRATEGIES',
 );
 
-/** The principal of the current request, set by `provideAuth()`. */
 export const CurrentPrincipal = new AsyncContext<Principal>('principal');
 
-/** The current request's principal, if it is authenticated. */
-export function principal(): Principal | undefined {
-  return CurrentPrincipal.get();
-}
-
-/** The current request's principal; throws 401 if it is not authenticated. */
-export function requirePrincipal(): Principal {
+/**
+ * The principal of the current request, set by `provideAuth()`. Throws 401
+ * when the request is not authenticated; with `{ optional: true }` it returns
+ * `undefined` instead, like `inject()`.
+ *
+ * @example
+ * ```ts
+ * handler: () => inject(Orders).forUser(principal().id)
+ * handler: () => ({ user: principal({ optional: true })?.id ?? null })
+ * ```
+ */
+export function principal(options: { optional: true }): Principal | undefined;
+export function principal(options?: { optional?: false }): Principal;
+export function principal(options?: {
+  optional?: boolean;
+}): Principal | undefined {
   const current = CurrentPrincipal.get();
-  if (current === undefined) {
+  if (current === undefined && options?.optional !== true) {
     throw unauthorized('Authentication is required.', {
       code: 'authentication_required',
     });

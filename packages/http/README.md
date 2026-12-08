@@ -306,7 +306,7 @@ const ChatMessages = defineTopic<{ room: string; text: string }, string>(
 
 r.websocket('/rooms/:room', {
   middleware: [authenticated()],
-  upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
+  upgrade: ({ params }) => ({ room: params.room, user: principal().id }),
   open: (socket) =>
     socket.subscribe(inject(ChatMessages), {
       key: socket.data.room,
@@ -352,7 +352,7 @@ provideAuth(
 
 r.get('/me', {
   middleware: [authenticated()],
-  handler: () => requirePrincipal(),
+  handler: () => principal(),
 });
 r.delete('/:id', { middleware: [requireRoles('admin')], handler });
 r.post('/:id/publish', {
@@ -361,6 +361,8 @@ r.post('/:id/publish', {
 });
 ```
 
+`principal()` returns the current request's principal and throws 401 when
+there is none; `principal({ optional: true })` returns `undefined` instead.
 Implement `AuthStrategy` for other schemes.
 
 ## Rate limiting

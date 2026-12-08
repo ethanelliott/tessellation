@@ -15,7 +15,7 @@ import {
   type AuthStrategy,
   CurrentPrincipal,
   type Principal,
-  requirePrincipal,
+  principal,
 } from './strategy.js';
 
 export const SECURED = Symbol('secured');
@@ -71,7 +71,7 @@ const UNAUTHENTICATED = {
 export function authenticated(): Middleware {
   return documentErrors(
     secured((_context, next) => {
-      requirePrincipal();
+      principal();
       return next();
     }),
     UNAUTHENTICATED,
@@ -93,7 +93,7 @@ export function authorize(
 ): Middleware {
   return documentErrors(
     secured(async (_context, next) => {
-      if (!(await check(requirePrincipal()))) {
+      if (!(await check(principal()))) {
         throw forbidden(message);
       }
       return next();

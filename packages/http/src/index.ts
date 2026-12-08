@@ -14,10 +14,8 @@ export {
 export {
   AUTH_STRATEGIES,
   type AuthStrategy,
-  CurrentPrincipal,
   type Principal,
   principal,
-  requirePrincipal,
 } from './lib/auth/strategy.js';
 export type { Encoding } from './lib/compression.js';
 export { HttpConfig, type HttpSettings } from './lib/config.js';

@@ -17,9 +17,9 @@ import {
   apiKeyAuth,
   authenticated,
   HttpServer,
+  principal,
   provideAuth,
   provideHttp,
-  requirePrincipal,
   routes,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
@@ -53,7 +53,7 @@ const tree = routes('/ws', (r) => [
     middleware: [authenticated()],
     upgrade: ({ params, request }) => ({
       room: params.room,
-      user: requirePrincipal().id,
+      user: principal().id,
       requestId: request.id,
     }),
     open: (socket) => {
@@ -66,9 +66,7 @@ const tree = routes('/ws', (r) => [
       );
     },
     message: (socket, message) => {
-      inject(Logger)
-        .child('chat')
-        .info('message', { by: requirePrincipal().id });
+      inject(Logger).child('chat').info('message', { by: principal().id });
       inject(Chat).publish({
         room: socket.data.room,
         text: `${socket.data.user}: ${String(message)}`,

@@ -287,7 +287,7 @@ export class RouteBuilder<Params> {
    * ```ts
    * r.websocket('/rooms/:room', {
    *   middleware: [authenticated()],
-   *   upgrade: ({ params }) => ({ room: params.room, user: requirePrincipal().id }),
+   *   upgrade: ({ params }) => ({ room: params.room, user: principal().id }),
    *   open: (socket) =>
    *     socket.subscribe(inject(ChatMessages), { key: socket.data.room }),
    *   message: (socket, text) =>

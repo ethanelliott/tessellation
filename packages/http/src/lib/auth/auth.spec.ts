@@ -34,7 +34,6 @@ import {
   provideAuth,
   provideHttp,
   provideHttpMiddleware,
-  requirePrincipal,
   requireRoles,
   routes,
   unauthorized,
@@ -51,10 +50,12 @@ afterEach(async () => {
 });
 
 const tree = routes('/', (r) => [
-  r.get('/public', { handler: () => ({ user: principal()?.id ?? null }) }),
+  r.get('/public', {
+    handler: () => ({ user: principal({ optional: true })?.id ?? null }),
+  }),
   r.get('/me', {
     middleware: [authenticated()],
-    handler: () => requirePrincipal(),
+    handler: () => principal(),
   }),
   r.get('/admin', {
     middleware: [requireRoles('admin')],
@@ -595,7 +596,7 @@ describe('custom strategies and contexts', () => {
         middleware: [authenticated()],
         handler: async () => {
           await Promise.resolve();
-          return { tenant: Tenant.require(), user: requirePrincipal().id };
+          return { tenant: Tenant.require(), user: principal().id };
         },
       }),
     ]);
