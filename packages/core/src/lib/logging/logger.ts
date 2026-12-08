@@ -73,7 +73,7 @@ interface LoggerState {
 export class Logger {
   private readonly state: LoggerState;
 
-  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- see above.
+  // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- keeps the constructor's length at 0, so the root injector creates a Logger itself.
   constructor(init: LoggerState | undefined = undefined) {
     this.state = init ?? rootState();
   }
