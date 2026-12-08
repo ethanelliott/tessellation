@@ -48,7 +48,7 @@ export async function uwsTransport(): Promise<Transport> {
       const app = uws.App();
       app.ws<SocketState>('/*', webSocketBehavior(options, handler));
       app.any('/*', (response, request) => {
-        const sink = exchange(request, response, options.bodyLimit);
+        const sink = exchange(request, response);
         handler(sink.request, sink);
         sink.request.begin();
       });
@@ -99,7 +99,7 @@ function upgrade(
   options: TransportOptions,
   handler: RequestHandler,
 ): void {
-  const sink = exchange(request, response, options.bodyLimit);
+  const sink = exchange(request, response);
   const { headers } = sink.request;
   sink.upgrade = (session) => {
     if (sink.aborted) {

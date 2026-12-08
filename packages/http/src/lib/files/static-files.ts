@@ -63,7 +63,8 @@ class StaticDirectory {
     const found = await this.find(relative);
     if (found === 'directory' && this.index !== false) {
       if (!request.path.endsWith('/')) {
-        const query = request.query === '' ? '' : `?${request.query}`;
+        const query =
+          request.queryString === '' ? '' : `?${request.queryString}`;
         return redirect(`${request.path}/${query}`, 301);
       }
       const page = await this.find(join(relative, this.index));

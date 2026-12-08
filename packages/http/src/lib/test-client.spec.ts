@@ -20,7 +20,7 @@ import { testClient } from '../testing.js';
 const tree = routes('/notes', (r) => [
   r.get('/', {
     handler: ({ request }) => ({
-      page: request.query,
+      page: request.queryString,
       user: principal().id,
     }),
   }),

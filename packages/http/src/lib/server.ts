@@ -244,7 +244,6 @@ export class HttpServer implements AsyncDisposable {
     return {
       port: settings.port,
       host: settings.host,
-      bodyLimit: settings.bodyLimit,
       keepAliveTimeout: settings.keepAliveTimeout,
       headersTimeout: settings.headersTimeout,
       receiveTimeout: settings.receiveTimeout,

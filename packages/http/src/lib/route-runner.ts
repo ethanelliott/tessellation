@@ -147,7 +147,7 @@ export class RouteRunner {
     issues: ValidationIssue[],
   ): HandlerInputs | Promise<HandlerInputs> {
     const { route, request } = call;
-    let query: unknown = parseQuery(request.query);
+    let query: unknown = parseQuery(request.queryString);
     if (route.query !== undefined) {
       query = validate(route.query, query, { location: 'query', issues });
     }

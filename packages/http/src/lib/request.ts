@@ -6,14 +6,22 @@ interface RequestState {
   id: string | undefined;
   trustedProxies: number;
   responded: boolean;
+  bodyLimit: number;
 }
+
+const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
 const states = new WeakMap<HttpRequest, RequestState>();
 
 export function requestState(request: HttpRequest): RequestState {
   let state = states.get(request);
   if (state === undefined) {
-    state = { id: undefined, trustedProxies: 0, responded: false };
+    state = {
+      id: undefined,
+      trustedProxies: 0,
+      responded: false,
+      bodyLimit: DEFAULT_BODY_LIMIT,
+    };
     states.set(request, state);
   }
   return state;
@@ -25,8 +33,11 @@ export abstract class HttpRequest {
   abstract readonly method: string;
   /** Path without the query string, as sent (not decoded). */
   abstract readonly path: string;
-  /** Query string without the leading `?`; empty if there is none. */
-  abstract readonly query: string;
+  /**
+   * The raw query string, without the leading `?`; empty if there is none.
+   * A route's parsed and validated query is `context.query`.
+   */
+  abstract readonly queryString: string;
   /** Headers with lower-case names. */
   abstract readonly headers: Readonly<Record<string, string | undefined>>;
   /** The client's IP address. */
@@ -54,12 +65,22 @@ export abstract class HttpRequest {
     );
   }
 
-  /** The request body. Rejects with a 413 past the body limit. */
+  /**
+   * The largest body this request may send, in bytes: the route's `upload`
+   * limit, or `http.bodyLimit`. Transports enforce it in `body()` and
+   * `stream()`.
+   */
+  protected get bodyLimit(): number {
+    return requestState(this).bodyLimit;
+  }
+
+  /** The whole request body. Rejects with a 413 past the body limit. */
   abstract body(): Promise<Uint8Array>;
 
-  /** The request body as it arrives, failing with a 413 past `limit` bytes. */
-  stream(limit: number): AsyncIterable<Uint8Array> {
+  /** The request body as it arrives, failing with a 413 past the body limit. */
+  stream(): AsyncIterable<Uint8Array> {
     const body = this.body();
+    const limit = this.bodyLimit;
     return (async function* () {
       const bytes = await body;
       if (bytes.byteLength > limit) {

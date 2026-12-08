@@ -34,7 +34,7 @@ function statusLine(status: number): string {
 export class UwsRequest extends HttpRequest {
   readonly method: string;
   readonly path: string;
-  readonly query: string;
+  readonly queryString: string;
   readonly headers: Record<string, string | undefined> = {};
   readonly remoteAddress: string;
   closeConnection = false;
@@ -47,7 +47,6 @@ export class UwsRequest extends HttpRequest {
   constructor(
     request: UwsHttpRequest,
     private readonly sink: UwsSink,
-    private readonly bodyLimit: number,
   ) {
     super();
     const { response } = sink;
@@ -55,7 +54,7 @@ export class UwsRequest extends HttpRequest {
     this.method = request.getCaseSensitiveMethod();
     this.path = request.getUrl();
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- typed as a string, but undefined without a query string.
-    this.query = request.getQuery() ?? '';
+    this.queryString = request.getQuery() ?? '';
     request.forEach((name, value) => {
       const existing = this.headers[name];
       this.headers[name] =
@@ -81,11 +80,11 @@ export class UwsRequest extends HttpRequest {
     return this.bodyPromise;
   }
 
-  override stream(limit: number): AsyncIterable<Uint8Array> {
+  override stream(): AsyncIterable<Uint8Array> {
     if (this.begun || this.bodyPromise !== undefined) {
-      return super.stream(limit);
+      return super.stream();
     }
-    const { response, sink } = this;
+    const { response, sink, bodyLimit: limit } = this;
     const queue = new BodyQueue(limit, {
       pause: () => {
         if (sink.open) {
@@ -325,9 +324,8 @@ interface Backpressure {
 export function exchange(
   request: UwsHttpRequest,
   response: HttpResponse,
-  bodyLimit: number,
 ): UwsSink {
   const sink = new UwsSink(response);
-  sink.request = new UwsRequest(request, sink, bodyLimit);
+  sink.request = new UwsRequest(request, sink);
   return sink;
 }
