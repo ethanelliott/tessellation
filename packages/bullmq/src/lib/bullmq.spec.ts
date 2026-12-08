@@ -20,12 +20,12 @@ import {
   runInInjectionContext,
   Tracer,
 } from '@tessellation/core';
+import type { Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterEach, describe, expect, it, inject as provided } from 'vitest';
 
 import {
   defineQueue,
-  type Job,
   provideBullMQ,
   provideWorker,
   type QueueDefinition,
@@ -118,10 +118,13 @@ describe('defineQueue and provideWorker', () => {
     const Greetings = defineQueue<{ name: string }, string>('greetings');
     const results: string[] = [];
     const { app, logs } = await start([
-      provideWorker(Greetings, (job) => {
-        const greeting = inject(Greeter).greet(job.data.name);
-        results.push(greeting);
-        return greeting;
+      provideWorker({
+        queue: Greetings,
+        run: ({ data }) => {
+          const greeting = inject(Greeter).greet(data.name);
+          results.push(greeting);
+          return greeting;
+        },
       }),
     ]);
 
@@ -151,8 +154,11 @@ describe('defineQueue and provideWorker', () => {
     const Traced = defineQueue<{ n: number }>('traced');
     let done = false;
     const { app, spans } = await start([
-      provideWorker(Traced, () => {
-        done = true;
+      provideWorker({
+        queue: Traced,
+        run: () => {
+          done = true;
+        },
       }),
     ]);
 
@@ -190,11 +196,14 @@ describe('defineQueue and provideWorker', () => {
     });
     const attempts: number[] = [];
     const { app, logs } = await start([
-      provideWorker(Flaky, (job) => {
-        attempts.push(job.attemptsMade + 1);
-        if (attempts.length <= job.data.failTimes) {
-          throw new Error(`attempt ${attempts.length} failed`);
-        }
+      provideWorker({
+        queue: Flaky,
+        run: ({ attempt, data }) => {
+          attempts.push(attempt);
+          if (attempts.length <= data.failTimes) {
+            throw new Error(`attempt ${attempts.length} failed`);
+          }
+        },
       }),
     ]);
 
@@ -224,9 +233,12 @@ describe('defineQueue and provideWorker', () => {
     });
     let calls = 0;
     const { app, logs } = await start([
-      provideWorker(Broken, () => {
-        calls += 1;
-        throw new UnrecoverableError('bad input');
+      provideWorker({
+        queue: Broken,
+        run: () => {
+          calls += 1;
+          throw new UnrecoverableError('bad input');
+        },
       }),
     ]);
 
@@ -244,8 +256,11 @@ describe('defineQueue and provideWorker', () => {
     let calls = 0;
     const { app, logs } = await start(
       [
-        provideWorker(Idle, () => {
-          calls += 1;
+        provideWorker({
+          queue: Idle,
+          run: () => {
+            calls += 1;
+          },
         }),
       ],
       { workers: false },
@@ -270,10 +285,13 @@ describe('defineQueue and provideWorker', () => {
     let started = false;
     let finished = false;
     const { app, prefix } = await start([
-      provideWorker(Slow, async () => {
-        started = true;
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        finished = true;
+      provideWorker({
+        queue: Slow,
+        run: async () => {
+          started = true;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          finished = true;
+        },
       }),
     ]);
 
