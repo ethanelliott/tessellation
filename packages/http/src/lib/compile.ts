@@ -2,6 +2,7 @@ import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
 import { SECURED } from './auth/provide-auth.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
+import { appliesTo } from './for-methods.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { parsePattern } from './router.js';
 import type {
@@ -122,7 +123,10 @@ function parameterNames(pattern: string): string[] {
 
 function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const { options } = node;
-  const { path, middleware } = scope;
+  const { path } = scope;
+  const middleware = scope.middleware.filter((entry) =>
+    appliesTo(entry, node.method),
+  );
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {
