@@ -1,5 +1,5 @@
 import { inject } from '@tessellation/core';
-import { authenticated, created, principal, routes } from '@tessellation/http';
+import { created, principal, routes } from '@tessellation/http';
 import { z } from 'zod';
 
 import { ProjectStore } from './project-store.ts';
@@ -28,7 +28,6 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
     r.post('/', {
       summary: 'Add a task',
       operationId: 'addTask',
-      middleware: [authenticated()],
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
       handler: async ({ params, body }) => {
@@ -43,7 +42,6 @@ export const taskRoutes = routes.withParams<{ projectId: string }>()(
     r.patch('/:taskId', {
       summary: 'Update a task',
       operationId: 'updateTask',
-      middleware: [authenticated()],
       params: z.object({ taskId: z.uuid() }),
       body: z
         .object({ title: z.string().trim().min(1).max(200), done: z.boolean() })

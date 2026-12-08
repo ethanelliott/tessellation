@@ -2,11 +2,13 @@ import { inject } from '@tessellation/core';
 import {
   authenticated,
   created,
+  forMethods,
   noContent,
   principal,
   rateLimit,
   routes,
   urlFor,
+  WRITE_METHODS,
 } from '@tessellation/http';
 import { z } from 'zod';
 
@@ -37,7 +39,6 @@ const projectByIdRoutes = routes(
     r.delete('/', {
       summary: 'Delete a project',
       operationId: 'deleteProject',
-      middleware: [authenticated()],
       handler: async ({ params }) => {
         await inject(ProjectStore).remove(params.projectId);
         return noContent();
@@ -58,7 +59,10 @@ const projectByIdRoutes = routes(
 
 export const projectRoutes = routes(
   '/projects',
-  { tags: ['projects'] },
+  {
+    tags: ['projects'],
+    middleware: [forMethods(WRITE_METHODS, authenticated())],
+  },
   (r) => [
     r.get('/', {
       summary: 'List projects',
@@ -70,7 +74,6 @@ export const projectRoutes = routes(
       summary: 'Create a project',
       operationId: 'createProject',
       middleware: [
-        authenticated(),
         rateLimit({ limit: 10, window: '1m', name: 'create-project' }),
       ],
       body: z.object({ name: z.string().trim().min(1).max(100) }),

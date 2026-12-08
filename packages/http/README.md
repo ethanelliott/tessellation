@@ -382,6 +382,18 @@ r.post('/:id/publish', {
 
 `principal()` returns the current request's principal and throws 401 when
 there is none; `principal({ optional: true })` returns `undefined` instead.
+`forMethods(methods, middleware)` applies middleware only to routes with those
+methods, so a group can require authentication for writes alone. Routes it
+skips leave it out of their OpenAPI document too:
+
+```ts
+routes(
+  '/projects',
+  { middleware: [forMethods(WRITE_METHODS, authenticated())] },
+  (r) => [r.get('/', { handler: list }), r.post('/', { handler: create })],
+);
+```
+
 Implement `AuthStrategy` for other schemes.
 
 ## Rate limiting
