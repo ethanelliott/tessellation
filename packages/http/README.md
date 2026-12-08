@@ -56,15 +56,18 @@ await bootstrapApplication({
 
 ## Routes
 
-- `routes(path, [options], (r) => [...])` defines a tree; `r.group()` nests and
-  `r.include(tree)` adds a tree from another file.
+- `routes(path, [options], (r) => [...])` defines a tree, usually one per
+  file. `r.group()` nests inside it and inherits its params and settings. To
+  place a tree from another file, list it among the routes:
+  `(r) => [r.get(...), taskRoutes]`.
 - `provideRoutes(...trees)` serves trees, from any module, so a feature can
   bring its own routes. `provideHttp()` serves every tree provided, under its
   `prefix`.
 - Path params are typed from the path (`/:id`, `/*rest`) or a `params` schema.
   A group's params, middleware, providers and tags apply to its children.
-- `routes.withParams<{ userId: string }>()` defines a tree that needs params
-  from where it is included.
+- `routes('/tasks', { parentParams: ['projectId'] }, ...)` defines a tree that
+  needs params from the group it is placed in. They are typed in its
+  handlers; placing it elsewhere is a type error and fails on start.
 - `query`, `body` and `params` schemas validate the request; problems are
   reported in one 400 response.
 - Handlers run in the injection context. Return a value (200), `undefined`
@@ -259,7 +262,7 @@ asking for a page that matches no file: `index.html` for a client-routed app.
 
 ```ts
 routes('/', { middleware: [authenticated()] }, (r) => [
-  r.include(proxy('/weight', { target: 'http://weight:3000' })),
+  proxy('/weight', { target: 'http://weight:3000' }),
   r.get('/report', {
     handler: (context) =>
       forward(context, 'http://reports:3000/latest', {

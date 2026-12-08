@@ -314,9 +314,7 @@ describe.each(TRANSPORTS)('Files over %s', (transport) => {
       return start(
         routes('/', (r) => [
           r.get('/api/health', { handler: () => ({ ok: true }) }),
-          r.include(
-            staticFiles('/site', { root: join(root, 'public'), ...options }),
-          ),
+          staticFiles('/site', { root: join(root, 'public'), ...options }),
         ]),
         transport,
       );
