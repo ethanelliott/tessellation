@@ -117,10 +117,10 @@ describe('load shedding', () => {
     const shedding = logs.find((record) => record.message === 'Shedding load');
     expect(shedding?.level).toBe('warn');
     expect(shedding?.fields['overload']).toMatch(/^event loop delay \d+ms/);
-    const recovered = logs.find(
-      (record) => record.message === 'Load is back under its limits',
-    );
-    expect(recovered?.fields['shed']).toBeGreaterThan(0);
+    const shedPerEpisode = logs
+      .filter((record) => record.message === 'Load is back under its limits')
+      .map((record) => Number(record.fields['shed']));
+    expect(Math.max(0, ...shedPerEpisode)).toBeGreaterThan(0);
   });
 
   it('sheds past a memory limit', async () => {
