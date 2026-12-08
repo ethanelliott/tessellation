@@ -23,11 +23,11 @@ await inject(EmailQueue).add('welcome', {
 await bootstrapApplication({
   providers: [
     provideBullMQ(),
-    provideWorker(
-      EmailQueue,
-      (job) => inject(Mailer).send(job.data.to, job.data.template),
-      { concurrency: 5 },
-    ),
+    provideWorker({
+      queue: EmailQueue,
+      run: ({ data }) => inject(Mailer).send(data.to, data.template),
+      concurrency: 5,
+    }),
     provideJob({
       name: 'nightly-report',
       schedule: { cron: '0 3 * * *' },
@@ -52,10 +52,15 @@ BullMQ `Queue`.
 
 ## Workers
 
-`provideWorker(queue, processor, options)` processes jobs while the application
-runs. The processor runs in the injection context, gets `{ signal }`, and fails
-the attempt by throwing; throw `UnrecoverableError` to skip retries. Delivery
-is at least once, so make processors safe to run twice.
+`provideWorker({ queue, run, ...options })` processes a queue's jobs while
+the application runs. The options are BullMQ's per-worker options, such as
+`concurrency`.
+
+- `run` runs in the injection context. It gets the job's `data`, `id`,
+  `name`, `attempt` (1 first), a `signal`, and the BullMQ `job` itself for
+  progress updates.
+- Throw to fail the attempt; throw `UnrecoverableError` to skip retries.
+- Delivery is at least once, so make `run` safe to run twice.
 
 ## Scheduled jobs
 
