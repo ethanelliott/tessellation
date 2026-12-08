@@ -521,7 +521,8 @@ jobs:
 `createTestApplication()` from `@tessellation/core/testing` starts an
 application configured only by `config` (no files, profiles or environment)
 and keeps its log records in `app.logs`. `app.get(token)` resolves from the
-root injector.
+root injector. Packages add test defaults beneath `config`, such as an HTTP
+server that serves in memory and opens no port.
 
 ```ts
 import { createTestApplication } from '@tessellation/core/testing';
@@ -551,4 +552,6 @@ and apps usually don't:
 - `formatJson()` and `formatPretty()`, for log sinks
 - `HEALTH_SERVER_ROUTES`, for endpoints on the health server
 - the config tokens behind `provideConfig*()`
+- `provideTestConfig()`, for section values that apply only in
+  `createTestApplication()`
 - `OtlpExporter`

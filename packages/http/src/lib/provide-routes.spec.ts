@@ -25,7 +25,6 @@ describe('provideRoutes', () => {
         provideHttp({ prefix: '/api' }),
         provideRoutes(users),
       ],
-      config: { http: { transport: 'none' } },
     });
     const client = testClient(app);
 
@@ -50,7 +49,6 @@ describe('urlFor', () => {
   it('builds a named route URL, with the prefix and encoded params', async () => {
     await using app = await createTestApplication({
       providers: [provideRoutes(projects), provideHttp({ prefix: '/api' })],
-      config: { http: { transport: 'none' } },
     });
 
     const response = await testClient(app).post('/api/projects', {
@@ -68,7 +66,6 @@ describe('urlFor', () => {
   it('names a missing route or parameter', async () => {
     await using app = await createTestApplication({
       providers: [provideRoutes(projects), provideHttp()],
-      config: { http: { transport: 'none' } },
     });
     const build = (name: string): string =>
       runInInjectionContext(app.injector, () => urlFor(name));
@@ -88,7 +85,6 @@ describe('urlFor', () => {
     await expect(
       createTestApplication({
         providers: [provideRoutes(clash), provideHttp()],
-        config: { http: { transport: 'none' } },
       }),
     ).rejects.toThrow('Two routes are named "same": /a and /b.');
   });
@@ -103,7 +99,6 @@ describe('trees placed in trees', () => {
     const projects = routes('/projects/:projectId', () => [tasks]);
     await using app = await createTestApplication({
       providers: [provideRoutes(projects), provideHttp()],
-      config: { http: { transport: 'none' } },
     });
 
     const response = await testClient(app).get('/projects/p1/tasks');
@@ -116,7 +111,6 @@ describe('trees placed in trees', () => {
       createTestApplication({
         // @ts-expect-error tasks needs projectId, which the root does not have
         providers: [provideRoutes(tasks), provideHttp()],
-        config: { http: { transport: 'none' } },
       }),
     ).rejects.toThrow(
       'Routes "/tasks" need the parameter "projectId" from the group they are placed in, but "/" does not have it.',

@@ -3,7 +3,7 @@ import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { isPlainObject } from '../util/objects.js';
-import { CONFIG_LAYERS } from './config-options.js';
+import { CONFIG_LAYERS, TEST_CONFIG_LAYERS } from './config-options.js';
 import { ConfigService } from './config-service.js';
 import {
   type Settings,
@@ -116,6 +116,25 @@ export function provideConfig<T, In>(
           }),
         ]),
   ];
+}
+
+/**
+ * Values for a config section that apply only in an application made by
+ * `createTestApplication()`: above the defaults from code and beneath the
+ * test's own `config`. A package uses it to keep tests off real resources.
+ *
+ * ```ts
+ * provideTestConfig(HttpConfig, { transport: 'none' })
+ * ```
+ */
+export function provideTestConfig<T, In>(
+  section: ConfigSection<T, In>,
+  values: ConfigValues<ConfigSection<T, In>>,
+): Provider {
+  return provide(TEST_CONFIG_LAYERS, {
+    useValue: { key: section.key, values: toRecord(values) },
+    multi: true,
+  });
 }
 
 export function defaultsOf<T>(section: ConfigSection<T>): T {

@@ -12,6 +12,7 @@ import {
   readinessCheck,
   Tracer,
 } from '@tessellation/core';
+import { provideTestConfig } from '@tessellation/core/integration';
 
 import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
@@ -130,7 +131,7 @@ export class HttpServer implements AsyncDisposable {
     return this.server?.port;
   }
 
-  /** The transport in use, once listening: `uws` or `node`. */
+  /** The transport in use, once listening: `uws`, `node` or `none`. */
   get transport(): string | undefined {
     return this.transportName;
   }
@@ -375,7 +376,8 @@ export class HttpServer implements AsyncDisposable {
 /**
  * Serves the routes from {@link provideRoutes} over HTTP for the lifetime of
  * the application. Settings other than `prefix` are defaults that the `http`
- * config section overrides. Add global middleware with
+ * config section overrides. In `createTestApplication()` the transport
+ * defaults to `none`. Add global middleware with
  * {@link provideHttpMiddleware}.
  *
  * ```ts
@@ -387,6 +389,7 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
   return [
     provide(HTTP_APP, { useValue: { prefix } }),
     provideConfig(HttpConfig, settings),
+    provideTestConfig(HttpConfig, { transport: 'none' }),
     HttpServer,
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();
