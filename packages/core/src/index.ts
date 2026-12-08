@@ -120,9 +120,9 @@ export {
   type CircuitBreakerOptions,
   FETCH,
   type HttpClientHeaders,
+  type HttpClientJsonOptions,
   type HttpClientOptions,
-  type HttpRequestOptions,
-  type JsonRequestOptions,
+  type HttpClientRequestOptions,
   type QueryValue,
 } from './lib/http-client/options.js';
 export { Jobs, type JobStatus, provideJob } from './lib/jobs/jobs-service.js';

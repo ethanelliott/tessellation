@@ -11,9 +11,9 @@ import {
   type CircuitBreakerOptions,
   FETCH,
   type HttpClientHeaders,
+  type HttpClientJsonOptions,
   type HttpClientOptions,
-  type HttpRequestOptions,
-  type JsonRequestOptions,
+  type HttpClientRequestOptions,
   type PreparedRequest,
 } from './options.js';
 import { backoff, durationOption, pause } from './timing.js';
@@ -81,7 +81,7 @@ export class HttpClient {
    */
   async request(
     path: string,
-    options: HttpRequestOptions = {},
+    options: HttpClientRequestOptions = {},
   ): Promise<Response> {
     return this.send(this.prepare(path, options, false), async (response) =>
       Promise.resolve(response),
@@ -91,7 +91,7 @@ export class HttpClient {
   /** `GET`s JSON. An empty body is `undefined`. */
   async get<T = unknown>(
     path: string,
-    options: JsonRequestOptions<T> = {},
+    options: HttpClientJsonOptions<T> = {},
   ): Promise<T> {
     return this.json('GET', path, options);
   }
@@ -99,7 +99,7 @@ export class HttpClient {
   /** `POST`s and reads JSON. Not retried unless `idempotent` or `retries` is set. */
   async post<T = unknown>(
     path: string,
-    options: JsonRequestOptions<T> = {},
+    options: HttpClientJsonOptions<T> = {},
   ): Promise<T> {
     return this.json('POST', path, options);
   }
@@ -107,7 +107,7 @@ export class HttpClient {
   /** `PUT`s and reads JSON. */
   async put<T = unknown>(
     path: string,
-    options: JsonRequestOptions<T> = {},
+    options: HttpClientJsonOptions<T> = {},
   ): Promise<T> {
     return this.json('PUT', path, options);
   }
@@ -115,7 +115,7 @@ export class HttpClient {
   /** `PATCH`es and reads JSON. Not retried unless `idempotent` or `retries` is set. */
   async patch<T = unknown>(
     path: string,
-    options: JsonRequestOptions<T> = {},
+    options: HttpClientJsonOptions<T> = {},
   ): Promise<T> {
     return this.json('PATCH', path, options);
   }
@@ -123,7 +123,7 @@ export class HttpClient {
   /** `DELETE`s and reads JSON. */
   async delete<T = unknown>(
     path: string,
-    options: JsonRequestOptions<T> = {},
+    options: HttpClientJsonOptions<T> = {},
   ): Promise<T> {
     return this.json('DELETE', path, options);
   }
@@ -131,7 +131,7 @@ export class HttpClient {
   private async json<T>(
     method: string,
     path: string,
-    { schema, ...options }: JsonRequestOptions<T>,
+    { schema, ...options }: HttpClientJsonOptions<T>,
   ): Promise<T> {
     const request = this.prepare(path, { ...options, method }, true);
     const value = await this.send(request, async (response) => {
@@ -177,7 +177,7 @@ export class HttpClient {
 
   private prepare(
     path: string,
-    options: HttpRequestOptions,
+    options: HttpClientRequestOptions,
     acceptJson: boolean,
   ): PreparedRequest {
     if (options.json !== undefined && options.body != null) {
