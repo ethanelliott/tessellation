@@ -120,8 +120,6 @@ export interface SpanOptions {
  * ```
  */
 export class Tracer {
-  static readonly providedIn = 'root';
-
   private readonly settings = inject(TRACING, { optional: true });
   private readonly exporters = inject(SPAN_EXPORTERS, { optional: true }) ?? [];
   private readonly log = inject(Logger).child('tracing');

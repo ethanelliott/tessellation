@@ -32,7 +32,6 @@ postgres:
 
 ```ts
 class Projects {
-  static readonly providedIn = 'root';
   private readonly db = inject(Database);
 
   search(owner: string, limit: number) {

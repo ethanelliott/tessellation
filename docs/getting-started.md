@@ -182,9 +182,8 @@ for `check`, `status` and `rollback`.
 
 ## 5. Write a service and its routes
 
-Services are classes. `providedIn = 'root'` makes one available everywhere,
-created on first use, and `inject()` gives it what it needs. Create
-`src/note-store.ts`:
+Services are plain classes. The first `inject(NoteStore)` creates the one
+instance, and `inject()` gives it what it needs. Create `src/note-store.ts`:
 
 ```ts
 import { inject } from '@tessellation/core';
@@ -195,8 +194,6 @@ import { NotesConfig } from './config.ts';
 import { type Note, notes } from './schema.ts';
 
 export class NoteStore {
-  static readonly providedIn = 'root';
-
   private readonly db = inject(Database);
   private readonly config = inject(NotesConfig);
 

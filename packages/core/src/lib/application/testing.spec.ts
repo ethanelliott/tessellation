@@ -20,7 +20,6 @@ const Greeting = defineConfig('greeting', {
 });
 
 class Greeter {
-  static readonly providedIn = 'root';
   private readonly settings = inject(Greeting);
 
   greet(name: string): string {

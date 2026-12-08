@@ -146,7 +146,6 @@ describe('Database', () => {
     const { app, db } = await start();
     await db.query(sql`create table items (name text)`);
     class ItemsRepository {
-      static readonly providedIn = 'root';
       private readonly db = inject(Database);
       add(name: string): Promise<QueryResult<Record<string, unknown>>> {
         return this.db.query(sql`insert into items values (${name})`);

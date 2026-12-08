@@ -24,8 +24,6 @@ export interface Task {
 }
 
 export class ProjectStore {
-  static readonly providedIn = 'root';
-
   private readonly db = inject(Database);
   private readonly log = inject(Logger).child('projects');
   private readonly limits = inject(ProjectsConfig);

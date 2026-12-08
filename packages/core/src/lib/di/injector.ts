@@ -8,7 +8,6 @@ import { type InjectOptions, runInInjectionContext } from './inject.js';
 import type { Provider } from './provider.js';
 import {
   InjectionToken,
-  type ProvidedIn,
   type ProviderToken,
   tokenName,
   type Type,
@@ -38,8 +37,9 @@ export abstract class DestroyRef {
 /**
  * Resolves tokens to values, created lazily and cached for the lifetime of
  * the injector that provides them. `InjectionToken`s with a `factory` and
- * classes with `providedIn = 'root'` need no provider: the root injector
- * creates them. See {@link ProvidedIn}.
+ * classes need no provider: the root injector creates them on first use. A
+ * class with no members at runtime, such as an abstract one, is never
+ * created: it needs a provider.
  */
 export abstract class Injector implements AsyncDisposable {
   abstract readonly name: string;
@@ -373,7 +373,7 @@ class StandardInjector extends Injector implements DestroyRef {
       return factory === undefined ? undefined : () => this.own(factory());
     }
 
-    if (isClass(token) && token.length === 0 && providedIn(token) === 'root') {
+    if (isClass(token) && token.length === 0 && !looksAbstract(token)) {
       return this.classFactory(token);
     }
 
@@ -431,12 +431,17 @@ function isProviderList(provider: Provider): provider is readonly Provider[] {
   return Array.isArray(provider);
 }
 
-function providedIn(cls: Type<unknown>): ProvidedIn | undefined {
-  if (!Object.hasOwn(cls, 'providedIn')) {
-    return undefined;
+const EMPTY_CLASS = /^class(?:\s+[\w$]+)?(?:\s+extends\s[^{]*)?\s*\{\s*\}$/;
+
+function looksAbstract(cls: Type<unknown>): boolean {
+  const source = Function.prototype.toString
+    .call(cls)
+    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  if (!EMPTY_CLASS.test(source)) {
+    return false;
   }
-  const value: unknown = Reflect.get(cls, 'providedIn');
-  return value === 'root' ? value : undefined;
+  const parent: unknown = Reflect.getPrototypeOf(cls);
+  return !isClass(parent) || looksAbstract(parent);
 }
 
 function isClass(value: unknown): value is Type<unknown> {
@@ -466,8 +471,8 @@ function hintFor(token: unknown): string | undefined {
     return undefined;
   }
 
-  if (providedIn(token) !== 'root') {
-    return `List ${token.name} in providers, or give it \`static readonly providedIn = 'root'\` to have the root injector create it on first use.`;
+  if (looksAbstract(token)) {
+    return `${token.name} has no members at runtime, so it looks abstract: list an implementation in providers, such as provide(${token.name}, { useClass: ... }).`;
   }
 
   if (token.length > 0) {
