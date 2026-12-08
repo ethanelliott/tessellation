@@ -397,7 +397,8 @@ export function appProviders(): Provider[] {
 }
 ```
 
-- The health server listens on port 8081. `/livez` and `/readyz` are for
+- The health server listens on port 8081, or on a free port in
+  `createTestApplication()`. `/livez` and `/readyz` are for
   Kubernetes probes; the readiness check runs `select 1` on the database.
   `/metrics` serves Prometheus metrics: request durations, query durations
   and process metrics.

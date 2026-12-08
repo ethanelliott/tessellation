@@ -11,6 +11,7 @@ import {
   type ConfigValues,
   defineConfig,
   provideConfig,
+  provideTestConfig,
 } from '../config/config-section.js';
 import { integer, type Settings, string } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
@@ -168,7 +169,8 @@ export class HealthServer implements AsyncDisposable {
 /**
  * Serves liveness and readiness probes on their own port. List it first so
  * probes answer during startup. `settings` are defaults that the `health`
- * config section overrides.
+ * config section overrides. In `createTestApplication()` it listens on a free
+ * port on `127.0.0.1`.
  *
  * ```ts
  * provideHealthServer({ port: 9000 })
@@ -179,6 +181,7 @@ export function provideHealthServer(
 ): Provider[] {
   return [
     provideConfig(HealthConfig, settings),
+    provideTestConfig(HealthConfig, { port: 0, host: '127.0.0.1' }),
     HealthServer,
     onStart(async () => {
       await inject(HealthServer).listen();
