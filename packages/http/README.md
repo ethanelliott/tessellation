@@ -488,8 +488,9 @@ generated from route schemas and their `summary`, `description`, `tags`,
 ## Testing
 
 `testClient()` from `@tessellation/http/testing` sends requests through the
-pipeline in memory and answers with standard `Response`s. With
-`http.transport: none`, no port is opened.
+pipeline in memory and answers with standard `Response`s. In an application
+from `createTestApplication()`, `http.transport` defaults to `none`, so no
+port is opened; set it in the test's `config` to serve over a real socket.
 
 ```ts
 import { createTestApplication } from '@tessellation/core/testing';
@@ -497,7 +498,6 @@ import { testClient } from '@tessellation/http/testing';
 
 await using app = await createTestApplication({
   providers: appProviders(),
-  config: { http: { transport: 'none' } },
 });
 const ada = testClient(app, { headers: { 'x-api-key': adaKey } });
 

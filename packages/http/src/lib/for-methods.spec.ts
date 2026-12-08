@@ -39,7 +39,6 @@ describe('forMethods', () => {
   it('runs middleware only for the methods given', async () => {
     await using app = await createTestApplication({
       providers: [provideRoutes(tree), provideHttp()],
-      config: { http: { transport: 'none' } },
     });
     const client = testClient(app);
 
@@ -87,7 +86,6 @@ describe('forMethods', () => {
     );
     await using app = await createTestApplication({
       providers: [provideRoutes(nested), provideHttp()],
-      config: { http: { transport: 'none' } },
     });
     const client = testClient(app);
 

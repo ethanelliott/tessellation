@@ -24,6 +24,14 @@ export interface ConfigLayer {
 
 export const CONFIG_LAYERS = new InjectionToken<ConfigLayer[]>('CONFIG_LAYERS');
 
+export const TEST_CONFIG_LAYERS = new InjectionToken<ConfigLayer[]>(
+  'TEST_CONFIG_LAYERS',
+);
+
+export const TEST_MODE = new InjectionToken<boolean>('TEST_MODE', {
+  factory: () => false,
+});
+
 export const CONFIG_OPTIONS = new InjectionToken<ConfigOptions>(
   'CONFIG_OPTIONS',
   { factory: () => ({}) },

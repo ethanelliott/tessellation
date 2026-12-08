@@ -13,7 +13,8 @@ export type { TestRequestInit, TestResponse } from './lib/testing.js';
 /**
  * A client that sends requests through the application's HTTP pipeline in
  * memory, with no socket, and answers with standard `Response`s. The
- * application must be started; with `http.transport: none` it opens no port.
+ * application must be started. An application from `createTestApplication()`
+ * opens no port unless its config sets `http.transport`.
  *
  * ```ts
  * const client = testClient(app, { headers: { 'x-api-key': key } });
