@@ -163,7 +163,7 @@ can still be changed by configuration.
 
 ```ts
 provideConfig(SearchConfig, { timeout: '10s' });
-provideHttp({ routes, port: 3000 }); // http.port in a file still wins
+provideHttp({ port: 3000 }); // http.port in a file still wins
 ```
 
 In tests, `provideConfigValues({ ... })` supplies the whole configuration.

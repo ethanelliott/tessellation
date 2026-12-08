@@ -10,7 +10,13 @@ pnpm add @tessellation/core @tessellation/http
 
 ```ts
 import { inject } from '@tessellation/core';
-import { created, notFound, provideHttp, routes } from '@tessellation/http';
+import {
+  created,
+  notFound,
+  provideHttp,
+  provideRoutes,
+  routes,
+} from '@tessellation/http';
 import { z } from 'zod';
 
 const User = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'User' });
@@ -42,7 +48,8 @@ export const userRoutes = routes('/users', { tags: ['users'] }, (r) => [
 await bootstrapApplication({
   providers: [
     provideHealthServer(),
-    provideHttp({ prefix: '/api', routes: [userRoutes] }),
+    provideRoutes(userRoutes),
+    provideHttp({ prefix: '/api' }),
   ],
 });
 ```
@@ -51,6 +58,9 @@ await bootstrapApplication({
 
 - `routes(path, [options], (r) => [...])` defines a tree; `r.group()` nests and
   `r.include(tree)` adds a tree from another file.
+- `provideRoutes(...trees)` serves trees, from any module, so a feature can
+  bring its own routes. `provideHttp()` serves every tree provided, under its
+  `prefix`.
 - Path params are typed from the path (`/:id`, `/*rest`) or a `params` schema.
   A group's params, middleware, providers and tags apply to its children.
 - `routes.withParams<{ userId: string }>()` defines a tree that needs params
@@ -216,9 +226,10 @@ r.get('/clips/:id', {
   handler: async ({ params }) => file(await inject(Clips).path(params.id)),
 });
 
-provideHttp({
-  routes: [api, staticFiles('/', { root: 'public', fallback: 'index.html' })],
-});
+provideRoutes(
+  api,
+  staticFiles('/', { root: 'public', fallback: 'index.html' }),
+);
 ```
 
 `file()` streams a file from disk with a type found from its extension. It
@@ -445,7 +456,7 @@ else as JSON.
 ## Configuration
 
 `provideHttp()` registers the `http` config section. Settings given to
-`provideHttp()` are its defaults, so `provideHttp({ routes, port: 3000 })` still
+`provideHttp()` are its defaults, so `provideHttp({ port: 3000 })` still
 listens wherever `http.port` says.
 
 ```yaml

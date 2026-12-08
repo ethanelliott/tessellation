@@ -20,6 +20,7 @@ import {
   principal,
   provideAuth,
   provideHttp,
+  provideRoutes,
   routes,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
@@ -96,7 +97,8 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
           useValue: { write: (record) => logs.push(record) },
         }),
         provideAuth(apiKeyAuth({ keys: { ada: KEY, grace: `${KEY}-2` } })),
-        provideHttp({ routes: [tree] }),
+        provideRoutes(tree),
+        provideHttp(),
       ],
     });
     apps.push(app);

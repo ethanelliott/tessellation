@@ -128,9 +128,10 @@ function wantsPage(request: HttpRequest): boolean {
  * that would leave the directory, and dotfiles, are not served.
  *
  * ```ts
- * provideHttp({
- *   routes: [api, staticFiles('/', { root: 'public', fallback: 'index.html' })],
- * });
+ * provideRoutes(
+ *   api,
+ *   staticFiles('/', { root: 'public', fallback: 'index.html' }),
+ * );
  * ```
  */
 export function staticFiles(

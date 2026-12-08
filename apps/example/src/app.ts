@@ -13,6 +13,7 @@ import {
   provideAuth,
   provideHttp,
   provideHttpMiddleware,
+  provideRoutes,
 } from '@tessellation/http';
 import { provideDatabase, provideJobLock } from '@tessellation/postgres';
 
@@ -57,6 +58,7 @@ export function appProviders(): Provider[] {
     provideAuth(apiKeys),
     provideHttpMiddleware(serverTiming),
 
-    provideHttp({ prefix: '/api', routes: [projectRoutes, meRoutes] }),
+    provideRoutes(projectRoutes, meRoutes),
+    provideHttp({ prefix: '/api' }),
   ];
 }

@@ -29,8 +29,10 @@ import {
   provideErrorMappers,
   provideHttp,
   provideHttpMiddleware,
+  provideRoutes,
   rateLimit,
   routes,
+  type RouteTree,
 } from '../index.js';
 import { compileRoutes } from './compile.js';
 import type { CorsPolicy } from './cors.js';
@@ -44,7 +46,7 @@ afterEach(async () => {
 });
 
 async function start(
-  options: Partial<HttpOptions> & Pick<HttpOptions, 'routes'>,
+  { routes: trees, ...options }: HttpOptions & { routes: RouteTree[] },
   extra: { config?: Record<string, unknown>; providers?: Provider[] } = {},
 ): Promise<{ server: HttpServer; logs: LogRecord[] }> {
   const logs: LogRecord[] = [];
@@ -57,6 +59,7 @@ async function start(
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       ...(extra.providers ?? []),
+      provideRoutes(...trees),
       provideHttp(options),
     ],
   });

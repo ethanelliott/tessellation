@@ -13,7 +13,8 @@ await bootstrapApplication({
   providers: [
     provideHealthServer(),
     provideDatabase(),
-    provideHttp({ routes: [recipeRoutes] }),
+    provideRoutes(recipeRoutes),
+    provideHttp(),
   ],
 });
 ```

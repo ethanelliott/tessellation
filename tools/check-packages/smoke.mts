@@ -4,7 +4,12 @@ import {
   inject,
   provideConfigValues,
 } from '@tessellation/core';
-import { HttpServer, provideHttp, routes } from '@tessellation/http';
+import {
+  HttpServer,
+  provideHttp,
+  provideRoutes,
+  routes,
+} from '@tessellation/http';
 import { id, table, text } from '@tessellation/orm';
 import { sql } from '@tessellation/postgres';
 import { Database, provideDatabase, sql as sqlite } from '@tessellation/sqlite';
@@ -32,7 +37,8 @@ const app = createApplication({
       http: { port: 0, host: '127.0.0.1', transport },
       logging: { level: 'warn' },
     }),
-    provideHttp({ routes: [tree] }),
+    provideRoutes(tree),
+    provideHttp(),
     provideDatabase({ path: ':memory:', tables: [notes], checkSchema: 'off' }),
   ],
 });

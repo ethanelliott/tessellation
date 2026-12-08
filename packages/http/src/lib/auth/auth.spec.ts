@@ -34,6 +34,7 @@ import {
   provideAuth,
   provideHttp,
   provideHttpMiddleware,
+  provideRoutes,
   requireRoles,
   routes,
   unauthorized,
@@ -88,7 +89,8 @@ async function start(
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       ...providers,
       provideHttpMiddleware(...(extra.middleware ?? [])),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);
@@ -613,7 +615,8 @@ describe('custom strategies and contexts', () => {
           sessionAuth,
           apiKeyAuth({ keys: { ada: 'key-for-ada-0001' } }),
         ),
-        provideHttp({ routes: [scoped, tree] }),
+        provideRoutes(scoped, tree),
+        provideHttp(),
       ],
     });
     apps.push(app);
