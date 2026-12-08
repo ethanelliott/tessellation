@@ -3,11 +3,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type Injector,
   type Logger,
-  randomHex,
   runInInjectionContext,
   type SubscribeOptions,
   type Topic,
 } from '@tessellation/core';
+import { randomHex } from '@tessellation/core/integration';
 
 import { Reply } from './reply.js';
 

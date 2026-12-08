@@ -37,6 +37,12 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./integration": {
+      "@tessellation/source": "./src/integration.ts",
+      "types": "./dist/integration.d.ts",
+      "import": "./dist/integration.js",
+      "default": "./dist/integration.js"
+    },
     "./testing": {
       "@tessellation/source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",

@@ -6,9 +6,9 @@ import {
   Logger,
   provide,
   type Provider,
-  randomHex,
   settings,
 } from '@tessellation/core';
+import { randomHex } from '@tessellation/core/integration';
 import type pg from 'pg';
 
 import { Database, type DatabaseDefinition } from './definition.js';

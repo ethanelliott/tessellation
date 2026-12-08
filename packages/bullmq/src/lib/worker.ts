@@ -5,13 +5,13 @@ import {
   Logger,
   MetricsRegistry,
   onStart,
-  parseTraceparent,
   type Provider,
   runInInjectionContext,
   type Span,
   Tracer,
   withLogFields,
 } from '@tessellation/core';
+import { parseTraceparent } from '@tessellation/core/integration';
 import {
   type WorkerOptions as BullMQWorkerOptions,
   type Job,

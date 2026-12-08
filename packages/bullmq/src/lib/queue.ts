@@ -1,10 +1,5 @@
-import {
-  formatTraceparent,
-  inject,
-  InjectionToken,
-  type Span,
-  Tracer,
-} from '@tessellation/core';
+import { inject, InjectionToken, type Span, Tracer } from '@tessellation/core';
+import { formatTraceparent } from '@tessellation/core/integration';
 import {
   type BulkJobOptions,
   type DefaultJobOptions,
