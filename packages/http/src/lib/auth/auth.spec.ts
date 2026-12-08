@@ -372,6 +372,68 @@ describe('jwtAuth', () => {
     );
   });
 
+  it('rejects a token signed for another kind of key', async () => {
+    const [publicKey] = rsa();
+    const { url } = await start([provideAuth(jwtAuth({ publicKey }))]);
+    const [, ecPrivate] = ec();
+    const [, edPrivate] = ed();
+    const es256 = token({ alg: 'ES256' }, { sub: 'admin' }, (data) =>
+      sign('sha256', data, { key: ecPrivate, dsaEncoding: 'ieee-p1363' }),
+    );
+    const eddsa = token({ alg: 'EdDSA' }, { sub: 'admin' }, (data) =>
+      sign(null, data, edPrivate),
+    );
+
+    for (const jwt of [es256, eddsa]) {
+      const response = await get(`${url}/me`, bearer(jwt));
+      expect(response.status).toBe(401);
+      expect(response.body.detail).toBe(
+        'The token algorithm does not match the key.',
+      );
+    }
+  });
+
+  it('rejects tokens whose header or claims are not JSON objects', async () => {
+    const { url } = await start([provideAuth(jwtAuth({ secret: SECRET }))]);
+    const part = (text: string): string =>
+      Buffer.from(text).toString('base64url');
+    const signed = (header: string, claims: string): string => {
+      const data = `${part(header)}.${part(claims)}`;
+      const signature = createHmac('sha256', SECRET)
+        .update(data)
+        .digest('base64url');
+      return `${data}.${signature}`;
+    };
+
+    for (const jwt of [
+      signed('[]', '{"sub":"ada"}'),
+      signed('{"alg":"HS256"', '{"sub":"ada"}'),
+      signed('{"alg":"HS256"}', '"ada"'),
+      signed('{"alg":"HS256"}', 'null'),
+    ]) {
+      const response = await get(`${url}/public`, bearer(jwt));
+      expect(response.status).toBe(401);
+      expect(response.body.detail).toBe('The token is malformed.');
+    }
+  });
+
+  it('treats a request without a bearer token as anonymous', async () => {
+    const { url } = await start([provideAuth(jwtAuth({ secret: SECRET }))]);
+
+    const anonymous: Record<string, string>[] = [
+      {},
+      { authorization: 'Basic YWRhOnNlY3JldA==' },
+    ];
+
+    for (const headers of anonymous) {
+      expect(await get(`${url}/public`, headers)).toMatchObject({
+        status: 200,
+        body: { user: null },
+      });
+      expect((await get(`${url}/me`, headers)).status).toBe(401);
+    }
+  });
+
   it('rejects tokens with critical header extensions', async () => {
     const { url } = await start([provideAuth(jwtAuth({ secret: SECRET }))]);
     const critical = token(
