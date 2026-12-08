@@ -18,6 +18,7 @@ import {
   HttpServer,
   provideAuth,
   provideHttp,
+  provideRoutes,
   routes,
   type RouteTree,
   upload,
@@ -49,7 +50,8 @@ async function start(
       }),
       provide(LOG_SINK, { useValue: { write: () => undefined } }),
       provideAuth(apiKeyAuth({ keys: { ada: KEY } })),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);

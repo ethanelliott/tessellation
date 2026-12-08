@@ -1,7 +1,7 @@
 import { createTestApplication } from '@tessellation/core/testing';
 import { describe, expect, it } from 'vitest';
 
-import { HttpRequest, provideHttp, routes } from '../index.js';
+import { HttpRequest, provideHttp, provideRoutes, routes } from '../index.js';
 import { testClient } from '../testing.js';
 
 describe('HttpRequest', () => {
@@ -12,7 +12,7 @@ describe('HttpRequest', () => {
       }),
     ]);
     await using app = await createTestApplication({
-      providers: [provideHttp({ routes: [tree] })],
+      providers: [provideRoutes(tree), provideHttp()],
       config: { http: { transport: 'none', trustProxy: 1 } },
     });
 

@@ -11,7 +11,7 @@ import {
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { HttpServer, provideHttp, routes } from '../index.js';
+import { HttpServer, provideHttp, provideRoutes, routes } from '../index.js';
 import { describeOverload, overloadOf } from './load-shedding.js';
 
 const tree = routes('/', (r) => [
@@ -35,7 +35,8 @@ async function start(
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       provideMetrics({ processMetrics: false }),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);

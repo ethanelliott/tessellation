@@ -107,6 +107,7 @@ export {
   HttpServer,
   provideHttp,
   provideHttpMiddleware,
+  provideRoutes,
 } from './lib/server.js';
 export {
   encodeEvent,

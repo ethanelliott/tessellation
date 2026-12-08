@@ -21,6 +21,7 @@ import {
   file,
   HttpServer,
   provideHttp,
+  provideRoutes,
   routes,
   type RouteTree,
   staticFiles,
@@ -70,7 +71,8 @@ async function start(tree: RouteTree, transport: string): Promise<string> {
         http: { port: 0, host: '127.0.0.1', transport },
         logging: { level: 'error' },
       }),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);

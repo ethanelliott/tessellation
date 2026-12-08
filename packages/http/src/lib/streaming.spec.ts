@@ -19,6 +19,7 @@ import {
   type EventSink,
   HttpServer,
   provideHttp,
+  provideRoutes,
   routes,
   type RouteTree,
   sse,
@@ -55,7 +56,8 @@ async function start(
         http: { port: 0, host: '127.0.0.1', ...http },
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);

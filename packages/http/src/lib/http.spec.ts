@@ -22,6 +22,7 @@ import {
   notFound,
   provideHttp,
   provideHttpMiddleware,
+  provideRoutes,
   reply,
   routes,
   type RouteTree,
@@ -60,7 +61,8 @@ async function start(
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       provideHttpMiddleware(...(options.middleware ?? [])),
-      provideHttp({ routes: trees, prefix: options.prefix }),
+      provideRoutes(...trees),
+      provideHttp({ prefix: options.prefix }),
       ...(options.providers ?? []),
     ],
   });

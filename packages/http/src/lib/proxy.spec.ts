@@ -20,6 +20,7 @@ import {
   forward,
   HttpServer,
   provideHttp,
+  provideRoutes,
   proxy,
   routes,
   type RouteTree,
@@ -89,7 +90,8 @@ async function start(
         http: { port: 0, host: '127.0.0.1', transport },
         logging: { level: 'error' },
       }),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
       ...extra,
     ],
   });

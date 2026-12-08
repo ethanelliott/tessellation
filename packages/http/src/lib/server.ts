@@ -42,15 +42,31 @@ import type {
 } from './transports/transport.js';
 
 export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
-  /** Route trees to serve. */
-  routes: readonly RouteTree[];
   /** Path prefix for every route, such as `/api`. */
   prefix?: string;
 }
 
 interface HttpApp {
-  readonly routes: readonly RouteTree[];
   readonly prefix: string | undefined;
+}
+
+const HTTP_ROUTES = new InjectionToken<RouteTree[]>('HTTP_ROUTES');
+
+/**
+ * Adds route trees to the HTTP server, from whichever module provides them.
+ * Routes are matched in provider order.
+ *
+ * @example
+ * ```ts
+ * export function provideProjects(): Provider[] {
+ *   return [provideRoutes(projectRoutes, taskRoutes), ProjectStore];
+ * }
+ * ```
+ */
+export function provideRoutes(...trees: RouteTree[]): Provider[] {
+  return trees.map((tree) =>
+    provide(HTTP_ROUTES, { useValue: tree, multi: true }),
+  );
 }
 
 const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>('HTTP_MIDDLEWARE');
@@ -61,7 +77,7 @@ const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>('HTTP_MIDDLEWARE');
  *
  * @example
  * ```ts
- * providers: [provideHttpMiddleware(serverTiming), provideHttp({ routes })]
+ * providers: [provideHttpMiddleware(serverTiming), provideHttp()]
  * ```
  */
 export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
@@ -91,6 +107,7 @@ export class HttpServer implements AsyncDisposable {
   /** The `http` config section, over the settings given to `provideHttp()`. */
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
+  private readonly routes = inject(HTTP_ROUTES, { optional: true }) ?? [];
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
   private readonly middleware =
@@ -156,7 +173,7 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private compile(): CompiledRoute[] {
-    const routes = compileRoutes(this.app.routes, {
+    const routes = compileRoutes(this.routes, {
       prefix: this.app.prefix,
       middleware: this.globalMiddleware(),
     });
@@ -371,18 +388,19 @@ export class HttpServer implements AsyncDisposable {
 }
 
 /**
- * Serves routes over HTTP for the lifetime of the application. Settings
- * other than `routes` and `prefix` are defaults that the `http` config
- * section overrides. Add global middleware with {@link provideHttpMiddleware}.
+ * Serves the routes from {@link provideRoutes} over HTTP for the lifetime of
+ * the application. Settings other than `prefix` are defaults that the `http`
+ * config section overrides. Add global middleware with
+ * {@link provideHttpMiddleware}.
  *
  * ```ts
- * provideHttp({ prefix: '/api', routes: [userRoutes], port: 3000 })
+ * providers: [provideRoutes(userRoutes), provideHttp({ prefix: '/api', port: 3000 })]
  * ```
  */
-export function provideHttp(options: HttpOptions): Provider[] {
-  const { routes, prefix, ...settings } = options;
+export function provideHttp(options: HttpOptions = {}): Provider[] {
+  const { prefix, ...settings } = options;
   return [
-    provide(HTTP_APP, { useValue: { routes, prefix } }),
+    provide(HTTP_APP, { useValue: { prefix } }),
     provideConfig(HttpConfig, settings),
     HttpServer,
     readinessCheck('http-load', () => {

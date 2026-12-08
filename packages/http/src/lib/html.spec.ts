@@ -10,6 +10,7 @@ import {
   type Html,
   HttpServer,
   provideHttp,
+  provideRoutes,
   reply,
   routes,
   type RouteTree,
@@ -32,7 +33,8 @@ async function start(
         http: { transport: 'none', etag: true, ...http },
         logging: { level: 'error' },
       }),
-      provideHttp({ routes: [tree] }),
+      provideRoutes(tree),
+      provideHttp(),
     ],
   });
   apps.push(app);
