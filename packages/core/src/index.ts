@@ -15,9 +15,9 @@ export {
   type BootstrapOptions,
 } from './lib/application/bootstrap.js';
 export {
-  type LifecycleHook,
-  onShutdown,
   onStart,
+  type StartHook,
+  type StopHook,
 } from './lib/application/hooks.js';
 export { ConfigError, type ConfigIssue } from './lib/config/config-error.js';
 export {

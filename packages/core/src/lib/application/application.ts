@@ -9,7 +9,7 @@ import { Logger } from '../logging/logger.js';
 import { LoggingConfig } from '../logging/logging-config.js';
 import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
-import { type LifecycleHook, SHUTDOWN_HOOKS, START_HOOKS } from './hooks.js';
+import { START_HOOKS, type StopHook } from './hooks.js';
 
 /** `failed`: invalid configuration or a start hook threw; it has been shut down. */
 export type ApplicationState =
@@ -49,8 +49,9 @@ export abstract class Application implements AsyncDisposable {
   abstract start(): Promise<void>;
 
   /**
-   * Stops being ready, waits out the shutdown delay, runs shutdown hooks in
-   * reverse order, then destroys the injector. Idempotent.
+   * Stops being ready, waits out the shutdown delay, runs the stop hooks that
+   * start hooks returned in reverse order, then destroys the injector, which
+   * disposes what it created. Idempotent.
    */
   abstract stop(): Promise<void>;
 
@@ -81,7 +82,7 @@ class StandardApplication extends Application {
   private stopRequested = false;
   private startPromise?: Promise<void>;
   private stopPromise?: Promise<void>;
-  private hooksStarted = false;
+  private readonly stopHooks: StopHook[] = [];
   private shutdownTimeout = Infinity;
   private shutdownDelay = 0;
   private log?: Logger;
@@ -143,13 +144,15 @@ class StandardApplication extends Application {
       this.log?.info('Starting', {
         profiles: this.injector.get(ConfigService).profiles,
       });
-      this.hooksStarted = true;
-
-      for (const hook of this.hooks(START_HOOKS)) {
+      for (const hook of this.injector.get(START_HOOKS, { optional: true }) ??
+        []) {
         if (this.stopRequested) {
           break;
         }
-        await runInInjectionContext(this.injector, hook);
+        const stop = await runInInjectionContext(this.injector, hook);
+        if (typeof stop === 'function') {
+          this.stopHooks.push(stop);
+        }
       }
 
       if (this.stopRequested) {
@@ -191,7 +194,6 @@ class StandardApplication extends Application {
 
   private async shutDown(finalState: 'stopped' | 'failed'): Promise<void> {
     const wasRunning = this.currentState === 'running';
-    const started = this.hooksStarted;
     const stoppingAt = performance.now();
     this.currentState = 'stopping';
     this.log?.info(
@@ -203,7 +205,7 @@ class StandardApplication extends Application {
         await new Promise((resolve) => setTimeout(resolve, this.shutdownDelay));
       }
       await withTimeout(
-        this.runShutdown(started),
+        this.runShutdown(),
         this.shutdownTimeout,
         () => new ShutdownTimeoutError(this.shutdownTimeout),
       );
@@ -213,16 +215,18 @@ class StandardApplication extends Application {
     }
   }
 
-  private async runShutdown(hooksStarted: boolean): Promise<void> {
+  private async runShutdown(): Promise<void> {
     const errors: unknown[] = [];
 
-    if (hooksStarted) {
-      for (const hook of this.hooks(SHUTDOWN_HOOKS).reverse()) {
-        try {
-          await runInInjectionContext(this.injector, hook);
-        } catch (error) {
-          errors.push(error);
-        }
+    for (
+      let stop = this.stopHooks.pop();
+      stop !== undefined;
+      stop = this.stopHooks.pop()
+    ) {
+      try {
+        await runInInjectionContext(this.injector, stop);
+      } catch (error) {
+        errors.push(error);
       }
     }
 
@@ -243,10 +247,6 @@ class StandardApplication extends Application {
         `${errors.length} errors while stopping the application.`,
       );
     }
-  }
-
-  private hooks(token: typeof START_HOOKS): LifecycleHook[] {
-    return [...(this.injector.get(token, { optional: true }) ?? [])];
   }
 }
 

@@ -2,24 +2,34 @@ import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 
-/** Runs in the application's injection context. May return a promise. */
-export type LifecycleHook = () => unknown;
-
-export const START_HOOKS = new InjectionToken<LifecycleHook[]>('START_HOOKS');
-
-export const SHUTDOWN_HOOKS = new InjectionToken<LifecycleHook[]>(
-  'SHUTDOWN_HOOKS',
-);
-
-/** Runs `hook` on start. Start hooks run one at a time, in provider order. */
-export function onStart(hook: LifecycleHook): Provider {
-  return provide(START_HOOKS, { useValue: hook, multi: true });
-}
+/** Undoes what a start hook did. Runs in the application's injection context. */
+export type StopHook = () => void | Promise<void>;
 
 /**
- * Runs `hook` on stop, before the injector is destroyed, in reverse provider
- * order. Also runs when startup fails, even if its start hook did not.
+ * Runs in the application's injection context. Return a {@link StopHook} to
+ * have it run when the application stops.
  */
-export function onShutdown(hook: LifecycleHook): Provider {
-  return provide(SHUTDOWN_HOOKS, { useValue: hook, multi: true });
+export type StartHook = () =>
+  StopHook | undefined | Promise<StopHook | undefined>;
+
+export const START_HOOKS = new InjectionToken<StartHook[]>('START_HOOKS');
+
+/**
+ * Runs `hook` on start. Start hooks run one at a time, in provider order.
+ *
+ * When the application stops, the stop hooks that start hooks returned run in
+ * reverse order, before the injector disposes what it created. Only hooks
+ * that finished starting are stopped, also when a later start hook fails.
+ *
+ * @example
+ * ```ts
+ * onStart(async () => {
+ *   const server = inject(Server);
+ *   await server.listen();
+ *   return () => server.close();
+ * })
+ * ```
+ */
+export function onStart(hook: StartHook): Provider {
+  return provide(START_HOOKS, { useValue: hook, multi: true });
 }

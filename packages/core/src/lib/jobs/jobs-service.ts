@@ -1,4 +1,4 @@
-import { onShutdown, onStart } from '../application/hooks.js';
+import { onStart } from '../application/hooks.js';
 import { provideConfig } from '../config/config-section.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
@@ -44,8 +44,11 @@ export function provideJob(job: JobDefinition): Provider[] {
   return [
     provide(JOBS, { useValue: job, multi: true }),
     provideConfig(JobsConfig),
-    onStart(() => inject(Jobs).start()),
-    onShutdown(() => inject(Jobs).stop()),
+    onStart(async () => {
+      const jobs = inject(Jobs);
+      await jobs.start();
+      return () => jobs.stop();
+    }),
   ];
 }
 

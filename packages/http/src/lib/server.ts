@@ -5,7 +5,6 @@ import {
   Injector,
   Logger,
   METRICS,
-  onShutdown,
   onStart,
   provide,
   provideConfig,
@@ -389,7 +388,10 @@ export function provideHttp(options: HttpOptions): Provider[] {
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();
     }),
-    onStart(() => inject(HttpServer).listen()),
-    onShutdown(() => inject(HttpServer).close()),
+    onStart(async () => {
+      const server = inject(HttpServer);
+      await server.listen();
+      return () => server.close();
+    }),
   ];
 }
