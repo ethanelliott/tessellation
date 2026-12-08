@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   HttpServer,
   noContent,
-  ok,
   parseCookies,
   provideHttp,
   provideRoutes,
@@ -31,7 +30,7 @@ const WEEK = 7 * 24 * 3600 * 1000;
 const tree = routes('/', (r) => [
   r.post('/login', {
     handler: () =>
-      ok({ ok: true })
+      reply(200, { ok: true })
         .cookie('sid', 'abc 123;=', { maxAge: WEEK })
         .cookie('theme', 'dark', { httpOnly: false, sameSite: 'strict' }),
   }),

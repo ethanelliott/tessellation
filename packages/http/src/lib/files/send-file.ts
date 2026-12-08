@@ -2,7 +2,6 @@ import type { Stats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 
 import { etagMatches } from '../etag.js';
-import type { Reply } from '../reply.js';
 import type { HttpRequest } from '../request.js';
 
 const CHUNK = 64 * 1024;
@@ -22,7 +21,7 @@ interface ByteRange {
 
 export function planFile(
   request: HttpRequest,
-  { status, headers }: Pick<Reply, 'status' | 'headers'>,
+  { status, headers }: { status: number; headers: Record<string, string> },
   stats: Stats,
 ): FilePlan {
   const { size } = stats;

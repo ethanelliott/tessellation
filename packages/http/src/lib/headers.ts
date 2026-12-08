@@ -1,17 +1,10 @@
-export function appendVary(
-  headers: Record<string, string>,
-  value: string,
-): void {
-  const existing = headers['vary'] as string | undefined;
+export function mergeVary(existing: string | undefined, value: string): string {
   if (existing === undefined || existing === '') {
-    headers['vary'] = value;
-  } else if (
-    existing !== '*' &&
-    !existing
-      .toLowerCase()
-      .split(/\s*,\s*/)
-      .includes(value.toLowerCase())
-  ) {
-    headers['vary'] = `${existing}, ${value}`;
+    return value;
   }
+  const listed = existing.toLowerCase().split(/\s*,\s*/);
+  if (existing === '*' || listed.includes(value.toLowerCase())) {
+    return existing;
+  }
+  return `${existing}, ${value}`;
 }

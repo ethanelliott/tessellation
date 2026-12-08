@@ -55,7 +55,12 @@ class ProblemReply extends Reply<ProblemDetails> {
     override readonly error: HttpError,
     body: ProblemDetails,
   ) {
-    super(error.status, body, { 'content-type': 'application/problem+json' });
+    super(error.status, body, {
+      headers: {
+        'content-type': 'application/problem+json',
+        ...error.headers,
+      },
+    });
   }
 }
 
@@ -80,11 +85,7 @@ export function errorReply(
     body.causes = causes;
   }
 
-  const reply = new ProblemReply(error, body);
-  for (const [name, value] of Object.entries(error.headers ?? {})) {
-    reply.header(name, value);
-  }
-  return reply;
+  return new ProblemReply(error, body);
 }
 
 export function identifyProblem(

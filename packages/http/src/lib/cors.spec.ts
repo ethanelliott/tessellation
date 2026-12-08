@@ -36,8 +36,9 @@ function headersFor(
   origin: string,
 ): Record<string, string> {
   const response = new Reply(200, 'ok');
-  policy.apply(new FakeRequest('GET', { origin }), response);
-  return response.headers;
+  const applied = policy.apply(new FakeRequest('GET', { origin }), response);
+  expect(response.headers).toEqual({});
+  return applied.headers;
 }
 
 describe('CorsPolicy', () => {
