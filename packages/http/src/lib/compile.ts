@@ -28,6 +28,7 @@ export interface ParamLevel {
 export interface CompiledRoute {
   readonly method: HttpMethod;
   readonly path: string;
+  readonly name: string | undefined;
   readonly paramNames: readonly string[];
   readonly paramLevels: readonly ParamLevel[];
   readonly query: Schema | undefined;
@@ -132,6 +133,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   return {
     method: node.method,
     path,
+    name: options.name,
     paramNames: parameterNames(path),
     paramLevels: scope.paramLevels,
     query: options.query,
@@ -145,7 +147,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     docs: {
       summary: options.summary,
       description: options.description,
-      operationId: options.operationId,
+      operationId: options.operationId ?? options.name,
       deprecated: options.deprecated,
       hidden: scope.hidden,
       tags: [...new Set(scope.tags)],

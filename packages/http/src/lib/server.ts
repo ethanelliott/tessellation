@@ -40,6 +40,7 @@ import type {
   Transport,
   TransportOptions,
 } from './transports/transport.js';
+import { RouteUrls } from './urls.js';
 
 export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
   /** Path prefix for every route, such as `/api`. */
@@ -108,6 +109,7 @@ export class HttpServer implements AsyncDisposable {
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
   private readonly routes = inject(HTTP_ROUTES, { optional: true }) ?? [];
+  private readonly urls = inject(RouteUrls);
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
   private readonly middleware =
@@ -144,6 +146,7 @@ export class HttpServer implements AsyncDisposable {
       metrics: this.metrics,
     });
     const routes = this.compile();
+    this.urls.register(routes);
     const engine = this.createEngine(routes);
     this.engine = engine;
     this.shedding?.monitor.start();
