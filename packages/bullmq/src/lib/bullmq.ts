@@ -6,10 +6,10 @@ import {
   MetricsRegistry,
   onStart,
   provideConfig,
-  provideJobBackend,
   type Provider,
   readinessCheck,
 } from '@tessellation/core';
+import { provideJobBackend } from '@tessellation/core/integration';
 import type { Queue } from 'bullmq';
 import { Redis, type RedisOptions } from 'ioredis';
 

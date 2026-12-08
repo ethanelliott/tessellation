@@ -5,8 +5,6 @@ import {
   ConfigError,
   createApplication,
   currentLogFields,
-  formatJson,
-  formatPretty,
   inject,
   Injector,
   LOG_SINK,
@@ -16,9 +14,9 @@ import {
   provide,
   provideConfig,
   provideConfigValues,
-  REDACTED,
   withLogFields,
 } from '../../index.js';
+import { formatJson, formatPretty, REDACTED } from '../../integration.js';
 
 function setup(logging?: Record<string, unknown>): {
   logger: Logger;

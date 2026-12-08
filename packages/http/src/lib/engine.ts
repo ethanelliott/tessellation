@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto';
 import {
   type Injector,
   type Logger,
-  parseTraceparent,
   type Span,
   type Tracer,
   withLogFields,
 } from '@tessellation/core';
+import { parseTraceparent } from '@tessellation/core/integration';
 
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';

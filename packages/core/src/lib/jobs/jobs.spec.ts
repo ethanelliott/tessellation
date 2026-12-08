@@ -9,10 +9,8 @@ import {
   inject,
   InjectionToken,
   JOB_LOCK,
-  type JobBackend,
   type JobDefinition,
   type JobLock,
-  type JobRunner,
   Jobs,
   LOG_SINK,
   type LogRecord,
@@ -20,12 +18,16 @@ import {
   provide,
   provideConfigValues,
   provideJob,
-  provideJobBackend,
   provideMetrics,
   type Provider,
   provideTracing,
-  type ScheduledJob,
 } from '../../index.js';
+import {
+  type JobBackend,
+  type JobRunner,
+  provideJobBackend,
+  type ScheduledJob,
+} from '../../integration.js';
 import { CronSchedule } from './cron.js';
 
 const next = (expression: string, from: string): string =>

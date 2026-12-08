@@ -18,9 +18,9 @@ import {
   provideConfigValues,
   provideMetrics,
   provideTracing,
-  REDACTED,
   Tracer,
 } from '../../index.js';
+import { REDACTED } from '../../integration.js';
 
 interface Collector {
   url: string;

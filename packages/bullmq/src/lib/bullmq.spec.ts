@@ -16,10 +16,10 @@ import {
   provideMetrics,
   type Provider,
   provideTracing,
-  randomHex,
   runInInjectionContext,
   Tracer,
 } from '@tessellation/core';
+import { randomHex } from '@tessellation/core/integration';
 import type { Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterEach, describe, expect, it, inject as provided } from 'vitest';
