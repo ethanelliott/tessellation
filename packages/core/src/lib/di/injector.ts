@@ -25,8 +25,6 @@ export interface InjectorOptions {
 
 /** Cleanup for the injector that created the caller: `inject(DestroyRef)`. */
 export abstract class DestroyRef {
-  static readonly providedIn: ProvidedIn = null;
-
   /**
    * Runs `callback` when the injector is destroyed, in reverse order of
    * registration. Returns a function that unregisters it.
@@ -39,12 +37,11 @@ export abstract class DestroyRef {
 
 /**
  * Resolves tokens to values, created lazily and cached for the lifetime of
- * the injector that provides them. Unprovided classes and `InjectionToken`s
- * with a `factory` are created by the root injector. See {@link ProvidedIn}.
+ * the injector that provides them. `InjectionToken`s with a `factory` and
+ * classes with `providedIn = 'root'` need no provider: the root injector
+ * creates them. See {@link ProvidedIn}.
  */
 export abstract class Injector implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
   abstract readonly name: string;
   abstract readonly parent: Injector | null;
 
@@ -376,7 +373,7 @@ class StandardInjector extends Injector implements DestroyRef {
       return factory === undefined ? undefined : () => this.own(factory());
     }
 
-    if (isClass(token) && token.length === 0 && providedIn(token) !== null) {
+    if (isClass(token) && token.length === 0 && providedIn(token) === 'root') {
       return this.classFactory(token);
     }
 
@@ -439,7 +436,7 @@ function providedIn(cls: Type<unknown>): ProvidedIn | undefined {
     return undefined;
   }
   const value: unknown = Reflect.get(cls, 'providedIn');
-  return value === 'root' || value === null ? value : undefined;
+  return value === 'root' ? value : undefined;
 }
 
 function isClass(value: unknown): value is Type<unknown> {
@@ -466,8 +463,8 @@ function hintFor(token: unknown): string | undefined {
     return undefined;
   }
 
-  if (providedIn(token) === null) {
-    return `${token.name} sets providedIn = null, so it must be listed in providers.`;
+  if (providedIn(token) !== 'root') {
+    return `List ${token.name} in providers, or give it \`static readonly providedIn = 'root'\` to have the root injector create it on first use.`;
   }
 
   if (token.length > 0) {

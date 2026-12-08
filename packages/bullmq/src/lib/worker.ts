@@ -74,6 +74,8 @@ interface RunningWorker {
 }
 
 class QueueWorkers {
+  static readonly providedIn = 'root';
+
   private readonly bullmq = inject(BullMQ);
   private readonly injector = inject(Injector);
   private readonly tracer = inject(Tracer);

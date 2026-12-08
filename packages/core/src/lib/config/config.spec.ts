@@ -111,6 +111,7 @@ describe('config', () => {
 
     it('works with inject() in services', () => {
       class Database {
+        static readonly providedIn = 'root';
         readonly config = inject(DatabaseConfig);
       }
       const injector = setup({ values: { database: { url: 'x' } } });

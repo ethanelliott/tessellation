@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  InjectionToken,
-  Injector,
-  provide,
-  type ProvidedIn,
-} from '../../index.js';
+import { InjectionToken, Injector, provide } from '../../index.js';
 
 const PORT = new InjectionToken<number>('PORT');
 const PLUGINS = new InjectionToken<string[]>('PLUGINS');
 
 abstract class Clock {
-  static readonly providedIn: ProvidedIn = null;
   abstract now(): number;
 }
 

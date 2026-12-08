@@ -19,6 +19,8 @@ import { type ResolvedTemplates, resolveTemplates } from './template.js';
 
 /** Loads, resolves and validates configuration. */
 export class ConfigService {
+  static readonly providedIn = 'root';
+
   /** Active profiles, lowest precedence first. */
   readonly profiles: readonly string[];
   /** Files that were loaded, lowest precedence first. */

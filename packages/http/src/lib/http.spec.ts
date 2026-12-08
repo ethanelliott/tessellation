@@ -8,7 +8,6 @@ import {
   type LogRecord,
   provide,
   provideConfigValues,
-  type ProvidedIn,
   type Provider,
 } from '@tessellation/core';
 import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
@@ -417,7 +416,6 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
     let created = 0;
     let destroyed = 0;
     class CurrentUser {
-      static readonly providedIn: ProvidedIn = null;
       readonly name = inject(HttpRequest).header('x-user') ?? 'anonymous';
       constructor() {
         created += 1;
@@ -454,6 +452,7 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
   it('resolves app services from handlers', async () => {
     const GREETING = new InjectionToken<string>('GREETING');
     class Greeter {
+      static readonly providedIn = 'root';
       readonly greeting = inject(GREETING);
     }
     const tree = routes('/greet', (r) => [
@@ -470,7 +469,6 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
 
   it('injects after awaits in middleware and handlers', async () => {
     class CurrentUser {
-      static readonly providedIn: ProvidedIn = null;
       readonly name = inject(HttpRequest).header('x-user') ?? 'anonymous';
     }
     const tag: Middleware = async (_context, next) => {

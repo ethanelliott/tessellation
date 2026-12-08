@@ -6,7 +6,6 @@ import {
   METRICS,
   onStart,
   provideConfig,
-  type ProvidedIn,
   provideJobBackend,
   type Provider,
   readinessCheck,
@@ -43,8 +42,6 @@ function redisOptions(s: BullMQSettings, timeout: number): RedisOptions {
 
 /** The Redis connection that queues and workers share. */
 export class BullMQ implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
   /** Used by queues. Commands fail while disconnected instead of waiting. */
   readonly redis: Redis;
   readonly settings: BullMQSettings;

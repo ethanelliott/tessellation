@@ -9,7 +9,6 @@ import {
   onStart,
   provide,
   provideConfig,
-  type ProvidedIn,
   type Provider,
   readinessCheck,
   Tracer,
@@ -88,8 +87,6 @@ async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
 
 /** The HTTP server. Listens on start and drains gracefully on shutdown. */
 export class HttpServer implements AsyncDisposable {
-  static readonly providedIn: ProvidedIn = null;
-
   /** The `http` config section, over the settings given to `provideHttp()`. */
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
