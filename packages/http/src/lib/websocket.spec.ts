@@ -43,7 +43,20 @@ const Chat = defineTopic<{ room: string; text: string }, string>('chat', {
   key: (message) => message.room,
 });
 
+const Whispers = defineTopic<{ from: string; text: string }>('whispers');
+
 const tree = routes('/ws', (r) => [
+  r.websocket('/whispers', {
+    open: (socket) => {
+      socket.subscribe(inject(Whispers), {
+        filter: (whisper) => whisper.from !== socket.id,
+        encode: (whisper) => whisper.text,
+      });
+    },
+    message: (socket, message) => {
+      inject(Whispers).publish({ from: socket.id, text: String(message) });
+    },
+  }),
   r.websocket('/echo', {
     message: (socket, message) => {
       socket.send(message);
@@ -236,6 +249,22 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     const both = Promise.all([nextMessage(ada), nextMessage(grace)]);
     app.injector.get(Chat).publish({ room: 'lobby', text: 'announcement' });
     expect(await both).toEqual(['announcement', 'announcement']);
+  });
+
+  it("leaves out the values a filter rejects, such as a socket's own", async () => {
+    const { app, base } = await start();
+    const whispers = app.injector.get(Whispers);
+    const ada = await connect(`ws://${base}/ws/whispers`);
+    const grace = await connect(`ws://${base}/ws/whispers`);
+    await expect.poll(() => whispers.subscriberCount).toBe(2);
+
+    const adaNext = nextMessage(ada);
+    const graceNext = nextMessage(grace);
+    ada.send('psst');
+    expect(await graceNext).toBe('psst');
+
+    whispers.publish({ from: 'server', text: 'announcement' });
+    expect(await adaNext).toBe('announcement');
   });
 
   it('ends topic subscriptions when the socket closes', async () => {

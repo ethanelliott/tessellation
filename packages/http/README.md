@@ -321,10 +321,15 @@ make a URL safe: check the scheme of user-supplied links yourself.
 ## WebSockets
 
 ```ts
-const ChatMessages = defineTopic<{ room: string; text: string }, string>(
-  'chat',
-  { key: (message) => message.room },
-);
+interface ChatMessage {
+  room: string;
+  from: string;
+  text: string;
+}
+
+const ChatMessages = defineTopic<ChatMessage, string>('chat', {
+  key: (message) => message.room,
+});
 
 r.websocket('/rooms/:room', {
   middleware: [authenticated()],
@@ -332,21 +337,29 @@ r.websocket('/rooms/:room', {
   open: (socket) =>
     socket.subscribe(inject(ChatMessages), {
       key: socket.data.room,
+      filter: (message) => message.from !== socket.id,
       encode: (message) => message.text,
     }),
   message: (socket, text) =>
     inject(ChatMessages).publish({
       room: socket.data.room,
+      from: socket.id,
       text: `${socket.data.user}: ${String(text)}`,
     }),
 });
 
-inject(ChatMessages).publish({ room: 'lobby', text: 'announcement' });
+inject(ChatMessages).publish({ room: 'lobby', from: 'server', text: 'hi' });
 ```
 
 WebSockets use the same topics as server-sent events and services:
-`defineTopic()` from `@tessellation/core`. `socket.subscribe()` sends each
-value, JSON-encoded unless `encode` says otherwise, until the socket closes.
+`defineTopic()` from `@tessellation/core`.
+
+- `socket.subscribe()` sends each value, JSON-encoded unless `encode` says
+  otherwise, until the socket closes.
+- Every subscriber gets every value, the publishing socket included. Pass
+  `filter` to leave some out, such as a socket's own messages.
+- Messages fan out from the topic, once per subscribed socket. With
+  `topics.backend: redis` that includes the sockets on other replicas.
 
 The upgrade request goes through middleware and validation, and handlers run
 in its async context.

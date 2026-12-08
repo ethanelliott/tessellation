@@ -39,6 +39,11 @@ export interface WebSocketConnection<Data = unknown> {
 export interface WebSocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
   /** Turns a value into a message. Defaults to `JSON.stringify`. */
   encode?: (value: T) => string | Uint8Array;
+  /**
+   * Sends only the values it accepts, such as the ones this socket did not
+   * publish: `filter: (message) => message.from !== socket.id`.
+   */
+  filter?: (value: T) => boolean;
 }
 
 /** What a transport provides for one upgraded connection. */
@@ -235,11 +240,12 @@ class WebSocketFacade implements WebSocketConnection {
     if (this.closed !== false) {
       return () => undefined;
     }
-    const { encode = JSON.stringify, ...subscribeOptions } = options;
-    const stop = topic.subscribe(
-      (value) => this.send(encode(value)),
-      subscribeOptions,
-    );
+    const { encode = JSON.stringify, filter, ...subscribeOptions } = options;
+    const stop = topic.subscribe((value) => {
+      if (filter === undefined || filter(value)) {
+        this.send(encode(value));
+      }
+    }, subscribeOptions);
     const unsubscribe = (): void => {
       stop();
       this.subscriptions.delete(unsubscribe);
