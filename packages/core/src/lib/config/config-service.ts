@@ -168,7 +168,7 @@ export class ConfigService {
         }
         issues.push({
           path: formatPath(path),
-          message: schemaIssue.message + this.templateHint(path),
+          message: schemaIssue.message + this.templateHint(section, path),
           source: this.describeSource(path),
         });
       }
@@ -188,19 +188,40 @@ export class ConfigService {
     return false;
   }
 
-  private templateHint(path: ConfigPath): string {
+  private templateHint(
+    section: ConfigSection<unknown>,
+    path: ConfigPath,
+  ): string {
     const sources = this.templates.sources.get(pathKey(path)) ?? [];
     const fromPlaceholder = sources.some(
       (source) => source.startsWith('env ') || source.startsWith('file '),
     );
-    const value = this.valueAt(path);
-    const looksTyped =
-      typeof value === 'string' &&
-      /^(-?\d+(\.\d+)?|true|false)$/.test(value.trim());
+    const typed = typedValue(this.valueAt(path));
 
-    return fromPlaceholder && looksTyped
+    return fromPlaceholder &&
+      typed !== undefined &&
+      this.acceptsTyped(section, path, typed)
       ? ' Placeholder values are strings; convert them in the schema (e.g. z.coerce.number() or z.stringbool()).'
       : '';
+  }
+
+  private acceptsTyped(
+    section: ConfigSection<unknown>,
+    path: ConfigPath,
+    typed: number | boolean,
+  ): boolean {
+    const tree = structuredClone(this.tree[section.key]);
+    setAt(tree, path.slice(1), typed);
+    const result = section.schema['~standard'].validate(tree);
+    if (result instanceof Promise) {
+      // eslint-disable-next-line tessellation/require-error-cause -- only the synchronous outcome decides the hint; this marks the rejection handled.
+      result.catch(() => undefined);
+      return false;
+    }
+    const failing = formatPath(path);
+    return !(result.issues ?? []).some(
+      (issue) => formatPath([section.key, ...normalizePath(issue)]) === failing,
+    );
   }
 
   private valueAt(path: ConfigPath): unknown {
@@ -279,4 +300,29 @@ function editDistance(a: string, b: string): number {
   }
 
   return previous[b.length];
+}
+
+function typedValue(value: unknown): number | boolean | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const text = value.trim();
+  if (text === 'true' || text === 'false') {
+    return text === 'true';
+  }
+  return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : undefined;
+}
+
+function setAt(tree: unknown, path: ConfigPath, value: unknown): void {
+  let node = tree;
+  for (const [index, segment] of path.entries()) {
+    if (!Array.isArray(node) && !isPlainObject(node)) {
+      return;
+    }
+    if (index === path.length - 1) {
+      Reflect.set(node, segment, value);
+      return;
+    }
+    node = Reflect.get(node, segment);
+  }
 }
