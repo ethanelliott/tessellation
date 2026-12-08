@@ -82,6 +82,7 @@ export function compileRoutes(
 function visit(node: RouteNode, parent: Scope, out: CompiledRoute[]): void {
   const scope = nestedScope(node, parent);
   if (node.kind === 'group') {
+    checkParentParams(node, parent);
     for (const child of node.children) {
       visit(child, scope, out);
     }
@@ -113,6 +114,17 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     tags: [...scope.tags, ...(node.options.tags ?? [])],
     hidden: scope.hidden || node.options.hidden === true,
   };
+}
+
+function checkParentParams(node: GroupDefinition, parent: Scope): void {
+  const available = new Set(parameterNames(parent.path));
+  for (const name of node.options.parentParams ?? []) {
+    if (!available.has(name)) {
+      throw new Error(
+        `Routes "${node.path}" need the parameter "${name}" from the group they are placed in, but "${parent.path}" does not have it.`,
+      );
+    }
+  }
 }
 
 function parameterNames(pattern: string): string[] {

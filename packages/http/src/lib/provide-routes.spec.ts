@@ -93,3 +93,33 @@ describe('urlFor', () => {
     ).rejects.toThrow('Two routes are named "same": /a and /b.');
   });
 });
+
+describe('trees placed in trees', () => {
+  const tasks = routes('/tasks', { parentParams: ['projectId'] }, (r) => [
+    r.get('/', { handler: ({ params }) => `tasks of ${params.projectId}` }),
+  ]);
+
+  it('get the params of the group they are placed in', async () => {
+    const projects = routes('/projects/:projectId', () => [tasks]);
+    await using app = await createTestApplication({
+      providers: [provideRoutes(projects), provideHttp()],
+      config: { http: { transport: 'none' } },
+    });
+
+    const response = await testClient(app).get('/projects/p1/tasks');
+
+    expect(await response.text()).toBe('tasks of p1');
+  });
+
+  it('refuse to start where a parent param is missing', async () => {
+    await expect(
+      createTestApplication({
+        // @ts-expect-error tasks needs projectId, which the root does not have
+        providers: [provideRoutes(tasks), provideHttp()],
+        config: { http: { transport: 'none' } },
+      }),
+    ).rejects.toThrow(
+      'Routes "/tasks" need the parameter "projectId" from the group they are placed in, but "/" does not have it.',
+    );
+  });
+});

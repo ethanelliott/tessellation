@@ -102,6 +102,7 @@ export {
   type RouteOptions,
   routes,
   type RouteTree,
+  type TreeOptions,
   type WebSocketRouteOptions,
 } from './lib/routes.js';
 export {

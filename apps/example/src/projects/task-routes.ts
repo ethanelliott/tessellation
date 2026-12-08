@@ -13,9 +13,9 @@ const Task = z
   })
   .meta({ id: 'Task' });
 
-export const taskRoutes = routes.withParams<{ projectId: string }>()(
+export const taskRoutes = routes(
   '/tasks',
-  { tags: ['tasks'] },
+  { tags: ['tasks'], parentParams: ['projectId'] },
   (r) => [
     r.get('/', {
       summary: "List a project's tasks",

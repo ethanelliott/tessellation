@@ -148,6 +148,18 @@ export interface GroupOptions<ParamsSchema> {
   hidden?: boolean;
 }
 
+/** Options for a tree defined with `routes()`. */
+export interface TreeOptions<
+  ParamsSchema,
+  Needs extends string,
+> extends GroupOptions<ParamsSchema> {
+  /**
+   * Path parameters the tree needs from the group it is placed in, such as
+   * `['projectId']`. They are typed in its handlers, and checked on start.
+   */
+  parentParams?: readonly Needs[];
+}
+
 export type HttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
 
@@ -197,21 +209,21 @@ export interface RouteDefinition {
 export interface GroupDefinition {
   readonly kind: 'group';
   readonly path: string;
-  readonly options: GroupOptions<Schema | undefined>;
+  readonly options: TreeOptions<Schema | undefined, string>;
   readonly children: readonly RouteNode[];
 }
 
 export type RouteNode = RouteDefinition | GroupDefinition;
 
-/** A group of routes, needing `Expects` params from where it is included. */
-export interface RouteTree<
-  Expects extends object = Empty,
-> extends GroupDefinition {
+/** A group of routes, needing `Expects` params from the group it is placed in. */
+export interface RouteTree<Expects = Empty> extends GroupDefinition {
   /** Type-only marker, contravariant in `Expects`. */
   readonly __expects?: (params: Expects) => void;
 }
 
-type Build<Params> = (r: RouteBuilder<Params>) => readonly RouteNode[];
+type Build<Params> = (
+  r: RouteBuilder<Params>,
+) => readonly (RouteDefinition | RouteTree<Params>)[];
 
 /** Defines routes, typed with the params of enclosing groups. */
 export class RouteBuilder<Params> {
@@ -344,11 +356,6 @@ export class RouteBuilder<Params> {
   ): GroupDefinition {
     return group(path, optionsOrBuild, build);
   }
-
-  /** Includes routes defined elsewhere, such as in another file. */
-  include(tree: RouteTree<Params & object>): GroupDefinition {
-    return tree;
-  }
 }
 
 const builder = new RouteBuilder<never>();
@@ -368,7 +375,7 @@ function route(
 
 function group(
   path: string,
-  optionsOrBuild: GroupOptions<Schema | undefined> | Build<never>,
+  optionsOrBuild: TreeOptions<Schema | undefined, string> | Build<never>,
   build?: Build<never>,
 ): GroupDefinition {
   const options = typeof optionsOrBuild === 'function' ? {} : optionsOrBuild;
@@ -382,24 +389,20 @@ function group(
   return { kind: 'group', path, options, children: buildChildren(builder) };
 }
 
-interface RoutesFunction<Expects extends object> {
+interface RoutesFunction {
   <const Path extends string>(
     path: Path,
-    build: Build<Simplify<Expects & PathParams<Path>>>,
-  ): RouteTree<Expects>;
-  <const Path extends string, P extends Schema | undefined = undefined>(
+    build: Build<Simplify<PathParams<Path>>>,
+  ): RouteTree;
+  <
+    const Path extends string,
+    P extends Schema | undefined = undefined,
+    const Needs extends string = never,
+  >(
     path: Path,
-    options: GroupOptions<P>,
-    build: Build<Simplify<Expects & OwnParams<Path, P>>>,
-  ): RouteTree<Expects>;
-}
-
-function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
-  return (
-    path: string,
-    optionsOrBuild: GroupOptions<Schema | undefined> | Build<never>,
-    build?: Build<never>,
-  ) => group(path, optionsOrBuild, build);
+    options: TreeOptions<P, Needs>,
+    build: Build<Simplify<Record<Needs, string> & OwnParams<Path, P>>>,
+  ): RouteTree<Record<Needs, string>>;
 }
 
 /**
@@ -414,11 +417,18 @@ function createRoutes<Expects extends object>(): RoutesFunction<Expects> {
  * ]);
  * ```
  *
- * `routes.withParams<{ userId: string }>()` defines routes included under a
- * group with those params.
+ * A tree is placed in another by listing it among the routes. One that needs
+ * path parameters from where it is placed names them in `parentParams`:
+ *
+ * ```ts
+ * export const postRoutes = routes('/posts', { parentParams: ['userId'] }, (r) => [
+ *   r.get('/', { handler: ({ params }) => inject(Posts).by(params.userId) }),
+ * ]);
+ * routes('/users/:userId', (r) => [postRoutes]);
+ * ```
  */
-export const routes: RoutesFunction<Empty> & {
-  withParams: <Expects extends object>() => RoutesFunction<Expects>;
-} = Object.assign(createRoutes<Empty>(), {
-  withParams: <Expects extends object>() => createRoutes<Expects>(),
-});
+export const routes: RoutesFunction = (
+  path: string,
+  optionsOrBuild: TreeOptions<Schema | undefined, string> | Build<never>,
+  build?: Build<never>,
+) => group(path, optionsOrBuild, build);

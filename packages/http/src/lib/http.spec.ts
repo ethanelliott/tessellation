@@ -786,13 +786,13 @@ describe('route types', () => {
   });
 
   // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
-  it('checks that included routes get the params they expect', () => {
-    const posts = routes.withParams<{ userId: string }>()('/posts', (r) => [
+  it('checks that placed trees get the params they expect', () => {
+    const posts = routes('/posts', { parentParams: ['userId'] }, (r) => [
       r.get('/', { handler: ({ params }) => params.userId }),
     ]);
 
-    routes('/users/:userId', (r) => [r.include(posts)]);
+    routes('/users/:userId', () => [posts]);
     // @ts-expect-error /orgs/:orgId does not provide userId
-    routes('/orgs/:orgId', (r) => [r.include(posts)]);
+    routes('/orgs/:orgId', () => [posts]);
   });
 });
