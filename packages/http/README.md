@@ -145,7 +145,7 @@ const timing: Middleware = async (context, next) => {
 provideHttpMiddleware(timing); // every route, from any module
 ```
 
-Middleware runs outermost first: the config rate limit, then
+Middleware runs outermost first: the global rate limit, then
 `provideHttpMiddleware()` in provider order, groups, then the route. `documentErrors()` lists
 the errors a middleware returns in OpenAPI; it returns a documented copy and
 leaves the middleware you pass unchanged.
@@ -415,6 +415,23 @@ r.post('/login', {
 });
 ```
 
+```yaml
+http:
+  rateLimits:
+    global: { limit: 600, window: 1m, keyHeader: x-api-key }
+    login: { limit: 10 }
+```
+
+- `http.rateLimits.global` limits every route. It is off unless its
+  `limit` is set, and its window defaults to `1m`. To set it in code, use
+  `provideConfig(HttpConfig, { rateLimits: { global: { limit: 600 } } })`;
+  config still wins.
+- A named `rateLimit()` shares one count across the routes it wraps.
+  `http.rateLimits.<name>` overrides its `limit`, `window` and `keyHeader`.
+- Without a `name`, each route it wraps is counted on its own.
+- Clients are counted by IP, by `keyHeader` (falling back to the IP) or by
+  `key(context)`.
+
 Provide `RATE_LIMIT_STORE` to share counts across instances.
 
 ## Load shedding
@@ -501,7 +518,7 @@ http:
   requestId: { enabled: true, header: x-request-id }
   compression: { enabled: true, encodings: [zstd, br, gzip] }
   securityHeaders: { hsts: 180d, contentSecurityPolicy: "default-src 'none'" }
-  rateLimit: { limit: 600, window: 1m, keyHeader: x-api-key }
+  rateLimits: { global: { limit: 600, window: 1m, keyHeader: x-api-key } }
   loadShedding: { enabled: true, maxEventLoopDelay: 500ms }
   cors:
     origins: https://app.example.com, https://*.preview.example.com

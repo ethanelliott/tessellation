@@ -26,7 +26,7 @@ import {
   type LoadShedding,
   loadShedding,
 } from './load-shedding.js';
-import { rateLimit } from './rate-limit.js';
+import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import {
@@ -270,33 +270,16 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private globalMiddleware(): Middleware[] {
-    const limits = this.settings.rateLimit;
+    const limits = this.settings.rateLimits;
+    checkRateLimits(limits);
     const global: Middleware[] = [];
     if (this.shedding !== undefined) {
       global.push(this.shedding.middleware);
     }
-
-    if (limits.limit !== undefined) {
-      const header = limits.keyHeader?.toLowerCase();
-      global.push(
-        rateLimit({
-          limit: limits.limit,
-          window: limits.window,
-          name: 'global',
-          ...(header === undefined
-            ? {}
-            : {
-                key: (context) => {
-                  const value = context.request.headers[header];
-                  return value === undefined || value === ''
-                    ? `ip:${context.request.clientIp}`
-                    : `key:${value}`;
-                },
-              }),
-        }),
-      );
+    const limited = globalRateLimit(limits['global']);
+    if (limited !== undefined) {
+      global.push(limited);
     }
-
     global.push(...this.middleware);
     return global;
   }
