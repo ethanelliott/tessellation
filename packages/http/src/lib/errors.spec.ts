@@ -81,7 +81,6 @@ class OrderNotFound extends Error {
 }
 
 class Orders {
-  static readonly providedIn = 'root';
   find(id: string): never {
     throw new OrderNotFound(id);
   }

@@ -174,7 +174,6 @@ describe('Logger', () => {
   it('can be injected and named in a service', () => {
     const { records } = setup();
     class Database {
-      static readonly providedIn = 'root';
       readonly log = inject(Logger).child('database');
     }
     const injector = Injector.create({

@@ -28,13 +28,12 @@ await bootstrapApplication({
 
 ## Dependency injection
 
-Services are plain classes that get their dependencies with `inject()`. A
-class with `providedIn = 'root'` needs no provider: the first `inject()`
-creates the one instance.
+Services are plain classes that get their dependencies with `inject()`. They
+need no provider: the first `inject()` creates the one instance, in the root
+injector.
 
 ```ts
 class UserService {
-  static readonly providedIn = 'root';
   private readonly db = inject(Database);
 }
 ```
@@ -57,9 +56,11 @@ provide(Store, { useExisting: MemoryStore });
 provide(Mailer, { useFactory: () => new Mailer(inject(SMTP_URL)) });
 ```
 
-Any other class must be listed in providers, so an abstract class used as an
-interface can't be created by mistake: without a provider, `inject(Clock)`
-fails with a message that says so.
+An abstract class used as an interface is never created by mistake. Its
+abstract members don't exist at runtime, so it has none, and `inject(Clock)`
+without a provider fails with a message that says so. Classes with members
+from a base class or only fields are created as usual. A class whose
+constructor takes arguments must be listed in providers.
 
 ```ts
 abstract class Clock {

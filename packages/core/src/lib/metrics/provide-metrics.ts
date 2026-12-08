@@ -14,7 +14,7 @@ import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
-import { HEALTH_SERVER_ROUTES, HealthServer } from '../health/health-server.js';
+import { HEALTH_SERVER_ROUTES, HealthConfig } from '../health/health-server.js';
 import { Logger } from '../logging/logger.js';
 import { OtelConfig, otlpTarget } from '../otlp/otel-config.js';
 import { OtlpMetricExporter } from './otlp-metric-exporter.js';
@@ -73,7 +73,7 @@ function startMetrics(): StopHook {
     : undefined;
   const exporter = inject(OTLP_METRIC_EXPORTER);
   exporter?.start();
-  if (exporter === null && inject(HealthServer, { optional: true }) === null) {
+  if (exporter === null && inject(HealthConfig, { optional: true }) === null) {
     inject(Logger)
       .child('metrics')
       .warn(

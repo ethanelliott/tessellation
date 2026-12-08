@@ -71,8 +71,6 @@ interface LoggerState {
  * ```
  */
 export class Logger {
-  static readonly providedIn = 'root';
-
   private readonly state: LoggerState;
 
   // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- see above.

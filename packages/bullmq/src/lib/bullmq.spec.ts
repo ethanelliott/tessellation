@@ -66,7 +66,6 @@ async function eventually(
 }
 
 class Greeter {
-  static readonly providedIn = 'root';
   greet(name: string): string {
     return `Hello, ${name}`;
   }

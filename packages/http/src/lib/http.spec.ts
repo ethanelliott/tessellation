@@ -452,7 +452,6 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
   it('resolves app services from handlers', async () => {
     const GREETING = new InjectionToken<string>('GREETING');
     class Greeter {
-      static readonly providedIn = 'root';
       readonly greeting = inject(GREETING);
     }
     const tree = routes('/greet', (r) => [

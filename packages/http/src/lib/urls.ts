@@ -7,8 +7,6 @@ import { parsePattern } from './router.js';
 export type UrlParams = Readonly<Record<string, string | number>>;
 
 export class RouteUrls {
-  static readonly providedIn = 'root';
-
   private paths: ReadonlyMap<string, string> | undefined;
 
   register(routes: readonly CompiledRoute[]): void {

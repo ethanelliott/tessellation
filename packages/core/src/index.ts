@@ -73,7 +73,6 @@ export type {
 export {
   type AbstractType,
   InjectionToken,
-  type ProvidedIn,
   type ProviderToken,
   type Type,
 } from './lib/di/token.js';

@@ -448,13 +448,11 @@ describe('Injector', () => {
   });
 
   describe('provided in root', () => {
-    it("creates classes with providedIn = 'root' in the root injector", () => {
+    it('creates classes in the root injector without a provider', () => {
       class Counter {
-        static readonly providedIn = 'root';
         count = 0;
       }
       class UsesCounter {
-        static readonly providedIn = 'root';
         readonly counter = inject(Counter);
       }
 
@@ -465,7 +463,7 @@ describe('Injector', () => {
 
     it('creates root-provided classes in the root, even when requested from a child', () => {
       class Shared {
-        static readonly providedIn = 'root';
+        readonly id = Symbol('Shared');
       }
       const root = Injector.create();
       const a = Injector.create({ parent: root });
@@ -477,7 +475,6 @@ describe('Injector', () => {
 
     it('resolves dependencies of root-provided classes from the root', () => {
       class NeedsUrl {
-        static readonly providedIn = 'root';
         readonly url = inject(URL_TOKEN);
       }
       const root = Injector.create();
@@ -493,7 +490,7 @@ describe('Injector', () => {
 
     it('prefers an explicit provider anywhere in the chain', () => {
       class Service {
-        static readonly providedIn = 'root';
+        readonly id = Symbol('Service');
       }
       class FakeService extends Service {}
       const root = Injector.create();
@@ -508,7 +505,7 @@ describe('Injector', () => {
 
     it('gives separate root injectors separate instances', () => {
       class Service {
-        static readonly providedIn = 'root';
+        readonly id = Symbol('Service');
       }
 
       expect(Injector.create().get(Service)).not.toBe(
@@ -516,16 +513,40 @@ describe('Injector', () => {
       );
     });
 
-    it('does not create other classes, such as abstract ones', () => {
+    it('does not create abstract classes', () => {
       abstract class Clock {
+        /** The current time. */
         abstract now(): number;
+      }
+      abstract class PreciseClock extends Clock {
+        // A clock with sub-millisecond time.
+        abstract nanos(): bigint;
       }
       const injector = Injector.create();
 
       expect(() => injector.get(Clock)).toThrow(
-        "No provider for Clock. List Clock in providers, or give it `static readonly providedIn = 'root'` to have the root injector create it on first use.",
+        'No provider for Clock. Clock has no members at runtime, so it looks abstract: list an implementation in providers, such as provide(Clock, { useClass: ... }).',
+      );
+      expect(() => injector.get(PreciseClock)).toThrow(
+        'PreciseClock has no members at runtime',
       );
       expect(injector.get(Clock, { optional: true })).toBeNull();
+    });
+
+    it('creates classes with members only from a base class or fields', () => {
+      class Base {
+        greet(): string {
+          return 'hi';
+        }
+      }
+      class Derived extends Base {}
+      class Holder {
+        readonly value = 1;
+      }
+      const injector = Injector.create();
+
+      expect(injector.get(Derived).greet()).toBe('hi');
+      expect(injector.get(Holder).value).toBe(1);
     });
 
     it('creates a class listed in providers', () => {
@@ -537,7 +558,6 @@ describe('Injector', () => {
 
     it('does not create classes that take constructor arguments', () => {
       class Legacy {
-        static readonly providedIn = 'root';
         constructor(readonly value: string) {}
       }
       const injector = Injector.create();
@@ -573,7 +593,7 @@ describe('Injector', () => {
 
     it('does not create root-provided tokens for skipSelf at the root', () => {
       class Service {
-        static readonly providedIn = 'root';
+        readonly id = Symbol('Service');
       }
       const root = Injector.create();
 
@@ -582,7 +602,7 @@ describe('Injector', () => {
 
     it('creates root-provided tokens for self only at the root', () => {
       class Service {
-        static readonly providedIn = 'root';
+        readonly id = Symbol('Service');
       }
       const root = Injector.create();
       const child = Injector.create({ parent: root });
@@ -594,7 +614,6 @@ describe('Injector', () => {
     it('disposes root-provided instances when the root is destroyed', async () => {
       const dispose = vi.fn();
       class Resource {
-        static readonly providedIn = 'root';
         [Symbol.dispose] = dispose;
       }
       const root = Injector.create();
@@ -761,7 +780,6 @@ describe('ownership of disposable values', () => {
   it('only disposes values in the injector that created them', async () => {
     const disposed: string[] = [];
     class Pool {
-      static readonly providedIn = 'root';
       [Symbol.dispose](): void {
         disposed.push('pool');
       }
@@ -789,28 +807,5 @@ describe('ownership of disposable values', () => {
 
     await root.destroy();
     expect(disposed).toEqual(['pool']);
-  });
-});
-
-describe('providedIn', () => {
-  it('is not inherited by subclasses', () => {
-    class Clock {
-      static readonly providedIn = 'root';
-
-      now(): number {
-        return 0;
-      }
-    }
-    class FakeClock extends Clock {
-      override now(): number {
-        return 1;
-      }
-    }
-    const injector = Injector.create();
-
-    expect(injector.get(Clock).now()).toBe(0);
-    expect(() => injector.get(FakeClock)).toThrow(
-      'List FakeClock in providers',
-    );
   });
 });

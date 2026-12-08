@@ -82,8 +82,6 @@ interface JobRun {
 
 /** Runs the jobs registered with `provideJob()` through the configured backend. */
 export class Jobs {
-  static readonly providedIn = 'root';
-
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('jobs');
   private readonly tracer = inject(Tracer);
