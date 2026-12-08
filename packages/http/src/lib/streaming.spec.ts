@@ -516,7 +516,7 @@ describe('form bodies', () => {
     const json = await server.request({
       method: 'POST',
       path: '/search',
-      body: { q: 'boots' },
+      json: { q: 'boots' },
     });
     expect(json.json()).toEqual({ q: 'boots' });
   });
@@ -540,7 +540,7 @@ describe('form bodies', () => {
     const json = await server.request({
       method: 'POST',
       path: '/upload',
-      body: { file: 'x' },
+      json: { file: 'x' },
     });
     expect(json.status).toBe(415);
     expect(json.json()).toMatchObject({
