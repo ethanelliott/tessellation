@@ -7,9 +7,9 @@ export {
   type TypedQueue,
 } from './lib/queue.js';
 export {
-  type JobProcessor,
   provideWorker,
   type WorkerContext,
+  type WorkerDefinition,
   type WorkerOptions,
 } from './lib/worker.js';
-export { type Job, UnrecoverableError } from 'bullmq';
+export { UnrecoverableError } from 'bullmq';

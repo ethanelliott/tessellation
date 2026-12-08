@@ -23,16 +23,19 @@ import type { Redis } from 'ioredis';
 import { BullMQ } from './bullmq.js';
 import type { QueueDefinition } from './queue.js';
 
-export interface WorkerContext {
-  /** Aborted when the job is cancelled. */
+export interface WorkerContext<Data> {
+  /** The data the job was added with. */
+  readonly data: Data;
+  readonly id: string;
+  /** The name the job was added with, such as `welcome`. */
+  readonly name: string;
+  /** 1 on the first attempt. */
+  readonly attempt: number;
+  /** Aborted when the job is cancelled or the worker closes. */
   readonly signal: AbortSignal;
+  /** The BullMQ job, for progress updates and other BullMQ features. */
+  readonly job: Job<Data>;
 }
-
-/** Processes one job in the injection context. Throw to fail the attempt. */
-export type JobProcessor<Data, Result> = (
-  job: Job<Data, Result>,
-  context: WorkerContext,
-) => Result | Promise<Result>;
 
 /** BullMQ worker options that apply per worker. */
 export type WorkerOptions = Pick<
@@ -46,23 +49,35 @@ export type WorkerOptions = Pick<
   | 'removeOnFail'
 >;
 
+export interface WorkerDefinition<Data, Result> extends WorkerOptions {
+  /** The queue to process. */
+  readonly queue: QueueDefinition<Data, Result>;
+  /**
+   * Processes one job in the injection context. Throw to fail the attempt;
+   * throw `UnrecoverableError` to skip retries.
+   */
+  readonly run: (context: WorkerContext<Data>) => Result | Promise<Result>;
+}
+
 /**
- * Processes jobs from `queue` while the application runs, unless
+ * Processes jobs from a queue while the application runs, unless
  * `bullmq.workers` is false.
  *
  * ```ts
- * provideWorker(EmailQueue, (job) => inject(Mailer).send(job.data), { concurrency: 5 });
+ * provideWorker({
+ *   queue: EmailQueue,
+ *   run: ({ data }) => inject(Mailer).send(data),
+ *   concurrency: 5,
+ * });
  * ```
  */
 export function provideWorker<Data, Result>(
-  queue: QueueDefinition<Data, Result>,
-  process: JobProcessor<Data, Result>,
-  options: WorkerOptions = {},
+  worker: WorkerDefinition<Data, Result>,
 ): Provider[] {
   return [
     onStart(() => {
       const workers = inject(QueueWorkers);
-      workers.start(queue, process, options);
+      workers.start(worker);
       return () => workers.close();
     }),
   ];
@@ -96,11 +111,11 @@ class QueueWorkers {
     );
   }
 
-  start<Data, Result>(
-    queue: QueueDefinition<Data, Result>,
-    process: JobProcessor<Data, Result>,
-    options: WorkerOptions,
-  ): void {
+  start<Data, Result>({
+    queue,
+    run: process,
+    ...options
+  }: WorkerDefinition<Data, Result>): void {
     const name = queue.queueName;
     if (!this.bullmq.workersEnabled) {
       if (!this.announcedDisabled) {
@@ -178,7 +193,14 @@ class QueueWorkers {
     let outcome = 'success';
     try {
       const result = await runInInjectionContext(this.injector, () =>
-        process(job, { signal: signal ?? new AbortController().signal }),
+        process({
+          data: job.data,
+          id: job.id ?? '',
+          name: job.name,
+          attempt: job.attemptsMade + 1,
+          signal: signal ?? new AbortController().signal,
+          job,
+        }),
       );
       this.log.debug('Job finished', {
         durationMs: Math.round(performance.now() - started),
@@ -216,7 +238,7 @@ class QueueWorkers {
 
 interface Processing<Data, Result> {
   readonly queue: string;
-  readonly process: JobProcessor<Data, Result>;
+  readonly process: WorkerDefinition<Data, Result>['run'];
   readonly signal: AbortSignal | undefined;
 }
 
