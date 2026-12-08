@@ -409,6 +409,8 @@ export function appProviders(): Provider[] {
 
 ## Next
 
+- [Configuration reference](config-reference.md): every setting of every
+  package, with its type and default.
 - [`@tessellation/core`](../packages/core): dependency injection, config,
   lifecycle, logging, health, metrics, tracing, HTTP clients, topics and
   scheduled jobs.

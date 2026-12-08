@@ -14,15 +14,24 @@ import type {
 } from '../config/standard-schema.js';
 
 const clientShape = {
+  /** Relative paths are resolved against it. */
   baseUrl: string(/^https?:\/\/\S+$/, 'an http:// or https:// URL'),
+  /** Time allowed for each attempt. Defaults to 10s. */
   timeout: duration(),
+  /** Times to retry a failed idempotent request. Defaults to 2. */
   retries: integer(0, 10),
+  /** Base of the exponential backoff between retries. Defaults to 200ms. */
   retryDelay: duration(),
+  /** Longest wait before a retry. Defaults to 10s. */
   maxRetryDelay: duration(),
+  /** Headers sent with every request, over those given in code. */
   headers: record(string()),
   circuitBreaker: nested({
+    /** Set false to turn the breaker off. The breaker is on once it is configured here or in code. */
     enabled: boolean(),
+    /** Failed attempts in a row that open the circuit. Defaults to 5. */
     failures: integer(1, 1000),
+    /** How long the circuit stays open before a request probes the service. Defaults to 30s. */
     resetAfter: duration(),
   }),
 };

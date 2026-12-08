@@ -102,7 +102,8 @@ didn't start, such as a module-level timer, has no context; wrap it in
 Files are read from `./config` (or `TESSELLATION_CONFIG_DIR`):
 `application.<ext>`, then `application-<profile>.<ext>` for each profile in
 `TESSELLATION_PROFILES`. YAML and JSON are built in; add formats with
-`provideConfigFormat()`.
+`provideConfigFormat()`. The [configuration reference](../../docs/config-reference.md)
+lists every setting of every package.
 
 | Placeholder       | Value                   |
 | ----------------- | ----------------------- |

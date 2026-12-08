@@ -19,7 +19,7 @@ export const sqliteShape = {
   slowQuery: settings.duration().default('1s'),
   /** Prepared statements kept for reuse. */
   statementCache: settings.integer(0, 10_000).default(100),
-  /** Directory of `.sql` migration files, applied in name order on start. */
+  /** Directory of migrations, applied in name order on start. */
   migrations: settings.string(/\S/, 'a directory'),
   /** What to do on start when the database differs from `tables`: `warn`, `fail` or `off`. */
   checkSchema: settings.oneOf(['off', 'warn', 'fail']).default('warn'),

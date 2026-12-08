@@ -3,9 +3,13 @@ import { defineConfig, settings } from '@tessellation/core';
 const shape = {
   /** Connection URL, such as `redis://user:pass@host:6379/0`. */
   url: settings.string(/^rediss?:\/\/\S*$/, 'a redis:// or rediss:// URL'),
+  /** Server host, when not given in `url`. */
   host: settings.string(/\S/, 'a host name'),
+  /** Server port, when not given in `url`. */
   port: settings.integer(1, 65_535),
+  /** User name, when not given in `url`. */
   username: settings.string(/\S/, 'a user name'),
+  /** Password, when not given in `url`; read it from a file with `${file:...}`. */
   password: settings.string(),
   /** Database number. */
   db: settings.integer(0, 1000),
