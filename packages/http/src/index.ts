@@ -138,8 +138,8 @@ export {
 } from './lib/upload.js';
 export { urlFor, type UrlParams } from './lib/urls.js';
 export type {
-  SocketSubscribeOptions,
   TransportSocket,
-  WebSocket,
+  WebSocketConnection,
   WebSocketHandlers,
+  WebSocketSubscribeOptions,
 } from './lib/websocket.js';
