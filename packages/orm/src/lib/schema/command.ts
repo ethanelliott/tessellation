@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import type { Migrator } from '../migrations/migrator.js';
 import type { AnyTable } from '../table.js';
 import { describeChange } from './diff.js';
 import {
@@ -16,17 +17,21 @@ export interface CommandOptions {
   /** The command's name, for usage and messages. */
   readonly program: string;
   readonly dialect: SchemaDialect;
+  /** The config section read without `--config`, such as `postgres`. */
+  readonly section: string;
+  /** The migrations directory a config section sets, from the application's config files. */
+  readonly configuredMigrations: (section: string) => string | undefined;
   /** The schema the migrations in `directory` produce, built in a scratch database. */
   readonly current: (
     directory: string,
     url: string | undefined,
   ) => Promise<DatabaseSchema>;
-  /** Undoes the last `steps` migrations applied to `database`, resolving with their names. */
-  readonly rollback: (
-    directory: string,
-    database: string,
-    steps: number,
-  ) => Promise<string[]>;
+  /** Runs `use` with a migrator for `database`, or else the database its config section names. */
+  readonly withMigrator: <T>(
+    section: string,
+    database: string | undefined,
+    use: (migrator: Migrator) => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface CommandOutput {
@@ -38,33 +43,45 @@ interface Arguments {
   readonly command: string | undefined;
   readonly name: string | undefined;
   readonly schema: string | undefined;
-  readonly migrations: string;
+  readonly migrations: string | undefined;
+  readonly section: string;
   readonly url: string | undefined;
   readonly database: string | undefined;
   readonly steps: number;
 }
 
-function usage(program: string): string {
+function usage({ program, section }: CommandOptions): string {
   return [
-    `Usage: ${program} generate <name> --schema <module> --migrations <directory> [--url <url>]`,
-    `       ${program} check --schema <module> --migrations <directory> [--url <url>]`,
-    `       ${program} rollback --migrations <directory> --database <database> [--steps <n>]`,
+    `Usage: ${program} generate <name> --schema <module> [--url <url>]`,
+    `       ${program} check --schema <module> [--url <url>]`,
+    `       ${program} migrate [--database <database>]`,
+    `       ${program} status [--database <database>]`,
+    `       ${program} rollback [--database <database>] [--steps <n>]`,
     '',
     'generate  writes a migration from the migrations so far to the tables the module exports',
     'check     exits 1 when the migrations do not produce the tables the module exports',
+    'migrate   applies the pending migrations to the database',
+    'status    lists each migration and whether it is applied',
     'rollback  runs the down steps of the last migrations applied to the database',
     '',
-    '--url names a scratch database for generate and check; --database the one to roll back.',
+    `The migrations directory and the database come from the "${section}" section`,
+    "of the application's config files; --config <section> names another one.",
+    '--migrations <directory> and --database <database> override them.',
+    '--url names a scratch database for generate and check.',
   ].join('\n');
 }
 
-function parse(argv: readonly string[]): Arguments | undefined {
+function parse(
+  argv: readonly string[],
+  options: CommandOptions,
+): Arguments | undefined {
   const { values, positionals } = parseArgs({
     args: [...argv],
     allowPositionals: true,
     options: {
       schema: { type: 'string' },
       migrations: { type: 'string' },
+      config: { type: 'string' },
       url: { type: 'string' },
       database: { type: 'string' },
       steps: { type: 'string', default: '1' },
@@ -72,11 +89,7 @@ function parse(argv: readonly string[]): Arguments | undefined {
   });
   const [command, name] = positionals;
   const steps = Number(values.steps);
-  if (
-    values.migrations === undefined ||
-    !Number.isInteger(steps) ||
-    steps < 1
-  ) {
+  if (!Number.isInteger(steps) || steps < 1) {
     return undefined;
   }
   return {
@@ -84,10 +97,22 @@ function parse(argv: readonly string[]): Arguments | undefined {
     name,
     schema: values.schema,
     migrations: values.migrations,
+    section: values.config ?? options.section,
     url: values.url,
     database: values.database,
     steps,
   };
+}
+
+function migrationsDirectory(args: Arguments, options: CommandOptions): string {
+  const directory =
+    args.migrations ?? options.configuredMigrations(args.section);
+  if (directory === undefined) {
+    throw new Error(
+      `No migrations directory: set ${args.section}.migrations in the config files, or pass --migrations.`,
+    );
+  }
+  return directory;
 }
 
 /** The tables a module exports, found by importing it. */
@@ -112,12 +137,13 @@ async function generate(
   output: CommandOutput,
 ): Promise<number> {
   const tables = await loadTables(args.schema);
-  await mkdir(args.migrations, { recursive: true });
+  const directory = migrationsDirectory(args, options);
+  await mkdir(directory, { recursive: true });
   const generated = await generateMigration({
     tables,
-    current: await options.current(args.migrations, args.url),
+    current: await options.current(directory, args.url),
     dialect: options.dialect,
-    directory: args.migrations,
+    directory,
     name: args.name,
   });
   if (generated === undefined) {
@@ -142,10 +168,11 @@ async function check(
   output: CommandOutput,
 ): Promise<number> {
   const tables = await loadTables(args.schema);
-  await mkdir(args.migrations, { recursive: true });
+  const directory = migrationsDirectory(args, options);
+  await mkdir(directory, { recursive: true });
   const changes = schemaChanges(
     tables,
-    await options.current(args.migrations, args.url),
+    await options.current(directory, args.url),
     options.dialect,
   );
   for (const change of changes) {
@@ -161,36 +188,75 @@ async function check(
   return 0;
 }
 
-async function rollback(
-  args: Arguments & { readonly database: string },
+type DatabaseCommand = 'migrate' | 'status' | 'rollback';
+
+async function onDatabase(
+  args: Arguments & { readonly command: DatabaseCommand },
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
-  const undone = await options.rollback(
-    args.migrations,
+  const { command } = args;
+  const directory = migrationsDirectory(args, options);
+  const lines = await options.withMigrator(
+    args.section,
     args.database,
-    args.steps,
+    async (migrator) => {
+      if (command === 'migrate') {
+        const applied = await migrator.migrate(directory);
+        return applied.length === 0
+          ? ['The database is up to date.']
+          : applied.map((name) => `Applied ${name}`);
+      }
+      if (command === 'rollback') {
+        const undone = await migrator.rollback(directory, args.steps);
+        return undone.map((name) => `Rolled back ${name}`);
+      }
+      const states = await migrator.status(directory);
+      return states.map(({ name, state }) => `${state.padEnd(8)}${name}`);
+    },
   );
-  for (const name of undone) {
-    output.out(`Rolled back ${name}`);
+  for (const line of lines) {
+    output.out(line);
   }
   return 0;
 }
 
+const DATABASE_COMMANDS = new Set(['migrate', 'status', 'rollback']);
+
+function isDatabaseCommand(
+  command: string | undefined,
+): command is DatabaseCommand {
+  return command !== undefined && DATABASE_COMMANDS.has(command);
+}
+
 /**
  * Runs a database package's migration command: `generate <name>` writes a
- * migration, `check` fails when one is missing, and `rollback` undoes the
- * last ones applied. Resolves with the exit code.
+ * migration, `check` fails when one is missing, `migrate` applies the
+ * pending ones, `status` lists them, and `rollback` undoes the last ones
+ * applied. Resolves with the exit code.
  */
 export async function runSchemaCommand(
   argv: readonly string[],
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
-  const args = parse(argv);
+  try {
+    return await dispatch(argv, options, output);
+  } catch (error) {
+    output.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+async function dispatch(
+  argv: readonly string[],
+  options: CommandOptions,
+  output: CommandOutput,
+): Promise<number> {
+  const args = parse(argv, options);
   const schema = args?.schema;
-  if (args?.command === 'rollback' && args.database !== undefined) {
-    return rollback({ ...args, database: args.database }, options, output);
+  if (args !== undefined && isDatabaseCommand(args.command)) {
+    return onDatabase({ ...args, command: args.command }, options, output);
   }
   if (args?.command === 'check' && schema !== undefined) {
     return check({ ...args, schema }, options, output);
@@ -202,6 +268,6 @@ export async function runSchemaCommand(
   ) {
     return generate({ ...args, schema, name: args.name }, options, output);
   }
-  output.error(usage(options.program));
+  output.error(usage(options));
   return 2;
 }

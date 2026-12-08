@@ -224,12 +224,13 @@ export class SqliteDatabase implements AsyncDisposable {
   }
 
   /**
-   * Applies pending migrations from `directory` in name order, each in a
-   * transaction unless it opts out: `.sql` files starting with
-   * `-- tessellation: no-transaction`, or modules exporting
+   * Applies pending migrations from the `migrations` directory in name
+   * order, each in a transaction unless it opts out: `.sql` files starting
+   * with `-- tessellation: no-transaction`, or modules exporting
    * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
-  async migrate(directory: string): Promise<string[]> {
+  async migrate(): Promise<string[]> {
+    const directory = this.migrationsDirectory();
     return this.exclusive(async () =>
       sqliteMigrator(this.connection, this.log).migrate(directory),
     );
@@ -239,22 +240,29 @@ export class SqliteDatabase implements AsyncDisposable {
    * Undoes the last `steps` applied migrations, newest first, with their
    * `down` steps. Refuses one without a `down`, or changed since it was applied.
    */
-  async rollback(directory: string, steps = 1): Promise<string[]> {
+  async rollback(steps = 1): Promise<string[]> {
+    const directory = this.migrationsDirectory();
     return this.exclusive(async () =>
       sqliteMigrator(this.connection, this.log).rollback(directory, steps),
     );
   }
 
-  /** The state of each migration in `directory`, without applying any. */
-  async migrationStatus(directory: string): Promise<MigrationStatus[]> {
+  /** The state of each migration in the `migrations` directory, without applying any. */
+  async migrationStatus(): Promise<MigrationStatus[]> {
+    const directory = this.migrationsDirectory();
     return this.exclusive(async () =>
       sqliteMigrator(this.connection, this.log).status(directory),
     );
   }
 
-  /** The `migrations` setting. */
-  get migrationsDirectory(): string | undefined {
-    return this.settings.migrations;
+  private migrationsDirectory(): string {
+    const directory = this.settings.migrations;
+    if (directory === undefined) {
+      throw new Error(
+        `The ${this.name} database has no migrations directory: set ${this.name}.migrations.`,
+      );
+    }
+    return directory;
   }
 
   get schemaCheck(): 'off' | 'warn' | 'fail' {

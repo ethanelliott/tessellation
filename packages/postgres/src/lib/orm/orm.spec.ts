@@ -39,9 +39,10 @@ import { generateMigration, runSchemaCommand } from '@tessellation/orm/dialect';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { Database, provideDatabase, sql } from '../../index.js';
+import { postgresCommand } from './command.js';
 import { normalizeDefault } from './introspect.js';
 import { postgresSchema } from './schema-dialect.js';
-import { migratedSchema, migratedSchemaAt, rollbackAt } from './scratch.js';
+import { migratedSchemaAt } from './scratch.js';
 
 const users = table('users', {
   id: id(),
@@ -238,17 +239,15 @@ describe('postgres schema', () => {
       [],
     );
 
-    await expect(db.rollback(migrations)).resolves.toEqual(['0002_add_bio.ts']);
+    await expect(db.rollback()).resolves.toEqual(['0002_add_bio.ts']);
     await expect(db.schemaChanges(tables)).resolves.toEqual([]);
     await expect(db.from(users).count()).resolves.toBe(1);
 
-    await expect(db.rollback(migrations)).resolves.toEqual([
-      '0001_create_recipes.ts',
-    ]);
+    await expect(db.rollback()).resolves.toEqual(['0001_create_recipes.ts']);
     await expect(
       db.value(sql`select to_regclass('users')`),
     ).resolves.toBeNull();
-    await expect(db.migrate(migrations)).resolves.toHaveLength(2);
+    await expect(db.migrate()).resolves.toHaveLength(2);
     await expect(db.schemaChanges([changed, recipes, steps])).resolves.toEqual(
       [],
     );
@@ -289,9 +288,9 @@ describe('postgres schema', () => {
 
     const { db } = await start(indexed('> 3'), { migrations });
     await expect(db.schemaChanges(indexed('> 3'))).resolves.toEqual([]);
-    await db.rollback(migrations);
+    await db.rollback();
     await expect(db.schemaChanges(indexed('is not null'))).resolves.toEqual([]);
-    await db.rollback(migrations);
+    await db.rollback();
     await expect(db.schemaChanges(tables)).resolves.toEqual([]);
   });
 
@@ -307,10 +306,10 @@ describe('postgres schema', () => {
     );
     const { db } = await start([], { migrations });
 
-    await expect(db.rollback(migrations)).rejects.toThrow(
+    await expect(db.rollback()).rejects.toThrow(
       'Migration 0002_more.ts cannot be rolled back: it has no down step.',
     );
-    await expect(db.rollback(migrations, 0)).rejects.toThrow(
+    await expect(db.rollback(0)).rejects.toThrow(
       'rollback() needs steps to be a whole number of 1 or more, not 0.',
     );
   });
@@ -337,7 +336,7 @@ describe('postgres schema', () => {
     ).rejects.toThrow(/users\.bio is defined but not in the database/);
   });
 
-  it('runs generate and check from the command line', async () => {
+  it('runs the migration commands with the config files', async () => {
     const migrations = scratch();
     const schema = join(scratch(), 'schema.ts');
     const orm = join(import.meta.dirname, '../../../../orm/src/index.ts');
@@ -345,32 +344,40 @@ describe('postgres schema', () => {
       schema,
       `import { id, table, text } from '${orm}';\nexport const notes = table('notes', { id: id(), body: text() });\n`,
     );
-    const lines: string[] = [];
-    const output = {
-      out: (line: string) => lines.push(line),
-      error: (line: string) => lines.push(line),
-    };
-    const run = async (...args: string[]): Promise<number> =>
-      runSchemaCommand(
-        [...args, '--schema', schema, '--migrations', migrations],
-        {
-          program: 'tessellation-postgres',
-          dialect: postgresSchema,
-          current: migratedSchema,
-          rollback: rollbackAt,
-        },
-        output,
-      );
-
-    await expect(run('check', '--url', url)).resolves.toBe(1);
-    await expect(run('generate', 'Create notes!', '--url', url)).resolves.toBe(
-      0,
+    const config = scratch();
+    writeFileSync(
+      join(config, 'application.yaml'),
+      'postgres:\n  url: ${env:DATABASE_URL}\n  migrations: ${env:MIGRATIONS}\n',
     );
+    const lines: string[] = [];
+    const command = postgresCommand({
+      directory: config,
+      env: { DATABASE_URL: url, MIGRATIONS: migrations },
+    });
+    const run = async (...args: string[]): Promise<number> =>
+      runSchemaCommand(args, command, {
+        out: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
+
+    await expect(run('check', '--schema', schema, '--url', url)).resolves.toBe(
+      1,
+    );
+    await expect(
+      run('generate', 'Create notes!', '--schema', schema, '--url', url),
+    ).resolves.toBe(0);
     expect(
       readFileSync(join(migrations, '0001_create_notes.ts'), 'utf8'),
     ).toContain('create table "notes"');
-    await expect(run('check')).resolves.toBe(0);
-    await expect(run('generate')).resolves.toBe(2);
+    await expect(run('check', '--schema', schema)).resolves.toBe(0);
+    await expect(run('generate', '--schema', schema)).resolves.toBe(2);
+
+    await expect(run('status')).resolves.toBe(0);
+    expect(lines).toContain('pending 0001_create_notes.ts');
+    await expect(run('migrate')).resolves.toBe(0);
+    expect(lines).toContain('Applied 0001_create_notes.ts');
+    await expect(run('migrate')).resolves.toBe(0);
+    expect(lines).toContain('The database is up to date.');
 
     const { db } = await start([], { migrations });
     await expect(run('rollback', '--database', url)).resolves.toBe(0);

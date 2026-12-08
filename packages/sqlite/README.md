@@ -79,8 +79,9 @@ Files in `sqlite.migrations` are applied on start, in name order, each once
 and in its own transaction. Startup fails if an applied file has changed: add
 a new migration instead.
 
-A migration is a `.sql` file, or a module that exports `up` and, to be
-reversible, `down`:
+A migration is a module that exports `up` and, to be reversible, `down`, as
+`generate` writes them; or a `.sql` file, which is forward only. Prefer
+modules:
 
 ```ts
 import type { MigrationContext } from '@tessellation/sqlite';
@@ -100,11 +101,11 @@ export async function down(db: MigrationContext): Promise<void> {
 `transaction = false` runs outside one, as does a `.sql` file that starts with
 `-- tessellation: no-transaction`, for statements such as `vacuum`.
 
-`db.rollback(directory, steps)` runs the `down` of the last `steps` migrations
+`db.rollback(steps)` runs the `down` of the last `steps` migrations
 applied, newest first, and forgets them. It refuses one whose file changed or
 that has no `down`.
 
-`db.migrationStatus(directory)` reports each migration without applying any.
+`db.migrationStatus()` reports each migration without applying any.
 
 ## Tables
 
@@ -119,8 +120,8 @@ const recent = await db.from(recipes).find({
 });
 ```
 
-`tessellation-sqlite generate <name> --schema <module> --migrations <directory>`
-writes the migration the tables need. With `provideDatabase({ tables })`, the
+`tessellation-sqlite generate <name> --schema <module>` writes the migration
+the tables need ([commands](../orm#migrations)). With `provideDatabase({ tables })`, the
 database is compared with them on start: differences are logged at warn, or
 fail the start with `checkSchema: fail`.
 

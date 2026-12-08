@@ -377,21 +377,27 @@ describe('Database', () => {
     });
 
     it('reports migration status without applying anything', async () => {
-      const folder = migrations({
-        '001_items.sql': 'create table items (name text);',
-        '002_more.sql': 'alter table items add column size int;',
-      });
-      const { db } = await start();
-      expect(
-        (await db.migrationStatus(folder)).map((entry) => entry.state),
-      ).toEqual(['pending', 'pending']);
+      const folder = migrations({});
+      const { db } = await start({ migrations: folder });
+      writeFileSync(
+        join(folder, '001_items.sql'),
+        'create table items (name text);',
+      );
+      writeFileSync(
+        join(folder, '002_more.sql'),
+        'alter table items add column size int;',
+      );
+      expect((await db.migrationStatus()).map((entry) => entry.state)).toEqual([
+        'pending',
+        'pending',
+      ]);
 
-      await db.migrate(folder);
+      await db.migrate();
       writeFileSync(join(folder, '002_more.sql'), 'select 1;');
       writeFileSync(join(folder, '003_new.sql'), 'select 2;');
       rmSync(join(folder, '001_items.sql'));
 
-      expect(await db.migrationStatus(folder)).toEqual([
+      expect(await db.migrationStatus()).toEqual([
         {
           name: '001_items.sql',
           state: 'missing',

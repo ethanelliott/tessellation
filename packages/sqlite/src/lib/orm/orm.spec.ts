@@ -37,8 +37,9 @@ import { generateMigration, runSchemaCommand } from '@tessellation/orm/dialect';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Database, provideDatabase, sql } from '../../index.js';
+import { sqliteCommand } from './command.js';
 import { sqliteSchema } from './schema-dialect.js';
-import { migratedSchema, rollbackAt } from './scratch.js';
+import { migratedSchema } from './scratch.js';
 
 const users = table('users', {
   id: id(),
@@ -198,9 +199,7 @@ describe('sqlite schema', () => {
     ]);
     await expect(db.value(sql`pragma foreign_keys`)).resolves.toBe(1);
 
-    await expect(db.rollback(migrations)).resolves.toEqual([
-      '0002_change_users.ts',
-    ]);
+    await expect(db.rollback()).resolves.toEqual(['0002_change_users.ts']);
     await expect(db.schemaChanges([users])).resolves.toEqual([]);
     await expect(db.from(users).find()).resolves.toMatchObject([
       { id: 1, email: 'ada@example.com', name: 'Ada', admin: false },
@@ -246,9 +245,9 @@ describe('sqlite schema', () => {
 
     const { db } = await start(rebuilt, { path: ':memory:', migrations });
     await expect(db.schemaChanges(rebuilt)).resolves.toEqual([]);
-    await db.rollback(migrations, 2);
+    await db.rollback(2);
     await expect(db.schemaChanges(indexed('is not null'))).resolves.toEqual([]);
-    await db.rollback(migrations);
+    await db.rollback();
     await expect(db.schemaChanges(tables)).resolves.toEqual([]);
 
     const gin = table(
@@ -265,6 +264,7 @@ describe('sqlite schema', () => {
 
   it('rolls back a failed migration that manages its own transaction', async () => {
     const migrations = scratch();
+    const { db } = await start([], { path: ':memory:', migrations });
     writeFileSync(
       join(migrations, '0001_broken.sql'),
       [
@@ -277,9 +277,8 @@ describe('sqlite schema', () => {
         'pragma foreign_keys = on;',
       ].join('\n'),
     );
-    const { db } = await start([], { path: ':memory:' });
 
-    await expect(db.migrate(migrations)).rejects.toThrow(
+    await expect(db.migrate()).rejects.toThrow(
       'Migration 0001_broken.sql failed.',
     );
     await expect(
@@ -332,7 +331,7 @@ describe('sqlite schema', () => {
     ).rejects.toThrow(/users\.bio is defined but not in the database/);
   });
 
-  it('runs generate and check from the command line', async () => {
+  it('runs the migration commands with the config files', async () => {
     const migrations = scratch();
     const schema = join(scratch(), 'schema.ts');
     const orm = join(import.meta.dirname, '../../../../orm/src/index.ts');
@@ -340,34 +339,48 @@ describe('sqlite schema', () => {
       schema,
       `import { id, table, text } from '${orm}';\nexport const notes = table('notes', { id: id(), body: text() });\n`,
     );
+    const file = join(scratch(), 'app.db');
+    const config = scratch();
+    writeFileSync(
+      join(config, 'application.yaml'),
+      `sqlite:\n  path: ${file}\n  migrations: ${migrations}\n`,
+    );
     const lines: string[] = [];
     const run = async (...args: string[]): Promise<number> =>
-      runSchemaCommand(
-        [...args, '--schema', schema, '--migrations', migrations],
-        {
-          program: 'tessellation-sqlite',
-          dialect: sqliteSchema,
-          current: migratedSchema,
-          rollback: rollbackAt,
-        },
-        { out: (line) => lines.push(line), error: (line) => lines.push(line) },
-      );
+      runSchemaCommand(args, sqliteCommand({ directory: config, env: {} }), {
+        out: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+      });
 
-    await expect(run('check')).resolves.toBe(1);
-    await expect(run('generate', 'create notes')).resolves.toBe(0);
+    await expect(run('check', '--schema', schema)).resolves.toBe(1);
+    await expect(
+      run('generate', 'create notes', '--schema', schema),
+    ).resolves.toBe(0);
     expect(
       readFileSync(join(migrations, '0001_create_notes.ts'), 'utf8'),
     ).toContain('create table "notes"');
-    await expect(run('check')).resolves.toBe(0);
+    await expect(run('check', '--schema', schema)).resolves.toBe(0);
 
-    const file = join(scratch(), 'app.db');
-    await start([], { path: file, migrations });
-    await apps.splice(0)[0]?.stop();
-    await expect(run('rollback', '--database', file)).resolves.toBe(0);
+    await expect(run('status')).resolves.toBe(0);
+    expect(lines).toContain('pending 0001_create_notes.ts');
+    await expect(run('migrate')).resolves.toBe(0);
+    expect(lines).toContain('Applied 0001_create_notes.ts');
+    await expect(run('rollback')).resolves.toBe(0);
     expect(lines).toContain('Rolled back 0001_create_notes.ts');
     const { db } = await start([], { path: file });
     await expect(
       db.value(sql`select count(*) from sqlite_schema where name = 'notes'`),
+    ).resolves.toBe(0);
+
+    const other = join(scratch(), 'other.db');
+    await expect(
+      run('migrate', '--database', other, '--config', 'reporting'),
+    ).resolves.toBe(1);
+    expect(lines.at(-1)).toBe(
+      'No migrations directory: set reporting.migrations in the config files, or pass --migrations.',
+    );
+    await expect(
+      run('migrate', '--database', other, '--migrations', migrations),
     ).resolves.toBe(0);
   });
 });

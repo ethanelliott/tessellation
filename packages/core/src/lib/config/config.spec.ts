@@ -21,9 +21,10 @@ import {
   provideConfigOptions,
   provideConfigValues,
   type Provider,
+  settings,
   type StandardSchemaV1,
 } from '../../index.js';
-import { CONFIG_SECTIONS } from '../../integration.js';
+import { CONFIG_SECTIONS, readConfigSection } from '../../integration.js';
 
 const DatabaseConfig = defineConfig(
   'database',
@@ -620,5 +621,35 @@ describe('config files that are not configuration', () => {
     expect(() =>
       setup({ directory }, [DatabaseConfig]).get(ConfigService).validate([]),
     ).toThrow('No config format is registered for ".toml" files');
+  });
+});
+
+describe('readConfigSection', () => {
+  it('reads one section from the config files, ignoring the others', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'read-section-'));
+    try {
+      writeFileSync(
+        join(directory, 'application.yaml'),
+        'search:\n  url: ${env:SEARCH_URL}\nunrelated:\n  anything: true\n',
+      );
+      writeFileSync(
+        join(directory, 'application-local.yaml'),
+        'search:\n  timeout: 9s\n',
+      );
+      const Search = defineConfig('search', {
+        url: settings.string(),
+        timeout: settings.duration().default('5s'),
+      });
+
+      expect(
+        readConfigSection(Search, {
+          directory,
+          profiles: ['local'],
+          env: { SEARCH_URL: 'http://search' },
+        }),
+      ).toEqual({ url: 'http://search', timeout: 9000 });
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
   });
 });
