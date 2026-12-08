@@ -4,10 +4,15 @@ import type pg from 'pg';
 export const postgresShape = {
   /** Connection URL, such as `postgres://user:pass@host:5432/db`. */
   url: settings.string(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'),
+  /** Server host, when not given in `url`. */
   host: settings.string(/\S/, 'a host name'),
+  /** Server port, when not given in `url`. */
   port: settings.integer(1, 65_535),
+  /** Database name, when not given in `url`. */
   database: settings.string(/\S/, 'a database name'),
+  /** User name, when not given in `url`. */
   user: settings.string(/\S/, 'a user name'),
+  /** Password, when not given in `url`; read it from a file with `${file:...}`. */
   password: settings.string(),
   /** Require TLS. */
   ssl: settings.boolean(),
@@ -25,7 +30,7 @@ export const postgresShape = {
   slowQuery: settings.duration().default('1s'),
   /** Default for `transaction()`'s `retries`. */
   transactionRetries: settings.integer(0, 10).default(0),
-  /** Directory of `.sql` migration files, applied in name order on start. */
+  /** Directory of migrations, applied in name order on start. */
   migrations: settings.string(/\S/, 'a directory'),
   /** How long to wait for another instance's migrations. */
   migrationLockTimeout: settings.duration().default('5m'),

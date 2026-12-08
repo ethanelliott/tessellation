@@ -3,4 +3,4 @@ linker = "isolated"
 
 [fmt]
 singleQuote = true
-ignorePatterns = ["bun.lock", "CHANGELOG.md"]
+ignorePatterns = ["bun.lock", "CHANGELOG.md", "docs/config-reference.md"]

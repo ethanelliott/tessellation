@@ -66,6 +66,8 @@
         "command": "vitest run --config tools/vitest.config.mts",
         "inputs": [
           "{workspaceRoot}/tools/**/*",
+          "{workspaceRoot}/packages/*/src/**/*",
+          "{workspaceRoot}/docs/config-reference.md",
           {
             "externalDependencies": [
               "vitest"
@@ -116,6 +118,10 @@
             "target": "build"
           }
         ],
+        "cache": false
+      },
+      "config-reference": {
+        "command": "node tools/config-reference/config-reference.mts",
         "cache": false
       },
       "release-preview": {
