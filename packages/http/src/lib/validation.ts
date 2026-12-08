@@ -195,6 +195,7 @@ function decodeQueryComponent(value: string): string {
   } catch (error) {
     throw badRequest('The query string is not correctly URL-encoded.', {
       cause: error,
+      code: 'invalid_query_encoding',
     });
   }
 }

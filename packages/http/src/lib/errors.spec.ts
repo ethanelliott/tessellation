@@ -237,6 +237,36 @@ describe('error responses', () => {
     });
   });
 
+  it('answers 400 with a code for a badly encoded path or query string', async () => {
+    const { server } = await start({
+      routes: [
+        routes('/items', (r) => [
+          r.get('/:name', {
+            params: z.object({ name: z.string() }),
+            handler: ({ params }) => params,
+          }),
+        ]),
+      ],
+    });
+
+    const path = await server.request({ path: '/items/%E0%A4%A' });
+    expect(path.status).toBe(400);
+    expect(path.json()).toMatchObject({
+      code: 'invalid_path_encoding',
+      detail: 'The request path is not correctly URL-encoded.',
+    });
+
+    const query = await server.request({ path: '/items/ada?tag=%ZZ' });
+    expect(query.status).toBe(400);
+    expect(query.json()).toMatchObject({
+      code: 'invalid_query_encoding',
+      detail: 'The query string is not correctly URL-encoded.',
+    });
+
+    const decoded = await server.request({ path: '/items/%C3%A9?tag=%41' });
+    expect(decoded.json()).toEqual({ name: 'é' });
+  });
+
   it('lists the allowed methods for 405', async () => {
     const { server } = await start({ routes: [tree] });
 
