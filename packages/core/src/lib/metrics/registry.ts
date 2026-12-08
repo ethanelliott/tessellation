@@ -23,8 +23,6 @@ interface MetricIdentity<M extends Metric<unknown>> {
  * ```
  */
 export class MetricsRegistry {
-  static readonly providedIn = 'root';
-
   private readonly metrics = new Map<string, Metric<unknown>>();
   private defaults: Labels = {};
 

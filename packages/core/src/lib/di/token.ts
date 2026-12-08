@@ -39,20 +39,6 @@ export class InjectionToken<T> {
 /** Anything that can be passed to `inject()` or `Injector.get()`. */
 export type ProviderToken<T> = AbstractType<T> | InjectionToken<T>;
 
-/**
- * A class's static `providedIn` (not inherited). With `'root'`, the root
- * injector creates the class on first use, so it needs no provider. Without
- * it, the class must be listed in providers: an abstract class can never be
- * created by mistake.
- *
- * ```ts
- * export class ProjectStore {
- *   static readonly providedIn = 'root';
- * }
- * ```
- */
-export type ProvidedIn = 'root';
-
 export function tokenName(token: unknown): string {
   if (token instanceof InjectionToken) {
     return token.description;

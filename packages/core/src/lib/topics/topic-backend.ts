@@ -54,8 +54,6 @@ export function provideTopicBackend(
 const ORIGIN_LENGTH = 16;
 
 export class TopicBroker implements AsyncDisposable {
-  static readonly providedIn = 'root';
-
   private readonly origin = randomHex(ORIGIN_LENGTH / 2);
   private readonly backend = createBackend();
   private readonly log = inject(Logger).child('topics');
