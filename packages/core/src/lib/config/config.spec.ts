@@ -260,6 +260,31 @@ describe('config', () => {
       );
     });
 
+    it('leaves out the hint when the typed value would fail too', () => {
+      const Limits = defineConfig('limits', {
+        max: settings.integer(1, 100),
+      });
+      const Strict = defineConfig(
+        'strict',
+        z.object({ port: z.number().min(1) }),
+      );
+      const injector = setup(
+        {
+          values: {
+            limits: { max: '${env:MAX}' },
+            strict: { port: '${env:PORT}' },
+          },
+          env: { MAX: '0', PORT: '0' },
+        },
+        [Limits, Strict],
+      );
+
+      expect(issues(injector).map((issue) => issue.message)).toEqual([
+        'Expected an integer from 1 to 100.',
+        'Invalid input: expected number, received string',
+      ]);
+    });
+
     it('rejects two different sections with the same key', () => {
       const Other = defineConfig('http', z.unknown());
       const injector = setup({ values: {} }, [HttpConfig, Other]);
