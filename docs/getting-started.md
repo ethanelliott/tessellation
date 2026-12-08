@@ -1,0 +1,421 @@
+# Getting started
+
+This guide builds a small notes API one step at a time: routes,
+configuration, a SQLite database with migrations, a service, tests and
+production probes. The app runs at the end of every step.
+
+You need Node.js 26 or later. Node runs TypeScript directly, so there is no
+build step. Import your own files with their `.ts` extension.
+
+## 1. Create the project
+
+```sh
+mkdir notes && cd notes
+pnpm init
+pnpm add @tessellation/core @tessellation/http @tessellation/orm @tessellation/sqlite zod
+pnpm add -D typescript vitest @types/node
+```
+
+Make it an ES module project with scripts to start and test it. In
+`package.json`:
+
+```json
+{
+  "name": "notes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run"
+  }
+}
+```
+
+`tsconfig.json` only type-checks; Node runs the files as they are:
+
+```json
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src", "migrations"]
+}
+```
+
+## 2. Serve a route
+
+An application is a list of providers. `src/app.ts` returns them, so the
+tests in step 6 can start the same application:
+
+```ts
+import type { Provider } from '@tessellation/core';
+import { provideHttp, provideRoutes, routes } from '@tessellation/http';
+
+const helloRoutes = routes('/hello', (r) => [
+  r.get('/', { handler: () => ({ message: 'Hello' }) }),
+]);
+
+export function appProviders(): Provider[] {
+  return [provideRoutes(helloRoutes), provideHttp()];
+}
+```
+
+`src/main.ts` starts it, and stops it gracefully on `SIGTERM` or `SIGINT`:
+
+```ts
+import { bootstrapApplication } from '@tessellation/core';
+
+import { appProviders } from './app.ts';
+
+await bootstrapApplication({ providers: appProviders() });
+```
+
+```sh
+pnpm start
+curl localhost:8080/hello
+# {"message":"Hello"}
+```
+
+The server listens on port 8080 by default. Logs are JSON lines, or readable
+text when the output is a terminal. Swagger UI for every route is at
+http://localhost:8080/docs.
+
+## 3. Configure it
+
+Configuration lives in `config/application.yaml`. Every setting in code is a
+default that this file overrides, and `${env:NAME:-default}` reads the
+environment:
+
+```yaml
+application:
+  name: notes
+
+http:
+  port: ${env:PORT:-3000}
+
+sqlite:
+  path: ${env:DATA_DIR:-data}/notes.db
+  migrations: migrations
+
+notes:
+  maxLength: 500
+```
+
+A config section of your own is defined once and injected where it's needed.
+Create `src/config.ts`:
+
+```ts
+import { defineConfig, settings } from '@tessellation/core';
+
+export const NotesConfig = defineConfig('notes', {
+  maxLength: settings.integer(1, 100_000).default(1000),
+});
+```
+
+Every section is validated before the application starts. Unknown keys and
+invalid values fail the start, all reported together and each with where it
+came from:
+
+```sh
+PORT=eighty pnpm start
+# ConfigError: Invalid configuration (profiles: none):
+#   http.port  Expected an integer from 0 to 65535. (config/application.yaml, env PORT)
+```
+
+`TESSELLATION_PROFILES=prod` merges `config/application-prod.yaml` over
+`application.yaml`. See [configuration](../packages/core#configuration) for
+profiles, secrets from files and Standard Schema sections such as Zod.
+
+## 4. Add a database
+
+Define the table in `src/schema.ts`:
+
+```ts
+import { boolean, id, type Row, table, text } from '@tessellation/orm';
+
+export const notes = table('notes', {
+  id: id(),
+  text: text(),
+  pinned: boolean().default(false),
+});
+
+export type Note = Row<typeof notes>;
+```
+
+Then generate its migration. The command reads the `sqlite` section from the
+config files, so it writes to `migrations/`:
+
+```sh
+pnpm exec tessellation-sqlite generate create_notes --schema src/schema.ts
+# Wrote migrations/0001_create_notes.ts
+```
+
+```ts
+// Generated from the table definitions. Review it before it is applied.
+
+import type { MigrationContext } from '@tessellation/sqlite';
+
+export async function up(db: MigrationContext): Promise<void> {
+  await db.query(`create table "notes" (
+  "id" integer not null primary key autoincrement,
+  "text" text not null,
+  "pinned" integer not null default 0
+)`);
+}
+
+export async function down(db: MigrationContext): Promise<void> {
+  await db.query(`drop table "notes"`);
+}
+```
+
+The application applies pending migrations when it starts. Each later change
+to the tables is another `generate`. See [migrations](../packages/orm#migrations)
+for `check`, `status` and `rollback`.
+
+## 5. Write a service and its routes
+
+Services are classes. `providedIn = 'root'` makes one available everywhere,
+created on first use, and `inject()` gives it what it needs. Create
+`src/note-store.ts`:
+
+```ts
+import { inject } from '@tessellation/core';
+import { badRequest, notFound } from '@tessellation/http';
+import { Database } from '@tessellation/sqlite';
+
+import { NotesConfig } from './config.ts';
+import { type Note, notes } from './schema.ts';
+
+export class NoteStore {
+  static readonly providedIn = 'root';
+
+  private readonly db = inject(Database);
+  private readonly config = inject(NotesConfig);
+
+  list(pinned?: boolean): Promise<Note[]> {
+    return this.db.from(notes).find({
+      where: pinned === undefined ? {} : { pinned },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async get(id: number): Promise<Note> {
+    const note = await this.db.from(notes).findOne({ where: { id } });
+    if (note === undefined) {
+      throw notFound(`No note ${id}.`);
+    }
+    return note;
+  }
+
+  add(text: string): Promise<Note> {
+    if (text.length > this.config.maxLength) {
+      throw badRequest(
+        `A note has at most ${this.config.maxLength} characters.`,
+      );
+    }
+    return this.db.from(notes).insert({ text });
+  }
+}
+```
+
+Throwing `notFound()` or `badRequest()` answers with that status and
+[problem details](../packages/http#errors).
+
+Routes validate the request with schemas and are typed by them. A `response`
+schema sends only the properties it declares and documents the route. Create
+`src/note-routes.ts`:
+
+```ts
+import { inject } from '@tessellation/core';
+import { created, routes } from '@tessellation/http';
+import { z } from 'zod';
+
+import { NoteStore } from './note-store.ts';
+
+const Note = z
+  .object({ id: z.number().int(), text: z.string(), pinned: z.boolean() })
+  .meta({ id: 'Note' });
+
+export const noteRoutes = routes('/notes', { tags: ['notes'] }, (r) => [
+  r.get('/', {
+    summary: 'List notes',
+    query: z.object({ pinned: z.stringbool().optional() }),
+    response: z.array(Note),
+    handler: ({ query }) => inject(NoteStore).list(query.pinned),
+  }),
+  r.post('/', {
+    summary: 'Add a note',
+    body: z.object({ text: z.string().trim().min(1) }),
+    response: { 201: Note },
+    handler: async ({ body }) =>
+      created(await inject(NoteStore).add(body.text)),
+  }),
+  r.get('/:id', {
+    summary: 'Get a note',
+    params: z.object({ id: z.coerce.number().int() }),
+    response: Note,
+    handler: ({ params }) => inject(NoteStore).get(params.id),
+  }),
+]);
+```
+
+Replace `src/app.ts` to register the config section, the database and the
+routes:
+
+```ts
+import { provideConfig, type Provider } from '@tessellation/core';
+import { provideHttp, provideRoutes } from '@tessellation/http';
+import { provideDatabase } from '@tessellation/sqlite';
+
+import { NotesConfig } from './config.ts';
+import { noteRoutes } from './note-routes.ts';
+import { notes } from './schema.ts';
+
+export function appProviders(): Provider[] {
+  return [
+    provideConfig(NotesConfig),
+    provideDatabase({ tables: [notes] }),
+    provideRoutes(noteRoutes),
+    provideHttp({ prefix: '/api' }),
+  ];
+}
+```
+
+```sh
+pnpm start
+curl -X POST localhost:3000/api/notes \
+  -H 'content-type: application/json' -d '{"text":"Buy milk"}'
+# {"id":1,"text":"Buy milk","pinned":false}
+curl 'localhost:3000/api/notes?pinned=false'
+curl localhost:3000/api/notes/7
+# {"type":"about:blank","title":"Not Found","status":404,"code":"not_found","detail":"No note 7.",...}
+```
+
+## 6. Test it
+
+`createTestApplication()` starts the application with only the config you
+give it: it reads no config files and no environment. Its HTTP server opens
+no port, and `testClient()` sends requests in memory. Create
+`src/app.spec.ts`:
+
+```ts
+import { createTestApplication } from '@tessellation/core/testing';
+import { readJson, testClient } from '@tessellation/http/testing';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+
+import { appProviders } from './app.ts';
+
+const Note = z.object({
+  id: z.number(),
+  text: z.string(),
+  pinned: z.boolean(),
+});
+
+async function start() {
+  return createTestApplication({
+    providers: appProviders(),
+    config: {
+      sqlite: { path: ':memory:', migrations: 'migrations' },
+      notes: { maxLength: 20 },
+    },
+  });
+}
+
+describe('notes', () => {
+  it('adds and lists notes', async () => {
+    await using app = await start();
+    const client = testClient(app);
+
+    const response = await client.post('/api/notes', { text: 'Buy milk' });
+    expect(response.status).toBe(201);
+    const note = await readJson(response, Note);
+    expect(note).toEqual({ id: 1, text: 'Buy milk', pinned: false });
+
+    const unpinned = await client.get('/api/notes', {
+      query: { pinned: false },
+    });
+    expect(await readJson(unpinned, z.array(Note))).toEqual([note]);
+  });
+
+  it('refuses notes over the configured length', async () => {
+    await using app = await start();
+
+    const response = await testClient(app).post('/api/notes', {
+      text: 'This note is far too long',
+    });
+
+    expect(response.status).toBe(400);
+  });
+});
+```
+
+```sh
+pnpm test
+```
+
+`readJson()` validates a response with a schema, so a test fails on an
+unexpected shape instead of reading `undefined`.
+
+## 7. Get ready for production
+
+Add a health server, metrics and tracing to `appProviders()`:
+
+```ts
+import {
+  provideConfig,
+  provideHealthServer,
+  provideMetrics,
+  type Provider,
+  provideTracing,
+} from '@tessellation/core';
+import { provideHttp, provideRoutes } from '@tessellation/http';
+import { provideDatabase } from '@tessellation/sqlite';
+
+import { NotesConfig } from './config.ts';
+import { noteRoutes } from './note-routes.ts';
+import { notes } from './schema.ts';
+
+export function appProviders(): Provider[] {
+  return [
+    provideHealthServer(),
+    provideMetrics(),
+    provideTracing(),
+    provideConfig(NotesConfig),
+    provideDatabase({ tables: [notes] }),
+    provideRoutes(noteRoutes),
+    provideHttp({ prefix: '/api' }),
+  ];
+}
+```
+
+- The health server listens on port 8081. `/livez` and `/readyz` are for
+  Kubernetes probes; the readiness check runs `select 1` on the database.
+  `/metrics` serves Prometheus metrics: request durations, query durations
+  and process metrics.
+- `provideTracing()` traces each request and query. It exports to an OTLP
+  collector when one is configured.
+- On `SIGTERM`, `/readyz` turns down, the application waits
+  `application.shutdownDelay` for load balancers to notice, then drains
+  in-flight requests and closes the database.
+
+## Next
+
+- [`@tessellation/core`](../packages/core): dependency injection, config,
+  lifecycle, logging, health, metrics, tracing, HTTP clients, topics and
+  scheduled jobs.
+- [`@tessellation/http`](../packages/http): nested routes, middleware, auth,
+  WebSockets, uploads, streaming and OpenAPI.
+- [`@tessellation/orm`](../packages/orm): relations, queries and migrations.
+- [`@tessellation/postgres`](../packages/postgres) in place of SQLite, and
+  [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
+- [`apps/example`](../apps/example): a larger app with auth, PostgreSQL,
+  WebSockets, a scheduled job, Docker and Kubernetes.
