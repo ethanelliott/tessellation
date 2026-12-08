@@ -46,22 +46,24 @@ export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
   routes: readonly RouteTree[];
   /** Path prefix for every route, such as `/api`. */
   prefix?: string;
-  /** Middleware for every route, outermost first. */
-  middleware?: readonly Middleware[];
 }
 
 interface HttpApp {
   readonly routes: readonly RouteTree[];
   readonly prefix: string | undefined;
-  readonly middleware: readonly Middleware[];
 }
 
-/** Global middleware from other modules, run before `provideHttp()`'s. */
-export const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>(
-  'HTTP_MIDDLEWARE',
-);
+const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>('HTTP_MIDDLEWARE');
 
-/** Adds global middleware from a module. */
+/**
+ * Adds middleware that runs for every route. Middleware runs in provider
+ * order, outermost first, from whichever module provides it.
+ *
+ * @example
+ * ```ts
+ * providers: [provideHttpMiddleware(serverTiming), provideHttp({ routes })]
+ * ```
+ */
 export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
   return middleware.map((entry) =>
     provide(HTTP_MIDDLEWARE, { useValue: entry, multi: true }),
@@ -91,7 +93,8 @@ export class HttpServer implements AsyncDisposable {
   private readonly app = inject(HTTP_APP);
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
-  private readonly plugins = inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
+  private readonly middleware =
+    inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
   private readonly metrics = inject(METRICS, { optional: true });
   private readonly tracer = inject(Tracer);
   private readonly errorMappers =
@@ -278,7 +281,7 @@ export class HttpServer implements AsyncDisposable {
       );
     }
 
-    global.push(...this.plugins, ...this.app.middleware);
+    global.push(...this.middleware);
     return global;
   }
 
@@ -372,17 +375,17 @@ export class HttpServer implements AsyncDisposable {
 
 /**
  * Serves routes over HTTP for the lifetime of the application. Settings
- * other than `routes`, `prefix` and `middleware` are defaults that the
- * `http` config section overrides.
+ * other than `routes` and `prefix` are defaults that the `http` config
+ * section overrides. Add global middleware with {@link provideHttpMiddleware}.
  *
  * ```ts
  * provideHttp({ prefix: '/api', routes: [userRoutes], port: 3000 })
  * ```
  */
 export function provideHttp(options: HttpOptions): Provider[] {
-  const { routes, prefix, middleware = [], ...settings } = options;
+  const { routes, prefix, ...settings } = options;
   return [
-    provide(HTTP_APP, { useValue: { routes, prefix, middleware } }),
+    provide(HTTP_APP, { useValue: { routes, prefix } }),
     provideConfig(HttpConfig, settings),
     HttpServer,
     readinessCheck('http-load', () => {

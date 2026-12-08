@@ -8,7 +8,12 @@ import {
   type Provider,
   provideTracing,
 } from '@tessellation/core';
-import { type Middleware, provideAuth, provideHttp } from '@tessellation/http';
+import {
+  type Middleware,
+  provideAuth,
+  provideHttp,
+  provideHttpMiddleware,
+} from '@tessellation/http';
 import { provideDatabase, provideJobLock } from '@tessellation/postgres';
 
 import { apiKeys } from './auth.ts';
@@ -50,11 +55,8 @@ export function appProviders(): Provider[] {
     }),
 
     provideAuth(apiKeys),
+    provideHttpMiddleware(serverTiming),
 
-    provideHttp({
-      prefix: '/api',
-      routes: [projectRoutes, meRoutes],
-      middleware: [serverTiming],
-    }),
+    provideHttp({ prefix: '/api', routes: [projectRoutes, meRoutes] }),
   ];
 }

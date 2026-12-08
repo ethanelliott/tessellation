@@ -33,6 +33,7 @@ import {
   principal,
   provideAuth,
   provideHttp,
+  provideHttpMiddleware,
   requirePrincipal,
   requireRoles,
   routes,
@@ -85,7 +86,8 @@ async function start(
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       ...providers,
-      provideHttp({ routes: [tree], middleware: extra.middleware }),
+      provideHttpMiddleware(...(extra.middleware ?? [])),
+      provideHttp({ routes: [tree] }),
     ],
   });
   apps.push(app);

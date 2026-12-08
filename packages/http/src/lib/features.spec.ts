@@ -61,7 +61,8 @@ async function start(
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       ...(options.providers ?? []),
-      provideHttp({ routes: trees, middleware: options.middleware }),
+      provideHttpMiddleware(...(options.middleware ?? [])),
+      provideHttp({ routes: trees }),
     ],
   });
   apps.push(app);
@@ -499,8 +500,8 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
     );
   });
 
-  describe('plugin middleware', () => {
-    it('runs module middleware before provideHttp middleware', async () => {
+  describe('global middleware', () => {
+    it('runs in provider order, across modules', async () => {
       const order: string[] = [];
       const mark =
         (name: string): Middleware =>
@@ -509,13 +510,15 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
           return next();
         };
       const { url } = await start(transport, [tree], {
-        providers: [provideHttpMiddleware(mark('plugin a'), mark('plugin b'))],
-        middleware: [mark('app')],
+        providers: [
+          provideHttpMiddleware(mark('module a'), mark('module b')),
+          provideHttpMiddleware(mark('app')),
+        ],
       });
 
       await fetch(`${url}/hello`);
 
-      expect(order).toEqual(['plugin a', 'plugin b', 'app']);
+      expect(order).toEqual(['module a', 'module b', 'app']);
     });
   });
 });
