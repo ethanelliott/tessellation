@@ -1,5 +1,6 @@
 import { inject, InjectionToken, settings } from '@tessellation/core';
 
+import { HttpConfig, type HttpSettings } from './config.js';
 import { documentErrors } from './documented-errors.js';
 import { tooManyRequests } from './errors.js';
 import { errorReply } from './problem-details.js';
@@ -90,32 +91,43 @@ export interface RateLimitOptions {
   limit: number;
   /** Window length, such as `1m`. */
   window: settings.Duration;
-  /** Separates these counts from other limits. Defaults to `default`. */
+  /**
+   * Shares one count across every route this limit wraps, and lets
+   * `http.rateLimits.<name>` in config override `limit`, `window` and
+   * `keyHeader`. Without a name, each route is counted on its own.
+   */
   name?: string;
+  /** Count by this header (such as `x-api-key`), falling back to the client IP. */
+  keyHeader?: string;
   /** What to count by. Defaults to the client IP; undefined skips the limit. */
   key?: (context: MiddlewareContext) => string | undefined;
 }
 
+type RateLimitOverride = HttpSettings['rateLimits'][string];
+
+interface Limit {
+  readonly limit: number;
+  readonly window: number;
+  readonly key: (context: MiddlewareContext) => string | undefined;
+}
+
 /** Limits how often a client may call the routes it wraps, answering 429 past the limit. */
 export function rateLimit(options: RateLimitOptions): Middleware {
-  const { limit } = options;
-  const window = settings.toMilliseconds(options.window, 'rateLimit() window');
-  if (!isPositive(limit) || !isPositive(window) || window === Infinity) {
-    throw new Error('rateLimit() needs a positive limit and window.');
-  }
-  const prefix = `${options.name ?? 'default'}:`;
+  const coded = checkLimit(options, 'rateLimit()');
+  const { name } = options;
 
   return documentErrors(async (context, next) => {
-    const store = inject(RATE_LIMIT_STORE);
-    const key =
-      options.key === undefined
-        ? context.request.clientIp
-        : options.key(context);
-    if (key === undefined) {
+    const { limit, window, key } =
+      name === undefined
+        ? coded
+        : withOverride(coded, inject(HttpConfig).rateLimits[name]);
+    const counted = key(context);
+    if (counted === undefined) {
       return next();
     }
 
-    let hit = store.hit(prefix + key, window);
+    const scope = name ?? `${context.route.method} ${context.route.path}`;
+    let hit = inject(RATE_LIMIT_STORE).hit(`${scope}:${counted}`, window);
     if (hit instanceof Promise) {
       hit = await hit;
     }
@@ -142,11 +154,81 @@ export function rateLimit(options: RateLimitOptions): Middleware {
     const inner = response.headers['ratelimit-remaining'] as string | undefined;
     return inner === undefined || Number(inner) > limit - hit.count
       ? Object.entries(headers).reduce(
-          (current, [name, value]) => current.header(name, value),
+          (current, [header, value]) => current.header(header, value),
           response,
         )
       : response;
   }, RATE_LIMITED);
+}
+
+export function globalRateLimit(
+  override: RateLimitOverride | undefined,
+): Middleware | undefined {
+  if (override?.limit === undefined) {
+    return undefined;
+  }
+  return rateLimit({
+    name: 'global',
+    limit: override.limit,
+    window: override.window ?? '1m',
+  });
+}
+
+export function checkRateLimits(
+  limits: Readonly<Record<string, RateLimitOverride>>,
+): void {
+  for (const [name, override] of Object.entries(limits)) {
+    if (override.window !== undefined && !isPositive(override.window)) {
+      throw new Error(
+        `http.rateLimits.${name}.window must be longer than zero.`,
+      );
+    }
+  }
+}
+
+function checkLimit(options: RateLimitOptions, label: string): Limit {
+  const { limit } = options;
+  const window = settings.toMilliseconds(options.window, `${label} window`);
+  if (!isPositive(limit) || !isPositive(window) || window === Infinity) {
+    throw new Error(`${label} needs a positive limit and window.`);
+  }
+  return { limit, window, key: keyFor(options) };
+}
+
+function withOverride(
+  coded: Limit,
+  override: RateLimitOverride | undefined,
+): Limit {
+  if (override === undefined) {
+    return coded;
+  }
+  return {
+    limit: override.limit ?? coded.limit,
+    window: override.window ?? coded.window,
+    key:
+      override.keyHeader === undefined
+        ? coded.key
+        : keyFor({ keyHeader: override.keyHeader }),
+  };
+}
+
+function keyFor({
+  key,
+  keyHeader,
+}: Pick<RateLimitOptions, 'key' | 'keyHeader'>): Limit['key'] {
+  if (key !== undefined) {
+    return key;
+  }
+  if (keyHeader === undefined) {
+    return (context) => context.request.clientIp;
+  }
+  const header = keyHeader.toLowerCase();
+  return ({ request }) => {
+    const value = request.headers[header];
+    return value === undefined || value === ''
+      ? `ip:${request.clientIp}`
+      : `key:${value}`;
+  };
 }
 
 const seconds = { type: 'integer', minimum: 0 };

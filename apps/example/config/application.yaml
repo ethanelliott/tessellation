@@ -17,9 +17,8 @@ http:
   requestTimeout: 10s
   compression:
     enabled: true
-  rateLimit:
-    limit: 600
-    window: 1m
+  rateLimits:
+    global: { limit: 600, window: 1m }
   cors:
     origins: ${env:CORS_ORIGINS:-http://localhost:5173}
     exposedHeaders: [server-timing]
