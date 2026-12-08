@@ -413,7 +413,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
   describe('rate limiting', () => {
     it('limits every route from config, with standard headers', async () => {
       const { url } = await start(transport, [tree], {
-        config: { rateLimit: { limit: 2, window: '1m' } },
+        config: { rateLimits: { global: { limit: 2, window: '1m' } } },
       });
 
       const first = await fetch(`${url}/hello`);
@@ -435,7 +435,9 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
 
     it('counts by a header when configured', async () => {
       const { url } = await start(transport, [tree], {
-        config: { rateLimit: { limit: 1, keyHeader: 'X-Api-Key' } },
+        config: {
+          rateLimits: { global: { limit: 1, keyHeader: 'X-Api-Key' } },
+        },
       });
       const as = (key: string): Promise<Response> =>
         fetch(`${url}/hello`, { headers: { 'x-api-key': key } });
@@ -474,6 +476,52 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       await app.stop();
       expect(store.size).toBe(0);
     });
+
+    it('lets config override a named limit from code', async () => {
+      const login = routes('/login', (r) => [
+        r.post('/', {
+          middleware: [rateLimit({ limit: 1, window: 60_000, name: 'login' })],
+          handler: () => ({ ok: true }),
+        }),
+      ]);
+      const { url } = await start(transport, [tree, login], {
+        config: { rateLimits: { login: { limit: 2, keyHeader: 'x-api-key' } } },
+      });
+      const as = (key: string): Promise<Response> =>
+        fetch(`${url}/login`, {
+          method: 'POST',
+          headers: { 'x-api-key': key },
+        });
+
+      const first = await as('a');
+      expect(first.headers.get('ratelimit-limit')).toBe('2');
+      expect((await as('a')).status).toBe(200);
+      expect((await as('a')).status).toBe(429);
+      expect((await as('b')).status).toBe(200);
+    });
+
+    it('counts each route on its own without a name', async () => {
+      const limited = rateLimit({ limit: 1, window: 60_000 });
+      const pair = routes('/pair', { middleware: [limited] }, (r) => [
+        r.get('/a', { handler: () => 'a' }),
+        r.get('/b', { handler: () => 'b' }),
+      ]);
+      const { url } = await start(transport, [tree, pair]);
+
+      expect((await fetch(`${url}/pair/a`)).status).toBe(200);
+      expect((await fetch(`${url}/pair/b`)).status).toBe(200);
+      expect((await fetch(`${url}/pair/a`)).status).toBe(429);
+    });
+
+    it('refuses a zero window in config', async () => {
+      await expect(
+        start(transport, [tree], {
+          config: { rateLimits: { login: { window: '0s' } } },
+        }),
+      ).rejects.toThrow(
+        'http.rateLimits.login.window must be longer than zero.',
+      );
+    });
   });
 
   it('reports the most restrictive of nested limits', async () => {
@@ -484,7 +532,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       }),
     ]);
     const { url } = await start(transport, [tree, strict], {
-      config: { rateLimit: { limit: 100 } },
+      config: { rateLimits: { global: { limit: 100 } } },
     });
 
     const first = await fetch(`${url}/strict`);

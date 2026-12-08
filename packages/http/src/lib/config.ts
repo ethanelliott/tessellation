@@ -65,15 +65,21 @@ const httpShape = {
       contentSecurityPolicy: settings.string(/\S/, 'a content security policy'),
     })
     .default({}),
-  rateLimit: settings
-    .nested({
-      /** Requests per window for every route; off unless set. */
-      limit: settings.integer(1, 1_000_000_000),
-      /** Window length. */
-      window: settings.duration().default('1m'),
-      /** Count by this header (such as x-api-key) instead of the client IP. */
-      keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
-    })
+  /**
+   * Rate limits by name. `global` limits every route; any other name
+   * overrides the values of `rateLimit({ name })` in code.
+   */
+  rateLimits: settings
+    .record(
+      settings.nested({
+        /** Requests allowed per window. */
+        limit: settings.integer(1, 1_000_000_000),
+        /** Window length; `global` defaults to `1m`. */
+        window: settings.duration(),
+        /** Count by this header (such as x-api-key) instead of the client IP. */
+        keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
+      }),
+    )
     .default({}),
   loadShedding: settings
     .nested({
