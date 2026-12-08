@@ -6,6 +6,7 @@ import {
   principal,
   rateLimit,
   routes,
+  urlFor,
 } from '@tessellation/http';
 import { z } from 'zod';
 
@@ -29,7 +30,7 @@ const projectByIdRoutes = routes(
   (r) => [
     r.get('/', {
       summary: 'Get a project',
-      operationId: 'getProject',
+      name: 'getProject',
       response: Project,
       handler: ({ params }) => inject(ProjectStore).get(params.projectId),
     }),
@@ -79,7 +80,10 @@ export const projectRoutes = routes(
           body.name,
           principal().id,
         );
-        return created(project, `/api/projects/${project.id}`);
+        return created(
+          project,
+          urlFor('getProject', { projectId: project.id }),
+        );
       },
     }),
 
