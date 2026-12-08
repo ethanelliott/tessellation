@@ -44,7 +44,7 @@ const projectByIdRoutes = routes(
         return noContent();
       },
     }),
-    r.include(taskRoutes),
+    taskRoutes,
 
     r.websocket('/live', {
       upgrade: async ({ params }) => {
@@ -90,7 +90,7 @@ export const projectRoutes = routes(
       },
     }),
 
-    r.include(projectByIdRoutes),
+    projectByIdRoutes,
   ],
 );
 

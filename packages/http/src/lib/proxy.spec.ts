@@ -113,9 +113,7 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
       response.end('{"saved":true}');
     });
     const url = await start(
-      routes('/api', (r) => [
-        r.include(proxy('/weight', { target: `${target.url}/v2` })),
-      ]),
+      routes('/api', () => [proxy('/weight', { target: `${target.url}/v2` })]),
       transport,
       [provideTracing({ exporters: [{ export: (span) => spans.push(span) }] })],
     );
@@ -217,9 +215,9 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     const gone = await upstream();
     gone.server.close();
     const url = await start(
-      routes('/', (r) => [
-        r.include(proxy('/gone', { target: gone.url })),
-        r.include(proxy('/slow', { target: slow.url, timeout: 100 })),
+      routes('/', () => [
+        proxy('/gone', { target: gone.url }),
+        proxy('/slow', { target: slow.url, timeout: 100 }),
       ]),
       transport,
     );
@@ -279,7 +277,7 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
                   : next(),
             ],
           },
-          (g) => [g.include(proxy('/', { target: target.url }))],
+          () => [proxy('/', { target: target.url })],
         ),
         r.get('/report', {
           handler: (context) =>
