@@ -795,3 +795,13 @@ describe('route types', () => {
     routes('/orgs/:orgId', () => [posts]);
   });
 });
+
+describe('an application without provideHttp()', () => {
+  it('says to add provideHttp() when the server is injected', () => {
+    const app = createApplication({ providers: [] });
+
+    expect(() => app.get(HttpServer)).toThrow(
+      'Add provideHttp() to providers: it registers the "http" section.',
+    );
+  });
+});

@@ -27,6 +27,7 @@ export {
 } from './lib/config/config-options.js';
 export {
   ConfigSection,
+  type ConfigSectionOptions,
   type ConfigValues,
   defineConfig,
   provideConfig,

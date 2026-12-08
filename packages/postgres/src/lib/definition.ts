@@ -30,7 +30,9 @@ export class DatabaseDefinition extends InjectionToken<PostgresDatabase> {
     super(`Database(${name})`, {
       hint: `List provideDatabase() for "${name}" in providers.`,
     });
-    this.config = defineConfig(name, postgresShape);
+    this.config = defineConfig(name, postgresShape, {
+      registeredBy: `provideDatabase() for "${name}"`,
+    });
   }
 }
 

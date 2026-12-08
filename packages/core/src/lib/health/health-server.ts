@@ -36,7 +36,9 @@ const healthShape = {
 export type HealthSettings = Settings<typeof healthShape>;
 
 /** The `health` config section. */
-export const HealthConfig = defineConfig('health', healthShape);
+export const HealthConfig = defineConfig('health', healthShape, {
+  registeredBy: 'provideHealthServer()',
+});
 
 /** An extra endpoint on the health server, such as `/metrics`. */
 export interface HealthServerRoute {

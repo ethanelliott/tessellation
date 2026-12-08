@@ -30,7 +30,9 @@ export class DatabaseDefinition extends InjectionToken<SqliteDatabase> {
     super(`Database(${name})`, {
       hint: `List provideDatabase() for "${name}" in providers.`,
     });
-    this.config = defineConfig(name, sqliteShape);
+    this.config = defineConfig(name, sqliteShape, {
+      registeredBy: `provideDatabase() for "${name}"`,
+    });
   }
 }
 

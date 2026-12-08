@@ -25,11 +25,24 @@ export class ConfigSection<T, In = unknown> extends InjectionToken<T> {
   constructor(
     readonly key: string,
     readonly schema: StandardSchemaV1<In, T>,
+    options: ConfigSectionOptions = {},
   ) {
     super(`config section "${key}"`, {
-      hint: `Register the "${key}" section with provideConfig() in providers, so it is validated on start.`,
+      hint:
+        options.registeredBy === undefined
+          ? `Register the "${key}" section with provideConfig() in providers, so it is validated on start.`
+          : `Add ${options.registeredBy} to providers: it registers the "${key}" section.`,
     });
   }
+}
+
+/** Options for `defineConfig()`. */
+export interface ConfigSectionOptions {
+  /**
+   * The call that registers the section, such as `'provideHttp()'`. A missing
+   * section's error then names it instead of `provideConfig()`.
+   */
+  readonly registeredBy?: string;
 }
 
 /** Values code may give a section: any part of its input, nested keys included. */
@@ -63,14 +76,17 @@ export const CONFIG_SECTIONS = new InjectionToken<ConfigSection<unknown>[]>(
 export function defineConfig<S extends Shape>(
   key: string,
   shape: S,
+  options?: ConfigSectionOptions,
 ): ConfigSection<Settings<S>, SettingsInput<S>>;
 export function defineConfig<Schema extends StandardSchemaV1>(
   key: string,
   schema: Schema,
+  options?: ConfigSectionOptions,
 ): ConfigSection<InferSchemaOutput<Schema>, InferSchemaInput<Schema>>;
 export function defineConfig(
   key: string,
   definition: Shape | StandardSchemaV1,
+  options?: ConfigSectionOptions,
 ): ConfigSection<unknown> {
   if (!/^[A-Za-z][\w-]*$/.test(key)) {
     throw new Error(
@@ -81,6 +97,7 @@ export function defineConfig(
   return new ConfigSection(
     key,
     isStandardSchema(definition) ? definition : settingsSchema(definition),
+    options,
   );
 }
 
