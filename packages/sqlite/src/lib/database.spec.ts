@@ -375,6 +375,32 @@ describe('Database', () => {
       );
     });
 
+    it('runs module migrations with parameters, rows and down', async () => {
+      const folder = migrations({
+        '001_items.sql': 'create table items (name text);',
+        '002_seed.mjs': [
+          'export async function up(db) {',
+          "  await db.query({ text: 'insert into items values (?), (?)', values: ['a', 'b'] });",
+          "  const [{ n }] = await db.query({ text: 'select count(*) as n from items where name <> ?', values: ['z'] });",
+          "  await db.query({ text: 'insert into items values (?)', values: [`count ${n}`] });",
+          '}',
+          'export async function down(db) {',
+          "  await db.query({ text: 'delete from items where name like ?', values: ['%'] });",
+          '}',
+        ].join('\n'),
+      });
+
+      const { db } = await start({ migrations: folder });
+      expect(await db.many(sql`select name from items order by name`)).toEqual([
+        { name: 'a' },
+        { name: 'b' },
+        { name: 'count 2' },
+      ]);
+
+      await expect(db.rollback()).resolves.toEqual(['002_seed.mjs']);
+      expect(await db.value(sql`select count(*) from items`)).toBe(0);
+    });
+
     it('reports migration status without applying anything', async () => {
       const folder = migrations({});
       const { db } = await start({ migrations: folder });

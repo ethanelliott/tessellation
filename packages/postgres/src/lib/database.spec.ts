@@ -275,6 +275,38 @@ describe('Database', () => {
     expect(await db.value(sql`select count(*)::int from items`)).toBe(1);
   });
 
+  it('runs module migrations with parameters, rows and down', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'migrations-'));
+    directories.push(directory);
+    writeFileSync(
+      join(directory, '001_items.sql'),
+      'create table items (name text);',
+    );
+    writeFileSync(
+      join(directory, '002_seed.mjs'),
+      [
+        'export async function up(db) {',
+        "  await db.query({ text: 'insert into items values ($1), ($2)', values: ['a', 'b'] });",
+        "  const [{ n }] = await db.query('select 1; select count(*)::int as n from items');",
+        "  await db.query({ text: 'insert into items values ($1)', values: [`count ${n}`] });",
+        '}',
+        'export async function down(db) {',
+        "  await db.query({ text: 'delete from items where name like $1', values: ['%'] });",
+        '}',
+      ].join('\n'),
+    );
+
+    const { db } = await start({ migrations: directory });
+    expect(await db.many(sql`select name from items order by name`)).toEqual([
+      { name: 'a' },
+      { name: 'b' },
+      { name: 'count 2' },
+    ]);
+
+    await expect(db.rollback()).resolves.toEqual(['002_seed.mjs']);
+    expect(await db.value(sql`select count(*)::int from items`)).toBe(0);
+  });
+
   describe('transaction retries', () => {
     const conflict = sql`do $$ begin raise exception 'could not serialize access' using errcode = '40001'; end $$`;
 
