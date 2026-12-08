@@ -1,10 +1,9 @@
-import {
-  inject,
-  type JobBackend,
-  type JobRunner,
-  Logger,
-  type ScheduledJob,
-} from '@tessellation/core';
+import { inject, Logger } from '@tessellation/core';
+import type {
+  JobBackend,
+  JobRunner,
+  ScheduledJob,
+} from '@tessellation/core/integration';
 import { type Job, Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 

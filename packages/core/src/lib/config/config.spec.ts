@@ -6,7 +6,6 @@ import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 
 import {
-  CONFIG_SECTIONS,
   ConfigError,
   type ConfigFormat,
   type ConfigIssue,
@@ -24,6 +23,7 @@ import {
   type Provider,
   type StandardSchemaV1,
 } from '../../index.js';
+import { CONFIG_SECTIONS } from '../../integration.js';
 
 const DatabaseConfig = defineConfig(
   'database',

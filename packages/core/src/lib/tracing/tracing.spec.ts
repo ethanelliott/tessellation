@@ -5,19 +5,21 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type FinishedSpan,
-  formatTraceparent,
   Injector,
   LOG_SINK,
   Logger,
   type LogRecord,
-  OtlpExporter,
-  parseTraceparent,
   provide,
   provideConfigValues,
   provideTracing,
   traceHeaders,
   Tracer,
 } from '../../index.js';
+import {
+  formatTraceparent,
+  OtlpExporter,
+  parseTraceparent,
+} from '../../integration.js';
 
 function setup(sampleRate = 1): {
   tracer: Tracer;

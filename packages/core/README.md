@@ -523,3 +523,16 @@ it('reports projects', async () => {
   );
 });
 ```
+
+## Building on core
+
+`@tessellation/core/integration` exports what packages building on core need
+and apps usually don't:
+
+- `provideJobBackend()` and the `JobBackend` interface, for job backends
+- `parseTraceparent()`, `formatTraceparent()` and `randomHex()`, for trace
+  propagation
+- `formatJson()` and `formatPretty()`, for log sinks
+- `HEALTH_SERVER_ROUTES`, for endpoints on the health server
+- the config tokens behind `provideConfig*()`
+- `OtlpExporter`

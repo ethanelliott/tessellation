@@ -21,13 +21,11 @@ export {
 } from './lib/application/hooks.js';
 export { ConfigError, type ConfigIssue } from './lib/config/config-error.js';
 export {
-  CONFIG_OPTIONS,
   type ConfigOptions,
   provideConfigOptions,
   provideConfigValues,
 } from './lib/config/config-options.js';
 export {
-  CONFIG_SECTIONS,
   ConfigSection,
   type ConfigValues,
   defineConfig,
@@ -35,7 +33,6 @@ export {
 } from './lib/config/config-section.js';
 export { ConfigService } from './lib/config/config-service.js';
 export {
-  CONFIG_FORMATS,
   type ConfigFormat,
   JSON_FORMAT,
   provideConfigFormat,
@@ -81,11 +78,8 @@ export {
   type Type,
 } from './lib/di/token.js';
 export {
-  HEALTH_SERVER_ROUTES,
   HealthConfig,
   HealthServer,
-  type HealthServerResponse,
-  type HealthServerRoute,
   type HealthSettings,
   provideHealthServer,
 } from './lib/health/health-server.js';
@@ -128,25 +122,15 @@ export {
 export { Jobs, type JobStatus, provideJob } from './lib/jobs/jobs-service.js';
 export {
   JOB_LOCK,
-  type JobBackend,
-  type JobBackendProvider,
   type JobContext,
   type JobDefinition,
   type JobLease,
   type JobLock,
-  type JobRunner,
   type JobSchedule,
   JobsConfig,
   type JobsSettings,
-  provideJobBackend,
-  type ScheduledJob,
 } from './lib/jobs/jobs.js';
-export {
-  formatJson,
-  formatPretty,
-  type LogFields,
-  type LogRecord,
-} from './lib/logging/format.js';
+export { type LogFields, type LogRecord } from './lib/logging/format.js';
 export {
   addLogFields,
   currentLogFields,
@@ -154,16 +138,14 @@ export {
 } from './lib/logging/log-context.js';
 export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
 export {
-  LOG_LEVELS,
   LoggingConfig,
   type LoggingSettings,
   type LogLevel,
   type LogThreshold,
 } from './lib/logging/logging-config.js';
-export { DEFAULT_REDACTED_KEYS, REDACTED } from './lib/logging/redact.js';
+
 export {
   Counter,
-  DEFAULT_BUCKETS,
   Gauge,
   Histogram,
   type HistogramOptions,
@@ -173,7 +155,7 @@ export {
   type MetricOptions,
   type MetricSeries,
 } from './lib/metrics/metrics.js';
-export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
+
 export {
   MetricsConfig,
   type MetricsSettings,
@@ -190,11 +172,7 @@ export {
   TopicOverflowError,
   type WatchOptions,
 } from './lib/topics/topic.js';
-export { randomHex } from './lib/tracing/ids.js';
-export {
-  OtlpExporter,
-  type OtlpExporterOptions,
-} from './lib/tracing/otlp-exporter.js';
+
 export {
   logSpanExporter,
   provideTracing,
@@ -206,8 +184,6 @@ export {
   type AttributeValue,
   currentSpan,
   type FinishedSpan,
-  formatTraceparent,
-  parseTraceparent,
   type Span,
   SPAN_EXPORTERS,
   type SpanContext,
