@@ -162,7 +162,9 @@ export class HttpEngine {
 
   readonly handle = (request: HttpRequest, sink: ResponseSink): void => {
     this.inFlight += 1;
-    requestState(request).trustedProxies = this.trustProxy;
+    const state = requestState(request);
+    state.trustedProxies = this.trustProxy;
+    state.bodyLimit = this.bodyLimit;
 
     let work: Promise<void>;
     if (this.requestIdHeader === undefined) {
@@ -173,7 +175,7 @@ export class HttpEngine {
         incoming !== undefined && REQUEST_ID.test(incoming)
           ? incoming
           : randomUUID();
-      requestState(request).id = id;
+      state.id = id;
       work = withLogFields({ requestId: id }, () => this.traced(request, sink));
     }
 
@@ -363,9 +365,9 @@ export class HttpEngine {
     exchange.scope = scope;
     this.scopes.add(scope);
     if (route.upload !== undefined) {
-      scope.upload = exchange.request.stream(
-        route.upload.limit ?? this.bodyLimit,
-      );
+      requestState(exchange.request).bodyLimit =
+        route.upload.limit ?? this.bodyLimit;
+      scope.upload = exchange.request.stream();
     }
     return scope;
   }

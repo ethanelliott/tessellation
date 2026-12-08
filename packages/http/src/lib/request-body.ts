@@ -81,7 +81,7 @@ export function openUpload(
       { code: 'body_too_large' },
     );
   }
-  return new Upload(scope.upload ?? request.stream(limit), {
+  return new Upload(scope.upload ?? request.stream(), {
     contentType: type,
     length,
     signal: scope.signal,

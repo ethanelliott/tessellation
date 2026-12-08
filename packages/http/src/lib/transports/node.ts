@@ -27,22 +27,19 @@ import {
 class NodeRequest extends HttpRequest {
   readonly method: string;
   readonly path: string;
-  readonly query: string;
+  readonly queryString: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
   closeConnection = false;
   private bodyPromise: Promise<Uint8Array> | undefined;
   private streamed = false;
 
-  constructor(
-    private readonly raw: IncomingMessage,
-    private readonly bodyLimit: number,
-  ) {
+  constructor(private readonly raw: IncomingMessage) {
     super();
     const url = raw.url ?? '/';
     const queryStart = url.indexOf('?');
     this.method = raw.method ?? 'GET';
     this.path = queryStart === -1 ? url : url.slice(0, queryStart);
-    this.query = queryStart === -1 ? '' : url.slice(queryStart + 1);
+    this.queryString = queryStart === -1 ? '' : url.slice(queryStart + 1);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Node joins repeated request headers into one string; only set-cookie, a response header, is an array.
     this.headers = raw.headers as Record<string, string | undefined>;
   }
@@ -61,12 +58,12 @@ class NodeRequest extends HttpRequest {
     return this.bodyPromise;
   }
 
-  override stream(limit: number): AsyncIterable<Uint8Array> {
+  override stream(): AsyncIterable<Uint8Array> {
     if (this.bodyPromise !== undefined) {
-      return super.stream(limit);
+      return super.stream();
     }
     this.streamed = true;
-    const { raw } = this;
+    const { raw, bodyLimit: limit } = this;
     const queue = new BodyQueue(limit, {
       pause: () => raw.pause(),
       resume: () => raw.resume(),
@@ -260,7 +257,7 @@ export const nodeTransport: Transport = {
       'upgrade',
       (raw: IncomingMessage, socket: Socket, head: Buffer) => {
         socket.on('error', () => socket.destroy());
-        const request = new NodeRequest(raw, options.bodyLimit);
+        const request = new NodeRequest(raw);
         handler(request, webSockets.sink({ raw, socket, head }));
       },
     );
@@ -281,7 +278,7 @@ function createHttpServer(
   handler: RequestHandler,
 ): Server {
   const server = createServer((raw, response) => {
-    const request = new NodeRequest(raw, options.bodyLimit);
+    const request = new NodeRequest(raw);
     handler(request, new NodeSink(request, response));
   });
   server.keepAliveTimeout = options.keepAliveTimeout;
