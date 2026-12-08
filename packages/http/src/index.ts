@@ -73,6 +73,7 @@ export {
   noContent,
   ok,
   redirect,
+  type RedirectStatus,
   Reply,
   reply,
 } from './lib/reply.js';

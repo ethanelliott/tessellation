@@ -751,6 +751,41 @@ describe('route types', () => {
   });
 
   // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('allows only the statuses a route declares', () => {
+    const Item = z.object({ id: z.string() });
+    const Problem = z.object({ title: z.string() });
+    routes('/statuses', (r) => [
+      r.post('/declared', {
+        response: { 201: Item, 409: Problem },
+        handler: () => created({ id: 'a' }),
+      }),
+      r.post('/conflict', {
+        response: { 201: Item, 409: Problem },
+        handler: () => reply(409, { title: 'taken' }),
+      }),
+      r.post('/bodiless', {
+        response: { 201: Item },
+        handler: () => noContent(),
+      }),
+      r.post('/plain-200', {
+        response: Item,
+        // @ts-expect-error a single schema declares 200, not 201
+        handler: () => created({ id: 'a' }),
+      }),
+      r.post('/undeclared', {
+        response: { 201: Item },
+        // @ts-expect-error 200 is not declared
+        handler: () => ({ id: 'a' }),
+      }),
+      r.post('/wrong-body', {
+        response: { 201: Item, 409: Problem },
+        // @ts-expect-error a 409 sends a Problem
+        handler: () => reply(409, { id: 'a' }),
+      }),
+    ]);
+  });
+
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
   it('checks that included routes get the params they expect', () => {
     const posts = routes.withParams<{ userId: string }>()('/posts', (r) => [
       r.get('/', { handler: ({ params }) => params.userId }),

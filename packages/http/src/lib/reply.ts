@@ -1,8 +1,12 @@
 import { type CookieOptions, serializeCookie } from './cookies.js';
 import type { HttpError } from './errors.js';
 
-/** A response with an explicit status and headers. */
-export class Reply<Body = unknown> {
+/**
+ * A response with an explicit status and headers. `Status` is the literal
+ * status where it is known, so a route's handler can only return the
+ * statuses its `response` declares.
+ */
+export class Reply<Body = unknown, Status extends number = number> {
   readonly headers: Record<string, string>;
   /** `Set-Cookie` values, each sent as its own header. */
   readonly cookies: string[] = [];
@@ -10,7 +14,7 @@ export class Reply<Body = unknown> {
   readonly error?: HttpError;
 
   constructor(
-    readonly status: number,
+    readonly status: Status,
     readonly body: Body,
     headers: Record<string, string> = {},
   ) {
@@ -48,38 +52,41 @@ export class Reply<Body = unknown> {
   }
 }
 
-export function reply<Body>(
-  status: number,
+export function reply<Body, const Status extends number>(
+  status: Status,
   body: Body,
   headers?: Record<string, string>,
-): Reply<Body> {
+): Reply<Body, Status> {
   return new Reply(status, body, lowerCaseKeys(headers));
 }
 
-export function ok<Body>(body: Body): Reply<Body> {
+export function ok<Body>(body: Body): Reply<Body, 200> {
   return new Reply(200, body);
 }
 
 /** 201 Created, with a `location` header when given. */
-export function created<Body>(body: Body, location?: string): Reply<Body> {
+export function created<Body>(body: Body, location?: string): Reply<Body, 201> {
   return new Reply(201, body, location === undefined ? {} : { location });
 }
 
 /** 202 Accepted. */
-export function accepted<Body>(body: Body): Reply<Body> {
+export function accepted<Body>(body: Body): Reply<Body, 202> {
   return new Reply(202, body);
 }
 
 /** 204 No Content. */
-export function noContent(): Reply<undefined> {
+export function noContent(): Reply<undefined, 204> {
   return new Reply(204, undefined);
 }
+
+/** A status that sends a redirect. */
+export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
 
 /** A redirect, 302 by default. */
 export function redirect(
   location: string,
-  status: 301 | 302 | 303 | 307 | 308 = 302,
-): Reply<undefined> {
+  status: RedirectStatus = 302,
+): Reply<undefined, RedirectStatus> {
   return new Reply(status, undefined, { location });
 }
 

@@ -70,7 +70,11 @@ await bootstrapApplication({
 - Handlers run in the injection context. Return a value (200), `undefined`
   (204), a string, bytes, or a `Reply` from `created()`, `noContent()`,
   `redirect()`, `reply()`, `stream()` or `sse()`.
-- With a `response` schema, only declared properties are sent.
+- With a `response` schema, only declared properties are sent, and the
+  handler may only return the statuses it declares: a single schema is the
+  200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
+  `reply(409, problem)` but not a plain 200 body. `undefined`, `noContent()`
+  and `redirect()` are always allowed.
 
 ## Errors
 
