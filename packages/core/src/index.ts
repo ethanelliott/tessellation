@@ -109,7 +109,7 @@ export {
 export {
   defineHttpClient,
   type HttpClientDefinition,
-  provideHttpClients,
+  provideHttpClient,
 } from './lib/http-client/define-http-client.js';
 export {
   HttpClientError,
