@@ -1,4 +1,5 @@
 import { settings } from '@tessellation/core';
+import type pg from 'pg';
 
 export const postgresShape = {
   /** Connection URL, such as `postgres://user:pass@host:5432/db`. */
@@ -34,3 +35,21 @@ export const postgresShape = {
 
 /** Settings of a PostgreSQL database, under its config section. */
 export type PostgresSettings = settings.Settings<typeof postgresShape>;
+
+export function poolOptions(s: PostgresSettings): pg.PoolConfig {
+  return {
+    ...(s.url === undefined ? {} : { connectionString: s.url }),
+    ...(s.host === undefined ? {} : { host: s.host }),
+    ...(s.port === undefined ? {} : { port: s.port }),
+    ...(s.database === undefined ? {} : { database: s.database }),
+    ...(s.user === undefined ? {} : { user: s.user }),
+    ...(s.password === undefined ? {} : { password: s.password }),
+    ...(s.ssl === true ? { ssl: true } : {}),
+    ...(s.statementTimeout === undefined
+      ? {}
+      : { statement_timeout: s.statementTimeout }),
+    max: s.max,
+    idleTimeoutMillis: s.idleTimeout,
+    connectionTimeoutMillis: s.connectionTimeout,
+  };
+}

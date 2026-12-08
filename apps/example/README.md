@@ -46,7 +46,7 @@ websocat ws://localhost:3000/api/projects/<id>/live
 After changing a table, write the migration with:
 
 ```sh
-bun tessellation-postgres generate <name> --schema src/projects/schema.ts --migrations migrations
+bun tessellation-postgres generate <name> --schema src/projects/schema.ts
 ```
 
 ## Docker and Kubernetes

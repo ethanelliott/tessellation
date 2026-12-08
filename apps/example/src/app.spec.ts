@@ -126,9 +126,7 @@ describe('example app', () => {
     expect(await response.json()).toMatchObject({
       checks: { postgres: { status: 'up' } },
     });
-    const status = await app
-      .get(Database)
-      .migrationStatus(postgres['migrations'] as string);
+    const status = await app.get(Database).migrationStatus();
     expect(status).toEqual([
       expect.objectContaining({ name: '0001_projects.sql', state: 'applied' }),
       expect.objectContaining({ name: '0002_orm_schema.ts', state: 'applied' }),

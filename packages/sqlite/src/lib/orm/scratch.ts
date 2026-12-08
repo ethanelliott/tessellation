@@ -11,7 +11,7 @@ import { sqliteMigrator } from '../migrations.js';
 import { toParameter } from '../parameters.js';
 import { introspect } from './introspect.js';
 
-const quiet: MigrationLog = {
+export const quiet: MigrationLog = {
   info: () => undefined,
   warn: () => undefined,
 };
@@ -35,20 +35,6 @@ export async function migratedSchema(
   try {
     await sqliteMigrator(db, quiet).migrate(directory);
     return await introspect(connectionExecutor(db));
-  } finally {
-    db.close();
-  }
-}
-
-/** Undoes the last `steps` migrations applied to the database file at `path`. */
-export async function rollbackAt(
-  directory: string,
-  path: string,
-  steps: number,
-): Promise<string[]> {
-  const db = new DatabaseSync(path, { enableForeignKeyConstraints: true });
-  try {
-    return await sqliteMigrator(db, quiet).rollback(directory, steps);
   } finally {
     db.close();
   }

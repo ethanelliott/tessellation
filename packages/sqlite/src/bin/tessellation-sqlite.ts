@@ -1,17 +1,11 @@
 #!/usr/bin/env node
 import { runSchemaCommand } from '@tessellation/orm/dialect';
 
-import { sqliteSchema } from '../lib/orm/schema-dialect.js';
-import { migratedSchema, rollbackAt } from '../lib/orm/scratch.js';
+import { sqliteCommand } from '../lib/orm/command.js';
 
 process.exitCode = await runSchemaCommand(
   process.argv.slice(2),
-  {
-    program: 'tessellation-sqlite',
-    dialect: sqliteSchema,
-    current: migratedSchema,
-    rollback: rollbackAt,
-  },
+  sqliteCommand(),
   {
     out: (line) => process.stdout.write(`${line}\n`),
     error: (line) => process.stderr.write(`${line}\n`),

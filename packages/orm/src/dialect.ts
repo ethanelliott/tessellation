@@ -13,7 +13,11 @@ export {
   Migrator,
 } from './lib/migrations/migrator.js';
 export { atMostOne } from './lib/rows.js';
-export { runSchemaCommand } from './lib/schema/command.js';
+export {
+  type CommandOptions,
+  type CommandOutput,
+  runSchemaCommand,
+} from './lib/schema/command.js';
 export {
   generateMigration,
   type RenderedMigration,

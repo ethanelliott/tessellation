@@ -94,8 +94,8 @@ export function provideDatabase(
     onStart(async () => {
       const db = inject(database);
       db.open();
-      if (db.migrationsDirectory !== undefined) {
-        await db.migrate(db.migrationsDirectory);
+      if (inject(database.config).migrations !== undefined) {
+        await db.migrate();
       }
       await checkSchema(db, tables, {
         mode: db.schemaCheck,
