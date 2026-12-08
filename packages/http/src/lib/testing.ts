@@ -1,14 +1,38 @@
+import type {
+  InferSchemaOutput,
+  StandardSchemaIssue,
+  StandardSchemaV1,
+} from '@tessellation/core';
+
 import type { HttpEngine } from './engine.js';
 import { HttpRequest, type ResponseSink } from './request.js';
+
+type QueryValue = string | number | boolean;
+
+/** Query parameters; arrays repeat the name and `undefined` values are left out. */
+export type TestQuery = Readonly<
+  Record<string, QueryValue | readonly QueryValue[] | undefined>
+>;
 
 export interface TestRequestInit {
   method?: string;
   /** Path, optionally with a query string: `/users?page=2`. */
   path: string;
+  /** Query parameters, appended to any query string in `path`. */
+  query?: TestQuery;
   headers?: Record<string, string>;
-  /** A string or bytes are sent as-is; anything else as JSON (with content-type set). */
-  body?: unknown;
+  /** The body, sent as-is. */
+  body?: string | Uint8Array;
+  /** A value sent as a JSON body, with `content-type: application/json` unless set. */
+  json?: unknown;
   remoteAddress?: string;
+}
+
+export interface TestJson {
+  /** The body parsed as JSON. */
+  (): unknown;
+  /** The body parsed as JSON and validated by `schema`; throws when it doesn't match. */
+  <Schema extends StandardSchemaV1>(schema: Schema): InferSchemaOutput<Schema>;
 }
 
 export interface TestResponse {
@@ -21,8 +45,7 @@ export interface TestResponse {
   /** True when a streamed body failed part-way and the connection was closed. */
   incomplete: boolean;
   text: () => string;
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the body type, as with a typed fetch.
-  json: <T = unknown>() => T;
+  json: TestJson;
 }
 
 class TestRequest extends HttpRequest {
@@ -38,29 +61,89 @@ class TestRequest extends HttpRequest {
     const queryStart = init.path.indexOf('?');
     this.method = (init.method ?? 'GET').toUpperCase();
     this.path = queryStart === -1 ? init.path : init.path.slice(0, queryStart);
-    this.queryString = queryStart === -1 ? '' : init.path.slice(queryStart + 1);
+    this.queryString = joinQuery(
+      queryStart === -1 ? '' : init.path.slice(queryStart + 1),
+      init.query,
+    );
     this.remoteAddress = init.remoteAddress ?? '127.0.0.1';
     this.headers = {};
     for (const [name, value] of Object.entries(init.headers ?? {})) {
       this.headers[name.toLowerCase()] = value;
     }
-
-    const { body } = init;
-    if (body === undefined) {
-      this.bytes = new Uint8Array(0);
-    } else if (typeof body === 'string') {
-      this.bytes = Buffer.from(body);
-    } else if (body instanceof Uint8Array) {
-      this.bytes = body;
-    } else {
-      this.bytes = Buffer.from(JSON.stringify(body));
-      this.headers['content-type'] ??= 'application/json';
-    }
+    this.bytes = this.encodeBody(init);
   }
 
   body(): Promise<Uint8Array> {
     return Promise.resolve(this.bytes);
   }
+
+  private encodeBody({ body, json }: TestRequestInit): Uint8Array {
+    if (json !== undefined) {
+      if (body !== undefined) {
+        throw new TypeError('A test request takes `body` or `json`, not both.');
+      }
+      this.headers['content-type'] ??= 'application/json';
+      return Buffer.from(JSON.stringify(json));
+    }
+    if (body === undefined) {
+      return new Uint8Array(0);
+    }
+    return typeof body === 'string' ? Buffer.from(body) : body;
+  }
+}
+
+function joinQuery(existing: string, query: TestQuery | undefined): string {
+  const params = new URLSearchParams(existing);
+  for (const [name, value] of Object.entries(query ?? {})) {
+    const values: readonly QueryValue[] =
+      value === undefined || Array.isArray(value) ? (value ?? []) : [value];
+    for (const item of values) {
+      params.append(name, String(item));
+    }
+  }
+  return query === undefined ? existing : params.toString();
+}
+
+function parseJson(bytes: Buffer, schema?: StandardSchemaV1): unknown {
+  const value: unknown = JSON.parse(bytes.toString('utf8'));
+  if (schema === undefined) {
+    return value;
+  }
+  const result = schema['~standard'].validate(value);
+  if (result instanceof Promise) {
+    throw new TypeError('json() needs a schema that validates synchronously.');
+  }
+  return validated(result);
+}
+
+/**
+ * Reads a response's JSON body and validates it with `schema`, rejecting
+ * when it doesn't match.
+ *
+ * ```ts
+ * const project = await readJson(client.post('/api/projects', { name }), Project);
+ * expect(project.name).toBe(name);
+ * ```
+ */
+export async function readJson<Schema extends StandardSchemaV1>(
+  response: Response | Promise<Response>,
+  schema: Schema,
+): Promise<InferSchemaOutput<Schema>> {
+  const value: unknown = await (await response).json();
+
+  return validated(await schema['~standard'].validate(value));
+}
+
+function validated(
+  result: Awaited<ReturnType<StandardSchemaV1['~standard']['validate']>>,
+): unknown {
+  if (result.issues !== undefined) {
+    const issues = result.issues.map(describeIssue).join('; ');
+    throw new TypeError(
+      `The response body does not match the schema: ${issues}`,
+    );
+  }
+  return result.value;
 }
 
 export function dispatch(
@@ -113,6 +196,14 @@ function testSink(resolve: (response: TestResponse) => void): ResponseSink {
   };
 }
 
+function describeIssue(issue: StandardSchemaIssue): string {
+  const path = (issue.path ?? [])
+    .map((segment) => (typeof segment === 'object' ? segment.key : segment))
+    .map(String)
+    .join('.');
+  return path === '' ? issue.message : `${path}: ${issue.message}`;
+}
+
 function testResponse({
   status,
   headers,
@@ -128,8 +219,8 @@ function testResponse({
     body: bytes,
     incomplete,
     text: () => bytes.toString('utf8'),
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters, @typescript-eslint/no-unsafe-type-assertion -- the caller names the body type.
-    json: <T>() => JSON.parse(bytes.toString('utf8')) as T,
+
+    json: (schema?: StandardSchemaV1) => parseJson(bytes, schema),
   };
 }
 

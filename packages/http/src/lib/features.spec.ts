@@ -643,7 +643,7 @@ describe('in-process requests', () => {
       method: 'POST',
       path: '/echo?x=1',
       headers: { 'X-Request-Id': 'test-1' },
-      body: { name: 'Ada' },
+      json: { name: 'Ada' },
     });
     expect(response.status).toBe(200);
     expect(response.json()).toEqual({ hello: 'Ada', id: 'test-1' });
@@ -654,12 +654,12 @@ describe('in-process requests', () => {
         await server.request({
           method: 'POST',
           path: '/echo',
-          body: { name: 'x' },
+          json: { name: 'x' },
         })
       ).status,
     ).toBe(429);
     expect(
-      (await server.request({ path: '/echo', method: 'POST', body: {} }))
+      (await server.request({ path: '/echo', method: 'POST', json: {} }))
         .status,
     ).toBe(429);
     expect((await server.request({ path: '/nope' })).json()).toMatchObject({

@@ -8,7 +8,13 @@ export {
   type TestFetchOptions,
   type TestRequestOptions,
 } from './lib/test-client.js';
-export type { TestRequestInit, TestResponse } from './lib/testing.js';
+export {
+  readJson,
+  type TestJson,
+  type TestQuery,
+  type TestRequestInit,
+  type TestResponse,
+} from './lib/testing.js';
 
 /**
  * A client that sends requests through the application's HTTP pipeline in

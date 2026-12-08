@@ -13,6 +13,7 @@ import {
   Tracer,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   HttpServer,
@@ -95,8 +96,9 @@ describe('HTTP tracing', () => {
       parentSpanId: serverSpan.spanId,
     });
     expect(
-      response.json<{ outgoing: { traceparent: string } }>().outgoing
-        .traceparent,
+      response.json(
+        z.object({ outgoing: z.object({ traceparent: z.string() }) }),
+      ).outgoing.traceparent,
     ).toBe(`00-${child.traceId}-${child.spanId}-01`);
     expect(
       logs.find((record) => record.message === 'loaded')?.fields,
