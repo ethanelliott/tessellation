@@ -8,6 +8,7 @@ import type { ProviderToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import { LoggingConfig } from '../logging/logging-config.js';
 import { OtelConfig, otelEnvironmentDefaults } from '../otlp/otel-config.js';
+import { TopicBroker, TopicsConfig } from '../topics/topic-backend.js';
 import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
 import { START_HOOKS, type StopHook } from './hooks.js';
@@ -102,6 +103,7 @@ class StandardApplication extends Application {
         }),
         provideConfig(LoggingConfig),
         provideConfig(OtelConfig),
+        provideConfig(TopicsConfig),
         otelEnvironmentDefaults(),
         ...(options.providers ?? []),
         provide(Application, { useValue: this }),
@@ -199,6 +201,7 @@ class StandardApplication extends Application {
       settings.shutdownTimeout === 0 ? Infinity : settings.shutdownTimeout;
     this.shutdownDelay = settings.shutdownDelay;
     this.log = this.injector.get(Logger).child('application');
+    this.injector.get(TopicBroker);
   }
 
   private async shutDown(finalState: 'stopped' | 'failed'): Promise<void> {

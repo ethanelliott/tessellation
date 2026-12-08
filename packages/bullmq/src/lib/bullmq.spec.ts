@@ -1,6 +1,7 @@
 import {
   type Application,
   createApplication,
+  defineTopic,
   type FinishedSpan,
   HealthService,
   inject,
@@ -17,6 +18,7 @@ import {
   type Provider,
   provideTracing,
   runInInjectionContext,
+  TopicsConfig,
   Tracer,
 } from '@tessellation/core';
 import { randomHex } from '@tessellation/core/integration';
@@ -414,5 +416,35 @@ describe('provideBullMQ', () => {
     expect(keys.every((key) => key.startsWith(`${prefix}:{tagged}:`))).toBe(
       true,
     );
+  });
+});
+
+describe('the redis topic backend', () => {
+  it('delivers topic values to the subscribers on every instance', async () => {
+    const Greetings = defineTopic<{ text: string }>('greetings');
+    const prefix = `test-${randomHex(6)}`;
+    const shared = [provideConfig(TopicsConfig, { backend: 'redis' })];
+    const first = await start(shared, {}, prefix);
+    const second = await start(shared, {}, prefix);
+    const seen: string[] = [];
+    first.app
+      .get(Greetings)
+      .subscribe(({ text }) => seen.push(`first ${text}`));
+    second.app
+      .get(Greetings)
+      .subscribe(({ text }) => seen.push(`second ${text}`));
+
+    const redis = new Redis(redisUrl);
+    await eventually(async () => {
+      const counts = await redis.pubsub('NUMSUB', `${prefix}:topics:greetings`);
+      return counts[1] === 2;
+    });
+    await redis.quit();
+
+    first.app.get(Greetings).publish({ text: 'hello' });
+    await eventually(() => seen.length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(seen.sort()).toEqual(['first hello', 'second hello']);
   });
 });
