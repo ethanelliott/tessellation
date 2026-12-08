@@ -167,6 +167,10 @@ routes('/me', { providers: [CurrentUser] }, (r) => [
 ]);
 ```
 
+`HttpRequest` exists only while a request is handled. Injecting it anywhere
+else, such as in a service or a start hook, throws, and so does injecting a
+provider like `CurrentUser` that needs it.
+
 ## Forms and uploads
 
 List accepted formats in `accepts`: `json`, `form` or `multipart`. Fields are
