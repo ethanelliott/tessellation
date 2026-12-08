@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   createApplication,
   defineConfig,
+  HealthServer,
   inject,
   Logger,
   onStart,
   provideConfig,
   provideConfigValues,
+  provideHealthServer,
   settings,
 } from '../../index.js';
 import { provideTestConfig } from '../../integration.js';
@@ -75,6 +77,18 @@ describe('createTestApplication', () => {
     await app.start();
 
     expect(app.get(Greeter).greet('ada')).toBe('hello from code, ada');
+  });
+
+  it('serves health probes on a free local port', async () => {
+    await using app = await createTestApplication({
+      providers: [provideHealthServer()],
+    });
+
+    const address = app.get(HealthServer).address;
+    expect(address?.address).toBe('127.0.0.1');
+    expect(address?.port).not.toBe(8081);
+    const response = await fetch(`http://127.0.0.1:${address?.port}/livez`);
+    expect(response.status).toBe(200);
   });
 
   it('stops when disposed', async () => {

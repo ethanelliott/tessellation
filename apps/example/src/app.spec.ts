@@ -113,7 +113,6 @@ describe('example app', () => {
           cors: { origins: ['https://app.example.com'] },
           docs: { title: 'Example Projects API' },
         },
-        health: { port: 0, host: '127.0.0.1' },
         postgres,
         auth: { apiKeys: { ada: ADA, grace: GRACE } },
         projects: { maxTasksPerProject: 2 },
@@ -360,7 +359,6 @@ describe('live updates', () => {
       providers: appProviders(),
       config: {
         http: { port: 0, host: '127.0.0.1', transport: 'node' },
-        health: { port: 0, host: '127.0.0.1' },
         postgres,
         auth: { apiKeys: { ada: ADA } },
       },
