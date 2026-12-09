@@ -493,8 +493,8 @@ r.post('/login', {
 ```yaml
 http:
   rateLimits:
-    global: { limit: 600, window: 1m, keyHeader: x-api-key }
-    login: { limit: 10 }
+    global: { limit: 600, window: 1m }
+    login: { limit: 10, by: principal }
 ```
 
 - `http.rateLimits.global` limits every route. It is off unless its
@@ -502,12 +502,18 @@ http:
   `provideConfig(HttpConfig, { rateLimits: { global: { limit: 600 } } })`;
   config still wins.
 - A named `rateLimit()` shares one count across the routes it wraps.
-  `http.rateLimits.<name>` overrides its `limit`, `window` and `keyHeader`.
+  `http.rateLimits.<name>` overrides its `limit`, `window` and `by`.
 - Without a `name`, each route it wraps is counted on its own.
-- Clients are counted by IP, by `keyHeader` (falling back to the IP) or by
-  `key(context)`.
+- Clients are counted by IP, by `by: 'principal'` (the authenticated
+  principal, falling back to the IP for anonymous requests) or by
+  `key(context)`. Counting by a raw header would let a client dodge the
+  limit by sending a new value each time, so count by the principal its
+  credentials authenticate instead.
+- The global limit runs before authentication, so it counts by IP only.
 
-Provide `RATE_LIMIT_STORE` to share counts across instances.
+Provide `RATE_LIMIT_STORE` to share counts across instances, such as
+`RedisRateLimitStore` from `@tessellation/redis`:
+`provide(RATE_LIMIT_STORE, { useClass: RedisRateLimitStore })`.
 
 ## Load shedding
 
@@ -644,7 +650,7 @@ http:
   requestId: { enabled: true, header: x-request-id }
   compression: { enabled: true, encodings: [zstd, br, gzip] }
   securityHeaders: { hsts: 180d, contentSecurityPolicy: "default-src 'none'" }
-  rateLimits: { global: { limit: 600, window: 1m, keyHeader: x-api-key } }
+  rateLimits: { global: { limit: 600, window: 1m } }
   loadShedding: { enabled: true, maxEventLoopDelay: 500ms }
   cors:
     origins: https://app.example.com, https://*.preview.example.com

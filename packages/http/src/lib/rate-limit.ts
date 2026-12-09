@@ -1,5 +1,6 @@
 import { inject, InjectionToken, settings } from '@tessellation/core';
 
+import { principal } from './auth/strategy.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { documentErrors } from './documented-errors.js';
 import { tooManyRequests } from './errors.js';
@@ -93,15 +94,21 @@ export interface RateLimitOptions {
   window: settings.Duration;
   /**
    * Shares one count across every route this limit wraps, and lets
-   * `http.rateLimits.<name>` in config override `limit`, `window` and
-   * `keyHeader`. Without a name, each route is counted on its own.
+   * `http.rateLimits.<name>` in config override `limit`, `window` and `by`.
+   * Without a name, each route is counted on its own.
    */
   name?: string;
-  /** Count by this header (such as `x-api-key`), falling back to the client IP. */
-  keyHeader?: string;
+  /**
+   * Who to count: `ip` (the default), or `principal`, the authenticated
+   * principal, falling back to the IP for anonymous requests.
+   */
+  by?: RateLimitKey;
   /** What to count by. Defaults to the client IP; undefined skips the limit. */
   key?: (context: MiddlewareContext) => string | undefined;
 }
+
+/** Who a rate limit counts: the client IP or the authenticated principal. */
+export type RateLimitKey = 'ip' | 'principal';
 
 type RateLimitOverride = HttpSettings['rateLimits'][string];
 
@@ -178,6 +185,11 @@ export function checkRateLimits(
   limits: Readonly<Record<string, RateLimitOverride>>,
 ): void {
   for (const [name, override] of Object.entries(limits)) {
+    if (name === 'global' && override.by === 'principal') {
+      throw new Error(
+        'http.rateLimits.global runs before authentication, so it counts by ip only. Count by principal with rateLimit() on the routes instead.',
+      );
+    }
     if (override.window !== undefined && !isPositive(override.window)) {
       throw new Error(
         `http.rateLimits.${name}.window must be longer than zero.`,
@@ -205,29 +217,25 @@ function withOverride(
   return {
     limit: override.limit ?? coded.limit,
     window: override.window ?? coded.window,
-    key:
-      override.keyHeader === undefined
-        ? coded.key
-        : keyFor({ keyHeader: override.keyHeader }),
+    key: override.by === undefined ? coded.key : keyFor({ by: override.by }),
   };
 }
 
 function keyFor({
   key,
-  keyHeader,
-}: Pick<RateLimitOptions, 'key' | 'keyHeader'>): Limit['key'] {
+  by = 'ip',
+}: Pick<RateLimitOptions, 'key' | 'by'>): Limit['key'] {
   if (key !== undefined) {
     return key;
   }
-  if (keyHeader === undefined) {
+  if (by === 'ip') {
     return (context) => context.request.clientIp;
   }
-  const header = keyHeader.toLowerCase();
   return ({ request }) => {
-    const value = request.headers[header];
-    return value === undefined || value === ''
+    const current = principal({ optional: true });
+    return current === undefined
       ? `ip:${request.clientIp}`
-      : `key:${value}`;
+      : `principal:${current.strategy}:${current.id}`;
   };
 }
 

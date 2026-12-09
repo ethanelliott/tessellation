@@ -22,9 +22,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
+  apiKeyAuth,
   HttpServer,
   MemoryRateLimitStore,
   type Middleware,
+  provideAuth,
   provideHttp,
   provideHttpMiddleware,
   provideRoutes,
@@ -433,20 +435,38 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       });
     });
 
-    it('counts by a header when configured', async () => {
-      const { url } = await start(transport, [tree], {
-        config: {
-          rateLimits: { global: { limit: 1, keyHeader: 'X-Api-Key' } },
+    it('counts by principal, falling back to the IP, and cannot be dodged with made-up keys', async () => {
+      const limited = routes(
+        '/limited',
+        {
+          middleware: [rateLimit({ limit: 1, window: '1m', by: 'principal' })],
         },
+        (r) => [r.get('/', { handler: () => 'ok' })],
+      );
+      const { url } = await start(transport, [limited], {
+        providers: [
+          provideAuth(apiKeyAuth({ keys: { ada: 'key-a', grace: 'key-g' } })),
+        ],
       });
-      const as = (key: string): Promise<Response> =>
-        fetch(`${url}/hello`, { headers: { 'x-api-key': key } });
+      const as = (key?: string): Promise<Response> =>
+        fetch(`${url}/limited`, {
+          headers: key === undefined ? {} : { 'x-api-key': key },
+        });
 
-      expect((await as('a')).status).toBe(200);
-      expect((await as('b')).status).toBe(200);
-      expect((await as('a')).status).toBe(429);
-      expect((await fetch(`${url}/hello`)).status).toBe(200);
-      expect((await fetch(`${url}/hello`)).status).toBe(429);
+      expect((await as('key-a')).status).toBe(200);
+      expect((await as('key-g')).status).toBe(200);
+      expect((await as('key-a')).status).toBe(429);
+      expect((await as('made-up-1')).status).toBe(401);
+      expect((await as()).status).toBe(200);
+      expect((await as()).status).toBe(429);
+    });
+
+    it('refuses a global limit by principal, which runs before authentication', async () => {
+      await expect(
+        start(transport, [tree], {
+          config: { rateLimits: { global: { limit: 1, by: 'principal' } } },
+        }),
+      ).rejects.toThrow('counts by ip only');
     });
 
     it('applies per-route limits, keyed by client IP behind trusted proxies', async () => {
@@ -485,7 +505,10 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
         }),
       ]);
       const { url } = await start(transport, [tree, login], {
-        config: { rateLimits: { login: { limit: 2, keyHeader: 'x-api-key' } } },
+        config: { rateLimits: { login: { limit: 2, by: 'principal' } } },
+        providers: [
+          provideAuth(apiKeyAuth({ keys: { a: 'key-a', b: 'key-b' } })),
+        ],
       });
       const as = (key: string): Promise<Response> =>
         fetch(`${url}/login`, {
@@ -493,11 +516,11 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
           headers: { 'x-api-key': key },
         });
 
-      const first = await as('a');
+      const first = await as('key-a');
       expect(first.headers.get('ratelimit-limit')).toBe('2');
-      expect((await as('a')).status).toBe(200);
-      expect((await as('a')).status).toBe(429);
-      expect((await as('b')).status).toBe(200);
+      expect((await as('key-a')).status).toBe(200);
+      expect((await as('key-a')).status).toBe(429);
+      expect((await as('key-b')).status).toBe(200);
     });
 
     it('counts each route on its own without a name', async () => {
