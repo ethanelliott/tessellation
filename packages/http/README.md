@@ -547,6 +547,41 @@ Swagger UI is served at `/docs` and the document at `/docs/openapi.json`,
 generated from route schemas and their `summary`, `description`, `tags`,
 `operationId`, `deprecated` and `hidden` options.
 
+## Typed client
+
+`createClient()` from `@tessellation/http/client` calls the API with the
+paths, parameters, query, body and result typed from the route trees
+themselves, with no code generation. Import the trees with `import type`, so
+a browser bundle takes no server code:
+
+```ts
+import { createClient, HttpClientError } from '@tessellation/http/client';
+import type { meRoutes, projectRoutes } from '../server/routes.js';
+
+const api = createClient<typeof projectRoutes | typeof meRoutes>(
+  'https://example.com/api',
+  { headers: () => ({ 'x-api-key': key() }) },
+);
+
+const project = await api.post('/projects', { body: { name: 'Launch' } });
+const tasks = await api.get('/projects/:projectId/tasks', {
+  params: { projectId: project.id },
+});
+```
+
+- Paths are the routes' full patterns, below the URL given to the client, which
+  includes the server's `prefix`. A path with parameters requires `params`.
+- `body` and `query` take what the route's schemas accept. A route with
+  `upload()` takes `FormData`, a `Blob` or `URLSearchParams`, sent as is.
+- A call resolves to the route's 2xx response body, as JSON: a `Date` in the
+  schema arrives as a string. A route without a `response` schema resolves to
+  `unknown`; a reply without a body, to `undefined`.
+- Any other status throws an `HttpClientError` with `status`, the `response`,
+  and the decoded `body`: the problem details for errors.
+- `headers` may be a function, called for each request. `fetch` replaces the
+  global one; `testFetch(app)` from `@tessellation/http/testing` sends the
+  requests through an application in memory.
+
 ## Testing
 
 `testClient()` from `@tessellation/http/testing` sends requests through the

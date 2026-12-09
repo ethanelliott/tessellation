@@ -35,3 +35,34 @@ export function testClient(
 ): TestClient {
   return new TestClient(app, options);
 }
+
+/**
+ * A `fetch` that sends each request through the application's HTTP pipeline
+ * in memory, as `testClient()` does. Pass it to `createClient()` to test an
+ * application through its typed client.
+ *
+ * ```ts
+ * const api = createClient<typeof projectRoutes>('http://test/api', {
+ *   fetch: testFetch(app),
+ * });
+ * expect(await api.get('/projects')).toHaveLength(0);
+ * ```
+ */
+export function testFetch(
+  app: Application,
+  options?: TestClientOptions,
+): (request: Request) => Promise<Response> {
+  const client = new TestClient(app, options);
+  return async (request) => {
+    const url = new URL(request.url);
+    const body =
+      request.body === null
+        ? undefined
+        : new Uint8Array(await request.arrayBuffer());
+    return client.fetch(`${url.pathname}${url.search}`, {
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+      body,
+    });
+  };
+}

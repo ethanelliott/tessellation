@@ -1,0 +1,108 @@
+import type { StandardSchemaV1 } from '@tessellation/core';
+
+import type { Endpoint } from './endpoints.js';
+import type { HttpMethod, PathParams } from './routes.js';
+import type { UploadBody } from './upload.js';
+
+type Schema = StandardSchemaV1;
+type Types<S extends Schema> = NonNullable<S['~standard']['types']>;
+type Input<S> = S extends Schema ? Types<S>['input'] : never;
+type Output<S> = S extends Schema ? Types<S>['output'] : never;
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+/** Headers in any form `new Headers()` accepts. */
+export type HeaderValues = ConstructorParameters<typeof Headers>[0];
+
+/** The type `T` has once sent as JSON and parsed: a `Date` becomes a string. */
+export type Json<T> = T extends { toJSON: () => infer J }
+  ? J
+  : T extends readonly (infer Item)[]
+    ? Json<Item>[]
+    : T extends object
+      ? { [K in keyof T]: Json<T[K]> }
+      : T;
+
+type SuccessStatus = 200 | 201 | 202 | 203 | 204 | 206;
+
+type SuccessBodies<R> = {
+  [S in keyof R & SuccessStatus]: Json<Output<R[S]>>;
+}[keyof R & SuccessStatus];
+
+type OrUnknown<T> = [T] extends [never] ? unknown : T;
+
+/** What a client call resolves to for a route's `response`: its 2xx bodies, as JSON. */
+export type ResponseBody<R> = R extends Schema
+  ? Json<Output<R>>
+  : R extends Readonly<Record<number, Schema>>
+    ? OrUnknown<SuccessBodies<R>>
+    : unknown;
+
+/** A query parameter value. Arrays repeat the key; `undefined` leaves it out. */
+export type QueryValue =
+  | string
+  | number
+  | boolean
+  | readonly (string | number | boolean)[]
+  | undefined;
+
+type ParamsOption<Path extends string> = keyof PathParams<Path> extends never
+  ? { params?: undefined }
+  : { params: { readonly [K in keyof PathParams<Path>]: string | number } };
+
+type QueryOption<Q> = Q extends Schema
+  ? object extends Input<Q>
+    ? { query?: Input<Q> }
+    : { query: Input<Q> }
+  : { query?: Readonly<Record<string, QueryValue>> };
+
+type BodyOption<B> = B extends UploadBody
+  ? { body: FormData | Blob | URLSearchParams }
+  : B extends Schema
+    ? { body: Input<B> }
+    : { body?: undefined };
+
+/** Options for one client call, besides its params, query and body. */
+export interface CallOptions {
+  /** Headers for this request, on top of the client's. */
+  headers?: HeaderValues;
+  signal?: AbortSignal;
+}
+
+type Options<E> =
+  E extends Endpoint<HttpMethod, infer Path, infer Query, infer Body>
+    ? Simplify<
+        ParamsOption<Path> & QueryOption<Query> & BodyOption<Body> & CallOptions
+      >
+    : never;
+
+type Arguments<E> =
+  object extends Options<E> ? [options?: Options<E>] : [options: Options<E>];
+
+type At<E, Method extends HttpMethod, Path> = Extract<
+  E,
+  { readonly method: Method; readonly path: Path }
+>;
+
+type ResponseOf<E> = E extends { readonly response: infer R } ? R : never;
+
+type Call<E, Method extends HttpMethod> = <
+  const Path extends At<E, Method, string>['path'],
+>(
+  path: Path,
+  ...options: Arguments<At<E, Method, Path>>
+) => Promise<ResponseBody<ResponseOf<At<E, Method, Path>>>>;
+
+/** A typed client for the endpoints `E`. Create one with `createClient()`. */
+export interface Client<E> {
+  get: Call<E, 'GET'>;
+  post: Call<E, 'POST'>;
+  put: Call<E, 'PUT'>;
+  patch: Call<E, 'PATCH'>;
+  delete: Call<E, 'DELETE'>;
+}
+
+export type EndpointsOf<Routes> = Routes extends {
+  readonly endpoints?: infer E;
+}
+  ? Exclude<E, undefined>
+  : never;
