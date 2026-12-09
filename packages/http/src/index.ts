@@ -24,6 +24,7 @@ export {
   parseCookies,
   serializeCookie,
 } from './lib/cookies.js';
+export { csrf, type CsrfOptions } from './lib/csrf.js';
 export {
   type DocumentedError,
   type DocumentedErrors,

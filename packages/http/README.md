@@ -393,6 +393,22 @@ const response = await next();
 return response.header('x-frame-options', 'DENY');
 ```
 
+## Cross-site request forgery
+
+Apps that authenticate with cookies should refuse writes that other sites make
+on their users' behalf. `csrf()` checks the `Sec-Fetch-Site` header browsers
+send (or `Origin`, from older browsers) on every request that is not `GET`,
+`HEAD` or `OPTIONS`, and answers 403 to cross-origin ones:
+
+```ts
+provideHttpMiddleware(csrf({ origins: ['https://admin.example.com'] }));
+```
+
+The app's own origin is always allowed; `origins` lists others, and
+`allowSameSite: true` allows sibling subdomains. Requests with neither header,
+from servers and command-line tools, are let through: they carry no browser
+cookies. There are no tokens to issue or check.
+
 ## Authentication
 
 ```ts
