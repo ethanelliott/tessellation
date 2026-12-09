@@ -181,29 +181,7 @@ export class SqliteDatabase implements AsyncDisposable {
 
   /** Opens the database, if it is not open yet. */
   open(): void {
-    if (this.db !== undefined) {
-      return;
-    }
-    const { path, readOnly } = this.settings;
-    if (path === undefined) {
-      throw new Error(
-        `Set ${this.name}.path, or pass path to provideDatabase(): a database file, or :memory:.`,
-      );
-    }
-    if (path !== ':memory:' && !readOnly) {
-      mkdirSync(dirname(path), { recursive: true });
-    }
-    const db = new DatabaseSync(path, {
-      readOnly,
-      timeout: this.settings.busyTimeout,
-      enableForeignKeyConstraints: true,
-    });
-    if (!readOnly) {
-      db.exec(`pragma journal_mode = ${this.settings.journalMode}`);
-      db.exec(`pragma synchronous = ${this.settings.synchronous}`);
-    }
-    this.db = db;
-    this.log.info('Opened', { path, readOnly });
+    this.opened();
   }
 
   /** Whether the database answers a trivial query. */
@@ -307,9 +285,34 @@ export class SqliteDatabase implements AsyncDisposable {
   }
 
   private get connection(): DatabaseSync {
-    this.open();
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- open() sets it or throws.
-    return this.db as DatabaseSync;
+    return this.opened();
+  }
+
+  private opened(): DatabaseSync {
+    if (this.db !== undefined) {
+      return this.db;
+    }
+    const { path, readOnly } = this.settings;
+    if (path === undefined) {
+      throw new Error(
+        `Set ${this.name}.path, or pass path to provideDatabase(): a database file, or :memory:.`,
+      );
+    }
+    if (path !== ':memory:' && !readOnly) {
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    const db = new DatabaseSync(path, {
+      readOnly,
+      timeout: this.settings.busyTimeout,
+      enableForeignKeyConstraints: true,
+    });
+    if (!readOnly) {
+      db.exec(`pragma journal_mode = ${this.settings.journalMode}`);
+      db.exec(`pragma synchronous = ${this.settings.synchronous}`);
+    }
+    this.db = db;
+    this.log.info('Opened', { path, readOnly });
+    return db;
   }
 
   private async exclusive<T>(fn: () => T | Promise<T>): Promise<T> {
