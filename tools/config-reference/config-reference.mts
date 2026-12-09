@@ -249,6 +249,10 @@ class Reader {
     switch (calleeName(call)) {
       case 'string':
         return args.length > 1 ? `string: ${literalText(args[1])}` : 'string';
+      case 'secret':
+        return args.length > 1
+          ? `secret: ${literalText(args[1])}`
+          : 'secret string';
       case 'integer':
         return `integer, ${numberText(args[0])} to ${numberText(args[1])}`;
       case 'boolean':

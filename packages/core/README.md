@@ -140,6 +140,18 @@ export const SearchConfig = defineConfig('search', {
 });
 ```
 
+Passwords, keys and connection strings belong in `settings.secret()`. It
+parses to a `Secret`, which prints as `[Redacted]` in logs, JSON and
+`console.log()`; call `reveal()` where the value is needed:
+
+```ts
+export const MailConfig = defineConfig('mail', {
+  apiKey: settings.secret(),
+});
+
+new MailClient(inject(MailConfig).apiKey.reveal());
+```
+
 Every option in Tessellation that takes a time or a size, in config or in
 code, accepts the same forms: a number of milliseconds or bytes, or text such
 as `30s` or `64kb` (`settings.Duration` and `settings.Size`). Libraries
@@ -263,7 +275,9 @@ logging:
     keys: [ssn, iban]
 ```
 
-Sensitive fields (`authorization`, `password`, `token`, ...) are redacted. Provide
+Sensitive fields (`authorization`, `password`, `token`, `jwt`, `databaseUrl`,
+`dsn`, ...) are redacted, as are passwords in URLs within any message or value
+(`postgres://app:[Redacted]@db/app`). Provide
 `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
 every record logged inside `fn`.
 

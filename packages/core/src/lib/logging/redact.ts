@@ -23,7 +23,21 @@ export const DEFAULT_REDACTED_KEYS: readonly string[] = [
   'x-api-key',
   'private_key',
   'session_id',
+  'jwt',
+  'credential',
+  'credentials',
+  'connection_string',
+  'database_url',
+  'dsn',
 ];
+
+const URL_CREDENTIALS = /\b([a-z][\w+.-]*:\/\/[^\s:/@]*:)[^\s/@]+@/gi;
+
+export function scrubUrlCredentials(text: string): string {
+  return text.includes('://')
+    ? text.replace(URL_CREDENTIALS, `$1${REDACTED}@`)
+    : text;
+}
 
 const MAX_DEPTH = 8;
 
@@ -43,6 +57,9 @@ function redactValue(
   keys: ReadonlySet<string>,
   depth: number,
 ): unknown {
+  if (typeof value === 'string') {
+    return scrubUrlCredentials(value);
+  }
   if (typeof value !== 'object' || value === null || depth >= MAX_DEPTH) {
     return value;
   }

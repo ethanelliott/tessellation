@@ -3,7 +3,7 @@ import type pg from 'pg';
 
 export const postgresShape = {
   /** Connection URL, such as `postgres://user:pass@host:5432/db`. */
-  url: settings.string(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'),
+  url: settings.secret(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'),
   /** Server host, when not given in `url`. */
   host: settings.string(/\S/, 'a host name'),
   /** Server port, when not given in `url`. */
@@ -13,7 +13,7 @@ export const postgresShape = {
   /** User name, when not given in `url`. */
   user: settings.string(/\S/, 'a user name'),
   /** Password, when not given in `url`; read it from a file with `${file:...}`. */
-  password: settings.string(),
+  password: settings.secret(),
   /** Require TLS. */
   ssl: settings.boolean(),
   /** Pool size. */
@@ -43,12 +43,12 @@ export type PostgresSettings = settings.Settings<typeof postgresShape>;
 
 export function poolOptions(s: PostgresSettings): pg.PoolConfig {
   return {
-    ...(s.url === undefined ? {} : { connectionString: s.url }),
+    ...(s.url === undefined ? {} : { connectionString: s.url.reveal() }),
     ...(s.host === undefined ? {} : { host: s.host }),
     ...(s.port === undefined ? {} : { port: s.port }),
     ...(s.database === undefined ? {} : { database: s.database }),
     ...(s.user === undefined ? {} : { user: s.user }),
-    ...(s.password === undefined ? {} : { password: s.password }),
+    ...(s.password === undefined ? {} : { password: s.password.reveal() }),
     ...(s.ssl === true ? { ssl: true } : {}),
     ...(s.statementTimeout === undefined
       ? {}

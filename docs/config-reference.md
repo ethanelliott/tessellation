@@ -28,7 +28,7 @@ Registered by every application.
 | `logging.level` | one of `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` | `info` | Minimum level for all loggers. |
 | `logging.levels` | map of one of `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` | `{}` | Minimum level per logger name, including its children. |
 | `logging.format` | one of `auto`, `json`, `pretty` | `auto` | `json`, `pretty`, or `auto`: `pretty` on a terminal. |
-| `logging.redact.enabled` | boolean | `true` | Redact sensitive fields such as `authorization` and `password`. |
+| `logging.redact.enabled` | boolean | `true` | Redact sensitive fields such as `authorization` and `password`, and passwords in URLs such as `postgres://user:pass@host`. |
 | `logging.redact.keys` | list of string: a field name | `[]` | More field names to redact, compared without case, `-` or `_`. |
 
 ## otel
@@ -174,12 +174,12 @@ Registered by `provideDatabase()` from `@tessellation/postgres`; a database from
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `postgres.url` | string: a postgres:// URL |  | Connection URL, such as `postgres://user:pass@host:5432/db`. |
+| `postgres.url` | secret: a postgres:// URL |  | Connection URL, such as `postgres://user:pass@host:5432/db`. |
 | `postgres.host` | string: a host name |  | Server host, when not given in `url`. |
 | `postgres.port` | integer, 1 to 65535 |  | Server port, when not given in `url`. |
 | `postgres.database` | string: a database name |  | Database name, when not given in `url`. |
 | `postgres.user` | string: a user name |  | User name, when not given in `url`. |
-| `postgres.password` | string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
+| `postgres.password` | secret string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
 | `postgres.ssl` | boolean |  | Require TLS. |
 | `postgres.max` | integer, 1 to 1000 | `10` | Pool size. |
 | `postgres.idleTimeout` | duration | `30s` | Close idle connections after this long. |
@@ -218,7 +218,7 @@ Registered by `provideBullMQ()` from `@tessellation/bullmq`.
 | `bullmq.host` | string: a host name |  | Server host, when not given in `url`. |
 | `bullmq.port` | integer, 1 to 65535 |  | Server port, when not given in `url`. |
 | `bullmq.username` | string: a user name |  | User name, when not given in `url`. |
-| `bullmq.password` | string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
+| `bullmq.password` | secret string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
 | `bullmq.db` | integer, 0 to 1000 |  | Database number. |
 | `bullmq.tls` | boolean | `false` | Use TLS. |
 | `bullmq.prefix` | string: a key prefix without spaces | `bull` | Prefix of every key BullMQ writes. |
