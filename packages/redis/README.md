@@ -67,5 +67,21 @@ Entries live under `<prefix>:cache:`, expire with Redis's own TTL, and are
 read as a miss when Redis is down, so the cache never takes the application
 with it.
 
+## Idempotency keys
+
+`RedisIdempotencyStore` keeps the keys of `idempotent()` from
+`@tessellation/http` in Redis, so a retry that reaches another instance is
+still answered with the first response:
+
+```ts
+providers: [
+  provideRedis(),
+  provide(IDEMPOTENCY_STORE, { useClass: RedisIdempotencyStore }),
+];
+```
+
+A request claims its key with `SET NX`, so only one instance runs it. Keys
+live under `<prefix>:idempotency:` and expire with Redis's own TTL.
+
 The [configuration reference](../../docs/config-reference.md#redis) lists
 every setting.

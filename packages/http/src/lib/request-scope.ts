@@ -89,6 +89,10 @@ export class MiddlewareContextImpl {
   get signal(): AbortSignal {
     return this.call.scope.signal;
   }
+
+  get compiledRoute(): CompiledRoute {
+    return this.call.route;
+  }
 }
 
 export function requestInjector(
