@@ -32,6 +32,12 @@ const loggingShape = {
   levels: record(threshold).default({}),
   /** `json`, `pretty`, or `auto`: `pretty` on a terminal. */
   format: oneOf(['auto', 'json', 'pretty']).default('auto'),
+  /**
+   * The shape of `json` lines: `pino` writes what pino writes (numeric
+   * levels, epoch-millisecond times, `pid`, `hostname`, the logger under
+   * `name`); `classic` writes ISO times, level names and `logger`.
+   */
+  json: oneOf(['pino', 'classic']).default('pino'),
   redact: nested({
     /** Redact sensitive fields such as `authorization` and `password`, and passwords in URLs such as `postgres://user:pass@host`. */
     enabled: boolean().default(true),

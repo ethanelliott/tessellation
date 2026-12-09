@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -212,12 +214,12 @@ describe('Logger', () => {
   });
 
   describe('default sink', () => {
-    function logWith(format: string): string {
+    function logWith(format: string, json?: string): string {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       try {
         Injector.create({
           providers: [
-            provideConfigValues({ logging: { format } }),
+            provideConfigValues({ logging: { format, json } }),
             provideConfig(LoggingConfig),
           ],
         })
@@ -229,8 +231,17 @@ describe('Logger', () => {
       }
     }
 
-    it('writes JSON lines', () => {
+    it('writes JSON lines in the shape pino writes', () => {
       expect(JSON.parse(logWith('json'))).toMatchObject({
+        level: 30,
+        pid: process.pid,
+        msg: 'hello',
+        a: 1,
+      });
+    });
+
+    it('writes classic JSON lines when asked', () => {
+      expect(JSON.parse(logWith('json', 'classic'))).toMatchObject({
         level: 'info',
         msg: 'hello',
         a: 1,
@@ -362,27 +373,46 @@ describe('redaction', () => {
 });
 
 describe('formatJson', () => {
-  it('puts time, level, logger and msg first', () => {
+  it('writes the line pino writes', () => {
     expect(formatJson(record({ fields: { host: 'db' } }))).toBe(
-      '{"time":"2026-01-02T03:04:05.006Z","level":"info","logger":"database","msg":"Connected","host":"db"}',
+      `{"level":30,"time":1767323045006,"pid":${process.pid},"hostname":${JSON.stringify(hostname())},"name":"database","host":"db","msg":"Connected"}`,
     );
   });
 
   it('omits the logger name for the root logger', () => {
     expect(JSON.parse(formatJson(record({ logger: '' })))).not.toHaveProperty(
-      'logger',
+      'name',
     );
   });
 
   it('prefixes fields that use reserved names', () => {
     expect(
-      JSON.parse(formatJson(record({ fields: { level: 'x', msg: 'y' } }))),
+      JSON.parse(
+        formatJson(
+          record({ fields: { level: 'x', msg: 'y', name: 'z', pid: 0 } }),
+        ),
+      ),
     ).toMatchObject({
-      level: 'info',
+      level: 30,
       msg: 'Connected',
+      name: 'database',
+      pid: process.pid,
       _level: 'x',
       _msg: 'y',
+      _name: 'z',
+      _pid: 0,
     });
+  });
+
+  it('writes the classic shape when asked', () => {
+    expect(formatJson(record({ fields: { host: 'db' } }), 'classic')).toBe(
+      '{"time":"2026-01-02T03:04:05.006Z","level":"info","logger":"database","msg":"Connected","host":"db"}',
+    );
+    expect(
+      JSON.parse(
+        formatJson(record({ fields: { level: 'x', logger: 'y' } }), 'classic'),
+      ),
+    ).toMatchObject({ level: 'info', _level: 'x', _logger: 'y' });
   });
 
   it('expands errors with their cause and properties', () => {

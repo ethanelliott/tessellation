@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+
 import type { LogLevel } from './logging-config.js';
 
 /** Extra data attached to a log entry. */
@@ -14,10 +16,51 @@ export interface LogRecord {
   readonly fields: LogFields;
 }
 
-const RESERVED = new Set(['time', 'level', 'logger', 'msg']);
+/** The JSON line's shape: `pino`, or `classic` with ISO times and level names. */
+export type JsonLogShape = 'pino' | 'classic';
 
-/** Formats a record as one line of JSON. */
-export function formatJson(record: LogRecord): string {
+const PINO_LEVELS: Readonly<Record<LogLevel, number>> = {
+  trace: 10,
+  debug: 20,
+  info: 30,
+  warn: 40,
+  error: 50,
+  fatal: 60,
+};
+
+const PROCESS = { pid: process.pid, hostname: hostname() };
+
+/**
+ * Formats a record as one line of JSON. The `pino` shape is the line pino
+ * writes, so the same parsers, dashboards and log-based metrics read both:
+ * `{"level":30,"time":1767323045006,"pid":1,"hostname":"web-1","name":"database","host":"db","msg":"Connected"}`.
+ * The logger name goes under `name`, and a field that would overwrite one of
+ * these keys is written with a `_` prefix.
+ */
+export function formatJson(
+  record: LogRecord,
+  shape: JsonLogShape = 'pino',
+): string {
+  return safeStringify(
+    shape === 'pino' ? pinoEntry(record) : classicEntry(record),
+  );
+}
+
+function pinoEntry(record: LogRecord): Record<string, unknown> {
+  const entry: Record<string, unknown> = {
+    level: PINO_LEVELS[record.level],
+    time: record.time.getTime(),
+    ...PROCESS,
+  };
+  if (record.logger !== '') {
+    entry['name'] = record.logger;
+  }
+  addFields(entry, record.fields, 'name', 'msg');
+  entry['msg'] = record.message;
+  return entry;
+}
+
+function classicEntry(record: LogRecord): Record<string, unknown> {
   const entry: Record<string, unknown> = {
     time: record.time.toISOString(),
     level: record.level,
@@ -26,12 +69,33 @@ export function formatJson(record: LogRecord): string {
     entry['logger'] = record.logger;
   }
   entry['msg'] = record.message;
+  addFields(entry, record.fields, 'logger');
+  return entry;
+}
 
-  for (const [key, value] of Object.entries(record.fields)) {
-    entry[RESERVED.has(key) ? `_${key}` : key] = value;
+function addFields(
+  entry: Record<string, unknown>,
+  fields: LogFields,
+  ...reserved: string[]
+): void {
+  const taken = new Set([...Object.keys(entry), ...reserved]);
+  for (const [key, value] of Object.entries(fields)) {
+    entry[taken.has(key) ? `_${key}` : key] = value;
   }
+}
 
-  return safeStringify(entry);
+export function escapeReserved(
+  fields: LogFields,
+  reserved: ReadonlySet<string>,
+): LogFields {
+  if (!Object.keys(fields).some((key) => reserved.has(key))) {
+    return fields;
+  }
+  const escaped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    escaped[reserved.has(key) ? `_${key}` : key] = value;
+  }
+  return escaped;
 }
 
 const COLORS: Record<LogLevel, string> = {

@@ -17,7 +17,11 @@ export {
   provideJobBackend,
   type ScheduledJob,
 } from './lib/jobs/jobs.js';
-export { formatJson, formatPretty } from './lib/logging/format.js';
+export {
+  formatJson,
+  formatPretty,
+  type JsonLogShape,
+} from './lib/logging/format.js';
 export { LOG_LEVELS } from './lib/logging/logging-config.js';
 export { DEFAULT_REDACTED_KEYS, REDACTED } from './lib/logging/redact.js';
 export { DEFAULT_BUCKETS } from './lib/metrics/metrics.js';

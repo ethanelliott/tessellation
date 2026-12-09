@@ -268,7 +268,8 @@ log.error('Query failed', error);
 ```yaml
 logging:
   level: info
-  format: auto
+  format: auto # json, pretty, or auto: pretty on a terminal
+  json: pino # or classic
   levels:
     database: debug
   redact:
@@ -280,6 +281,43 @@ Sensitive fields (`authorization`, `password`, `token`, `jwt`, `databaseUrl`,
 (`postgres://app:[Redacted]@db/app`). Provide
 `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
 every record logged inside `fn`.
+
+JSON lines are the lines [pino](https://getpino.io) writes, so log pipelines,
+dashboards and log-based metrics built for pino read them unchanged:
+
+```json
+{
+  "level": 30,
+  "time": 1767323045006,
+  "pid": 7,
+  "hostname": "web-1",
+  "name": "database",
+  "host": "db",
+  "msg": "Connected"
+}
+```
+
+Levels are pino's numbers (`trace` 10 to `fatal` 60), `time` is epoch
+milliseconds, the logger name is `name`, and errors under `err` have `type`,
+`message` and `stack`, as pino's serializer writes them. A field that would
+overwrite one of these keys gets a `_` prefix. `json: classic` writes the
+earlier shape instead: ISO `time`, level names and `logger`.
+
+To send records through an application's existing pino logger, with its
+level, hooks, serializers and transport, provide `pinoSink()`:
+
+```ts
+import { pino } from 'pino';
+
+const logger = pino();
+createApplication({
+  providers: [provide(LOG_SINK, { useValue: pinoSink(logger) })],
+});
+```
+
+Each tessellation logger becomes a pino child bound to its name. Pass
+`pinoSink(logger, { nameKey: 'module' })` when the pino logger sets `name`
+itself. Both levels apply: tessellation's `logging.level`, then pino's.
 
 Once the `otel` section has an endpoint (see
 [OpenTelemetry export](#opentelemetry-export)), records are also exported,

@@ -32,7 +32,7 @@ export interface LogSink {
 /** Where log records go. Defaults to stdout, formatted per `logging.format`. */
 export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
   factory: () => {
-    const { format } = loggingSettings();
+    const { format, json } = loggingSettings();
     const stream = process.stdout;
     const pretty = format === 'pretty' || (format === 'auto' && stream.isTTY);
     const colors = pretty && stream.isTTY && stream.hasColors();
@@ -41,7 +41,7 @@ export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
       write: (record) => {
         // eslint-disable-next-line no-console -- the default log sink.
         console.log(
-          pretty ? formatPretty(record, { colors }) : formatJson(record),
+          pretty ? formatPretty(record, { colors }) : formatJson(record, json),
         );
       },
     };
