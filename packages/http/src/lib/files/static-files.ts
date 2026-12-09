@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
 import type { settings } from '@tessellation/core';
@@ -28,6 +29,11 @@ export interface StaticFilesOptions {
   fallback?: string;
   /** Serve names that start with a dot. Defaults to false, except for `.well-known`. */
   dotfiles?: boolean;
+  /**
+   * Serve files that symlinks lead to outside `root`. Defaults to false:
+   * links that stay inside the directory are followed, others are not served.
+   */
+  followSymlinks?: boolean;
 }
 
 type Found = 'directory' | { readonly file: string } | undefined;
@@ -39,6 +45,8 @@ class StaticDirectory {
   private readonly index: string | false;
   private readonly fallback: string | undefined;
   private readonly dotfiles: boolean;
+  private readonly followSymlinks: boolean;
+  private realRoot: Promise<string> | undefined;
 
   constructor(options: StaticFilesOptions) {
     this.root = resolve(options.root);
@@ -49,6 +57,7 @@ class StaticDirectory {
       }) ?? 'no-cache';
     this.index = options.index ?? 'index.html';
     this.dotfiles = options.dotfiles ?? false;
+    this.followSymlinks = options.followSymlinks ?? false;
     if (options.fallback !== undefined) {
       this.fallback = this.inside(options.fallback);
       if (this.fallback === undefined) {
@@ -75,7 +84,11 @@ class StaticDirectory {
     if (typeof found === 'object') {
       return this.send(found.file, this.cache);
     }
-    if (this.fallback !== undefined && wantsPage(request)) {
+    if (
+      this.fallback !== undefined &&
+      wantsPage(request) &&
+      (await this.contains(this.fallback))
+    ) {
       return this.send(this.fallback, 'no-cache');
     }
     throw notFound('No file here.', { code: 'file_not_found' });
@@ -95,13 +108,26 @@ class StaticDirectory {
     const target = refused ? undefined : this.inside(segments.join('/'));
     const stats =
       target === undefined ? undefined : await statIfPresent(target);
-    if (target === undefined || stats === undefined) {
+    if (
+      target === undefined ||
+      stats === undefined ||
+      !(await this.contains(target))
+    ) {
       return undefined;
     }
     if (stats.isFile()) {
       return { file: target };
     }
     return stats.isDirectory() ? 'directory' : undefined;
+  }
+
+  private async contains(target: string): Promise<boolean> {
+    if (this.followSymlinks) {
+      return true;
+    }
+    this.realRoot ??= realpath(this.root);
+    const [root, real] = await Promise.all([this.realRoot, realpath(target)]);
+    return real === root || real.startsWith(root + sep);
   }
 
   private inside(relative: string): string | undefined {
