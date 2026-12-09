@@ -44,13 +44,19 @@ export const ilike = (pattern: string): Condition<string> =>
 
 type Match<V> = V | Condition<NonNullable<V>> | (null extends V ? null : never);
 
-/** Conditions on a table's columns, all of which must hold, combined with `and`, `or` and `not`. */
+/**
+ * Conditions on a table's columns, all of which must hold, combined with
+ * `and`, `or` and `not`. `sql` adds a condition written with the database's
+ * `sql` tag, with column names as the database has them:
+ * `{ sql: sql\`length(title) > ${10}\` }`.
+ */
 export type Where<T extends AnyTable> = {
   [K in keyof ColumnsOf<T>]?: Match<Row<T>[K]>;
 } & {
   and?: readonly Where<T>[];
   or?: readonly Where<T>[];
   not?: Where<T>;
+  sql?: SqlFragment;
 };
 
 interface Context<Q extends SqlFragment> {
@@ -81,6 +87,8 @@ function compile<Q extends SqlFragment>(
       if (nested !== undefined) {
         parts.push(nested);
       }
+    } else if (key === 'sql') {
+      parts.push(sql`(${asFragment(value)})`);
     } else if (key === 'not') {
       const inner = compile(asWhere(value), context);
       parts.push(inner === undefined ? sql`1 = 0` : sql`not (${inner})`);
@@ -165,6 +173,19 @@ function asList(value: unknown, joiner: string): readonly unknown[] {
     throw new TypeError(`where.${joiner} takes a list of conditions.`);
   }
   return value;
+}
+
+function asFragment(value: unknown): SqlFragment {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('text' in value) ||
+    !('values' in value)
+  ) {
+    throw new TypeError('where.sql takes a query written with the sql tag.');
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- checked to have a query's text and values above.
+  return value as SqlFragment;
 }
 
 function asWhere(value: unknown): Readonly<Record<string, unknown>> {

@@ -4,7 +4,10 @@ import type { Executor, QueryDialect } from '../dialect.js';
 import {
   anyOf,
   type AnyTable,
+  avg,
+  count,
   createdAt,
+  CursorError,
   factory,
   gte,
   id,
@@ -13,11 +16,14 @@ import {
   integer,
   json,
   type Loaded,
+  max,
+  min,
   ne,
   oneOf,
   relations,
   Repository,
   type Row,
+  sum,
   table,
   text,
   timestamp,
@@ -349,5 +355,222 @@ describe('factory', () => {
       role: 'cook',
     });
     expect(queries[0]?.values).toEqual(['u5', 'Ada']);
+  });
+});
+
+describe('Repository queries', () => {
+  it('reads only the columns asked for, plus those relations need', async () => {
+    const { executor, queries } = recording((query) =>
+      query.text.includes('from "recipes"')
+        ? [{ id: 1, name: 'Soup', author_id: 'u1' }]
+        : [{ id: 'u1', display_name: 'Ada', role: 'cook' }],
+    );
+    const repository = new Repository(recipes, dialect, executor);
+
+    const found = await repository.find({
+      select: ['name'],
+      with: { author: true },
+    });
+
+    expect(queries[0]?.text).toBe('select "name", "author_id" from "recipes"');
+    expect(found).toEqual([
+      {
+        name: 'Soup',
+        author: { id: 'u1', displayName: 'Ada', role: 'cook' },
+      },
+    ]);
+    expectTypeOf(found).toEqualTypeOf<
+      Pick<Loaded<typeof recipes, { author: true }>, 'name' | 'author'>[]
+    >();
+    expectTypeOf(await repository.find()).toEqualTypeOf<
+      // eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- the relations find() loads when none are asked for.
+      Loaded<typeof recipes, Record<never, never>>[]
+    >();
+  });
+
+  it('pages by keyset, continuing after the cursor with the primary key as a tiebreak', async () => {
+    const day = new Date('2026-12-01T00:00:00.000Z');
+    const { executor, queries } = recording(() => [
+      { id: 7, created_at: day },
+      { id: 8, created_at: day },
+      { id: 9, created_at: day },
+    ]);
+    const repository = new Repository(recipes, dialect, executor);
+
+    const first = await repository.page({
+      select: ['id'],
+      where: { authorId: 'u1' },
+      orderBy: { createdAt: 'desc' },
+      limit: 2,
+    });
+    expect(first.items).toEqual([{ id: 7 }, { id: 8 }]);
+    expect(first.next).toBeTypeOf('string');
+    expect(queries[0]).toEqual(
+      new Fragment(
+        'select "id", "created_at" from "recipes" where "author_id" = ? order by "created_at" desc, "id" asc limit ? offset ?',
+        ['u1', 3, 0],
+      ),
+    );
+
+    await repository.page({
+      select: ['id'],
+      where: { authorId: 'u1' },
+      orderBy: { createdAt: 'desc' },
+      limit: 2,
+      after: first.next,
+    });
+    expect(queries[1]).toEqual(
+      new Fragment(
+        'select "id", "created_at" from "recipes" where ("author_id" = ? and ("created_at" < ? or "created_at" = ? and "id" > ?)) order by "created_at" desc, "id" asc limit ? offset ?',
+        ['u1', day, day, 8, 3, 0],
+      ),
+    );
+  });
+
+  it('has no next page when the rows run out, and refuses bad cursors', async () => {
+    const repository = new Repository(
+      recipes,
+      dialect,
+      recording(() => [{ id: 1 }]).executor,
+    );
+
+    expect((await repository.page({ limit: 5 })).next).toBeUndefined();
+    await expect(repository.page({ limit: 5, after: 'nope' })).rejects.toThrow(
+      CursorError,
+    );
+    const other = Buffer.from(
+      JSON.stringify({ k: ['name', 'id'], v: ['a', 1] }),
+    ).toString('base64url');
+    await expect(repository.page({ limit: 5, after: other })).rejects.toThrow(
+      'made for another order',
+    );
+    await expect(repository.page({ limit: 0 })).rejects.toThrow(
+      'page() needs a limit of 1 or more',
+    );
+  });
+
+  it('aggregates over groups, converting the results', async () => {
+    const { executor, queries } = recording(() => [
+      {
+        authorId: 'u1',
+        recipes: '3',
+        servings: '9',
+        average: '3.0',
+        newest: new Date(0),
+      },
+    ]);
+    const repository = new Repository(recipes, dialect, executor);
+
+    const rows = await repository.aggregate({
+      where: { notes: null },
+      groupBy: ['authorId'],
+      select: {
+        recipes: count(),
+        servings: sum('servings'),
+        average: avg('servings'),
+        newest: max('createdAt'),
+        oldest: min('createdAt'),
+      },
+      orderBy: { recipes: 'desc' },
+      limit: 10,
+    });
+
+    expect(queries[0]).toEqual(
+      new Fragment(
+        'select "author_id" as "authorId", count(*) as "recipes", sum("servings") as "servings", avg("servings") as "average", max("created_at") as "newest", min("created_at") as "oldest" from "recipes" where "notes" is null group by "author_id" order by "recipes" desc limit ?',
+        [10],
+      ),
+    );
+    expect(rows).toEqual([
+      {
+        authorId: 'u1',
+        recipes: 3,
+        servings: 9,
+        average: 3,
+        newest: new Date(0),
+        oldest: null,
+      },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<
+      ({ authorId: string } & {
+        recipes: number;
+        servings: number | null;
+        average: number | null;
+        newest: Date | null;
+        oldest: Date | null;
+      })[]
+    >();
+  });
+
+  it('refuses aggregates it cannot write', async () => {
+    const repository = new Repository(recipes, dialect, recording().executor);
+
+    await expect(repository.aggregate({ select: {} })).rejects.toThrow(
+      'aggregate() needs something to select.',
+    );
+    await expect(
+      repository.aggregate({
+        groupBy: ['name'],
+        select: { name: count() },
+      }),
+    ).rejects.toThrow('aggregate() selects name twice.');
+    await expect(
+      repository.aggregate({
+        select: { total: count() },
+        orderBy: { name: 'asc' } as never,
+      }),
+    ).rejects.toThrow('can only sort by what it selects');
+  });
+
+  it('adds to numeric columns in the database, setting onUpdate columns too', async () => {
+    const counters = table('counters', {
+      id: id(),
+      views: integer(),
+      label: text(),
+      touchedAt: timestamp().onUpdate(() => new Date(5)),
+    });
+    const { executor, queries } = recording();
+    const repository = new Repository(counters, dialect, executor);
+
+    await repository.increment({ id: 1 }, { views: -2 });
+
+    expect(queries[0]).toEqual(
+      new Fragment(
+        'update "counters" set "views" = "views" + ?, "touched_at" = ? where "id" = ? returning "id", "views", "label", "touched_at"',
+        [-2, new Date(5), 1],
+      ),
+    );
+    await expect(repository.increment({}, { views: 1 })).rejects.toThrow(
+      'increment() needs a where',
+    );
+    await expect(repository.increment({ id: 1 }, {})).rejects.toThrow(
+      'increment() needs at least one column',
+    );
+    await expect(
+      repository.increment({ id: 1 }, { views: Number.NaN }),
+    ).rejects.toThrow('increment() needs a number for views.');
+    // @ts-expect-error -- label is not numeric.
+    await repository.increment({ id: 1 }, { label: 1 });
+  });
+
+  it('takes conditions written in sql', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+
+    await repository.find({
+      where: { authorId: 'u1', sql: sql`length("name") > ${5}` },
+    });
+    await repository.delete({ sql: sql`"servings" > ${10}` });
+
+    expect(queries.map((query) => [query.text, query.values])).toEqual([
+      [
+        'select "id", "name", "servings", "tags", "notes", "author_id", "editor_id", "published_at", "created_at" from "recipes" where "author_id" = ? and (length("name") > ?)',
+        ['u1', 5],
+      ],
+      ['delete from "recipes" where ("servings" > ?)', [10]],
+    ]);
+    expect(() => table('bad', { sql: text() })).toThrow(
+      'cannot have a column keyed "sql"',
+    );
   });
 });

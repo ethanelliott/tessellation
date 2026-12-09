@@ -9,6 +9,7 @@ import {
 import { compileWhere } from './where.js';
 
 export interface SelectParts {
+  readonly columns?: readonly string[] | undefined;
   readonly where?: Readonly<Record<string, unknown>> | undefined;
   readonly orderBy?: Readonly<Record<string, unknown>> | undefined;
   readonly limit?: number | undefined;
@@ -26,17 +27,16 @@ export class Statements<Q extends SqlFragment> {
   }
 
   get columns(): Q {
-    const { sql } = this.dialect;
-    return sql.join(
-      metaOf(this.table).keys.map((key) =>
-        sql.identifier(columnName(columnOf(this.table, key))),
-      ),
-    );
+    return this.columnList(metaOf(this.table).keys);
   }
 
   select(parts: SelectParts): Q {
     const { sql } = this.dialect;
-    let query = sql`select ${this.columns} from ${this.name}${this.where(parts.where)}`;
+    const columns =
+      parts.columns === undefined
+        ? this.columns
+        : this.columnList(parts.columns);
+    let query = sql`select ${columns} from ${this.name}${this.where(parts.where)}`;
     const order = Object.entries(parts.orderBy ?? {}).filter(
       ([, direction]) => direction !== undefined,
     );
@@ -113,12 +113,19 @@ export class Statements<Q extends SqlFragment> {
   update(
     where: Readonly<Record<string, unknown>>,
     set: readonly [string, unknown][],
+    increments: readonly [string, unknown][] = [],
   ): Q {
     const { sql } = this.dialect;
-    const assignments = set.map(
-      ([key, value]) =>
-        sql`${sql.identifier(columnName(columnOf(this.table, key)))} = ${this.value(key, value)}`,
-    );
+    const assignments = [
+      ...increments.map(([key, amount]) => {
+        const name = this.identifier(key);
+        return sql`${name} = ${name} + ${this.value(key, amount)}`;
+      }),
+      ...set.map(
+        ([key, value]) =>
+          sql`${this.identifier(key)} = ${this.value(key, value)}`,
+      ),
+    ];
     return this.returning(
       sql`update ${this.name} set ${sql.join(assignments)}${this.where(where)}`,
     );
@@ -126,6 +133,14 @@ export class Statements<Q extends SqlFragment> {
 
   delete(where: Readonly<Record<string, unknown>>): Q {
     return this.dialect.sql`delete from ${this.name}${this.where(where)}`;
+  }
+
+  private columnList(keys: readonly string[]): Q {
+    return this.dialect.sql.join(keys.map((key) => this.identifier(key)));
+  }
+
+  private identifier(key: string): Q {
+    return this.dialect.sql.identifier(columnName(columnOf(this.table, key)));
   }
 
   private value(key: string, value: unknown): Q {

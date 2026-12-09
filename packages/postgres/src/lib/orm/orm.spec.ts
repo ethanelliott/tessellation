@@ -16,9 +16,11 @@ import {
 import {
   anyOf,
   type AnyTable,
+  avg,
   bigint,
   boolean,
   bytes,
+  count,
   createdAt,
   date,
   factory,
@@ -27,9 +29,12 @@ import {
   index,
   integer,
   json,
+  max,
+  min,
   oneOf,
   real,
   relations,
+  sum,
   table,
   text,
   unique,
@@ -550,5 +555,94 @@ describe('postgres repository', () => {
       expect(await db.from(users).count()).toBe(1);
     }
     expect(await db.from(users).count()).toBe(0);
+  });
+
+  it('pages, aggregates, increments and filters with sql', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, { migrations });
+
+    const authors = await db.from(users).insertMany([
+      { email: 'ada@example.com', name: 'Ada' },
+      { email: 'bo@example.com', name: 'Bo' },
+    ]);
+    const [ada, bo] = authors.map((author) => author.id);
+    await db.from(recipes).insertMany(
+      Array.from({ length: 7 }, (_, index) => ({
+        title: `Recipe ${index}`,
+        course: index % 2 === 0 ? ('main' as const) : ('dessert' as const),
+        authorId: index < 5 ? ada : bo,
+        servings: index + 1,
+        views: 10n,
+      })),
+    );
+
+    const seen: string[] = [];
+    let after: string | undefined;
+    do {
+      const page = await db.from(recipes).page({
+        select: ['title'],
+        orderBy: { servings: 'desc' },
+        limit: 3,
+        after,
+      });
+      seen.push(...page.items.map((recipe) => recipe.title));
+      after = page.next;
+    } while (after !== undefined);
+    expect(seen).toEqual([6, 5, 4, 3, 2, 1, 0].map((n) => `Recipe ${n}`));
+
+    const byAuthor = await db.from(recipes).aggregate({
+      groupBy: ['authorId'],
+      select: {
+        recipes: count(),
+        servings: sum('servings'),
+        views: sum('views'),
+        average: avg('servings'),
+        most: max('servings'),
+        rated: count('rating'),
+      },
+      orderBy: { authorId: 'asc' },
+    });
+    expect(byAuthor).toEqual([
+      {
+        authorId: ada,
+        recipes: 5,
+        servings: 15,
+        views: 50n,
+        average: 3,
+        most: 5,
+        rated: 0,
+      },
+      {
+        authorId: bo,
+        recipes: 2,
+        servings: 13,
+        views: 20n,
+        average: 6.5,
+        most: 7,
+        rated: 0,
+      },
+    ]);
+    const [none] = await db.from(recipes).aggregate({
+      where: { course: 'starter' },
+      select: {
+        recipes: count(),
+        servings: sum('servings'),
+        least: min('servings'),
+      },
+    });
+    expect(none).toEqual({ recipes: 0, servings: null, least: null });
+
+    const [bumped] = await db
+      .from(recipes)
+      .increment({ title: 'Recipe 0' }, { servings: 10, views: -3n });
+    expect(bumped).toMatchObject({ servings: 11, views: 7n });
+
+    const long = await db.from(recipes).find({
+      select: ['title'],
+      where: { sql: sql`${sql.identifier('servings')} > ${6}` },
+      orderBy: { title: 'asc' },
+    });
+    expect(long).toEqual([{ title: 'Recipe 0' }, { title: 'Recipe 6' }]);
   });
 });

@@ -106,7 +106,7 @@ export interface TableOptions<C extends Columns> {
   primaryKey?: (columns: KeyColumns<C>) => readonly KeyColumn<C>[];
 }
 
-const RESERVED = new Set(['and', 'or', 'not']);
+const RESERVED = new Set(['and', 'or', 'not', 'sql']);
 
 /**
  * Defines a table. Its `Row`, `Insert` and `Update` types follow from the
@@ -132,7 +132,7 @@ export function table<const C extends Columns>(
   for (const [key, column] of Object.entries(columns)) {
     if (RESERVED.has(key)) {
       throw new Error(
-        `Table ${name} cannot have a column keyed "${key}": and, or and not combine conditions in where.`,
+        `Table ${name} cannot have a column keyed "${key}": and, or, not and sql have their own meaning in where.`,
       );
     }
     const columnName =

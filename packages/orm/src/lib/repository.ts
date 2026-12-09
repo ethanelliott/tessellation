@@ -1,3 +1,10 @@
+import {
+  type AggregateOptions,
+  AggregateQuery,
+  type AggregateRow,
+  type Aggregates,
+} from './aggregate.js';
+import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import { loadRelations } from './load-relations.js';
 import { Statements } from './statements.js';
@@ -40,7 +47,20 @@ export type Loaded<T extends AnyTable, W> = Row<T> & {
   ]: RelationValue<RelationsOf<T>[K]>;
 };
 
-export interface FindOptions<T extends AnyTable, W> {
+/** A row with the columns named in `select`, and the relations named in `with`. */
+export type Selected<T extends AnyTable, W, S extends KeyOf<T>> = [
+  KeyOf<T>,
+] extends [S]
+  ? Loaded<T, W>
+  : Pick<Loaded<T, W>, Extract<S | keyof W, keyof Loaded<T, W>>>;
+
+export interface FindOptions<
+  T extends AnyTable,
+  W,
+  S extends KeyOf<T> = KeyOf<T>,
+> {
+  /** Columns to read, leaving the others out of each row. Defaults to every column. */
+  select?: readonly S[];
   where?: Where<T>;
   /** Columns to sort by, in order: `{ createdAt: 'desc', name: 'asc' }`. */
   orderBy?: { [K in keyof ColumnsOf<T>]?: 'asc' | 'desc' };
@@ -50,6 +70,35 @@ export interface FindOptions<T extends AnyTable, W> {
   with?: W & Record<Exclude<keyof W, keyof RelationsOf<T>>, never>;
 }
 
+export interface PageOptions<
+  T extends AnyTable,
+  W,
+  S extends KeyOf<T> = KeyOf<T>,
+> extends Omit<FindOptions<T, W, S>, 'limit' | 'offset'> {
+  /** Rows per page. */
+  limit: number;
+  /** The `next` cursor of the page before; omit for the first page. */
+  after?: string | undefined;
+}
+
+/** One page of rows, and the cursor of the next page if there is one. */
+export interface Page<R> {
+  readonly items: R[];
+  /** Pass as `after` for the next page; undefined on the last page. */
+  readonly next: string | undefined;
+}
+
+type NumericKey<T extends AnyTable> = {
+  [K in KeyOf<T>]: NonNullable<Row<T>[K]> extends number | bigint ? K : never;
+}[KeyOf<T>];
+
+/** Amounts to add to numeric columns, negative to subtract. */
+export type Increments<T extends AnyTable> = {
+  [K in NumericKey<T>]?: NonNullable<Row<T>[K]> extends bigint
+    ? bigint
+    : number;
+};
+
 export interface UpsertOptions<T extends AnyTable> {
   /** The columns of the unique index a conflicting row matches on. */
   conflict: readonly KeyOf<T>[];
@@ -58,6 +107,15 @@ export interface UpsertOptions<T extends AnyTable> {
 }
 
 type Values = Readonly<Record<string, unknown>>;
+
+interface ReadOptions {
+  readonly select?: readonly string[] | undefined;
+  readonly where?: Values | undefined;
+  readonly orderBy?: Values | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+  readonly with?: Values | undefined;
+}
 // eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- no relations asked for.
 type NoRelations = Record<never, never>;
 
@@ -79,23 +137,89 @@ export class Repository<
     this.statements = new Statements(table, dialect);
   }
 
-  /** Rows matching `where`, sorted, limited and with relations as asked. */
-  async find<const W extends WithOption<T> = NoRelations>(
-    options: FindOptions<T, W> = {},
-  ): Promise<Loaded<T, W>[]> {
-    const rows = await this.rows(this.statements.select(options));
-    if (options.with !== undefined) {
-      await loadRelations(this, rows, options.with);
-    }
+  /** Rows matching `where`, sorted, limited, with the columns and relations asked for. */
+  async find<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(options: FindOptions<T, W, S> = {}): Promise<Selected<T, W, S>[]> {
+    const rows = await this.read(options, []);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    return rows as Loaded<T, W>[];
+    return this.trimmed(rows, options) as Selected<T, W, S>[];
   }
 
   /** The first row matching, or undefined. */
-  async findOne<const W extends WithOption<T> = NoRelations>(
-    options: Omit<FindOptions<T, W>, 'limit'> = {},
-  ): Promise<Loaded<T, W> | undefined> {
+  async findOne<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(
+    options: Omit<FindOptions<T, W, S>, 'limit'> = {},
+  ): Promise<Selected<T, W, S> | undefined> {
     return (await this.find({ ...options, limit: 1 })).at(0);
+  }
+
+  /**
+   * One page of rows, continuing after the `after` cursor. Rows are sorted
+   * by `orderBy` and then the primary key, which keeps pages stable while
+   * rows are added; order by columns that are never null.
+   */
+  async page<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(options: PageOptions<T, W, S>): Promise<Page<Selected<T, W, S>>> {
+    const { limit, after, ...rest } = options;
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new TypeError(`page() needs a limit of 1 or more, not ${limit}.`);
+    }
+    const order = pageOrder(this.table, options.orderBy);
+    const where =
+      after === undefined
+        ? options.where
+        : { and: [options.where ?? {}, afterCursor(order, after)] };
+    const rows = await this.read(
+      {
+        ...rest,
+        where,
+        orderBy: Object.fromEntries(order),
+        limit: limit + 1,
+      },
+      order.map(([key]) => key),
+    );
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    const next =
+      rows.length > limit && last !== undefined
+        ? encodeCursor(order, last)
+        : undefined;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
+    return { items: this.trimmed(items, options) as Selected<T, W, S>[], next };
+  }
+
+  /**
+   * Counts, sums, averages, minimums and maximums, over every matching row
+   * or per group of `groupBy` columns.
+   *
+   * ```ts
+   * await db.from(tasks).aggregate({
+   *   groupBy: ['projectId'],
+   *   select: { tasks: count(), estimate: sum('estimate') },
+   *   orderBy: { estimate: 'desc' },
+   * });
+   * ```
+   */
+  async aggregate<
+    const G extends KeyOf<T> = never,
+    const A extends Aggregates<T> = Aggregates<T>,
+  >(options: AggregateOptions<T, G, A>): Promise<AggregateRow<T, G, A>[]> {
+    const query = new AggregateQuery(this.table, this.dialect);
+
+    const loose = options as AggregateOptions<
+      AnyTable,
+      string,
+      Aggregates<AnyTable>
+    >;
+    const { rows } = await this.executor.query(query.statement(loose));
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each grouped column and aggregate was read and converted by name.
+    return rows.map((raw) => query.row(raw, loose)) as AggregateRow<T, G, A>[];
   }
 
   /** How many rows match. */
@@ -165,14 +289,36 @@ export class Repository<
     if (set.length === 0) {
       throw new TypeError('update() needs at least one column to set.');
     }
-    const given = new Set(set.map(([key]) => key));
-    for (const key of metaOf(this.table).keys) {
-      const onUpdate = columnOf(this.table, key).config.onUpdate;
-      if (onUpdate !== undefined && !given.has(key)) {
-        set.push([key, onUpdate()]);
+    set.push(...this.onUpdate(new Set(set.map(([key]) => key))));
+    return this.rows(this.statements.update(guarded(where, 'update'), set));
+  }
+
+  /**
+   * Adds to numeric columns of the rows matching `where`, in the database so
+   * that concurrent increments are not lost, and returns the rows as stored.
+   */
+  async increment(where: Where<T>, amounts: Increments<T>): Promise<Row<T>[]> {
+    const increments = Object.entries(amounts).filter(
+      ([, amount]) => amount !== undefined,
+    );
+    if (increments.length === 0) {
+      throw new TypeError('increment() needs at least one column to add to.');
+    }
+    for (const [key, amount] of increments) {
+      if (
+        typeof amount !== 'bigint' &&
+        (typeof amount !== 'number' || !Number.isFinite(amount))
+      ) {
+        throw new TypeError(`increment() needs a number for ${key}.`);
       }
     }
-    return this.rows(this.statements.update(guarded(where, 'update'), set));
+    return this.rows(
+      this.statements.update(
+        guarded(where, 'increment'),
+        this.onUpdate(new Set(increments.map(([key]) => key))),
+        increments,
+      ),
+    );
   }
 
   /** Deletes the rows matching `where`, and says how many. */
@@ -188,14 +334,83 @@ export class Repository<
     return new Repository(table, this.dialect, this.executor);
   }
 
-  async rows(query: Q): Promise<Row<T>[]> {
-    const { rows } = await this.executor.query(query);
-    return rows.map((raw) => this.fromDriver(raw));
+  private related(table: AnyTable): {
+    find: (options: FindOptions<AnyTable, NoRelations>) => Promise<Values[]>;
+  } {
+    const repository = new Repository(table, this.dialect, this.executor);
+    return { find: async (options) => repository.find(options) };
   }
 
-  private fromDriver(raw: Values): Row<T> {
-    const row: Record<string, unknown> = {};
+  async rows(query: Q, keys?: readonly string[]): Promise<Row<T>[]> {
+    const { rows } = await this.executor.query(query);
+    return rows.map((raw) => this.fromDriver(raw, keys));
+  }
+
+  private async read(
+    options: ReadOptions,
+    needed: readonly string[],
+  ): Promise<Record<string, unknown>[]> {
+    const keys =
+      options.select === undefined
+        ? undefined
+        : [
+            ...new Set([
+              ...options.select,
+              ...needed,
+              ...this.relationKeys(options.with),
+            ]),
+          ];
+    const rows: Record<string, unknown>[] = await this.rows(
+      this.statements.select({ ...options, columns: keys }),
+      keys,
+    );
+    if (options.with !== undefined) {
+      await loadRelations(
+        { table: this.table, related: (table) => this.related(table) },
+        rows,
+        options.with,
+      );
+    }
+    return rows;
+  }
+
+  private trimmed(
+    rows: Record<string, unknown>[],
+    options: ReadOptions,
+  ): Record<string, unknown>[] {
+    if (options.select === undefined) {
+      return rows;
+    }
+    const kept = new Set<string>([
+      ...options.select,
+      ...Object.keys(options.with ?? {}),
+    ]);
+    return rows.map((row) =>
+      Object.fromEntries(Object.entries(row).filter(([key]) => kept.has(key))),
+    );
+  }
+
+  private relationKeys(wanted: object | undefined): string[] {
+    const { relations } = metaOf(this.table);
+    return Object.keys(wanted ?? {})
+      .filter((name) => Object.hasOwn(relations, name))
+      .map((name) => relations[name].from);
+  }
+
+  private onUpdate(given: ReadonlySet<string>): [string, unknown][] {
+    const set: [string, unknown][] = [];
     for (const key of metaOf(this.table).keys) {
+      const onUpdate = columnOf(this.table, key).config.onUpdate;
+      if (onUpdate !== undefined && !given.has(key)) {
+        set.push([key, onUpdate()]);
+      }
+    }
+    return set;
+  }
+
+  private fromDriver(raw: Values, keys?: readonly string[]): Row<T> {
+    const row: Record<string, unknown> = {};
+    for (const key of keys ?? metaOf(this.table).keys) {
       const column = columnOf(this.table, key);
       const value = raw[columnName(column)];
       row[key] =

@@ -185,6 +185,53 @@ combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
 `with` loads each relation in one more query, typed in the result: `r.one()`
 is the row, or null when the key is nullable, and `r.many()` an array.
 
+`select` reads only some columns, and the rows are typed to match:
+
+```ts
+const titles = await db.from(recipes).find({ select: ['id', 'name'] });
+```
+
+`page()` pages by keyset rather than offset, so pages stay stable while rows
+are added and deep pages stay fast. Rows are sorted by `orderBy` and then the
+primary key; pass the `next` cursor back as `after` for the next page.
+Cursors are opaque strings, safe to hand to clients, and a cursor that
+cannot be read throws `CursorError`:
+
+```ts
+const page = await db.from(recipes).page({
+  orderBy: { createdAt: 'desc' },
+  limit: 20,
+  after: query.cursor,
+});
+return { items: page.items, next: page.next };
+```
+
+`aggregate()` computes `count`, `sum`, `avg`, `min` and `max`, over every
+matching row or per group. Results are typed and converted: counts are
+numbers, sums of `bigint` columns are bigints, and `min` and `max` have the
+column's type.
+
+```ts
+const totals = await db.from(tasks).aggregate({
+  where: { done: false },
+  groupBy: ['projectId'],
+  select: { open: count(), estimate: sum('estimate') },
+  orderBy: { estimate: 'desc' },
+});
+```
+
+`increment()` adds to numeric columns in the database, so concurrent updates
+are not lost: `await db.from(posts).increment({ id }, { views: 1 })`.
+
+For conditions the operators do not cover, `sql` takes a condition written
+with the database's `sql` tag, using the database's column names:
+
+```ts
+await db.from(recipes).find({
+  where: { authorId, sql: sql`length(${sql.identifier('name')}) > ${40}` },
+});
+```
+
 ## Factories and seed data
 
 `factory()` builds rows from defaults that take a sequence number, so unique
