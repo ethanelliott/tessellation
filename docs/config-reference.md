@@ -28,6 +28,7 @@ Registered by every application.
 | `logging.level` | one of `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` | `info` | Minimum level for all loggers. |
 | `logging.levels` | map of one of `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent` | `{}` | Minimum level per logger name, including its children. |
 | `logging.format` | one of `auto`, `json`, `pretty` | `auto` | `json`, `pretty`, or `auto`: `pretty` on a terminal. |
+| `logging.json` | one of `pino`, `classic` | `pino` | The shape of `json` lines: `pino` writes what pino writes (numeric levels, epoch-millisecond times, `pid`, `hostname`, the logger under `name`); `classic` writes ISO times, level names and `logger`. |
 | `logging.redact.enabled` | boolean | `true` | Redact sensitive fields such as `authorization` and `password`, and passwords in URLs such as `postgres://user:pass@host`. |
 | `logging.redact.keys` | list of string: a field name | `[]` | More field names to redact, compared without case, `-` or `_`. |
 

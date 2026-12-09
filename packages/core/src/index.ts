@@ -143,6 +143,11 @@ export {
   type LogLevel,
   type LogThreshold,
 } from './lib/logging/logging-config.js';
+export {
+  type PinoLike,
+  pinoSink,
+  type PinoSinkOptions,
+} from './lib/logging/pino-sink.js';
 
 export {
   Counter,
