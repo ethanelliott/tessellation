@@ -162,6 +162,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.cors.allowAnyOriginWithCredentials` | boolean | `false` | Allow `*` together with `credentials`, echoing back every request's origin: any website can then send requests with your users' cookies. Refused at startup unless this is set. |
 | `http.cors.maxAge` | duration |  | How long browsers may cache preflight responses, such as 10m. |
 | `http.errors.exposeInternal` | boolean | `false` | List non-`HttpError` causes in error responses. Development only. |
+| `http.errors.stack` | boolean | `false` | Add the stack of the error behind each error response, and list internal causes. Development only. |
 | `http.websocket.maxPayload` | size | `64kb` | Largest accepted message. |
 | `http.websocket.idleTimeout` | duration | `2m` | Close connections whose client stops answering pings; 0 disables. |
 | `http.websocket.origins` | list of string: an origin such as https://app.example.com, or * |  | Origins whose pages may open WebSockets, besides the server's own host: exact, `https://*.example.com` or `*` for any. Defaults to `cors.origins`. Requests without an `Origin` header (not from a browser) are always let through. |

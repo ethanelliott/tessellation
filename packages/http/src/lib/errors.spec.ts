@@ -411,6 +411,34 @@ describe('error chains', () => {
     ).toBe(true);
   });
 
+  it('adds the stack of the error thrown with http.errors.stack', async () => {
+    const { server, logs } = await start(
+      { routes: [tree] },
+      { config: { http: { transport: 'none', errors: { stack: true } } } },
+    );
+
+    const response = await server.request({ path: '/wrapped' });
+    const wrapped = response.json(
+      Problem.extend({ stack: z.array(z.string()) }),
+    );
+
+    expect(wrapped.causes?.[0]).toMatchObject({ name: 'TypeError' });
+    expect(wrapped.stack[0]).toMatch(/errors\.spec\.ts:\d+:\d+/);
+    expect(Object.keys(response.json(z.object({}).loose())).slice(-2)).toEqual([
+      'causes',
+      'stack',
+    ]);
+    expect(logs.some((record) => record.message.includes('stack'))).toBe(true);
+  });
+
+  it('leaves stacks out by default', async () => {
+    const { server } = await start({ routes: [tree] });
+
+    const wrapped = (await server.request({ path: '/wrapped' })).json();
+
+    expect(wrapped).not.toHaveProperty('stack');
+  });
+
   it('stops at cycles', async () => {
     const { server } = await start({ routes: [tree] });
 

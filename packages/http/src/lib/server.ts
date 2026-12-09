@@ -224,6 +224,11 @@ export class HttpServer implements AsyncDisposable {
         'Error responses list internal causes (http.errors.exposeInternal); do not enable this in production.',
       );
     }
+    if (settings.errors.stack) {
+      this.log.warn(
+        'Error responses include stack traces (http.errors.stack); do not enable this in production.',
+      );
+    }
     return new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
@@ -250,6 +255,7 @@ export class HttpServer implements AsyncDisposable {
         settings.websocket.origins ?? settings.cors.origins,
         settings.trustProxy,
       ),
+      errorStacks: settings.errors.stack,
     });
   }
 

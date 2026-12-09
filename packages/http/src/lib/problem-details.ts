@@ -29,12 +29,16 @@ export interface ProblemDetails {
   issues?: { in: string; path: string; message: string }[];
   /** The error's causes, outermost first. */
   causes?: ProblemCause[];
+  /** The stack of the error behind the response, frame by frame, with `http.errors.stack`. */
+  stack?: string[];
   [member: string]: unknown;
 }
 
 interface ErrorReplyOptions {
   /** List causes that are not `HttpError`s (their class name and message). */
   exposeInternal?: boolean;
+  /** Add the stack of this error, the one thrown, to the body. */
+  stackOf?: unknown;
 }
 
 const MAX_CAUSES = 10;
@@ -48,6 +52,7 @@ const STANDARD_MEMBERS = new Set([
   'requestId',
   'traceId',
   'causes',
+  'stack',
 ]);
 
 class ProblemReply extends Reply<ProblemDetails> {
@@ -84,7 +89,10 @@ export function errorReply(
   if (causes.length > 0) {
     body.causes = causes;
   }
-
+  const stack = stackFrames(options.stackOf);
+  if (stack !== undefined) {
+    body.stack = stack;
+  }
   return new ProblemReply(error, body);
 }
 
@@ -104,11 +112,26 @@ export function identifyProblem(
   if (traceId !== undefined) {
     body.traceId ??= traceId;
   }
-  if (body.causes !== undefined) {
-    const { causes } = body;
+  const { causes, stack } = body;
+  if (causes !== undefined) {
     delete body.causes;
     body.causes = causes;
   }
+  if (stack !== undefined) {
+    delete body.stack;
+    body.stack = stack;
+  }
+}
+
+function stackFrames(error: unknown): string[] | undefined {
+  if (!(error instanceof Error) || error.stack === undefined) {
+    return undefined;
+  }
+  return error.stack
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('at '))
+    .map((line) => line.slice(3));
 }
 
 function causeChain(error: HttpError, exposeInternal: boolean): ProblemCause[] {

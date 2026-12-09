@@ -57,6 +57,7 @@ export interface EngineOptions {
   errorMappers?: readonly ErrorMapper[];
   exposeInternalErrors?: boolean;
   webSocketOrigins?: WebSocketOrigins | undefined;
+  errorStacks?: boolean;
 }
 
 interface Exchange {
@@ -116,11 +117,7 @@ export class HttpEngine {
     this.trustProxy = options.trustProxy ?? 0;
     this.tracer = options.tracer;
     this.webSocketOrigins = options.webSocketOrigins;
-    this.errors = new ErrorResponder({
-      logger,
-      errorMappers: options.errorMappers ?? [],
-      exposeInternalErrors: options.exposeInternalErrors ?? false,
-    });
+    this.errors = new ErrorResponder({ ...options, logger });
     this.writer = new ResponseWriter({
       logger,
       securityHeaders: options.securityHeaders ?? [],

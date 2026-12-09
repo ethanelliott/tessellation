@@ -19,6 +19,8 @@ http:
     enabled: true
   rateLimits:
     global: { limit: 600, window: 1m }
+  errors:
+    stack: true
   cors:
     origins: ${env:CORS_ORIGINS:-http://localhost:5173}
     exposedHeaders: [server-timing]
