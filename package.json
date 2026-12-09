@@ -113,7 +113,8 @@
               "orm",
               "postgres",
               "sqlite",
-              "bullmq"
+              "bullmq",
+              "cli"
             ],
             "target": "build"
           }

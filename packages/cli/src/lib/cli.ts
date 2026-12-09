@@ -1,0 +1,155 @@
+import { spawnSync } from 'node:child_process';
+import { relative } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { dev } from './dev.js';
+import { type DatabaseChoice, scaffold } from './scaffold.js';
+import { CLI_VERSION } from './version.js';
+
+const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|none] [--name <name>] [--no-install]
+       tessellation dev [<entry>] [--profile <profile>] [--typecheck] [-- <node options>]
+
+new  creates an application: routes, tests, config for dev and prod, and a
+     database with its first migration (sqlite by default, needing nothing
+     installed). It installs the dependencies with the package manager that
+     ran it, unless --no-install.
+dev  runs the application (src/main.ts by default) with node --watch,
+     restarting it when src/ or config/ changes. It loads .env and selects
+     the dev config profile unless TESSELLATION_PROFILES is set. --typecheck
+     also runs tsc --watch.
+`;
+
+const DATABASES: readonly DatabaseChoice[] = ['sqlite', 'postgres', 'none'];
+const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'];
+
+function isDatabase(value: string): value is DatabaseChoice {
+  return DATABASES.some((database) => database === value);
+}
+
+export function packageManager(userAgent: string | undefined): string {
+  const name = userAgent?.split('/')[0] ?? '';
+  return PACKAGE_MANAGERS.includes(name) ? name : 'npm';
+}
+
+function install(directory: string, manager: string): boolean {
+  const result = spawnSync(manager, ['install'], {
+    cwd: directory,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  return result.status === 0;
+}
+
+function runNew(args: readonly string[]): number {
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    allowNegative: true,
+    options: {
+      database: { type: 'string', default: 'sqlite' },
+      name: { type: 'string' },
+      install: { type: 'boolean', default: true },
+    },
+  });
+  const directory = positionals.at(0);
+  if (directory === undefined || positionals.length > 1) {
+    throw new UsageError('new takes one directory.');
+  }
+  if (!isDatabase(values.database)) {
+    throw new UsageError(`--database must be one of ${DATABASES.join(', ')}.`);
+  }
+  const manager = packageManager(process.env['npm_config_user_agent']);
+  scaffold({
+    directory,
+    database: values.database,
+    packageManager: manager,
+    ...(values.name === undefined ? {} : { name: values.name }),
+  });
+  const installed = values.install && install(directory, manager);
+  const run = manager === 'npm' ? 'npm run' : manager;
+  const steps = [
+    `cd ${relative(process.cwd(), directory)}`,
+    ...(installed ? [] : [`${manager} install`]),
+    `${run} dev`,
+  ];
+  process.stdout.write(
+    `\nCreated ${directory} with ${values.database === 'none' ? 'no database' : values.database}. Next:\n\n${steps.map((step) => `  ${step}\n`).join('')}\n`,
+  );
+  return values.install && !installed ? 1 : 0;
+}
+
+function runDev(args: readonly string[]): Promise<number> {
+  const split = args.indexOf('--');
+  const own = split === -1 ? args : args.slice(0, split);
+  const nodeArgs = split === -1 ? [] : args.slice(split + 1);
+  const { values, positionals } = parseArgs({
+    args: [...own],
+    allowPositionals: true,
+    options: {
+      profile: { type: 'string' },
+      typecheck: { type: 'boolean', default: false },
+    },
+  });
+  if (positionals.length > 1) {
+    throw new UsageError('dev takes at most one entry file.');
+  }
+  const entry = positionals.at(0);
+  return dev({
+    typecheck: values.typecheck,
+    nodeArgs,
+    ...(entry === undefined ? {} : { entry }),
+    ...(values.profile === undefined ? {} : { profile: values.profile }),
+  });
+}
+
+class UsageError extends Error {}
+
+function isParseError(error: Error): boolean {
+  return (
+    'code' in error &&
+    typeof error.code === 'string' &&
+    error.code.startsWith('ERR_PARSE_ARGS')
+  );
+}
+
+async function dispatch(
+  command: string | undefined,
+  args: string[],
+): Promise<number> {
+  switch (command) {
+    case 'new':
+      return runNew(args);
+    case 'dev':
+      return runDev(args);
+    case '--version':
+    case '-v':
+      process.stdout.write(`${CLI_VERSION}\n`);
+      return 0;
+    case undefined:
+    case 'help':
+    case '--help':
+    case '-h':
+      process.stdout.write(USAGE);
+      return command === undefined ? 2 : 0;
+    default:
+      throw new UsageError(`Unknown command "${command}".`);
+  }
+}
+
+/** Runs the `tessellation` command with `argv`, such as `['new', 'notes']`, and resolves to its exit code. */
+export async function runCli(argv: readonly string[]): Promise<number> {
+  const [command, ...args] = argv;
+  try {
+    return await dispatch(command, args);
+  } catch (error) {
+    if (!(error instanceof Error)) {
+      throw error;
+    }
+    process.stderr.write(`tessellation: ${error.message}\n`);
+    if (error instanceof UsageError || isParseError(error)) {
+      process.stderr.write(`\n${USAGE}`);
+      return 2;
+    }
+    return 1;
+  }
+}

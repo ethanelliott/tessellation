@@ -18,6 +18,7 @@ A framework for building Node.js applications in TypeScript.
 | [`@tessellation/sqlite`](packages/sqlite)     | SQLite on `node:sqlite` with the same SQL templates, transactions and migrations, plus online backups                            |
 | [`@tessellation/orm`](packages/orm)           | Tables defined in TypeScript with typed rows, queries and relations, migrations generated from the definitions, drift checks     |
 | [`@tessellation/bullmq`](packages/bullmq)     | Background jobs on BullMQ and Redis or Dragonfly: injected queues, traced workers, scheduled jobs that run once across instances |
+| [`@tessellation/cli`](packages/cli)           | `tessellation new` scaffolds an application; `tessellation dev` runs it and restarts it on change                                |
 
 [`apps/example`](apps/example) is a small API using all of it.
 
