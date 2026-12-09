@@ -1,0 +1,186 @@
+# Deployment
+
+How to package a Tessellation application, configure it per environment, and
+run it behind a load balancer with probes, graceful shutdown and telemetry.
+[`apps/example`](../apps/example) has a working
+[Dockerfile](../apps/example/Dockerfile) and
+[Kubernetes manifest](../apps/example/deploy/kubernetes.yaml).
+
+## The image
+
+Node 26 runs TypeScript directly, so the image holds the sources and the
+production dependencies. There is no build step:
+
+```dockerfile
+FROM node:26-slim AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM node:26-slim
+ENV NODE_ENV=production \
+    TESSELLATION_PROFILES=prod
+WORKDIR /app
+COPY --from=deps --chown=node:node /app/node_modules node_modules
+COPY --chown=node:node package.json ./
+COPY --chown=node:node src src
+COPY --chown=node:node config config
+COPY --chown=node:node migrations migrations
+USER node
+EXPOSE 3000 8081
+CMD ["node", "src/main.ts"]
+```
+
+- Run `node` directly, not `npm start`: `npm` does not pass `SIGTERM` on, so
+  the app would not shut down gracefully.
+- Run as a user other than root, with a read-only root filesystem if the
+  platform allows it. Mount a writable `/tmp` if anything needs one.
+- `@tessellation/http` installs uWebSockets.js as an optional dependency, a
+  native module built for one platform. Install the dependencies in an image
+  of the same OS and architecture as the one that runs, as above. When
+  uWebSockets.js is missing, the server falls back to `node:http` and logs a
+  warning; `http.transport: node` chooses it outright.
+- Leave the `*.spec.ts` files out of the image, or keep them: they are only
+  run by the test runner.
+
+## Configuration per environment
+
+`config/application.yaml` holds what every environment shares, and each
+profile's file what differs. `TESSELLATION_PROFILES=prod` merges
+`application-prod.yaml` over it:
+
+```yaml
+# config/application-prod.yaml
+application:
+  shutdownDelay: 5s
+
+logging:
+  format: json
+
+http:
+  trustProxy: 1
+  requestTimeout: 10s
+  securityHeaders: { hsts: 180d }
+
+postgres:
+  url: ${file:/var/run/secrets/database/url}
+```
+
+- Values that differ per deployment, such as hosts, origins and ports, come
+  from the environment with `${env:NAME:-default}`.
+- Secrets come from files the platform mounts, with `${file:path}`. See
+  [security](security.md#secrets).
+- The whole configuration is checked when the app starts: a missing or
+  invalid setting stops it, with every problem listed. A bad deploy fails at
+  once instead of at the first request that needs the setting.
+
+The [configuration reference](config-reference.md) lists every setting.
+
+## Ports and probes
+
+| Port   | Serves                          | Expose to             |
+| ------ | ------------------------------- | --------------------- |
+| `3000` | the API (`http.port`)           | the load balancer     |
+| `8081` | `/livez`, `/readyz`, `/metrics` | probes and Prometheus |
+
+- **Liveness** (`/livez`) is up while the process runs. Use it for the
+  liveness probe, and for a startup probe that gives migrations time.
+- **Readiness** (`/readyz`) is up once the app has started and its checks
+  pass, such as `select 1` on the database. It turns down while load
+  shedding and during shutdown.
+
+```yaml
+startupProbe:
+  httpGet: { path: /livez, port: 8081 }
+  periodSeconds: 2
+  failureThreshold: 30
+readinessProbe:
+  httpGet: { path: /readyz, port: 8081 }
+  periodSeconds: 5
+livenessProbe:
+  httpGet: { path: /livez, port: 8081 }
+  periodSeconds: 10
+```
+
+## Graceful shutdown
+
+On `SIGTERM` the application:
+
+1. turns `/readyz` down,
+2. waits `application.shutdownDelay`, so the load balancer stops sending
+   requests,
+3. stops accepting connections and waits up to `http.drainTimeout` (5s) for
+   requests in flight, then aborts them,
+4. runs stop hooks, closing database pools and workers, within
+   `application.shutdownTimeout` (10s).
+
+Set the platform's grace period above the sum, such as
+`terminationGracePeriodSeconds: 30` for a 5s delay.
+
+## Migrations
+
+`provideDatabase()` applies pending migrations when the app starts, before
+it is ready.
+
+- With PostgreSQL, a lock makes concurrent instances take turns. The first
+  applies the migrations and the others find nothing left to do. A rolling
+  deploy needs no separate migration step.
+- Each migration runs in a transaction, so a failing one leaves nothing
+  behind and the app fails to start. A migration that cannot run in one, such
+  as `create index concurrently`, opts out with `export const transaction =
+false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
+  file.
+- During a rolling deploy, old and new versions run together. Make changes in
+  steps that both can live with: add a column, deploy code that writes it,
+  then deploy code that needs it.
+- `tessellation-postgres migrate` and `status` run the same migrations from a
+  shell or a CI job, if you prefer to migrate before deploying.
+
+## More than one instance
+
+Some things are per process unless you share them:
+
+- **Scheduled jobs** run in every instance. Give a job `exclusive: true` and
+  a `JOB_LOCK` (`provideJobLock()` from `@tessellation/postgres`), or use
+  `jobs.backend: bullmq`, to run each occurrence once.
+- **Topics** reach subscribers in the same process. `topics.backend: redis`
+  (with `@tessellation/bullmq`) reaches every replica, for WebSocket and
+  server-sent-event fan-out.
+- **Rate limits** count per instance. Share them with `RedisRateLimitStore`
+  from `@tessellation/redis` as the `RATE_LIMIT_STORE`.
+- **Caches** keep entries per instance. `cache.backend: redis`, with
+  `provideRedis()` from `@tessellation/redis`, shares them.
+- **Idempotency keys** are kept per instance, so a retry that reaches another
+  replica runs again. Provide `RedisIdempotencyStore` as the
+  `IDEMPOTENCY_STORE`.
+- **Sessions or state in memory** are lost on restart and not seen by other
+  instances. Keep them in the database.
+
+Set `RUN_JOBS`-style switches (`jobs.enabled: ${env:RUN_JOBS:-true}`) to keep
+jobs off in some deployments, such as one serving only the API.
+
+## Logs, metrics and traces
+
+- **Logs** go to stdout as JSON lines (`logging.format: json`, or `auto` off
+  a terminal), one per record, with `requestId`, and `traceId` and `spanId`
+  inside a span. The lines are in pino's format, so pipelines built for pino
+  read them as they are. Let the platform collect stdout, or send records
+  through an existing pino logger with `pinoSink()`.
+- **Metrics** for Prometheus are at `:8081/metrics` with `provideMetrics()`:
+  request durations by route and status, query durations, HTTP client calls,
+  jobs and process metrics.
+- **Traces, metrics and logs over OTLP**: set `OTEL_EXPORTER_OTLP_ENDPOINT`
+  (or `otel.endpoint`) to a collector, and add `provideTracing()`. Requests,
+  queries, client calls and jobs are traced, and incoming `traceparent`
+  headers are continued. `tracing.sampleRate` keeps a fraction of traces.
+
+## Before the first deploy
+
+- [ ] `TESSELLATION_PROFILES=prod` is set, and the production profile turns
+      docs and internal error details off.
+- [ ] Secrets come from mounted files.
+- [ ] Probes point at port 8081, which is not public.
+- [ ] `application.shutdownDelay` is set, and the grace period covers delay,
+      drain and stop.
+- [ ] Jobs that must run once have `exclusive: true` or the BullMQ backend.
+- [ ] The [security checklist](security.md#checklist) is done.

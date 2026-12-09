@@ -1,0 +1,457 @@
+# Cookbook
+
+Short recipes for things most applications need. Each one assumes an app set
+up as in [getting started](getting-started.md), with SQLite; swap
+`@tessellation/sqlite` for `@tessellation/postgres` and the code stays the
+same.
+
+- [Paginate a list](#paginate-a-list)
+- [Filter and search](#filter-and-search)
+- [Report totals](#report-totals)
+- [Change several tables at once](#change-several-tables-at-once)
+- [Turn domain errors into HTTP errors](#turn-domain-errors-into-http-errors)
+- [Know the tenant of each request](#know-the-tenant-of-each-request)
+- [Call another service](#call-another-service)
+- [Call your API with types](#call-your-api-with-types)
+- [Cache slow lookups](#cache-slow-lookups)
+- [Make retried writes safe](#make-retried-writes-safe)
+- [Accept a file upload](#accept-a-file-upload)
+- [Push live updates](#push-live-updates)
+- [Run a job once across replicas](#run-a-job-once-across-replicas)
+- [Add your own settings](#add-your-own-settings)
+- [Test against a real database](#test-against-a-real-database)
+
+## Paginate a list
+
+`page()` pages by keyset: each page carries a cursor for the next one, so
+pages stay stable while rows are added, and deep pages are as fast as the
+first:
+
+```ts
+const Page = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  after: z.string().optional(),
+});
+
+r.get('/', {
+  query: Page,
+  response: z.object({ items: z.array(Note), next: z.string().optional() }),
+  handler: ({ query }) =>
+    inject(Database)
+      .from(notes)
+      .page({
+        orderBy: { id: 'desc' },
+        limit: query.limit,
+        after: query.after,
+      }),
+});
+```
+
+Rows are sorted by `orderBy`, then by the primary key, so any column works,
+such as a `createdAt` timestamp. The client passes
+`next` back as `after` until there is none. A cursor that was changed, or made
+for another order, throws `CursorError`; map it to a 400 once:
+
+```ts
+provideErrorMappers(
+  mapError(CursorError, (error) => badRequest(error.message)),
+);
+```
+
+For numbered pages, `find()` takes `limit` and `offset`, and `count()` gives
+the total.
+
+## Filter and search
+
+Optional query parameters become conditions only when they are given:
+
+```ts
+import { gte, ilike } from '@tessellation/orm';
+
+const Filters = z.object({
+  q: z.string().min(1).optional(),
+  minServings: z.coerce.number().int().optional(),
+});
+
+handler: ({ query }) =>
+  inject(Database)
+    .from(recipes)
+    .find({
+      where: {
+        ...(query.q === undefined ? {} : { name: ilike(`%${query.q}%`) }),
+        ...(query.minServings === undefined
+          ? {}
+          : { servings: gte(query.minServings) }),
+      },
+      orderBy: { name: 'asc' },
+    }),
+```
+
+Values are always sent as parameters, so a `q` of `'; drop table` is just a
+string that matches nothing. `or`, `and` and `not` combine conditions; see
+[queries](../packages/orm#queries).
+
+## Report totals
+
+`aggregate()` counts and sums in the database, per group when asked, and
+types the results:
+
+```ts
+import { count, sum } from '@tessellation/orm';
+
+const perProject = await inject(Database)
+  .from(tasks)
+  .aggregate({
+    where: { done: false },
+    groupBy: ['projectId'],
+    select: { open: count(), estimate: sum('estimate') },
+    orderBy: { open: 'desc' },
+  });
+// [{ projectId: 7, open: 12, estimate: 30 }, ...]
+```
+
+`increment()` adds to a counter in the database, so two requests at once both
+count: `await db.from(posts).increment({ id }, { views: 1 })`.
+
+## Change several tables at once
+
+Every query inside `transaction()` runs in it, whichever service makes it:
+
+```ts
+class Orders {
+  private readonly db = inject(Database);
+  private readonly stock = inject(Stock);
+
+  place(order: NewOrder): Promise<Order> {
+    return this.db.transaction(async () => {
+      await this.stock.reserve(order.items);
+      return this.db.from(orders).insert(order);
+    });
+  }
+}
+```
+
+If anything throws, both changes are rolled back. A nested `transaction()`
+is a savepoint.
+
+## Turn domain errors into HTTP errors
+
+Services throw errors that mean something in the domain. A mapper turns them
+into responses in one place, instead of every handler catching them:
+
+```ts
+export class OutOfStock extends Error {
+  constructor(readonly sku: string) {
+    super(`${sku} is out of stock.`);
+  }
+}
+
+provideErrorMappers(
+  mapError(OutOfStock, (error) =>
+    conflict(error.message, {
+      code: 'out_of_stock',
+      details: { sku: error.sku },
+    }),
+  ),
+);
+```
+
+```json
+{
+  "status": 409,
+  "code": "out_of_stock",
+  "detail": "abc-1 is out of stock.",
+  "sku": "abc-1"
+}
+```
+
+Errors no mapper knows answer 500, and are logged with their stack. In
+development, `http.errors.stack: true` puts the stack in the response too.
+
+## Know the tenant of each request
+
+A provider on a route group is created once per request and can read the
+request, so services below it don't need the tenant passed down:
+
+```ts
+export class Tenant {
+  readonly id = tenantFrom(inject(HttpRequest).header('x-tenant-id'));
+}
+
+function tenantFrom(header: string | undefined): string {
+  if (header === undefined) {
+    throw badRequest('The x-tenant-id header is required.');
+  }
+  return header;
+}
+
+routes('/projects', { providers: [Tenant, ProjectStore] }, (r) => [
+  r.get('/', { handler: () => inject(ProjectStore).list() }),
+]);
+
+class ProjectStore {
+  private readonly tenant = inject(Tenant);
+  private readonly db = inject(Database);
+
+  list(): Promise<Project[]> {
+    return this.db.from(projects).find({ where: { tenantId: this.tenant.id } });
+  }
+}
+```
+
+List `ProjectStore` in `providers` too, so it is created per request beside
+`Tenant`. With authentication, take the tenant from `principal()` instead of a
+header the client controls.
+
+## Call another service
+
+Define the client once; options can be overridden per environment in
+`httpClients.<name>`:
+
+```ts
+export const Billing = defineHttpClient('billing');
+
+provideHttpClient(Billing, {
+  baseUrl: 'https://billing.internal/v1',
+  timeout: '3s',
+  circuitBreaker: { failures: 5, resetAfter: '30s' },
+});
+
+const Invoice = z.object({ id: z.string(), total: z.number() });
+
+const invoice = await inject(Billing).get(`/invoices/${id}`, {
+  schema: Invoice,
+});
+```
+
+The call is traced, retried with backoff on network errors and 5xx (for safe
+methods), and checked against the schema. In tests, answer for the service
+with `FETCH`:
+
+```ts
+await using app = await createTestApplication({
+  providers: [
+    ...appProviders(),
+    provide(FETCH, {
+      useValue: async () => Response.json({ id: 'inv-1', total: 42 }),
+    }),
+  ],
+});
+```
+
+## Call your API with types
+
+A frontend, a CLI or another service in the same repository can call the API
+with paths, parameters, bodies and results typed from the routes themselves.
+Import the route tree with `import type`, so no server code is bundled:
+
+```ts
+import { createClient } from '@tessellation/http/client';
+import type { noteRoutes } from '../src/note-routes.ts';
+
+const api = createClient<typeof noteRoutes>('https://notes.example.com/api');
+
+const note = await api.post('/notes', { body: { text: 'Buy milk' } });
+const all = await api.get('/notes');
+```
+
+A status other than 2xx throws an `HttpClientError` with the problem details
+as `body`. In tests, `createClient(url, { fetch: testFetch(app) })` sends the
+calls through the application in memory.
+
+## Cache slow lookups
+
+Add `provideCache()` to the providers, then wrap the slow call in
+`getOrSet()`. Concurrent requests for a key that is not cached yet share one
+load:
+
+```ts
+const invoice = await inject(Cache).getOrSet(
+  `invoice:${id}`,
+  () => inject(Billing).get(`/invoices/${id}`, { schema: Invoice }),
+  { ttl: '1m' },
+);
+```
+
+Delete the key when the data changes: ``await inject(Cache).delete(`invoice:${id}`)``.
+Entries live in memory, per instance. With `provideRedis()` from
+`@tessellation/redis` and `cache.backend: redis`, every instance shares them.
+A cache backend that is down reads as a miss, so requests still load.
+
+## Make retried writes safe
+
+A client whose `POST /payments` timed out cannot tell whether the payment
+went through. With `idempotent()`, it retries with the same `Idempotency-Key`
+header and gets the first response back, instead of paying twice:
+
+```ts
+r.post('/payments', {
+  middleware: [idempotent({ required: true, ttl: '24h' })],
+  body: NewPayment,
+  handler: ({ body }) => inject(Payments).charge(body),
+});
+```
+
+A retry that arrives while the first request still runs gets 409. Keys are
+kept per instance; with more than one, provide `IDEMPOTENCY_STORE` with
+`RedisIdempotencyStore` from `@tessellation/redis`.
+
+## Accept a file upload
+
+For small files, a multipart form with a schema reads the file into memory:
+
+```ts
+r.post('/avatar', {
+  accepts: ['multipart'],
+  body: z.object({ image: z.file().mime(['image/png']).max(2_000_000) }),
+  handler: async ({ body }) => {
+    await inject(Avatars).save(await body.image.bytes());
+    return noContent();
+  },
+});
+```
+
+For large files, `upload()` streams the body to disk without buffering it:
+
+```ts
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+
+r.put('/files/:name', {
+  params: z.object({ name: z.string().regex(/^[\w.-]+$/) }),
+  body: upload({ limit: '1gb', types: ['application/pdf'] }),
+  handler: async ({ params, body, signal }) => {
+    await pipeline(body, createWriteStream(`/data/${params.name}`), { signal });
+    return noContent();
+  },
+});
+```
+
+Validate file names as above before using them in a path.
+
+## Push live updates
+
+Publish changes to a topic, and stream them to browsers with server-sent
+events:
+
+```ts
+export const OrderUpdates = defineTopic<Order, string>('order-updates', {
+  key: (order) => order.customerId,
+});
+
+inject(OrderUpdates).publish(order);
+
+r.get('/orders/events', {
+  middleware: [authenticated()],
+  handler: () =>
+    sse((events) =>
+      inject(OrderUpdates).subscribe(
+        (order) => events.send({ event: 'order', data: order }),
+        { key: principal().id },
+      ),
+    ),
+});
+```
+
+The subscription ends when the client disconnects. With more than one
+replica, set `topics.backend: redis` so a change published on one reaches
+clients connected to the others.
+
+## Run a job once across replicas
+
+Scheduled jobs run in every instance. `exclusive: true` with a job lock runs
+each occurrence once:
+
+```ts
+provideJob({
+  name: 'expire-invites',
+  schedule: { cron: '*/15 * * * *' },
+  exclusive: true,
+  timeout: '5m',
+  run: ({ signal }) => inject(Invites).expire({ signal }),
+}),
+provideJobLock(),
+```
+
+`provideJobLock()` from `@tessellation/postgres` takes the lock in the
+database. `inject(Jobs).trigger('expire-invites')` runs it now, such as from
+an admin route.
+
+## Add your own settings
+
+Define a section with defaults and validation, and inject it:
+
+```ts
+export const SignupConfig = defineConfig('signup', {
+  enabled: settings.boolean().default(true),
+  allowedDomains: settings.list(settings.string()).default([]),
+  inviteTtl: settings.duration().default('7d'),
+});
+
+providers: [provideConfig(SignupConfig)];
+
+const { allowedDomains, inviteTtl } = inject(SignupConfig);
+```
+
+```yaml
+signup:
+  allowedDomains: [example.com]
+  inviteTtl: 72h
+```
+
+Durations come as milliseconds and sizes as bytes. An invalid value stops the
+app at start, naming the file and the setting.
+
+## Test against a real database
+
+`createTestApplication()` reads no config files, so each test says what it
+needs. SQLite in memory gives every test its own empty database, with the
+migrations applied:
+
+```ts
+async function start(): Promise<TestApplication> {
+  return createTestApplication({
+    providers: appProviders(),
+    config: {
+      sqlite: { path: ':memory:', migrations: 'migrations' },
+      signup: { allowedDomains: ['example.com'] },
+    },
+  });
+}
+
+it('refuses other domains', async () => {
+  await using app = await start();
+
+  const response = await testClient(app).post('/api/signup', {
+    email: 'ada@elsewhere.org',
+  });
+
+  expect(response.status).toBe(400);
+});
+```
+
+`await using` stops the application, and closes the database, when the test
+ends. For PostgreSQL, point `postgres.url` at a test database, or at
+[PGlite](https://pglite.dev) as `apps/example` does.
+
+To share one migrated database between tests, open a `testTransaction()`
+before each test and roll it back after, so nothing a test writes outlives it.
+`factory()` from `@tessellation/orm` makes the rows:
+
+```ts
+const people = factory(users, (n) => ({
+  email: `user${n}@example.com`,
+  name: `User ${n}`,
+}));
+
+let test: TestTransaction;
+beforeEach(async () => {
+  test = await db.testTransaction();
+});
+afterEach(() => test.rollback());
+
+it('lists people', async () => {
+  await people.createMany(db, 3);
+  expect(await db.from(users).count()).toBe(3);
+});
+```

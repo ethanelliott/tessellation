@@ -414,6 +414,13 @@ export function appProviders(): Provider[] {
 
 ## Next
 
+- [Cookbook](cookbook.md): pagination, totals, transactions, error mapping,
+  per-request context, calling other services, caching, safe retries, uploads,
+  live updates, jobs and tests.
+- [Security](security.md): what is on by default, and what to configure
+  before going to production.
+- [Deployment](deployment.md): the image, configuration per environment,
+  probes, graceful shutdown, migrations and running more than one instance.
 - [Configuration reference](config-reference.md): every setting of every
   package, with its type and default.
 - [`@tessellation/core`](../packages/core): dependency injection, config,
