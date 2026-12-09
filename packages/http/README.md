@@ -655,3 +655,27 @@ http:
 
 `transport: auto` uses uWebSockets.js when it loads and falls back to
 `node:http`.
+
+On start, the server logs the settings that decide how exposed it is in one
+`HTTP security settings` line, so a deploy with the wrong profile shows up in
+its first log lines:
+
+```json
+{
+  "message": "HTTP security settings",
+  "cors": ["https://app.example.com"],
+  "corsCredentials": true,
+  "docs": false,
+  "auth": ["apiKey"],
+  "trustProxy": 1,
+  "securityHeaders": true,
+  "hsts": "180d",
+  "csp": false,
+  "requestTimeout": "10s",
+  "bodyLimit": "1mb",
+  "rateLimit": "600/1m",
+  "exposeInternalErrors": false
+}
+```
+
+`false` means off.

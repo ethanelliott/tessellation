@@ -30,6 +30,7 @@ import {
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
+import { securitySummary } from './security-summary.js';
 import {
   dispatch,
   type TestRequestInit,
@@ -152,6 +153,13 @@ export class HttpServer implements AsyncDisposable {
     const engine = this.createEngine(routes);
     this.engine = engine;
     this.shedding?.monitor.start();
+    this.log.info(
+      'HTTP security settings',
+      securitySummary(
+        settings,
+        this.authStrategies.map((strategy) => strategy.name),
+      ),
+    );
 
     if (settings.transport === 'none') {
       this.transportName = 'none';
