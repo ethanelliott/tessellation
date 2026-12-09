@@ -81,7 +81,11 @@ describe('CorsPolicy', () => {
     );
     expect(
       headersFor(
-        corsPolicy({ origins: ['*'], credentials: true }),
+        corsPolicy({
+          origins: ['*'],
+          credentials: true,
+          allowAnyOriginWithCredentials: true,
+        }),
         'https://x.dev',
       ),
     ).toEqual({
@@ -89,6 +93,15 @@ describe('CorsPolicy', () => {
       'access-control-allow-credentials': 'true',
       vary: 'Origin',
     });
+  });
+
+  it('refuses any origin with credentials unless allowed explicitly', () => {
+    expect(() => corsPolicy({ origins: ['*'], credentials: true })).toThrow(
+      'http.cors.allowAnyOriginWithCredentials',
+    );
+    expect(() =>
+      corsPolicy({ origins: ['https://*.example.com'], credentials: true }),
+    ).not.toThrow();
   });
 
   it('exposes headers', () => {

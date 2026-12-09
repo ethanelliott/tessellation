@@ -15,6 +15,14 @@ export class CorsPolicy {
   constructor(private readonly options: CorsSettings) {
     this.origins = new OriginList(options.origins);
     this.variesByOrigin = !(this.origins.any && !options.credentials);
+    if (
+      this.allowsAnyOriginWithCredentials &&
+      !options.allowAnyOriginWithCredentials
+    ) {
+      throw new Error(
+        "http.cors allows any origin (*) with credentials, so any website could send requests with your users' cookies. List the allowed origins, or set http.cors.allowAnyOriginWithCredentials to accept this.",
+      );
+    }
   }
 
   /** Whether `*` is combined with credentials. */

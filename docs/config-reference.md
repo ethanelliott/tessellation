@@ -157,7 +157,8 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.cors.methods` | list of string: an upper-case method |  | Methods allowed in preflight responses. Defaults to the methods the path supports. |
 | `http.cors.allowedHeaders` | list of string: a header name |  | Request headers allowed. Defaults to whatever the preflight asks for. |
 | `http.cors.exposedHeaders` | list of string: a header name | `[]` | Response headers the browser may read, beyond the CORS-safelisted ones. |
-| `http.cors.credentials` | boolean | `false` | Allow cookies and authorization headers. With `*`, the request's origin is echoed back. |
+| `http.cors.credentials` | boolean | `false` | Allow cookies and authorization headers. |
+| `http.cors.allowAnyOriginWithCredentials` | boolean | `false` | Allow `*` together with `credentials`, echoing back every request's origin: any website can then send requests with your users' cookies. Refused at startup unless this is set. |
 | `http.cors.maxAge` | duration |  | How long browsers may cache preflight responses, such as 10m. |
 | `http.errors.exposeInternal` | boolean | `false` | List non-`HttpError` causes in error responses. Development only. |
 | `http.websocket.maxPayload` | size | `64kb` | Largest accepted message. |

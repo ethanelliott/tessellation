@@ -122,8 +122,14 @@ const httpShape = {
       exposedHeaders: settings
         .list(settings.string(/^[\w-]+$/, 'a header name'))
         .default([]),
-      /** Allow cookies and authorization headers. With `*`, the request's origin is echoed back. */
+      /** Allow cookies and authorization headers. */
       credentials: settings.boolean().default(false),
+      /**
+       * Allow `*` together with `credentials`, echoing back every request's
+       * origin: any website can then send requests with your users' cookies.
+       * Refused at startup unless this is set.
+       */
+      allowAnyOriginWithCredentials: settings.boolean().default(false),
       /** How long browsers may cache preflight responses, such as 10m. */
       maxAge: settings.duration(),
     })
