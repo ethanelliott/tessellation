@@ -763,7 +763,12 @@ describe('custom strategies and contexts', () => {
     const app = createApplication({
       providers: [
         provideConfigValues({
-          http: { port: 0, host: '127.0.0.1', transport: 'node' },
+          http: {
+            port: 0,
+            host: '127.0.0.1',
+            transport: 'node',
+            docs: { enabled: true },
+          },
         }),
         provide(LOG_SINK, {
           useValue: { write: (record) => logs.push(record) },

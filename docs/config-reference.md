@@ -130,7 +130,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.headersTimeout` | duration | `66s` | How long a client may take to send request headers (node transport). |
 | `http.receiveTimeout` | duration | `5m` | How long a client may take to send a whole request (node transport); 0 disables. |
 | `http.trustProxy` | integer, 0 to 10 | `0` | Proxies in front of the server, trusted for client IPs. |
-| `http.requestTimeout` | duration | `0` | Answer 503 and abort the request's signal after this long; 0 disables. |
+| `http.requestTimeout` | duration | `30s` | Answer 503 and abort the request's signal when a handler takes longer than this; 0 disables. Routes streaming an `upload()` body are not timed. |
 | `http.drainTimeout` | duration | `5s` | On shutdown, how long to wait for in-flight requests before aborting them. |
 | `http.requestId.enabled` | boolean | `true` | Tag requests and their logs with an id. |
 | `http.requestId.header` | string: a header name | `x-request-id` | Header read (when valid) and returned. |
@@ -163,7 +163,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.websocket.maxPayload` | size | `64kb` | Largest accepted message. |
 | `http.websocket.idleTimeout` | duration | `2m` | Close connections whose client stops answering pings; 0 disables. |
 | `http.websocket.origins` | list of string: an origin such as https://app.example.com, or * |  | Origins whose pages may open WebSockets, besides the server's own host: exact, `https://*.example.com` or `*` for any. Defaults to `cors.origins`. Requests without an `Origin` header (not from a browser) are always let through. |
-| `http.docs.enabled` | boolean | `true` | Serve Swagger UI and the OpenAPI document. |
+| `http.docs.enabled` | boolean | `false` | Serve Swagger UI and the OpenAPI document. Off by default; turn it on where the API should be browsable, such as in development. |
 | `http.docs.path` | string: a path starting with "/" | `/docs` | Where Swagger UI is served. |
 | `http.docs.title` | string | `API` | `info.title` of the OpenAPI document. |
 | `http.docs.version` | string | `1.0.0` | `info.version` of the OpenAPI document. |

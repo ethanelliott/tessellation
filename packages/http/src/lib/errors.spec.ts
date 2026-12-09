@@ -167,7 +167,13 @@ describe('error responses', () => {
       const { server } = await start(
         { routes: [tree] },
         {
-          config: { http: { transport: 'none', requestTimeout: '50ms' } },
+          config: {
+            http: {
+              transport: 'none',
+              requestTimeout: '50ms',
+              docs: { enabled: true },
+            },
+          },
           providers: [provideAuth(apiKeyAuth({ keys: { ada: 'key' } }))],
         },
       );

@@ -11,6 +11,8 @@ http:
   trustProxy: 1
   securityHeaders:
     hsts: 180d
+  docs:
+    enabled: false
 
 postgres:
   url: ${file:/var/run/secrets/database/url}

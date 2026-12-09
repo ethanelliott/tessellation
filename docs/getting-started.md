@@ -89,8 +89,8 @@ curl localhost:8080/hello
 ```
 
 The server listens on port 8080 by default. Logs are JSON lines, or readable
-text when the output is a terminal. Swagger UI for every route is at
-http://localhost:8080/docs.
+text when the output is a terminal. With `http.docs.enabled` set, as in the
+next step, Swagger UI for every route is at http://localhost:8080/docs.
 
 ## 3. Configure it
 
@@ -104,6 +104,8 @@ application:
 
 http:
   port: ${env:PORT:-3000}
+  docs:
+    enabled: true
 
 sqlite:
   path: ${env:DATA_DIR:-data}/notes.db
@@ -135,7 +137,8 @@ PORT=eighty pnpm start
 ```
 
 `TESSELLATION_PROFILES=prod` merges `config/application-prod.yaml` over
-`application.yaml`. See [configuration](../packages/core#configuration) for
+`application.yaml`: set `http.docs.enabled: false` there to keep Swagger UI
+out of production. See [configuration](../packages/core#configuration) for
 profiles, secrets from files and Standard Schema sections such as Zod.
 
 ## 4. Add a database

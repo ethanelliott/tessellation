@@ -114,7 +114,7 @@ describe('example app', () => {
       config: {
         http: {
           cors: { origins: ['https://app.example.com'] },
-          docs: { title: 'Example Projects API' },
+          docs: { enabled: true, title: 'Example Projects API' },
         },
         postgres,
         auth: { apiKeys: { ada: ADA, grace: GRACE } },
