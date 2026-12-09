@@ -1,6 +1,6 @@
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
+export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {
-  type JsonWebKey,
   jwtAuth,
   type JwtAuthOptions,
   type JwtClaims,

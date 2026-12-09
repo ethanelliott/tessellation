@@ -1,63 +1,21 @@
-import {
-  constants,
-  createHmac,
-  createPublicKey,
-  KeyObject,
-  timingSafeEqual,
-  verify,
-  type VerifyKeyObjectInput,
-} from 'node:crypto';
+import { createHmac, type KeyObject, timingSafeEqual } from 'node:crypto';
 
 import { settings } from '@tessellation/core';
 
 import { isJsonObject } from '../json.js';
 import { invalidToken } from './invalid-token.js';
 import { Jwks } from './jwks.js';
+import {
+  type Algorithm,
+  HMAC_ALGORITHMS,
+  isAlgorithm,
+  isHmac,
+  type JsonWebKey,
+  toKey,
+  type VerificationKey,
+  verifySignature,
+} from './jwt-keys.js';
 import type { AuthStrategy, Principal } from './strategy.js';
-
-/** A JSON Web Key, as found in JWKS documents. */
-export type JsonWebKey = Readonly<Record<string, unknown>>;
-
-type HmacAlgorithm = 'HS256' | 'HS384' | 'HS512';
-
-type PublicKeyAlgorithm =
-  | 'EdDSA'
-  | 'ES256'
-  | 'ES384'
-  | 'ES512'
-  | 'PS256'
-  | 'PS384'
-  | 'PS512'
-  | 'RS256'
-  | 'RS384'
-  | 'RS512';
-
-type Algorithm = HmacAlgorithm | PublicKeyAlgorithm;
-
-type KeyKind = 'ec' | 'ed' | 'rsa-pss' | 'rsa';
-
-const HMAC_ALGORITHMS: Readonly<
-  Record<HmacAlgorithm, { hash: string; keyBytes: number }>
-> = {
-  HS256: { hash: 'sha256', keyBytes: 32 },
-  HS384: { hash: 'sha384', keyBytes: 48 },
-  HS512: { hash: 'sha512', keyBytes: 64 },
-};
-
-const PUBLIC_KEY_ALGORITHMS: Readonly<
-  Record<PublicKeyAlgorithm, { kind: KeyKind; hash: string | null }>
-> = {
-  RS256: { kind: 'rsa', hash: 'sha256' },
-  RS384: { kind: 'rsa', hash: 'sha384' },
-  RS512: { kind: 'rsa', hash: 'sha512' },
-  PS256: { kind: 'rsa-pss', hash: 'sha256' },
-  PS384: { kind: 'rsa-pss', hash: 'sha384' },
-  PS512: { kind: 'rsa-pss', hash: 'sha512' },
-  ES256: { kind: 'ec', hash: 'sha256' },
-  ES384: { kind: 'ec', hash: 'sha384' },
-  ES512: { kind: 'ec', hash: 'sha512' },
-  EdDSA: { kind: 'ed', hash: null },
-};
 
 export type JwtClaims = Readonly<Record<string, unknown>>;
 
@@ -82,13 +40,17 @@ export interface JwtAuthOptions {
   audience?: string | readonly string[];
   /** Allowed clock skew for `exp`/`nbf`. Defaults to 5s. */
   clockTolerance?: settings.Duration;
+  /** Refuse tokens without an `exp` claim. Defaults to true. */
+  requireExpiration?: boolean;
+  /** Refuse tokens issued (`iat`) longer ago than this, such as `1h`; tokens must then carry `iat`. */
+  maxAge?: settings.Duration;
   /** Turns verified claims into a principal. Defaults to `sub` and `roles` or `scope`. */
   principal?: (claims: JwtClaims) => Omit<Principal, 'strategy'>;
 }
 
 type KeySource =
   | { readonly kind: 'jwks'; readonly jwks: Jwks }
-  | { readonly kind: 'public'; readonly key: KeyObject }
+  | { readonly kind: 'public'; readonly key: VerificationKey }
   | { readonly kind: 'secret'; readonly secret: Buffer };
 
 interface Verifier {
@@ -97,6 +59,8 @@ interface Verifier {
   readonly issuers: readonly string[] | undefined;
   readonly audiences: readonly string[] | undefined;
   readonly tolerance: number;
+  readonly requireExpiration: boolean;
+  readonly maxAge: number | undefined;
 }
 
 interface SignedToken {
@@ -144,6 +108,11 @@ function createVerifier(options: JwtAuthOptions): Verifier {
       options.clockTolerance ?? '5s',
       'jwtAuth() clockTolerance',
     ),
+    requireExpiration: options.requireExpiration ?? true,
+    maxAge:
+      options.maxAge === undefined
+        ? undefined
+        : settings.toMilliseconds(options.maxAge, 'jwtAuth() maxAge'),
   };
 }
 
@@ -163,7 +132,7 @@ function keySource(options: JwtAuthOptions): KeySource {
   }
   return {
     kind: 'jwks',
-    jwks: new Jwks(jwksUrl ?? '', {
+    jwks: new Jwks(checkedJwksUrl(jwksUrl ?? ''), {
       cooldown: settings.toMilliseconds(
         options.jwksCooldown ?? '30s',
         'jwtAuth() jwksCooldown',
@@ -174,6 +143,17 @@ function keySource(options: JwtAuthOptions): KeySource {
       ),
     }),
   };
+}
+
+function checkedJwksUrl(url: string): string {
+  const { protocol, hostname } = new URL(url);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+  if (protocol !== 'https:' && !(protocol === 'http:' && loopback)) {
+    throw new Error(
+      `jwtAuth() fetches signing keys over HTTPS only, not from ${url}.`,
+    );
+  }
+  return url;
 }
 
 function acceptedAlgorithms(
@@ -214,17 +194,6 @@ function checkSecretLength(secret: Buffer, algorithm: Algorithm): void {
   }
 }
 
-function isAlgorithm(value: string): value is Algorithm {
-  return (
-    Object.hasOwn(HMAC_ALGORITHMS, value) ||
-    Object.hasOwn(PUBLIC_KEY_ALGORITHMS, value)
-  );
-}
-
-function isHmac(algorithm: Algorithm): algorithm is HmacAlgorithm {
-  return Object.hasOwn(HMAC_ALGORITHMS, algorithm);
-}
-
 function bearerToken(authorization: string | undefined): string | undefined {
   if (authorization === undefined || !/^bearer\s/i.test(authorization)) {
     return undefined;
@@ -241,7 +210,7 @@ async function verifyToken(
     throw invalidToken('The token signature is not valid.');
   }
   const claims = decodeJson(signed.encodedPayload);
-  checkTimes(claims, verifier.tolerance);
+  checkTimes(claims, verifier);
   checkIssuer(claims, verifier.issuers);
   checkAudience(claims, verifier.audiences);
   return claims;
@@ -300,11 +269,7 @@ async function signatureValid(
   }
   const key =
     keys.kind === 'public' ? keys.key : await keys.jwks.key(signed.keyId);
-  const { kind, hash } = PUBLIC_KEY_ALGORITHMS[algorithm];
-  if (!keyMatches(key, kind)) {
-    throw invalidToken('The token algorithm does not match the key.');
-  }
-  return verify(hash, signed.data, verifyKey(key, kind), signed.signature);
+  return verifySignature(algorithm, key, signed);
 }
 
 function hmacValid(signed: SignedToken, hash: string, secret: Buffer): boolean {
@@ -315,28 +280,13 @@ function hmacValid(signed: SignedToken, hash: string, secret: Buffer): boolean {
   );
 }
 
-function verifyKey(
-  key: KeyObject,
-  kind: KeyKind,
-): KeyObject | VerifyKeyObjectInput {
-  switch (kind) {
-    case 'rsa-pss':
-      return {
-        key,
-        padding: constants.RSA_PKCS1_PSS_PADDING,
-        saltLength: constants.RSA_PSS_SALTLEN_DIGEST,
-      };
-    case 'ec':
-      return { key, dsaEncoding: 'ieee-p1363' };
-    case 'ed':
-    case 'rsa':
-      return key;
-  }
-}
-
-function checkTimes(claims: JwtClaims, tolerance: number): void {
+function checkTimes(claims: JwtClaims, verifier: Verifier): void {
   const now = Date.now();
+  const { tolerance } = verifier;
   const expires = claims['exp'];
+  if (expires === undefined && verifier.requireExpiration) {
+    throw invalidToken('The token has no expiry.');
+  }
   if (
     expires !== undefined &&
     (typeof expires !== 'number' || now > expires * 1000 + tolerance)
@@ -349,6 +299,19 @@ function checkTimes(claims: JwtClaims, tolerance: number): void {
     (typeof notBefore !== 'number' || now < notBefore * 1000 - tolerance)
   ) {
     throw invalidToken('The token is not valid yet.');
+  }
+  checkAge(claims['iat'], verifier, now);
+}
+
+function checkAge(issued: unknown, verifier: Verifier, now: number): void {
+  if (verifier.maxAge === undefined) {
+    return;
+  }
+  if (typeof issued !== 'number') {
+    throw invalidToken('The token has no issue time.');
+  }
+  if (now > issued * 1000 + verifier.maxAge + verifier.tolerance) {
+    throw invalidToken('The token is too old.');
   }
 }
 
@@ -415,29 +378,6 @@ function stringList(value: unknown): string[] {
     return [];
   }
   return value.filter((item): item is string => typeof item === 'string');
-}
-
-function toKey(key: string | JsonWebKey | KeyObject): KeyObject {
-  if (typeof key === 'string') {
-    return createPublicKey(key);
-  }
-  if (key instanceof KeyObject) {
-    return key;
-  }
-  return createPublicKey({ key, format: 'jwk' });
-}
-
-function keyMatches(key: KeyObject, kind: KeyKind): boolean {
-  const type = key.asymmetricKeyType;
-  switch (kind) {
-    case 'rsa':
-    case 'rsa-pss':
-      return type === 'rsa' || type === 'rsa-pss';
-    case 'ec':
-      return type === 'ec';
-    case 'ed':
-      return type === 'ed25519' || type === 'ed448';
-  }
 }
 
 function toList(

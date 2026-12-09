@@ -141,7 +141,7 @@ function token(
 ): string {
   const encode = (value: unknown): string =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
-  const data = `${encode(header)}.${encode(claims)}`;
+  const data = `${encode(header)}.${encode({ exp: now() + 300, ...claims })}`;
   return `${data}.${signer(Buffer.from(data)).toString('base64url')}`;
 }
 
@@ -450,6 +450,87 @@ describe('jwtAuth', () => {
     );
   });
 
+  it('requires an expiry unless told otherwise', async () => {
+    const { url } = await start([provideAuth(jwtAuth({ secret: SECRET }))]);
+    const forever = hs256({ sub: 'u1', exp: undefined });
+
+    const refused = await get(`${url}/me`, bearer(forever));
+    expect(refused.status).toBe(401);
+    expect(refused.body.detail).toBe('The token has no expiry.');
+
+    const { url: lenient } = await start([
+      provideAuth(jwtAuth({ secret: SECRET, requireExpiration: false })),
+    ]);
+    expect((await get(`${lenient}/me`, bearer(forever))).body.id).toBe('u1');
+  });
+
+  it('refuses tokens issued longer ago than maxAge', async () => {
+    const { url } = await start([
+      provideAuth(jwtAuth({ secret: SECRET, maxAge: '1h' })),
+    ]);
+    const reason = async (jwt: string): Promise<string | undefined> =>
+      (await get(`${url}/me`, bearer(jwt))).body.detail;
+
+    expect(
+      (await get(`${url}/me`, bearer(hs256({ sub: 'u1', iat: now() })))).status,
+    ).toBe(200);
+    expect(await reason(hs256({ sub: 'u1', iat: now() - 7200 }))).toBe(
+      'The token is too old.',
+    );
+    expect(await reason(hs256({ sub: 'u1' }))).toBe(
+      'The token has no issue time.',
+    );
+  });
+
+  it('holds tokens to the algorithm and curve their key declares', async () => {
+    const [rsaPublic, rsaPrivate] = rsa();
+    const { url } = await start([
+      provideAuth(
+        jwtAuth({
+          publicKey: { ...rsaPublic.export({ format: 'jwk' }), alg: 'PS256' },
+        }),
+      ),
+    ]);
+    const rs256 = token({ alg: 'RS256' }, { sub: 'x' }, (data) =>
+      sign('sha256', data, rsaPrivate),
+    );
+    expect((await get(`${url}/me`, bearer(rs256))).body.detail).toBe(
+      'The token algorithm does not match the key.',
+    );
+
+    const { publicKey, privateKey } = generateKeyPairSync('ec', {
+      namedCurve: 'P-384',
+    });
+    const { url: ecUrl } = await start([
+      provideAuth(jwtAuth({ publicKey, algorithms: ['ES256', 'ES384'] })),
+    ]);
+    const sign384 = (alg: string, hash: string): string =>
+      token({ alg }, { sub: alg }, (data) =>
+        sign(hash, data, { key: privateKey, dsaEncoding: 'ieee-p1363' }),
+      );
+    expect(
+      (await get(`${ecUrl}/me`, bearer(sign384('ES256', 'sha256')))).body
+        .detail,
+    ).toBe('The token algorithm does not match the key.');
+    expect(
+      (await get(`${ecUrl}/me`, bearer(sign384('ES384', 'sha384')))).body.id,
+    ).toBe('ES384');
+  });
+
+  it('refuses RSA keys under 2048 bits and JWKS over plain HTTP', () => {
+    const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 1024 });
+
+    expect(() => jwtAuth({ publicKey })).toThrow(
+      'an RSA key needs at least 2048 bits; this one has 1024.',
+    );
+    expect(() => jwtAuth({ jwksUrl: 'http://auth.example.com/jwks' })).toThrow(
+      'over HTTPS only',
+    );
+    expect(() =>
+      jwtAuth({ jwksUrl: 'http://localhost:9000/jwks' }),
+    ).not.toThrow();
+  });
+
   it('rejects HMAC secrets shorter than the hash', () => {
     expect(() => jwtAuth({ secret: 'short' })).toThrow(
       'needs a secret of at least 32 bytes for HS256; this one has 5',
@@ -614,6 +695,20 @@ describe('jwtAuth', () => {
         provideAuth(jwtAuth({ jwksUrl: jwks.url })),
       ]);
 
+      expect((await get(`${url}/me`, signed('a', privateA))).body.id).toBe('a');
+    });
+
+    it('skips RSA keys under 2048 bits', async () => {
+      const weak = generateKeyPairSync('rsa', { modulusLength: 1024 });
+      const jwks = await provider();
+      jwks.published.push(['weak', weak.publicKey]);
+      const { url } = await start([
+        provideAuth(jwtAuth({ jwksUrl: jwks.url })),
+      ]);
+
+      expect(
+        (await get(`${url}/me`, signed('weak', weak.privateKey))).body.detail,
+      ).toBe('The token was signed with an unknown key.');
       expect((await get(`${url}/me`, signed('a', privateA))).body.id).toBe('a');
     });
 
