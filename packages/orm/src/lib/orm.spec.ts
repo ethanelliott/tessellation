@@ -233,6 +233,45 @@ describe('Repository', () => {
     );
   });
 
+  it('refuses updates and deletes whose nested conditions name no rows', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+    const missing: number | undefined = undefined;
+
+    for (const where of [
+      { and: [{ id: missing }] },
+      { and: [] },
+      { and: [{}, { and: [] }] },
+      { or: [{ id: 1 }, { id: missing }] },
+      { id: missing, and: [{ or: [{}] }] },
+    ]) {
+      await expect(repository.delete(where)).rejects.toThrow(
+        'delete() needs a where',
+      );
+      await expect(repository.update(where, { name: 'x' })).rejects.toThrow(
+        'update() needs a where',
+      );
+    }
+    expect(queries).toEqual([]);
+  });
+
+  it('updates and deletes with nested conditions that name rows', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+
+    await repository.delete({ and: [{}, { id: 1 }] });
+    await repository.delete({ or: [{ id: 1 }, { id: 2 }] });
+    await repository.delete({ or: [] });
+    await repository.delete({ not: {} });
+
+    expect(queries.map((query) => query.text)).toEqual([
+      'delete from "recipes" where (1 = 1 and "id" = ?)',
+      'delete from "recipes" where ("id" = ? or "id" = ?)',
+      'delete from "recipes" where 1 = 0',
+      'delete from "recipes" where 1 = 0',
+    ]);
+  });
+
   it('loads relations in one query each', async () => {
     const { executor, queries } = recording((query) => {
       if (query.text.includes('from "recipes"')) {

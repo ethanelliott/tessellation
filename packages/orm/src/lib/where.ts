@@ -97,10 +97,7 @@ function combine<Q extends SqlFragment>(
   context: Context<Q>,
 ): Q | undefined {
   const { sql } = context.dialect;
-  if (!Array.isArray(value)) {
-    throw new TypeError(`where.${joiner} takes a list of conditions.`);
-  }
-  const parts = value.map(
+  const parts = asList(value, joiner).map(
     (item: unknown) =>
       compile(asWhere(item), context) ??
       sql.unsafe(joiner === 'and' ? '1 = 1' : '1 = 0'),
@@ -146,6 +143,28 @@ function compare<Q extends SqlFragment>(
         ? sql`${name} is null`
         : sql`${name} ${sql.unsafe(operator)} ${driver(first)}`;
   }
+}
+
+export function namesRows(where: Readonly<Record<string, unknown>>): boolean {
+  return Object.entries(where).some(([key, value]) => {
+    if (value === undefined) {
+      return false;
+    }
+    if (key === 'and') {
+      return asList(value, key).some((item) => namesRows(asWhere(item)));
+    }
+    if (key === 'or') {
+      return asList(value, key).every((item) => namesRows(asWhere(item)));
+    }
+    return true;
+  });
+}
+
+function asList(value: unknown, joiner: string): readonly unknown[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`where.${joiner} takes a list of conditions.`);
+  }
+  return value;
 }
 
 function asWhere(value: unknown): Readonly<Record<string, unknown>> {
