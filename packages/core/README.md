@@ -170,6 +170,16 @@ provideHttp({ port: 3000 }); // http.port in a file still wins
 
 In tests, `provideConfigValues({ ... })` supplies the whole configuration.
 
+A library whose section is registered by its own `provideX()` says so in the
+definition. Injecting the section without it then fails with "Add
+provideSearch() to providers" rather than pointing at `provideConfig()`:
+
+```ts
+export const SearchConfig = defineConfig('search', shape, {
+  registeredBy: 'provideSearch()',
+});
+```
+
 Core reads the `application`, `logging`, `otel`, `health`, `metrics`, `tracing`,
 `jobs` and `httpClients` sections.
 

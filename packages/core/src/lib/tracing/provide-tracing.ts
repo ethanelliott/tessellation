@@ -34,7 +34,9 @@ const tracingShape = {
 export type TracingSettings = Settings<typeof tracingShape>;
 
 /** The `tracing` config section, registered by `provideTracing()`. */
-export const TracingConfig = defineConfig('tracing', tracingShape);
+export const TracingConfig = defineConfig('tracing', tracingShape, {
+  registeredBy: 'provideTracing()',
+});
 
 /**
  * Turns tracing on, exporting spans to `exporters`, and over OTLP when the

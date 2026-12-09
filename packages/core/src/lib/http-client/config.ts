@@ -63,4 +63,6 @@ const clientsSchema: StandardSchemaV1<
  * The `httpClients` config section: settings by client name, which override
  * the options passed to `provideHttpClient()`.
  */
-export const HttpClientsConfig = defineConfig('httpClients', clientsSchema);
+export const HttpClientsConfig = defineConfig('httpClients', clientsSchema, {
+  registeredBy: 'provideHttpClient()',
+});

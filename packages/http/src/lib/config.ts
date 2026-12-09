@@ -162,4 +162,6 @@ const httpShape = {
 export type HttpSettings = settings.Settings<typeof httpShape>;
 
 /** The `http` config section. Overrides the settings passed to `provideHttp()`. */
-export const HttpConfig = defineConfig('http', httpShape);
+export const HttpConfig = defineConfig('http', httpShape, {
+  registeredBy: 'provideHttp()',
+});

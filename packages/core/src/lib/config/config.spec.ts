@@ -624,6 +624,16 @@ describe('an unregistered config section', () => {
       'Register the "search" section with provideConfig() in providers',
     );
   });
+
+  it('names the call that registers it, when its definition gives one', () => {
+    const Search = defineConfig('search', z.object({ url: z.string() }), {
+      registeredBy: 'provideSearch()',
+    });
+
+    expect(() => Injector.create().get(Search)).toThrow(
+      'Add provideSearch() to providers: it registers the "search" section.',
+    );
+  });
 });
 
 describe('config files that are not configuration', () => {

@@ -34,7 +34,9 @@ const metricsShape = {
 export type MetricsSettings = Settings<typeof metricsShape>;
 
 /** The `metrics` config section, registered by `provideMetrics()`. */
-export const MetricsConfig = defineConfig('metrics', metricsShape);
+export const MetricsConfig = defineConfig('metrics', metricsShape, {
+  registeredBy: 'provideMetrics()',
+});
 
 /**
  * Serves the {@link MetricsRegistry} in the Prometheus format on the health

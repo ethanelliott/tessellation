@@ -145,4 +145,6 @@ const jobsShape = {
 export type JobsSettings = Settings<typeof jobsShape>;
 
 /** The `jobs` config section, registered by `provideJob()`. */
-export const JobsConfig = defineConfig('jobs', jobsShape);
+export const JobsConfig = defineConfig('jobs', jobsShape, {
+  registeredBy: 'provideJob()',
+});
