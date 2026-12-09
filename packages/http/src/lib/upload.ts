@@ -1,6 +1,13 @@
 import { settings } from '@tessellation/core';
 
 import { HttpError } from './errors.js';
+import {
+  boundaryOf,
+  multipartLimits,
+  type MultipartOptions,
+  type MultipartPart,
+  MultipartReader,
+} from './multipart.js';
 
 export interface UploadOptions {
   /** The largest body accepted, such as `"5gb"`. Defaults to `http.bodyLimit`. */
@@ -164,5 +171,30 @@ export class Upload implements AsyncIterable<Uint8Array> {
   /** The whole body as UTF-8 text. */
   async text(): Promise<string> {
     return new TextDecoder().decode(await this.bytes());
+  }
+
+  /**
+   * The parts of a `multipart/form-data` body, one at a time as they
+   * arrive, so files stream without being held in memory. Read each part,
+   * or leave it, before asking for the next: unread parts are skipped.
+   *
+   * ```ts
+   * for await (const part of body.parts()) {
+   *   if (part.filename === undefined) {
+   *     fields[part.name] = await part.text();
+   *   } else {
+   *     await pipeline(part, createWriteStream(`/data/${randomUUID()}`));
+   *   }
+   * }
+   * ```
+   */
+  parts(options: MultipartOptions = {}): AsyncGenerator<MultipartPart> {
+    const limits = multipartLimits(options);
+    const boundary = boundaryOf(this.contentType);
+    return new MultipartReader(
+      this[Symbol.asyncIterator](),
+      boundary,
+      limits,
+    ).parts();
   }
 }
