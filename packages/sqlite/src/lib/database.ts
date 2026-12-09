@@ -10,18 +10,18 @@ import {
   MetricsRegistry,
   Tracer,
 } from '@tessellation/core';
-import {
-  type AnyTable,
-  type MigrationStatus,
-  Repository,
-  type SchemaChange,
-  type SqlQuery,
-  type TestTransaction,
+import type {
+  AnyTable,
+  MigrationStatus,
+  SchemaChange,
+  SqlQuery,
 } from '@tessellation/orm';
 import {
-  atMostOne,
   isSqlQuery,
+  type SavepointStep,
   schemaChanges,
+  SqlDatabase,
+  transactionEnded,
 } from '@tessellation/orm/dialect';
 
 import type { SqliteSettings } from './config.js';
@@ -55,12 +55,6 @@ interface Transaction {
   done: boolean;
 }
 
-function ended(): Error {
-  return new Error(
-    'This query belongs to a transaction that has already ended. Await all work inside transaction() before it returns.',
-  );
-}
-
 /**
  * A SQLite database on `node:sqlite`, queried with `sql` templates. It holds
  * one connection: while a transaction runs, queries from outside it wait.
@@ -69,23 +63,24 @@ function ended(): Error {
  * inject(Database).one<Recipe>(sql`select * from recipes where id = ${id}`);
  * ```
  */
-export class SqliteDatabase implements AsyncDisposable {
+export class SqliteDatabase
+  extends SqlDatabase<Transaction>
+  implements AsyncDisposable
+{
   private readonly log: Logger;
   private readonly tracer = inject(Tracer);
   private readonly durations: Histogram;
   private readonly statements = new Map<string, StatementSync>();
-  private readonly current: AsyncContext<Transaction>;
   private db: DatabaseSync | undefined;
   private gate: Promise<void> = Promise.resolve();
-  private pinned: Transaction | undefined;
 
   constructor(
     /** The database's config section, such as `sqlite`. */
     readonly name: string,
     private readonly settings: SqliteSettings,
   ) {
+    super(new AsyncContext<Transaction>(`${name} transaction`), sqliteQueries);
     this.log = inject(Logger).child(name);
-    this.current = new AsyncContext<Transaction>(`${name} transaction`);
     this.durations = inject(MetricsRegistry).histogram(
       'db_query_duration_seconds',
       'Database query duration in seconds, by operation.',
@@ -94,46 +89,20 @@ export class SqliteDatabase implements AsyncDisposable {
   }
 
   /** Runs a query and returns its rows and row count. */
-  async query<Row = Record<string, unknown>>(
+  override async query<Row = Record<string, unknown>>(
     query: SqlQuery,
   ): Promise<QueryResult<Row>> {
     if (!isSqlQuery(query)) {
       throw new TypeError('Database queries must be sql`...` templates.');
     }
-    const transaction = this.current.get() ?? this.pinned;
+    const transaction = this.ambient();
     if (transaction === undefined) {
       return this.exclusive(() => this.execute<Row>(query));
     }
     if (transaction.done) {
-      throw ended();
+      throw transactionEnded();
     }
     return this.execute(query);
-  }
-
-  /** All rows. */
-  async many<Row = Record<string, unknown>>(query: SqlQuery): Promise<Row[]> {
-    return (await this.query<Row>(query)).rows;
-  }
-
-  /** The only row, or undefined when there is none. Throws when the query returns more than one row. */
-  async one<Row = Record<string, unknown>>(
-    query: SqlQuery,
-  ): Promise<Row | undefined> {
-    return atMostOne((await this.query<Row>(query)).rows);
-  }
-
-  /** The first row, or undefined: for a query that may return several rows when one will do. */
-  async first<Row = Record<string, unknown>>(
-    query: SqlQuery,
-  ): Promise<Row | undefined> {
-    return (await this.query<Row>(query)).rows[0];
-  }
-
-  /** The first column of the only row, or undefined. Throws when the query returns more than one row. */
-  async value<T = unknown>(query: SqlQuery): Promise<T | undefined> {
-    const row = await this.one(query);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the column type, as with query().
-    return row === undefined ? undefined : (Object.values(row)[0] as T);
   }
 
   /**
@@ -144,7 +113,7 @@ export class SqliteDatabase implements AsyncDisposable {
     fn: () => Promise<R>,
     options: TransactionOptions = {},
   ): Promise<R> {
-    const outer = this.current.get();
+    const outer = this.transactions.get();
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
     }
@@ -166,7 +135,7 @@ export class SqliteDatabase implements AsyncDisposable {
       done: false,
     };
     try {
-      return await this.current.run(transaction, async () => {
+      return await this.transactions.run(transaction, async () => {
         this.execute(sql.unsafe(`begin ${mode}`));
         try {
           const result = await fn();
@@ -185,42 +154,17 @@ export class SqliteDatabase implements AsyncDisposable {
     }
   }
 
-  /**
-   * Opens a transaction that every query joins until `rollback()`, which
-   * undoes them all: for tests that share a database. `transaction()` calls
-   * inside become savepoints.
-   *
-   * ```ts
-   * let test: TestTransaction;
-   * beforeEach(async () => (test = await db.testTransaction()));
-   * afterEach(() => test.rollback());
-   * ```
-   */
-  async testTransaction(): Promise<TestTransaction> {
-    if (this.pinned !== undefined || this.current.get() !== undefined) {
-      throw new Error('A test transaction is already open.');
-    }
+  protected async beginTest(): Promise<Transaction> {
     await this.exclusive(() => this.execute(sql`begin immediate`));
-    const transaction: Transaction = {
-      savepoints: { count: 0 },
-      lock: Promise.resolve(),
-      done: false,
-    };
-    this.pinned = transaction;
-    const rollback = async (): Promise<void> => {
-      if (transaction.done) {
-        return;
+    return { savepoints: { count: 0 }, lock: Promise.resolve(), done: false };
+  }
+
+  protected async rollbackTest(): Promise<void> {
+    await this.exclusive(() => {
+      if (this.connection.isTransaction) {
+        this.execute(sql`rollback`);
       }
-      await transaction.lock;
-      transaction.done = true;
-      this.pinned = undefined;
-      await this.exclusive(() => {
-        if (this.connection.isTransaction) {
-          this.execute(sql`rollback`);
-        }
-      });
-    };
-    return { rollback, [Symbol.asyncDispose]: rollback };
+    });
   }
 
   /** Opens the database, if it is not open yet. */
@@ -289,17 +233,6 @@ export class SqliteDatabase implements AsyncDisposable {
 
   get schemaCheck(): 'off' | 'warn' | 'fail' {
     return this.settings.checkSchema;
-  }
-
-  /**
-   * Typed queries on a `table()` from `@tessellation/orm`.
-   *
-   * ```ts
-   * await db.from(recipes).find({ where: { authorId }, with: { author: true } });
-   * ```
-   */
-  from<T extends AnyTable>(table: T): Repository<T, SqlQuery> {
-    return new Repository(table, sqliteQueries, this);
   }
 
   /** How the database differs from the tables' definitions; empty when it matches. */
@@ -378,45 +311,24 @@ export class SqliteDatabase implements AsyncDisposable {
     };
   }
 
-  private async savepoint<R>(
-    outer: Transaction,
-    fn: () => Promise<R>,
-  ): Promise<R> {
-    if (outer.done) {
-      throw ended();
-    }
-    const previous = outer.lock;
-    const turn: PromiseWithResolvers<void> = Promise.withResolvers();
-    outer.lock = turn.promise;
-    await previous;
-
-    const inner: Transaction = {
+  protected nested(outer: Transaction): Transaction {
+    return {
       savepoints: outer.savepoints,
       lock: Promise.resolve(),
       done: false,
     };
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another savepoint may have ended the transaction while this one waited.
-      if (outer.done) {
-        throw ended();
-      }
-      const name = sql.identifier(`sp_${(outer.savepoints.count += 1)}`);
-      return await this.current.run(inner, async () => {
-        this.execute(sql`savepoint ${name}`);
-        try {
-          const result = await fn();
-          this.execute(sql`release savepoint ${name}`);
-          return result;
-        } catch (error) {
-          this.execute(sql`rollback to savepoint ${name}`);
-          this.execute(sql`release savepoint ${name}`);
-          throw error;
-        }
-      });
-    } finally {
-      inner.done = true;
-      turn.resolve();
+  }
+
+  protected savepointStep(step: SavepointStep, name: SqlQuery): Promise<void> {
+    if (step === 'savepoint') {
+      this.execute(sql`savepoint ${name}`);
+    } else if (step === 'rollback') {
+      this.execute(sql`rollback to savepoint ${name}`);
     }
+    if (step !== 'savepoint') {
+      this.execute(sql`release savepoint ${name}`);
+    }
+    return Promise.resolve();
   }
 
   private execute<Row>(query: SqlQuery): QueryResult<Row> {
