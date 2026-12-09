@@ -368,6 +368,12 @@ WebSockets use the same topics as server-sent events and services:
 The upgrade request goes through middleware and validation, and handlers run
 in its async context.
 
+Browsers send cookies with WebSocket upgrades from any site and CORS does not
+apply to them, so the upgrade is refused with 403 when its `Origin` is
+neither the server's own host nor listed in `http.websocket.origins` (which
+defaults to `cors.origins`). Requests without an `Origin`, from clients that
+are not browsers, are let through. `origins: ['*']` turns the check off.
+
 ## Cookies
 
 ```ts

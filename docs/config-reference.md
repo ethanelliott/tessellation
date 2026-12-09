@@ -162,6 +162,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.errors.exposeInternal` | boolean | `false` | List non-`HttpError` causes in error responses. Development only. |
 | `http.websocket.maxPayload` | size | `64kb` | Largest accepted message. |
 | `http.websocket.idleTimeout` | duration | `2m` | Close connections whose client stops answering pings; 0 disables. |
+| `http.websocket.origins` | list of string: an origin such as https://app.example.com, or * |  | Origins whose pages may open WebSockets, besides the server's own host: exact, `https://*.example.com` or `*` for any. Defaults to `cors.origins`. Requests without an `Origin` header (not from a browser) are always let through. |
 | `http.docs.enabled` | boolean | `true` | Serve Swagger UI and the OpenAPI document. |
 | `http.docs.path` | string: a path starting with "/" | `/docs` | Where Swagger UI is served. |
 | `http.docs.title` | string | `API` | `info.title` of the OpenAPI document. |

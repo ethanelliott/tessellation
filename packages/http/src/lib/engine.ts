@@ -37,6 +37,7 @@ import { Responder } from './responder.js';
 import { ResponseWriter } from './response-writer.js';
 import { RouteRunner } from './route-runner.js';
 import { type RouteMatch, Router } from './router.js';
+import type { WebSocketOrigins } from './websocket-origins.js';
 import { UpgradeReply, WebSocketSession } from './websocket.js';
 
 export interface EngineOptions {
@@ -55,6 +56,7 @@ export interface EngineOptions {
   observe?: RequestObserver | undefined;
   errorMappers?: readonly ErrorMapper[];
   exposeInternalErrors?: boolean;
+  webSocketOrigins?: WebSocketOrigins | undefined;
 }
 
 interface Exchange {
@@ -81,6 +83,7 @@ export class HttpEngine {
   private readonly bodyLimit: number;
   private readonly trustProxy: number;
   private readonly tracer: Tracer | undefined;
+  private readonly webSocketOrigins: WebSocketOrigins | undefined;
   private readonly errors: ErrorResponder;
   private readonly writer: ResponseWriter;
   private readonly responder: Responder;
@@ -112,6 +115,7 @@ export class HttpEngine {
     this.bodyLimit = options.bodyLimit ?? 1024 * 1024;
     this.trustProxy = options.trustProxy ?? 0;
     this.tracer = options.tracer;
+    this.webSocketOrigins = options.webSocketOrigins;
     this.errors = new ErrorResponder({
       logger,
       errorMappers: options.errorMappers ?? [],
@@ -328,11 +332,11 @@ export class HttpEngine {
       span.setAttribute('http.route', route.path);
     }
     try {
-      if (
-        route.websocket !== undefined &&
-        request.headers['upgrade']?.toLowerCase() !== 'websocket'
-      ) {
-        throw websocketRequired();
+      if (route.websocket !== undefined) {
+        if (request.headers['upgrade']?.toLowerCase() !== 'websocket') {
+          throw websocketRequired();
+        }
+        this.webSocketOrigins?.check(request);
       }
       const own = requestInjector(route, request, this.injector);
       exchange.requestInjector = own;
