@@ -47,6 +47,12 @@ const SECTIONS: readonly SectionSource[] = [
     provider: 'every application',
   },
   {
+    key: 'cache',
+    file: 'packages/core/src/lib/cache/cache-backend.ts',
+    shape: 'cache',
+    provider: '`provideCache()`',
+  },
+  {
     key: 'jobs',
     file: 'packages/core/src/lib/jobs/jobs.ts',
     shape: 'jobsShape',
@@ -163,7 +169,7 @@ class Reader {
     if (
       ts.isCallExpression(node) &&
       calleeName(node) === 'defineConfig' &&
-      node.arguments.length === 2 &&
+      node.arguments.length >= 2 &&
       ts.isStringLiteral(node.arguments[0]) &&
       node.arguments[0].text === name
     ) {

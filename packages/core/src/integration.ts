@@ -1,3 +1,9 @@
+export {
+  type CacheBackend,
+  type CacheBackendProvider,
+  MemoryCacheBackend,
+  provideCacheBackend,
+} from './lib/cache/cache-backend.js';
 export { CONFIG_OPTIONS } from './lib/config/config-options.js';
 export {
   CONFIG_SECTIONS,

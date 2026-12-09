@@ -1,3 +1,4 @@
+export { RedisCacheBackend } from './lib/cache-backend.js';
 export { RedisConfig, type RedisSettings } from './lib/config.js';
 export {
   type RedisRateLimitHit,
