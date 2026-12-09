@@ -17,7 +17,12 @@ import {
   type LogThreshold,
 } from './logging-config.js';
 import { otlpLogSink } from './otlp-log-sink.js';
-import { DEFAULT_REDACTED_KEYS, normalizeKey, redactFields } from './redact.js';
+import {
+  DEFAULT_REDACTED_KEYS,
+  normalizeKey,
+  redactFields,
+  scrubUrlCredentials,
+} from './redact.js';
 
 /** Receives every log record that passes the level threshold. */
 export interface LogSink {
@@ -161,7 +166,8 @@ export class Logger {
       time: new Date(),
       level,
       logger: state.name,
-      message,
+      message:
+        state.redact === undefined ? message : scrubUrlCredentials(message),
       fields:
         state.redact === undefined ? all : redactFields(all, state.redact),
     });

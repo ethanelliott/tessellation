@@ -14,6 +14,7 @@ import {
   provide,
   provideConfig,
   provideConfigValues,
+  settings,
   withLogFields,
 } from '../../index.js';
 import { formatJson, formatPretty, REDACTED } from '../../integration.js';
@@ -297,6 +298,58 @@ describe('redaction', () => {
     logger.info('Loaded', { user });
 
     expect(records[0]?.fields['user']).toBe(user);
+  });
+
+  it('redacts credentials, connection strings and JWTs by default', () => {
+    const { logger, records } = setup();
+
+    logger.info('Connecting', {
+      databaseUrl: 'postgres://app:pw@db/app',
+      DSN: 'https://key@sentry.example.com/1',
+      jwt: 'eyJ.a.b',
+      credentials: { user: 'ada' },
+    });
+
+    expect(records[0]?.fields).toEqual({
+      databaseUrl: REDACTED,
+      DSN: REDACTED,
+      jwt: REDACTED,
+      credentials: REDACTED,
+    });
+  });
+
+  it('redacts passwords in URLs, in messages and values', () => {
+    const { logger, records } = setup();
+
+    logger.warn('Retrying postgres://app:s3cret@db:5432/app', {
+      target: 'redis://:hunter2@cache:6379/0',
+      nested: { urls: ['amqp://guest:guest@mq', 'https://example.com/a@b'] },
+      plain: 'https://ada@example.com',
+    });
+
+    expect(records[0]?.message).toBe(
+      `Retrying postgres://app:${REDACTED}@db:5432/app`,
+    );
+    expect(records[0]?.fields).toEqual({
+      target: `redis://:${REDACTED}@cache:6379/0`,
+      nested: {
+        urls: [`amqp://guest:${REDACTED}@mq`, 'https://example.com/a@b'],
+      },
+      plain: 'https://ada@example.com',
+    });
+  });
+
+  it('prints secrets from config as redacted', () => {
+    const { logger, records } = setup();
+    const password = new settings.Secret('hunter2');
+
+    logger.info('Config', { db: { pass: password } });
+
+    expect(formatJson(records[0] ?? record())).toContain(
+      '"db":{"pass":"[Redacted]"}',
+    );
+    expect(String(password)).toBe(REDACTED);
+    expect(password.reveal()).toBe('hunter2');
   });
 
   it('can be turned off', () => {

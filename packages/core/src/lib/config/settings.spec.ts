@@ -84,6 +84,33 @@ describe('settings', () => {
     );
   });
 
+  it('parses secrets that print as redacted, without repeating them in errors', () => {
+    const secrets = settingsSchema({
+      password: settings.secret(),
+      url: settings.secret(/^redis:\/\//, 'a redis:// URL'),
+      fallback: settings.secret().default('dev-only'),
+    });
+
+    const parsed = validate(secrets, { password: 'hunter2' }).value as {
+      password: settings.Secret;
+      fallback: settings.Secret;
+    };
+    expect(parsed.password.reveal()).toBe('hunter2');
+    expect(parsed.fallback.reveal()).toBe('dev-only');
+    expect(JSON.stringify(parsed)).toBe(
+      '{"password":"[Redacted]","fallback":"[Redacted]"}',
+    );
+    expect(String(parsed.password)).toBe('[Redacted]');
+
+    const failed = validate(secrets, { url: 'http://user:hunter2@host' });
+    expect(failed.issues).toEqual([
+      { message: 'Expected a redis:// URL.', path: ['url'] },
+    ]);
+    expectTypeOf<
+      settings.Settings<{ password: ReturnType<typeof settings.secret> }>
+    >().toEqualTypeOf<{ password?: settings.Secret }>();
+  });
+
   it('rejects keys named like Object.prototype members', () => {
     expect(validate(schema, { toString: 'x' }).issues).toEqual([
       { message: 'Unknown key.', path: ['toString'] },

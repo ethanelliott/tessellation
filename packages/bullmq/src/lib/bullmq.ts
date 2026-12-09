@@ -34,7 +34,7 @@ function redisOptions(s: BullMQSettings, timeout: number): RedisOptions {
     ...(s.host === undefined ? {} : { host: s.host }),
     ...(s.port === undefined ? {} : { port: s.port }),
     ...(s.username === undefined ? {} : { username: s.username }),
-    ...(s.password === undefined ? {} : { password: s.password }),
+    ...(s.password === undefined ? {} : { password: s.password.reveal() }),
     ...(s.db === undefined ? {} : { db: s.db }),
     ...(s.tls ? { tls: {} } : {}),
     connectTimeout: timeout,

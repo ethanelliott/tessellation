@@ -1,3 +1,4 @@
+export { Secret, secret } from './lib/config/secret.js';
 export {
   boolean,
   type Duration,

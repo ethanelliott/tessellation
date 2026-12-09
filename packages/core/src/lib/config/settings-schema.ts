@@ -80,7 +80,7 @@ function withDefault<T, In, HasDefault extends boolean>(
     issues: StandardSchemaIssue[],
   ): T | undefined =>
     value === undefined && fallback !== undefined
-      ? structuredClone(fallback.value)
+      ? copyOf(fallback.value)
       : parse(value, path, issues);
   return Object.assign(parser, {
     hasDefault,
@@ -91,6 +91,15 @@ function withDefault<T, In, HasDefault extends boolean>(
         true,
       ),
   });
+}
+
+function copyOf<T>(value: T): T {
+  return typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !isPlainObject(value)
+    ? value
+    : structuredClone(value);
 }
 
 function parseDefault<T>(parse: Parse<T>, value: unknown): T {
