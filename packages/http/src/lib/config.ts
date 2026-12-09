@@ -140,6 +140,18 @@ const httpShape = {
       maxPayload: settings.size().default('64kb'),
       /** Close connections whose client stops answering pings; 0 disables. */
       idleTimeout: settings.duration().default('2m'),
+      /**
+       * Origins whose pages may open WebSockets, besides the server's own
+       * host: exact, `https://*.example.com` or `*` for any. Defaults to
+       * `cors.origins`. Requests without an `Origin` header (not from a
+       * browser) are always let through.
+       */
+      origins: settings.list(
+        settings.string(
+          /^(\*|https?:\/\/\S+)$/,
+          'an origin such as https://app.example.com, or *',
+        ),
+      ),
     })
     .default({}),
   docs: settings

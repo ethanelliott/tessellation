@@ -1,6 +1,7 @@
 import type { HttpSettings } from './config.js';
 import { forbidden } from './errors.js';
 import { mergeVary } from './headers.js';
+import { OriginList } from './origins.js';
 import { errorReply } from './problem-details.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
@@ -8,28 +9,21 @@ import type { HttpRequest } from './request.js';
 type CorsSettings = HttpSettings['cors'];
 
 export class CorsPolicy {
-  private readonly any: boolean;
-  private readonly exact: Set<string>;
-  private readonly patterns: RegExp[];
+  private readonly origins: OriginList;
   private readonly variesByOrigin: boolean;
 
   constructor(private readonly options: CorsSettings) {
-    const { origins } = options;
-    this.any = origins.includes('*');
-    this.exact = new Set(origins.filter((origin) => !origin.includes('*')));
-    this.patterns = origins
-      .filter((origin) => origin !== '*' && origin.includes('*'))
-      .map(originPattern);
-    this.variesByOrigin = !(this.any && !options.credentials);
+    this.origins = new OriginList(options.origins);
+    this.variesByOrigin = !(this.origins.any && !options.credentials);
   }
 
   /** Whether `*` is combined with credentials. */
   get allowsAnyOriginWithCredentials(): boolean {
-    return this.any && this.options.credentials;
+    return this.origins.any && this.options.credentials;
   }
 
   get enabled(): boolean {
-    return this.any || this.exact.size > 0 || this.patterns.length > 0;
+    return !this.origins.empty;
   }
 
   isPreflight(request: HttpRequest): boolean {
@@ -94,13 +88,10 @@ export class CorsPolicy {
   }
 
   private allowedOrigin(origin: string): string | undefined {
-    if (
-      this.exact.has(origin) ||
-      this.patterns.some((pattern) => pattern.test(origin))
-    ) {
+    if (this.origins.lists(origin)) {
       return origin;
     }
-    if (this.any) {
+    if (this.origins.any) {
       return this.options.credentials ? origin : '*';
     }
     return undefined;
@@ -113,14 +104,6 @@ export class CorsPolicy {
       ? varied.header('access-control-allow-credentials', 'true')
       : varied;
   }
-}
-
-function originPattern(pattern: string): RegExp {
-  const source = pattern
-    .split('*')
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-    .join('(?:[a-z0-9-]+\\.)*[a-z0-9-]+');
-  return new RegExp(`^${source}$`, 'i');
 }
 
 function vary(response: Reply, value: string): Reply {

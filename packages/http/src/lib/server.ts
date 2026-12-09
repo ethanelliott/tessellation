@@ -42,6 +42,7 @@ import type {
   TransportOptions,
 } from './transports/transport.js';
 import { RouteUrls } from './urls.js';
+import { WebSocketOrigins } from './websocket-origins.js';
 
 export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
   /** Path prefix for every route, such as `/api`. */
@@ -237,6 +238,10 @@ export class HttpServer implements AsyncDisposable {
       tracer: this.tracer.enabled ? this.tracer : undefined,
       errorMappers: this.errorMappers,
       exposeInternalErrors: settings.errors.exposeInternal,
+      webSocketOrigins: new WebSocketOrigins(
+        settings.websocket.origins ?? settings.cors.origins,
+        settings.trustProxy,
+      ),
     });
   }
 
