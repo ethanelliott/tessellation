@@ -43,6 +43,14 @@ export abstract class HttpRequest {
   /** The client's IP address. */
   abstract readonly remoteAddress: string;
 
+  constructor() {
+    if (new.target === HttpRequest) {
+      throw new Error(
+        'HttpRequest can only be injected while handling a request: in a route handler, its middleware, or a provider listed on its route or group.',
+      );
+    }
+  }
+
   /** The request id, from `x-request-id` or generated. Undefined when disabled. */
   get id(): string | undefined {
     return requestState(this).id;
