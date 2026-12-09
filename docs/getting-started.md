@@ -9,6 +9,10 @@ build step. Import your own files with their `.ts` extension.
 
 ## 1. Create the project
 
+`pnpm dlx @tessellation/cli new notes` creates the finished app of this guide
+in one step, with `pnpm dev` to run it and restart it on changes. To build it
+yourself instead, step by step:
+
 ```sh
 mkdir notes && cd notes
 pnpm init

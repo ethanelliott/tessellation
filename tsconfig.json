@@ -23,6 +23,9 @@
     },
     {
       "path": "./packages/orm"
+    },
+    {
+      "path": "./packages/cli"
     }
   ],
   "compilerOptions": {}

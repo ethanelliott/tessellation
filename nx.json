@@ -48,14 +48,14 @@
   },
   "analytics": false,
   "release": {
-    "projects": ["core", "http", "orm", "postgres", "sqlite", "bullmq"],
+    "projects": ["core", "http", "orm", "postgres", "sqlite", "bullmq", "cli"],
     "projectsRelationship": "fixed",
     "releaseTag": {
       "pattern": "v{version}"
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq"
+      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli"
     },
     "changelog": {
       "workspaceChangelog": {
