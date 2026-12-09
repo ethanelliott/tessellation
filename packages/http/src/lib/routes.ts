@@ -4,6 +4,7 @@ import type {
   StandardSchemaV1,
 } from '@tessellation/core';
 
+import type { Endpoint, EndpointsUnder } from './endpoints.js';
 import type { RedirectStatus, Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 import type { Upload, UploadBody } from './upload.js';
@@ -34,6 +35,7 @@ type OwnParams<Path extends string, ParamsSchema> = ParamsSchema extends Schema
   ? Omit<PathParams<Path>, keyof Output<ParamsSchema>> & Output<ParamsSchema>
   : PathParams<Path>;
 
+/** A route's response schema, or schemas by status. */
 export type ResponseSchemas = Schema | Readonly<Record<number, Schema>>;
 
 type DeclaredResult<R> = R extends Schema
@@ -199,31 +201,40 @@ interface ErasedRouteOptions extends RouteDocs {
   readonly websocket?: WebSocketHandlers<unknown>;
 }
 
-export interface RouteDefinition {
+export interface RouteDefinition<E = unknown> {
   readonly kind: 'route';
   readonly method: HttpMethod;
   readonly path: string;
   readonly options: ErasedRouteOptions;
+  /** Type-only: the route's request and response types, for `createClient()`. */
+  readonly endpoint?: E;
 }
 
-export interface GroupDefinition {
+export interface GroupDefinition<E = unknown> {
   readonly kind: 'group';
   readonly path: string;
   readonly options: TreeOptions<Schema | undefined, string>;
   readonly children: readonly RouteNode[];
+  /** Type-only: the endpoints inside, for `createClient()`. */
+  readonly endpoints?: E;
 }
 
 export type RouteNode = RouteDefinition | GroupDefinition;
 
 /** A group of routes, needing `Expects` params from the group it is placed in. */
-export interface RouteTree<Expects = Empty> extends GroupDefinition {
+export interface RouteTree<
+  Expects = Empty,
+  E = unknown,
+> extends GroupDefinition<E> {
   /** Type-only marker, contravariant in `Expects`. */
   readonly __expects?: (params: Expects) => void;
 }
 
-type Build<Params> = (
+type Child<Params> = RouteDefinition | RouteTree<Params>;
+
+type Build<Params, C extends Child<Params> = Child<Params>> = (
   r: RouteBuilder<Params>,
-) => readonly (RouteDefinition | RouteTree<Params>)[];
+) => readonly C[];
 
 /** Defines routes, typed with the params of enclosing groups. */
 export class RouteBuilder<Params> {
@@ -235,7 +246,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: RouteOptions<Params, Path, P, Q, undefined, R>,
-  ): RouteDefinition {
+  ): RouteDefinition<Endpoint<'GET', Path, Q, undefined, R>> {
     return route('GET', path, options);
   }
 
@@ -248,7 +259,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: RouteOptions<Params, Path, P, Q, B, R>,
-  ): RouteDefinition {
+  ): RouteDefinition<Endpoint<'POST', Path, Q, B, R>> {
     return route('POST', path, options);
   }
 
@@ -261,7 +272,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: RouteOptions<Params, Path, P, Q, B, R>,
-  ): RouteDefinition {
+  ): RouteDefinition<Endpoint<'PUT', Path, Q, B, R>> {
     return route('PUT', path, options);
   }
 
@@ -274,7 +285,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: RouteOptions<Params, Path, P, Q, B, R>,
-  ): RouteDefinition {
+  ): RouteDefinition<Endpoint<'PATCH', Path, Q, B, R>> {
     return route('PATCH', path, options);
   }
 
@@ -287,7 +298,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: RouteOptions<Params, Path, P, Q, B, R>,
-  ): RouteDefinition {
+  ): RouteDefinition<Endpoint<'DELETE', Path, Q, B, R>> {
     return route('DELETE', path, options);
   }
 
@@ -299,7 +310,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: RouteOptions<Params, Path, P, Q, undefined, R>,
-  ): RouteDefinition {
+  ): RouteDefinition<Endpoint<'OPTIONS', Path, Q, undefined, R>> {
     return route('OPTIONS', path, options);
   }
 
@@ -325,7 +336,7 @@ export class RouteBuilder<Params> {
   >(
     path: Path,
     options: WebSocketRouteOptions<Params, Path, P, Q, D>,
-  ): RouteDefinition {
+  ): RouteDefinition<never> {
     const { upgrade, open, message, close, ...rest } = options;
     return route('GET', path, {
       ...rest,
@@ -340,15 +351,22 @@ export class RouteBuilder<Params> {
   }
 
   /** A nested group whose settings apply to its children. */
-  group<const Path extends string>(
+  group<
+    const Path extends string,
+    C extends Child<Simplify<Params & PathParams<Path>>>,
+  >(
     path: Path,
-    build: Build<Simplify<Params & PathParams<Path>>>,
-  ): GroupDefinition;
-  group<const Path extends string, P extends Schema | undefined = undefined>(
+    build: Build<Simplify<Params & PathParams<Path>>, C>,
+  ): GroupDefinition<EndpointsUnder<Path, C>>;
+  group<
+    const Path extends string,
+    C extends Child<Simplify<Params & OwnParams<Path, P>>>,
+    P extends Schema | undefined = undefined,
+  >(
     path: Path,
     options: GroupOptions<P>,
-    build: Build<Simplify<Params & OwnParams<Path, P>>>,
-  ): GroupDefinition;
+    build: Build<Simplify<Params & OwnParams<Path, P>>, C>,
+  ): GroupDefinition<EndpointsUnder<Path, C>>;
   group(
     path: string,
     optionsOrBuild: GroupOptions<Schema | undefined> | Build<never>,
@@ -364,7 +382,7 @@ function route(
   method: HttpMethod,
   path: string,
   options: object,
-): RouteDefinition {
+): RouteDefinition<never> {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the builder's overloads type the options; the router stores them erased.
   const erased = options as ErasedRouteOptions;
   if (typeof erased.handler !== 'function') {
@@ -377,7 +395,7 @@ function group(
   path: string,
   optionsOrBuild: TreeOptions<Schema | undefined, string> | Build<never>,
   build?: Build<never>,
-): GroupDefinition {
+): GroupDefinition<never> {
   const options = typeof optionsOrBuild === 'function' ? {} : optionsOrBuild;
   const buildChildren =
     typeof optionsOrBuild === 'function' ? optionsOrBuild : build;
@@ -390,19 +408,20 @@ function group(
 }
 
 interface RoutesFunction {
-  <const Path extends string>(
+  <const Path extends string, C extends Child<Simplify<PathParams<Path>>>>(
     path: Path,
-    build: Build<Simplify<PathParams<Path>>>,
-  ): RouteTree;
+    build: Build<Simplify<PathParams<Path>>, C>,
+  ): RouteTree<Empty, EndpointsUnder<Path, C>>;
   <
     const Path extends string,
+    C extends Child<Simplify<Record<Needs, string> & OwnParams<Path, P>>>,
     P extends Schema | undefined = undefined,
     const Needs extends string = never,
   >(
     path: Path,
     options: TreeOptions<P, Needs>,
-    build: Build<Simplify<Record<Needs, string> & OwnParams<Path, P>>>,
-  ): RouteTree<Record<Needs, string>>;
+    build: Build<Simplify<Record<Needs, string> & OwnParams<Path, P>>, C>,
+  ): RouteTree<Record<Needs, string>, EndpointsUnder<Path, C>>;
 }
 
 /**

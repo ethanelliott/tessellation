@@ -24,6 +24,7 @@ import {
   provideRoutes,
   reply,
   routes,
+  type RouteTree,
 } from '../index.js';
 
 const apps: Application[] = [];
@@ -37,7 +38,7 @@ afterEach(async () => {
 });
 
 async function start(
-  tree: ReturnType<typeof routes>,
+  tree: RouteTree,
   options: { http?: Record<string, unknown>; providers?: Provider[] } = {},
 ): Promise<{ app: Application; server: HttpServer; logs: LogRecord[] }> {
   const logs: LogRecord[] = [];
@@ -169,7 +170,7 @@ describe('MemoryRateLimitStore', () => {
 
 describe('over a socket', () => {
   async function listen(
-    tree: ReturnType<typeof routes>,
+    tree: RouteTree,
     http: Record<string, unknown> = {},
   ): Promise<Awaited<ReturnType<typeof start>> & { base: string }> {
     const started = await start(tree, {

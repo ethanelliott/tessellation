@@ -37,6 +37,12 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./client": {
+      "@tessellation/source": "./src/client.ts",
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js",
+      "default": "./dist/client.js"
+    },
     "./testing": {
       "@tessellation/source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",

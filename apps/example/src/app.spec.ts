@@ -8,10 +8,12 @@ import {
   type TestApplication,
 } from '@tessellation/core/testing';
 import { HttpServer } from '@tessellation/http';
+import { createClient, HttpClientError } from '@tessellation/http/client';
 import {
   readJson,
   type TestClient,
   testClient,
+  testFetch,
 } from '@tessellation/http/testing';
 import { Database } from '@tessellation/postgres';
 import {
@@ -27,6 +29,7 @@ import { WebSocket as Client } from 'ws';
 import { z } from 'zod';
 
 import { appProviders } from './app.ts';
+import type { meRoutes, projectRoutes } from './projects/project-routes.ts';
 import { projects } from './projects/schema.ts';
 
 const ADA = 'ada-test-key';
@@ -265,6 +268,30 @@ describe('example app', () => {
       in: 'body',
       path: 'name',
     });
+  });
+
+  it('answers the typed client built from its routes', async () => {
+    const api = createClient<typeof projectRoutes | typeof meRoutes>(
+      'http://example.test/api',
+      { fetch: testFetch(app), headers: { 'x-api-key': ADA } },
+    );
+
+    const project = await api.post('/projects', { body: { name: 'Typed' } });
+    const task = await api.post('/projects/:projectId/tasks', {
+      params: { projectId: project.id },
+      body: { title: 'Ship it' },
+    });
+    const found = await api.get('/projects/:projectId', {
+      params: { projectId: project.id },
+    });
+    const missing = api.get('/projects/:projectId', {
+      params: { projectId: crypto.randomUUID() },
+    });
+
+    expect(found).toMatchObject({ name: 'Typed', taskCount: 1 });
+    expect(task).toMatchObject({ title: 'Ship it', done: false });
+    expect(await api.get('/me')).toEqual({ name: 'ada' });
+    await expect(missing).rejects.toBeInstanceOf(HttpClientError);
   });
 
   it('deletes projects', async () => {

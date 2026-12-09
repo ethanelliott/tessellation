@@ -30,6 +30,7 @@ export {
   type DocumentedHeader,
   documentErrors,
 } from './lib/documented-errors.js';
+export type { Endpoint } from './lib/endpoints.js';
 export {
   type ErrorMapper,
   mapError,
@@ -94,6 +95,7 @@ export {
   type PathParams,
   type RawQuery,
   type RequestContext,
+  type ResponseSchemas,
   RouteBuilder,
   type RouteDefinition,
   type RouteDocs,

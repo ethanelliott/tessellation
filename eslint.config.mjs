@@ -32,7 +32,7 @@ const CORE_LAYERS = [
 ];
 
 const DEEP_PACKAGE_IMPORT = {
-  regex: '^@tessellation/[^/]+/(?!(?:dialect|integration|testing)$).+',
+  regex: '^@tessellation/[^/]+/(?!(?:client|dialect|integration|testing)$).+',
   message: 'Import a package from its entry points, not its internals.',
 };
 
@@ -277,7 +277,7 @@ export default defineConfig(
           patterns: [
             {
               regex:
-                '^@tessellation/[^/]+/(?!(?:dialect|integration|testing)$).+',
+                '^@tessellation/[^/]+/(?!(?:client|dialect|integration|testing)$).+',
               message:
                 'Import a package from its entry points, not its internals.',
             },
