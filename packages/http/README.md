@@ -202,6 +202,34 @@ r.put('/files/:name', {
 });
 ```
 
+`accepts: ['multipart']` reads the whole form into memory, within
+`http.bodyLimit`. For large files, declare `upload()` and read the form part
+by part with `body.parts()`. Each part streams as it arrives: read it,
+pipe it, or leave it, and the next part skips whatever is left.
+
+```ts
+r.post('/photos', {
+  body: upload({ limit: '1gb', types: ['multipart/form-data'] }),
+  handler: async ({ body }) => {
+    const fields: Record<string, string> = {};
+    for await (const part of body.parts({ maxParts: 20 })) {
+      if (part.filename === undefined) {
+        fields[part.name] = await part.text();
+      } else {
+        await pipeline(part, createWriteStream(`/data/${randomUUID()}`));
+      }
+    }
+    return created(fields);
+  },
+});
+```
+
+Fields (parts without a filename) are limited to `maxFieldSize`, `64kb` by
+default, and a form to `maxParts` parts, 100 by default. Both answer 413
+past the limit. A malformed body answers 400, and a body that is not
+`multipart/form-data` answers 415. Never use `part.filename` as a path: it is
+whatever the client sent.
+
 ## Streaming and server-sent events
 
 ```ts
