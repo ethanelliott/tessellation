@@ -37,6 +37,12 @@ export {
   type Update,
 } from './lib/table.js';
 export {
+  Factory,
+  factory,
+  type FactoryTarget,
+  type TestTransaction,
+} from './lib/testing.js';
+export {
   anyOf,
   between,
   eq,

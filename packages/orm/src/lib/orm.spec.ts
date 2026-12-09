@@ -3,7 +3,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { Executor, QueryDialect } from '../dialect.js';
 import {
   anyOf,
+  type AnyTable,
   createdAt,
+  factory,
   gte,
   id,
   ilike,
@@ -273,5 +275,40 @@ describe('Repository', () => {
       ['u2'],
       [1, 2],
     ]);
+  });
+});
+
+describe('factory', () => {
+  it('builds rows from numbered defaults and overrides, and inserts them', async () => {
+    const people = factory(users, (n) => ({
+      id: `u${n}`,
+      displayName: `User ${n}`,
+    }));
+
+    expect(people.build()).toEqual({ id: 'u1', displayName: 'User 1' });
+    expect(people.build({ role: 'admin' })).toEqual({
+      id: 'u2',
+      displayName: 'User 2',
+      role: 'admin',
+    });
+    expect(people.buildMany(2, (n) => ({ displayName: `Cook ${n}` }))).toEqual([
+      { id: 'u3', displayName: 'Cook 3' },
+      { id: 'u4', displayName: 'Cook 4' },
+    ]);
+    expect(() => people.buildMany(-1)).toThrow('buildMany() needs');
+
+    const { executor, queries } = recording(() => [
+      { id: 'u5', display_name: 'Ada', role: 'cook' },
+    ]);
+    const db = {
+      from: <T extends AnyTable>(target: T) =>
+        new Repository(target, dialect, executor),
+    };
+    expect(await people.create(db, { displayName: 'Ada' })).toEqual({
+      id: 'u5',
+      displayName: 'Ada',
+      role: 'cook',
+    });
+    expect(queries[0]?.values).toEqual(['u5', 'Ada']);
   });
 });
