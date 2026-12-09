@@ -185,6 +185,27 @@ combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
 `with` loads each relation in one more query, typed in the result: `r.one()`
 is the row, or null when the key is nullable, and `r.many()` an array.
 
+## Factories and seed data
+
+`factory()` builds rows from defaults that take a sequence number, so unique
+columns stay unique. `create()` and `createMany()` insert through any
+database package's `Database`:
+
+```ts
+const people = factory(users, (n) => ({
+  email: `user${n}@example.com`,
+  name: `User ${n}`,
+}));
+const posts = factory(postTable, (n) => ({ title: `Post ${n}`, authorId: 0 }));
+
+const ada = await people.create(db, { name: 'Ada' });
+await posts.createMany(db, 20, (n) => ({ authorId: ada.id, views: n * 10 }));
+```
+
+The same factories seed a development database. A script that boots the
+application with `bootstrapApplication()` and calls them inside
+`db.transaction()` either seeds everything or nothing.
+
 ## Migrations
 
 Each database package has a command, `tessellation-postgres` or

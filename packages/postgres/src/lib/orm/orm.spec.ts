@@ -21,6 +21,7 @@ import {
   bytes,
   createdAt,
   date,
+  factory,
   gte,
   id,
   index,
@@ -496,5 +497,58 @@ describe('postgres repository', () => {
     await expect(
       db.from(stepTable).exists({ recipeId: soup.id }),
     ).resolves.toBe(false);
+  });
+  it('rolls back everything a test wrote, with rows from factories', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, { migrations });
+    const people = factory(users, (n) => ({
+      email: `user${n}@example.com`,
+      name: `User ${n}`,
+    }));
+    const dishes = factory(recipes, (n) => ({
+      title: `Dish ${n}`,
+      course: 'main' as const,
+      authorId: 0,
+    }));
+
+    const test = await db.testTransaction();
+    const ada = await people.create(db, { name: 'Ada' });
+    const made = await dishes.createMany(db, 3, (n) => ({
+      authorId: ada.id,
+      servings: n,
+    }));
+    expect(made.map((dish) => [dish.title, dish.servings])).toEqual([
+      ['Dish 1', 1],
+      ['Dish 2', 2],
+      ['Dish 3', 3],
+    ]);
+    await db.transaction(async () => {
+      await people.create(db);
+    });
+    await expect(
+      db.transaction(async () => {
+        await people.create(db);
+        throw new Error('undo');
+      }),
+    ).rejects.toThrow('undo');
+    expect(await db.from(users).count()).toBe(2);
+    expect(await db.ping()).toBe(true);
+    await expect(db.testTransaction()).rejects.toThrow(
+      'A test transaction is already open.',
+    );
+
+    await test.rollback();
+    await test.rollback();
+    expect(await db.from(users).count()).toBe(0);
+    expect(await db.from(recipes).count()).toBe(0);
+
+    {
+      await using second = await db.testTransaction();
+      expect(second).toBeDefined();
+      await people.create(db);
+      expect(await db.from(users).count()).toBe(1);
+    }
+    expect(await db.from(users).count()).toBe(0);
   });
 });

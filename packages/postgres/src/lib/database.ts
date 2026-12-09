@@ -13,6 +13,7 @@ import {
   Repository,
   type SchemaChange,
   type SqlQuery,
+  type TestTransaction,
 } from '@tessellation/orm';
 import {
   atMostOne,
@@ -92,6 +93,7 @@ export class PostgresDatabase implements AsyncDisposable {
   private readonly durations: Histogram;
   private readonly retriesCounter: Counter;
   private readonly current: AsyncContext<Transaction>;
+  private pinned: Transaction | undefined;
 
   constructor(
     /** The database's config section, such as `postgres`. */
@@ -138,7 +140,7 @@ export class PostgresDatabase implements AsyncDisposable {
         span.setAttribute('db.query.text', text);
         let outcome = 'success';
         try {
-          const transaction = this.current.get();
+          const transaction = this.current.get() ?? this.pinned;
           if (transaction?.done === true) {
             throw ended();
           }
@@ -223,7 +225,7 @@ export class PostgresDatabase implements AsyncDisposable {
     fn: () => Promise<R>,
     options: TransactionOptions = {},
   ): Promise<R> {
-    const outer = this.current.get();
+    const outer = this.current.get() ?? this.pinned;
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
     }
@@ -260,6 +262,51 @@ export class PostgresDatabase implements AsyncDisposable {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
+  }
+
+  /**
+   * Opens a transaction that every query joins until `rollback()`, which
+   * undoes them all: for tests that share a database. `transaction()` calls
+   * inside become savepoints, and queries share one connection.
+   *
+   * ```ts
+   * let test: TestTransaction;
+   * beforeEach(async () => (test = await db.testTransaction()));
+   * afterEach(() => test.rollback());
+   * ```
+   */
+  async testTransaction(): Promise<TestTransaction> {
+    if (this.pinned !== undefined || this.current.get() !== undefined) {
+      throw new Error('A test transaction is already open.');
+    }
+    const client = await this.pool.connect();
+    const transaction: Transaction = {
+      client,
+      savepoints: { count: 0 },
+      lock: Promise.resolve(),
+      done: false,
+    };
+    try {
+      await client.query('begin');
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+    this.pinned = transaction;
+    const rollback = async (): Promise<void> => {
+      if (transaction.done) {
+        return;
+      }
+      await transaction.lock;
+      transaction.done = true;
+      this.pinned = undefined;
+      try {
+        await client.query('rollback');
+      } finally {
+        client.release();
+      }
+    };
+    return { rollback, [Symbol.asyncDispose]: rollback };
   }
 
   private async attempt<R>(
@@ -372,7 +419,7 @@ export class PostgresDatabase implements AsyncDisposable {
 
   /** Whether the database answers a trivial query. */
   async ping(): Promise<boolean> {
-    await this.pool.query('select 1');
+    await (this.pinned?.client ?? this.pool).query('select 1');
     return true;
   }
 

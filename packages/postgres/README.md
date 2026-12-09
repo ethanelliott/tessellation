@@ -165,6 +165,25 @@ providers: [
 ];
 ```
 
+## Testing
+
+`testTransaction()` opens a transaction that every query joins, so a test
+can write freely and `rollback()` undoes it all. Tests then share one
+migrated database instead of truncating tables between them:
+
+```ts
+let test: TestTransaction;
+beforeEach(async () => {
+  test = await db.testTransaction();
+});
+afterEach(() => test.rollback());
+```
+
+`transaction()` calls inside become savepoints, so code that rolls back its
+own work still does. Open the test transaction after the application has
+started, since migrations need their own transactions. Queries share one connection while it is open, so run tests that use it one at a time. Rows for tests
+and seed scripts come from `factory()` in `@tessellation/orm`.
+
 ## Observability
 
 With `provideMetrics()`: `db_query_duration_seconds` and `db_pool_connections`,

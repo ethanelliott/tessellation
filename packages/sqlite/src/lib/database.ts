@@ -16,6 +16,7 @@ import {
   Repository,
   type SchemaChange,
   type SqlQuery,
+  type TestTransaction,
 } from '@tessellation/orm';
 import {
   atMostOne,
@@ -76,6 +77,7 @@ export class SqliteDatabase implements AsyncDisposable {
   private readonly current: AsyncContext<Transaction>;
   private db: DatabaseSync | undefined;
   private gate: Promise<void> = Promise.resolve();
+  private pinned: Transaction | undefined;
 
   constructor(
     /** The database's config section, such as `sqlite`. */
@@ -98,7 +100,7 @@ export class SqliteDatabase implements AsyncDisposable {
     if (!isSqlQuery(query)) {
       throw new TypeError('Database queries must be sql`...` templates.');
     }
-    const transaction = this.current.get();
+    const transaction = this.current.get() ?? this.pinned;
     if (transaction === undefined) {
       return this.exclusive(() => this.execute<Row>(query));
     }
@@ -146,6 +148,10 @@ export class SqliteDatabase implements AsyncDisposable {
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
     }
+    const { pinned } = this;
+    if (pinned !== undefined) {
+      return this.exclusive(() => this.savepoint(pinned, fn));
+    }
     const mode = options.mode ?? 'immediate';
     if (!MODES.has(mode)) {
       throw new TypeError(
@@ -177,6 +183,44 @@ export class SqliteDatabase implements AsyncDisposable {
       transaction.done = true;
       release();
     }
+  }
+
+  /**
+   * Opens a transaction that every query joins until `rollback()`, which
+   * undoes them all: for tests that share a database. `transaction()` calls
+   * inside become savepoints.
+   *
+   * ```ts
+   * let test: TestTransaction;
+   * beforeEach(async () => (test = await db.testTransaction()));
+   * afterEach(() => test.rollback());
+   * ```
+   */
+  async testTransaction(): Promise<TestTransaction> {
+    if (this.pinned !== undefined || this.current.get() !== undefined) {
+      throw new Error('A test transaction is already open.');
+    }
+    await this.exclusive(() => this.execute(sql`begin immediate`));
+    const transaction: Transaction = {
+      savepoints: { count: 0 },
+      lock: Promise.resolve(),
+      done: false,
+    };
+    this.pinned = transaction;
+    const rollback = async (): Promise<void> => {
+      if (transaction.done) {
+        return;
+      }
+      await transaction.lock;
+      transaction.done = true;
+      this.pinned = undefined;
+      await this.exclusive(() => {
+        if (this.connection.isTransaction) {
+          this.execute(sql`rollback`);
+        }
+      });
+    };
+    return { rollback, [Symbol.asyncDispose]: rollback };
   }
 
   /** Opens the database, if it is not open yet. */
