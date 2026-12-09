@@ -407,6 +407,12 @@ r.post('/:id/publish', {
 });
 ```
 
+`jwtAuth()` refuses tokens without `exp` (`requireExpiration: false` accepts
+them), and with `maxAge` also tokens issued (`iat`) longer ago than that. A
+JWK's declared `alg`, and an EC key's curve, must match the token's algorithm.
+RSA keys need at least 2048 bits, and `jwksUrl` must use HTTPS unless it
+points at localhost.
+
 `principal()` returns the current request's principal and throws 401 when
 there is none; `principal({ optional: true })` returns `undefined` instead.
 `forMethods(methods, middleware)` applies middleware only to routes with those

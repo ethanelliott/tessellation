@@ -1,11 +1,10 @@
-import { createPublicKey, type KeyObject } from 'node:crypto';
-
 import { HttpError } from '../errors.js';
 import { isJsonObject } from '../json.js';
 import { invalidToken } from './invalid-token.js';
+import { importJwk, type VerificationKey, weaknessOf } from './jwt-keys.js';
 
 export class Jwks {
-  private keys = new Map<string, KeyObject>();
+  private keys = new Map<string, VerificationKey>();
   private fetched = 0;
   private attempted = 0;
   private failed = false;
@@ -16,7 +15,7 @@ export class Jwks {
     private readonly timing: { cooldown: number; maxAge: number },
   ) {}
 
-  async key(kid: string | undefined): Promise<KeyObject> {
+  async key(kid: string | undefined): Promise<VerificationKey> {
     let failure: unknown;
     if (this.needsRefresh(kid)) {
       this.pending ??= this.refresh().finally(() => {
@@ -51,7 +50,7 @@ export class Jwks {
     return stale || unknown;
   }
 
-  private find(kid: string | undefined): KeyObject | undefined {
+  private find(kid: string | undefined): VerificationKey | undefined {
     if (kid !== undefined) {
       return this.keys.get(kid);
     }
@@ -79,8 +78,8 @@ export class Jwks {
   }
 }
 
-function importKeys(document: unknown): Map<string, KeyObject> {
-  const keys = new Map<string, KeyObject>();
+function importKeys(document: unknown): Map<string, VerificationKey> {
+  const keys = new Map<string, VerificationKey>();
   const entries =
     isJsonObject(document) && Array.isArray(document['keys'])
       ? document['keys']
@@ -93,11 +92,15 @@ function importKeys(document: unknown): Map<string, KeyObject> {
       continue;
     }
     const kid = typeof jwk['kid'] === 'string' ? jwk['kid'] : '';
+    let imported: VerificationKey;
     try {
-      keys.set(kid, createPublicKey({ key: jwk, format: 'jwk' }));
+      imported = importJwk(jwk);
       // eslint-disable-next-line tessellation/require-error-cause -- a key this runtime cannot import is skipped; a token signed with it fails as an unknown key.
     } catch {
       continue;
+    }
+    if (weaknessOf(imported.key) === undefined) {
+      keys.set(kid, imported);
     }
   }
   return keys;
