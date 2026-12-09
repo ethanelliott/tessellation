@@ -1,6 +1,6 @@
 import { inject, settings, traceHeaders, Tracer } from '@tessellation/core';
 
-import { badGateway, gatewayTimeout } from './errors.js';
+import { badGateway, badRequest, gatewayTimeout } from './errors.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 import { routes, type RouteTree } from './routes.js';
@@ -298,13 +298,27 @@ export function proxy(path: string, options: ProxyOptions): RouteTree {
 }
 
 function upstreamUrl(base: URL, request: HttpRequest, rest: string): URL {
+  if (
+    rest.split(/[/\\]/).some((segment) => segment === '.' || segment === '..')
+  ) {
+    throw outsideTarget();
+  }
   const target = new URL(base);
   const prefix = target.pathname.endsWith('/')
     ? target.pathname
     : `${target.pathname}/`;
   target.pathname = prefix + rawSuffix(request.path, rest);
+  if (!target.pathname.startsWith(prefix)) {
+    throw outsideTarget();
+  }
   target.search = request.queryString;
   return target;
+}
+
+function outsideTarget(): Error {
+  return badRequest('The path may not leave the proxied location.', {
+    code: 'invalid_proxy_path',
+  });
 }
 
 function rawSuffix(path: string, decoded: string): string {

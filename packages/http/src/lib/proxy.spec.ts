@@ -1,5 +1,6 @@
 import {
   createServer,
+  request as httpRequest,
   type IncomingMessage,
   type Server,
   type ServerResponse,
@@ -100,7 +101,40 @@ async function start(
   return `http://127.0.0.1:${app.injector.get(HttpServer).port}`;
 }
 
+function rawGet(url: string, path: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const outgoing = httpRequest(`${url}/`, { path }, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    outgoing.on('error', reject);
+    outgoing.end();
+  });
+}
+
 describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
+  it('refuses paths that would leave the target', async () => {
+    const target = await upstream();
+    const url = await start(
+      proxy('/weight', { target: `${target.url}/api/weight/` }),
+      transport,
+    );
+
+    for (const path of [
+      '/weight/%2e%2e/%2e%2e/admin',
+      '/weight/.%2E/admin',
+      '/weight/a/../../admin',
+      '/weight/./admin',
+      '/weight/a/..%5Cadmin',
+    ]) {
+      expect(await rawGet(url, path)).toBe(400);
+    }
+    expect(await rawGet(url, '/weight/a..b/.well-known')).toBe(200);
+    expect(target.seen.map((seen) => seen.url)).toEqual([
+      '/api/weight/a..b/.well-known',
+    ]);
+  });
+
   it('forwards the rest of the path, the query and listed headers only', async () => {
     const spans: FinishedSpan[] = [];
     const target = await upstream((_, response) => {
