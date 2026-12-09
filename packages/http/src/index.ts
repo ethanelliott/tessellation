@@ -68,6 +68,7 @@ export {
   RATE_LIMIT_STORE,
   rateLimit,
   type RateLimitHit,
+  type RateLimitKey,
   type RateLimitOptions,
   type RateLimitStore,
 } from './lib/rate-limit.js';

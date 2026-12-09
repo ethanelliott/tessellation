@@ -76,8 +76,8 @@ const httpShape = {
         limit: settings.integer(1, 1_000_000_000),
         /** Window length; `global` defaults to `1m`. */
         window: settings.duration(),
-        /** Count by this header (such as x-api-key) instead of the client IP. */
-        keyHeader: settings.string(/^[\w-]+$/, 'a header name'),
+        /** Who to count: `ip`, or `principal` (the authenticated principal, else the IP). Not for `global`, which runs before authentication. */
+        by: settings.oneOf(['ip', 'principal']),
       }),
     )
     .default({}),

@@ -103,6 +103,12 @@ const SECTIONS: readonly SectionSource[] = [
     shape: 'shape',
     provider: '`provideBullMQ()` from `@tessellation/bullmq`',
   },
+  {
+    key: 'redis',
+    file: 'packages/redis/src/lib/config.ts',
+    shape: 'shape',
+    provider: '`provideRedis()` from `@tessellation/redis`',
+  },
 ];
 
 const HEADER = `# Configuration reference

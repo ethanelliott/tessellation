@@ -114,7 +114,8 @@
               "postgres",
               "sqlite",
               "bullmq",
-              "cli"
+              "cli",
+              "redis"
             ],
             "target": "build"
           }

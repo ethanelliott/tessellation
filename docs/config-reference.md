@@ -145,7 +145,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.rateLimits` | map | `{}` | Rate limits by name. `global` limits every route; any other name overrides the values of `rateLimit({ name })` in code. |
 | `http.rateLimits.<name>.limit` | integer, 1 to 1000000000 |  | Requests allowed per window. |
 | `http.rateLimits.<name>.window` | duration |  | Window length; `global` defaults to `1m`. |
-| `http.rateLimits.<name>.keyHeader` | string: a header name |  | Count by this header (such as x-api-key) instead of the client IP. |
+| `http.rateLimits.<name>.by` | one of `ip`, `principal` |  | Who to count: `ip`, or `principal` (the authenticated principal, else the IP). Not for `global`, which runs before authentication. |
 | `http.loadShedding.enabled` | boolean | `false` | Answer 503 with Retry-After while the process is overloaded. |
 | `http.loadShedding.maxEventLoopDelay` | duration | `500ms` | Shed while the mean event-loop delay over a sample is above this; 0 disables. |
 | `http.loadShedding.maxHeapUsed` | size |  | Shed while the V8 heap in use is above this; 0 disables. Defaults to 90% of the heap limit. |
@@ -227,3 +227,20 @@ Registered by `provideBullMQ()` from `@tessellation/bullmq`.
 | `bullmq.workers` | boolean | `true` | Run workers in this instance. |
 | `bullmq.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
 | `bullmq.connectTimeout` | duration | `5s` | Timeout of a connection attempt or readiness ping. |
+
+## redis
+
+Registered by `provideRedis()` from `@tessellation/redis`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `redis.url` | string: a redis:// or rediss:// URL |  | Connection URL, such as `redis://user:pass@host:6379/0`. |
+| `redis.host` | string: a host name |  | Server host, when not given in `url`. |
+| `redis.port` | integer, 1 to 65535 |  | Server port, when not given in `url`. |
+| `redis.username` | string: a user name |  | User name, when not given in `url`. |
+| `redis.password` | string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
+| `redis.db` | integer, 0 to 1000 |  | Database number. |
+| `redis.tls` | boolean | `false` | Use TLS. |
+| `redis.prefix` | string: a key prefix without spaces | `tessellation` | Prefix of every key written. |
+| `redis.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
+| `redis.connectTimeout` | duration | `5s` | Timeout of a connection attempt or readiness ping. |

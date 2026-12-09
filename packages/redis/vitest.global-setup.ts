@@ -1,0 +1,60 @@
+import { execFileSync } from 'node:child_process';
+
+import type { TestProject } from 'vitest/node';
+
+declare module 'vitest' {
+  export interface ProvidedContext {
+    redisUrl: string;
+  }
+}
+
+const IMAGE = 'redis:8-alpine';
+
+function docker(...args: string[]): string {
+  return execFileSync('docker', args, { encoding: 'utf8' }).trim();
+}
+
+export default async function setup(project: TestProject): Promise<() => void> {
+  const existing = process.env['REDIS_URL'];
+  if (existing !== undefined && existing !== '') {
+    project.provide('redisUrl', existing);
+    return () => undefined;
+  }
+
+  let container: string;
+  try {
+    container = docker(
+      'run',
+      '--detach',
+      '--rm',
+      '--publish',
+      '127.0.0.1::6379',
+      IMAGE,
+    );
+  } catch (error) {
+    throw new Error(
+      'The redis tests need Redis: set REDIS_URL, or make Docker available so they can start a container.',
+      { cause: error },
+    );
+  }
+  const port = docker('port', container, '6379/tcp').split(':').at(-1);
+  let lastError: unknown;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      if (docker('exec', container, 'redis-cli', 'ping') === 'PONG') {
+        break;
+      }
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt > 50) {
+      docker('rm', '--force', container);
+      throw new Error('Redis did not start.', { cause: lastError });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  project.provide('redisUrl', `redis://127.0.0.1:${port}`);
+  return () => {
+    docker('rm', '--force', container);
+  };
+}

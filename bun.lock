@@ -135,6 +135,14 @@
         "@electric-sql/pglite-socket",
       ],
     },
+    "packages/redis": {
+      "name": "@tessellation/redis",
+      "version": "2.4.0",
+      "dependencies": {
+        "@tessellation/core": "workspace:*",
+        "ioredis": "^6.1.0",
+      },
+    },
     "packages/sqlite": {
       "name": "@tessellation/sqlite",
       "version": "2.4.0",
@@ -685,6 +693,8 @@
     "@tessellation/orm": ["@tessellation/orm@workspace:packages/orm"],
 
     "@tessellation/postgres": ["@tessellation/postgres@workspace:packages/postgres"],
+
+    "@tessellation/redis": ["@tessellation/redis@workspace:packages/redis"],
 
     "@tessellation/sqlite": ["@tessellation/sqlite@workspace:packages/sqlite"],
 
