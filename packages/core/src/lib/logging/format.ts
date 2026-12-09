@@ -41,8 +41,30 @@ export function formatJson(
   record: LogRecord,
   shape: JsonLogShape = 'pino',
 ): string {
-  return safeStringify(
-    shape === 'pino' ? pinoEntry(record) : classicEntry(record),
+  const entry = shape === 'pino' ? pinoEntry(record) : classicEntry(record);
+  return Object.values(record.fields).every((value) =>
+    isPlainJson(value, PLAIN_BUDGET),
+  )
+    ? JSON.stringify(entry)
+    : safeStringify(entry);
+}
+
+const PLAIN_BUDGET = 32;
+
+function isPlainJson(value: unknown, budget: number): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return typeof value !== 'bigint';
+  }
+  if (budget === 0 || value instanceof Error) {
+    return false;
+  }
+  if (value instanceof Date) {
+    return true;
+  }
+  const items: unknown[] = Array.isArray(value) ? value : Object.values(value);
+  return (
+    items.length <= budget &&
+    items.every((item) => isPlainJson(item, budget - items.length))
   );
 }
 

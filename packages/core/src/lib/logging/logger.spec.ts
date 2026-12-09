@@ -214,25 +214,36 @@ describe('Logger', () => {
   });
 
   describe('default sink', () => {
-    function logWith(format: string, json?: string): string {
-      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    async function logWith(
+      format: string,
+      json = 'pino',
+      log: (logger: Logger) => void = (logger) => {
+        logger.info('hello', { a: 1 });
+      },
+    ): Promise<string[]> {
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
       try {
-        Injector.create({
-          providers: [
-            provideConfigValues({ logging: { format, json } }),
-            provideConfig(LoggingConfig),
-          ],
-        })
-          .get(Logger)
-          .info('hello', { a: 1 });
-        return String(log.mock.calls[0]?.[0]);
+        log(
+          Injector.create({
+            providers: [
+              provideConfigValues({ logging: { format, json } }),
+              provideConfig(LoggingConfig),
+            ],
+          }).get(Logger),
+        );
+        await new Promise(setImmediate);
+        return write.mock.calls.map(([chunk]) => String(chunk));
       } finally {
-        log.mockRestore();
+        write.mockRestore();
       }
     }
 
-    it('writes JSON lines in the shape pino writes', () => {
-      expect(JSON.parse(logWith('json'))).toMatchObject({
+    it('writes JSON lines in the shape pino writes', async () => {
+      const [chunk] = await logWith('json');
+
+      expect(JSON.parse(chunk)).toMatchObject({
         level: 30,
         pid: process.pid,
         msg: 'hello',
@@ -240,23 +251,63 @@ describe('Logger', () => {
       });
     });
 
-    it('writes classic JSON lines when asked', () => {
-      expect(JSON.parse(logWith('json', 'classic'))).toMatchObject({
+    it('writes classic JSON lines when asked', async () => {
+      const [chunk] = await logWith('json', 'classic');
+
+      expect(JSON.parse(chunk)).toMatchObject({
         level: 'info',
         msg: 'hello',
         a: 1,
       });
     });
 
-    it('writes pretty lines', () => {
-      expect(logWith('pretty')).toMatch(
-        /^\d\d:\d\d:\d\d\.\d{3} INFO {2}hello a=1$/,
-      );
+    it('batches JSON lines into one write per tick', async () => {
+      const chunks = await logWith('json', 'pino', (logger) => {
+        logger.info('one');
+        logger.info('two');
+      });
+
+      expect(chunks).toHaveLength(1);
+      expect(
+        chunks[0]
+          ?.trimEnd()
+          .split('\n')
+          .map((line) => (JSON.parse(line) as { msg: string }).msg),
+      ).toEqual(['one', 'two']);
     });
 
-    it('uses JSON when stdout is not a terminal', () => {
+    it('writes errors at once, with the lines before them', async () => {
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+      try {
+        const logger = Injector.create({
+          providers: [
+            provideConfigValues({ logging: { format: 'json' } }),
+            provideConfig(LoggingConfig),
+          ],
+        }).get(Logger);
+        logger.info('before');
+        logger.error('failed');
+
+        expect(write).toHaveBeenCalledOnce();
+        expect(String(write.mock.calls[0]?.[0]).split('\n')).toHaveLength(3);
+      } finally {
+        write.mockRestore();
+      }
+    });
+
+    it('writes pretty lines', async () => {
+      expect(await logWith('pretty')).toEqual([
+        expect.stringMatching(/^\d\d:\d\d:\d\d\.\d{3} INFO {2}hello a=1\n$/),
+      ]);
+    });
+
+    it('uses JSON when stdout is not a terminal', async () => {
       expect(process.stdout.isTTY).toBeFalsy();
-      expect(() => JSON.parse(logWith('auto')) as unknown).not.toThrow();
+      const [chunk] = await logWith('auto');
+
+      expect(() => JSON.parse(chunk) as unknown).not.toThrow();
     });
   });
 });
@@ -451,6 +502,31 @@ describe('formatJson', () => {
       circular: { name: 'loop', self: '[Circular]' },
       a: { id: 1 },
       b: { id: 1 },
+    });
+  });
+
+  it('still finds bigints, errors and cycles nested deep in plain values', () => {
+    const node: Record<string, unknown> = { name: 'node' };
+    node['children'] = [{ parent: node }];
+
+    const json = JSON.parse(
+      formatJson(
+        record({
+          fields: {
+            plain: 'text',
+            when: new Date(0),
+            deep: { list: [{ n: 5n }], failure: new Error('nested') },
+            node,
+          },
+        }),
+      ),
+    ) as Record<string, unknown>;
+
+    expect(json).toMatchObject({
+      plain: 'text',
+      when: '1970-01-01T00:00:00.000Z',
+      deep: { list: [{ n: '5' }], failure: { message: 'nested' } },
+      node: { name: 'node', children: [{ parent: '[Circular]' }] },
     });
   });
 });
