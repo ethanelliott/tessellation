@@ -35,6 +35,7 @@ import {
   reply,
   routes,
   type RouteTree,
+  upload,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 import { Compressor } from './compression.js';
@@ -293,6 +294,30 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
 
       expect(await (await fetch(`${url}/slow/fast`)).text()).toBe('fast');
     });
+
+    it('times handlers out after 30s by default, but not uploads', async () => {
+      const { app } = await start(transport, [tree]);
+      expect(app.injector.get(HttpServer).settings.requestTimeout).toBe(30_000);
+
+      const uploads = routes('/upload', (r) => [
+        r.post('/', {
+          body: upload(),
+          handler: async ({ body }) => {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            return { bytes: (await body.bytes()).byteLength };
+          },
+        }),
+      ]);
+      const { url } = await start(transport, [uploads], {
+        config: { requestTimeout: 50 },
+      });
+      const response = await fetch(`${url}/upload`, {
+        method: 'POST',
+        body: 'hello',
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ bytes: 5 });
+    });
   });
 
   describe('security headers', () => {
@@ -395,7 +420,7 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
 
     it('compresses static assets once', async () => {
       const { url } = await start(transport, [tree], {
-        config: { compression: { enabled: true } },
+        config: { compression: { enabled: true }, docs: { enabled: true } },
       });
 
       const first = await rawGet(`${url}/docs/swagger-ui-bundle.js`, {
@@ -621,7 +646,9 @@ describe.each(TRANSPORTS)('ETags over %s', (transport) => {
     const versioned = routes('/doc', (r) => [
       r.get('/', { handler: () => reply(200, { v: 3 }, { etag: '"v3"' }) }),
     ]);
-    const { url } = await start(transport, [tree, versioned]);
+    const { url } = await start(transport, [tree, versioned], {
+      config: { docs: { enabled: true } },
+    });
 
     expect(
       (await fetch(`${url}/doc`, { headers: { 'if-none-match': 'W/"v3"' } }))

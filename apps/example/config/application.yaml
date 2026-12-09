@@ -23,6 +23,7 @@ http:
     origins: ${env:CORS_ORIGINS:-http://localhost:5173}
     exposedHeaders: [server-timing]
   docs:
+    enabled: true
     title: Example Projects API
     version: 0.1.0
     description: A small app showing what Tessellation does.

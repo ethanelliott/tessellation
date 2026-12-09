@@ -1,5 +1,6 @@
 import { type Logger, runInInjectionContext } from '@tessellation/core';
 
+import type { CompiledRoute } from './compile.js';
 import { describeValue } from './describe.js';
 import type { ErrorResponder } from './error-responder.js';
 import { badRequest, serviceUnavailable } from './errors.js';
@@ -79,12 +80,12 @@ export class RouteRunner {
     return step(0);
   }
 
-  get timed(): boolean {
-    return this.requestTimeout > 0;
+  times(route: CompiledRoute | undefined): boolean {
+    return this.requestTimeout > 0 && route?.upload === undefined;
   }
 
   withTimeout(work: Promise<Reply>, call: RouteCall): Promise<Reply> {
-    return this.timed ? this.race(work, call) : work;
+    return this.times(call.route) ? this.race(work, call) : work;
   }
 
   private async race(work: Promise<Reply>, call: RouteCall): Promise<Reply> {

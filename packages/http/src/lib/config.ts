@@ -23,8 +23,11 @@ const httpShape = {
   receiveTimeout: settings.duration().default('5m'),
   /** Proxies in front of the server, trusted for client IPs. */
   trustProxy: settings.integer(0, 10).default(0),
-  /** Answer 503 and abort the request's signal after this long; 0 disables. */
-  requestTimeout: settings.duration().default(0),
+  /**
+   * Answer 503 and abort the request's signal when a handler takes longer
+   * than this; 0 disables. Routes streaming an `upload()` body are not timed.
+   */
+  requestTimeout: settings.duration().default('30s'),
   /** On shutdown, how long to wait for in-flight requests before aborting them. */
   drainTimeout: settings.duration().default('5s'),
   requestId: settings
@@ -162,8 +165,8 @@ const httpShape = {
     .default({}),
   docs: settings
     .nested({
-      /** Serve Swagger UI and the OpenAPI document. */
-      enabled: settings.boolean().default(true),
+      /** Serve Swagger UI and the OpenAPI document. Off by default; turn it on where the API should be browsable, such as in development. */
+      enabled: settings.boolean().default(false),
       /** Where Swagger UI is served. */
       path: path.default('/docs'),
       /** `info.title` of the OpenAPI document. */

@@ -569,7 +569,9 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
 
   it('serves Swagger UI and the OpenAPI document', async () => {
     const { url } = await start(transport, [userRoutes], {
-      config: { docs: { title: 'Users <API>', version: '3.0.0' } },
+      config: {
+        docs: { enabled: true, title: 'Users <API>', version: '3.0.0' },
+      },
     });
 
     const page = await fetch(`${url}/docs`);
@@ -599,13 +601,16 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
 
   it('moves or disables the docs through config', async () => {
     const moved = await start(transport, [userRoutes], {
-      config: { docs: { path: '/api-docs' } },
+      config: { docs: { enabled: true, path: '/api-docs' } },
     });
     expect((await fetch(`${moved.url}/api-docs`)).status).toBe(200);
     expect((await fetch(`${moved.url}/api-docs/openapi.json`)).status).toBe(
       200,
     );
     expect((await fetch(`${moved.url}/docs`)).status).toBe(404);
+
+    const unset = await start(transport, [userRoutes]);
+    expect((await fetch(`${unset.url}/docs`)).status).toBe(404);
 
     const off = await start(transport, [userRoutes], {
       config: { docs: { enabled: 'false' } },

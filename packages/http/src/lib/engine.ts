@@ -262,7 +262,7 @@ export class HttpEngine {
     }
 
     let response = await this.respond(exchange);
-    if (exchange.scope !== undefined && !this.runner.timed) {
+    if (exchange.scope !== undefined && !this.runner.times(exchange.route)) {
       this.scopes.delete(exchange.scope);
     }
     if (response instanceof UpgradeReply) {
@@ -350,7 +350,7 @@ export class HttpEngine {
       };
       const work = this.runner.run(call);
       exchange.work = work;
-      return this.runner.timed ? this.settle(work, call) : work;
+      return this.runner.times(route) ? this.settle(work, call) : work;
     } catch (error) {
       return this.errors.reply(error, request, route);
     }

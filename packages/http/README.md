@@ -549,9 +549,11 @@ http:
 
 ## OpenAPI and Swagger UI
 
-Swagger UI is served at `/docs` and the document at `/docs/openapi.json`,
-generated from route schemas and their `summary`, `description`, `tags`,
-`operationId`, `deprecated` and `hidden` options.
+With `http.docs.enabled: true`, Swagger UI is served at `/docs` and the
+document at `/docs/openapi.json`, generated from route schemas and their
+`summary`, `description`, `tags`, `operationId`, `deprecated` and `hidden`
+options. Both are off by default, so a production API does not publish its
+whole surface; turn them on in development config.
 
 ## Typed client
 
