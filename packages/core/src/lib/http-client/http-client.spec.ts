@@ -286,34 +286,38 @@ describe('HttpClient', () => {
   });
 
   it('rejects with the reason of a caller abort, without retrying', async () => {
-    server.respond(() => undefined);
     const { client } = setup();
     const controller = new AbortController();
     const reason = new Error('the user went away');
+    server.respond(() => {
+      controller.abort(reason);
+    });
 
     const pending = client().get('/slow', { signal: controller.signal });
-    setTimeout(() => {
-      controller.abort(reason);
-    }, 20);
 
     await expect(pending).rejects.toBe(reason);
     expect(server.requests).toHaveLength(1);
   });
 
   it('stops waiting to retry when the caller aborts', async () => {
-    server.respond(json(503, {}));
     const { client } = setup();
     const controller = new AbortController();
     const reason = new Error('the user went away');
+    const unavailable = json(503, {});
+    server.respond((request, response) => {
+      response.on('finish', () => {
+        setTimeout(() => {
+          controller.abort(reason);
+        }, 20);
+      });
+      unavailable(request, response);
+    });
     const started = performance.now();
 
     const pending = client({ retryDelay: '1m', maxRetryDelay: '1m' }).get(
       '/unavailable',
       { signal: controller.signal },
     );
-    setTimeout(() => {
-      controller.abort(reason);
-    }, 20);
 
     await expect(pending).rejects.toBe(reason);
     expect(performance.now() - started).toBeLessThan(5_000);
