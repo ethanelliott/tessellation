@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -54,6 +55,9 @@ beforeAll(() => {
   write('public/clip.bin', BYTES);
   write('public/naïve résumé.txt', 'unicode');
   write('secret.txt', 'outside');
+  symlinkSync(join(root, 'secret.txt'), join(root, 'public/leak.txt'));
+  symlinkSync(root, join(root, 'public/up'));
+  symlinkSync('app.3f9a.js', join(root, 'public/alias.js'));
 });
 
 afterAll(() => {
@@ -370,6 +374,22 @@ describe.each(TRANSPORTS)('Files over %s', (transport) => {
 
       expect(response.status).toBe(404);
       expect(response.body).toContain('file_not_found');
+    });
+
+    it('follows symlinks only within the directory, unless told otherwise', async () => {
+      const url = await serve();
+
+      expect(await (await fetch(`${url}/site/alias.js`)).text()).toBe(
+        'console.log(1);',
+      );
+      expect((await fetch(`${url}/site/leak.txt`)).status).toBe(404);
+      expect((await fetch(`${url}/site/up/secret.txt`)).status).toBe(404);
+      await apps.splice(0).at(0)?.stop();
+
+      const following = await serve({ followSymlinks: true });
+      expect(await (await fetch(`${following}/site/leak.txt`)).text()).toBe(
+        'outside',
+      );
     });
 
     it('serves .well-known, and dotfiles when allowed', async () => {
