@@ -15,7 +15,7 @@ import {
   tableName,
   type Update,
 } from './table.js';
-import type { Where } from './where.js';
+import { namesRows, type Where } from './where.js';
 
 type KeyOf<T extends AnyTable> = keyof ColumnsOf<T> & string;
 
@@ -236,7 +236,7 @@ function shapeOf(row: readonly [string, unknown][]): string {
 }
 
 function guarded(where: Values, action: string): Values {
-  if (Object.values(where).every((value) => value === undefined)) {
+  if (!namesRows(where)) {
     throw new TypeError(
       `${action}() needs a where that names the rows; to ${action} every row, write the query with sql.`,
     );
