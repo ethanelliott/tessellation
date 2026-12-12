@@ -58,6 +58,16 @@ Registered by every application.
 | --- | --- | --- | --- |
 | `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this process; a backend such as `redis` reaches every instance. |
 
+## cache
+
+Registered by `provideCache()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `cache.backend` | string: a backend name | `memory` | Where entries live: `memory` keeps them in this process; a backend such as `redis` shares them between instances. |
+| `cache.ttl` | duration | `5m` | How long entries live when no `ttl` is given. |
+| `cache.maxEntries` | integer, 1 to 100000000 | `10000` | Entries the memory backend holds before evicting the least recently used. |
+
 ## jobs
 
 Registered by `provideJob()`.

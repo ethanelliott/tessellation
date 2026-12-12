@@ -540,6 +540,34 @@ topics:
   else, such as dates.
 - Each replica keeps its own `replay` values, from what it has received.
 
+## Caching
+
+`Cache` stores JSON values with a time to live. `getOrSet()` returns the
+cached value or loads and caches it; concurrent calls for one key share a
+single load, so a cold key does not stampede the database. Add
+`provideCache()` to the providers to use it:
+
+```ts
+const cache = inject(Cache);
+
+const project = await cache.getOrSet(`project:${id}`, () => projects.find(id), {
+  ttl: '1m',
+});
+await cache.delete(`project:${id}`);
+```
+
+```yaml
+cache:
+  ttl: 5m # when no ttl is given
+  maxEntries: 10000 # memory backend only
+  backend: memory # or redis, with provideRedis() from @tessellation/redis
+```
+
+Values come back as copies of plain data, as JSON gives them. `undefined` is
+never cached; return `null` to cache a missing value. Reads and writes that
+fail in the backend log a warning and fall through to `load`; `delete()`
+throws instead, so a failed invalidation is not silent.
+
 ## Scheduled jobs
 
 ```ts

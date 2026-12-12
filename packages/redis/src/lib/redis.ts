@@ -7,8 +7,10 @@ import {
   type Provider,
   readinessCheck,
 } from '@tessellation/core';
+import { provideCacheBackend } from '@tessellation/core/integration';
 import { Redis, type RedisOptions } from 'ioredis';
 
+import { RedisCacheBackend } from './cache-backend.js';
 import { RedisConfig, type RedisSettings } from './config.js';
 
 function redisOptions(s: RedisSettings): RedisOptions {
@@ -137,11 +139,12 @@ function withTimeout<T>(
 
 /**
  * Connects to Redis for the lifetime of the application, with a
- * `redis-client` readiness check. `settings` are defaults that the `redis`
- * config section overrides.
+ * `redis-client` readiness check, and adds the `redis` cache backend for
+ * `cache.backend: redis`. `settings` are defaults that the `redis` config
+ * section overrides.
  *
  * ```ts
- * providers: [provideRedis(), provideRedisRateLimits()];
+ * providers: [provideRedis()];
  * ```
  */
 export function provideRedis(
@@ -156,5 +159,9 @@ export function provideRedis(
     readinessCheck('redis-client', () => inject(RedisClient).ping(), {
       timeout: 2000,
     }),
+    provideCacheBackend(
+      'redis',
+      () => new RedisCacheBackend(inject(RedisClient)),
+    ),
   ];
 }
