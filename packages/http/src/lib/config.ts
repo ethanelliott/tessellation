@@ -141,6 +141,8 @@ const httpShape = {
     .nested({
       /** List non-`HttpError` causes in error responses. Development only. */
       exposeInternal: settings.boolean().default(false),
+      /** Add the stack of the error behind each error response, and list internal causes. Development only. */
+      stack: settings.boolean().default(false),
     })
     .default({}),
   websocket: settings

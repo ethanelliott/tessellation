@@ -119,7 +119,30 @@ provideErrorMappers(
 ```
 
 `http.errors.exposeInternal: true` lists internal causes in responses, for
-development.
+development. `http.errors.stack: true` also adds the stack of the error
+thrown, one frame per entry, so a failing request shows where it failed
+without a trip to the logs:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Internal Server Error",
+  "status": 500,
+  "code": "internal_error",
+  "detail": "Internal Server Error",
+  "instance": "/api/projects",
+  "causes": [
+    {
+      "name": "TypeError",
+      "detail": "Cannot read properties of undefined (reading 'id')"
+    }
+  ],
+  "stack": ["ProjectStore.create (src/projects/project-store.ts:41:22)", "..."]
+}
+```
+
+Turn it on in the development config and off in production's: the server
+logs a warning while either is on.
 
 Middleware reads the error behind an error response from `reply.error`:
 
@@ -704,7 +727,8 @@ its first log lines:
   "requestTimeout": "10s",
   "bodyLimit": "1mb",
   "rateLimit": "600/1m",
-  "exposeInternalErrors": false
+  "exposeInternalErrors": false,
+  "errorStacks": false
 }
 ```
 

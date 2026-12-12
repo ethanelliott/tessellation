@@ -9,19 +9,22 @@ import type { HttpRequest } from './request.js';
 
 export interface ErrorResponderOptions {
   readonly logger: Logger;
-  readonly errorMappers: readonly ErrorMapper[];
-  readonly exposeInternalErrors: boolean;
+  readonly errorMappers?: readonly ErrorMapper[] | undefined;
+  readonly exposeInternalErrors?: boolean | undefined;
+  readonly errorStacks?: boolean | undefined;
 }
 
 export class ErrorResponder {
   private readonly logger: Logger;
   private readonly errorMappers: readonly ErrorMapper[];
   private readonly exposeInternalErrors: boolean;
+  private readonly stacks: boolean;
 
   constructor(options: ErrorResponderOptions) {
     this.logger = options.logger;
-    this.errorMappers = options.errorMappers;
-    this.exposeInternalErrors = options.exposeInternalErrors;
+    this.errorMappers = options.errorMappers ?? [];
+    this.exposeInternalErrors = options.exposeInternalErrors ?? false;
+    this.stacks = options.errorStacks ?? false;
   }
 
   reply(
@@ -53,7 +56,8 @@ export class ErrorResponder {
       });
     }
     return errorReply(httpError, {
-      exposeInternal: this.exposeInternalErrors,
+      exposeInternal: this.exposeInternalErrors || this.stacks,
+      stackOf: this.stacks ? error : undefined,
     });
   }
 }

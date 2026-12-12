@@ -8,6 +8,8 @@ logging:
 
 http:
   accessLog: false
+  errors:
+    stack: false
   trustProxy: 1
   securityHeaders:
     hsts: 180d

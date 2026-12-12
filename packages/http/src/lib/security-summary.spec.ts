@@ -51,6 +51,7 @@ describe('the security summary logged on start', () => {
       bodyLimit: '1mb',
       rateLimit: false,
       exposeInternalErrors: false,
+      errorStacks: false,
     });
   });
 
@@ -67,7 +68,7 @@ describe('the security summary logged on start', () => {
         requestTimeout: '1500ms',
         bodyLimit: '64kb',
         rateLimits: { global: { limit: 600 } },
-        errors: { exposeInternal: true },
+        errors: { exposeInternal: true, stack: true },
       },
       [provideAuth(apiKeyAuth({ keys: { ada: 'key' } }))],
     );
@@ -85,6 +86,7 @@ describe('the security summary logged on start', () => {
       bodyLimit: '64kb',
       rateLimit: '600/1m',
       exposeInternalErrors: true,
+      errorStacks: true,
     });
   });
 

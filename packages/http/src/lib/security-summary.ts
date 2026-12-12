@@ -71,5 +71,6 @@ export function securitySummary(
     bodyLimit: inUnits(settings.bodyLimit, SIZE_UNITS),
     rateLimit: globalRateLimit(settings),
     exposeInternalErrors: errors.exposeInternal,
+    errorStacks: errors.stack,
   };
 }
