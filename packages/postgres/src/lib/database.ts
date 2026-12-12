@@ -7,19 +7,19 @@ import {
   MetricsRegistry,
   Tracer,
 } from '@tessellation/core';
-import {
-  type AnyTable,
-  type MigrationStatus,
-  Repository,
-  type SchemaChange,
-  type SqlQuery,
-  type TestTransaction,
+import type {
+  AnyTable,
+  MigrationStatus,
+  SchemaChange,
+  SqlQuery,
 } from '@tessellation/orm';
 import {
-  atMostOne,
   isSqlQuery,
   type Migrator,
+  type SavepointStep,
   schemaChanges,
+  SqlDatabase,
+  transactionEnded,
 } from '@tessellation/orm/dialect';
 import pg from 'pg';
 
@@ -73,12 +73,6 @@ interface Transaction {
   done: boolean;
 }
 
-function ended(): Error {
-  return new Error(
-    'This query belongs to a transaction that has already ended. Await all work inside transaction() before it returns.',
-  );
-}
-
 /**
  * A PostgreSQL connection pool, queried with `sql` templates.
  *
@@ -86,22 +80,25 @@ function ended(): Error {
  * inject(Database).one<Project>(sql`select * from projects where id = ${id}`);
  * ```
  */
-export class PostgresDatabase implements AsyncDisposable {
+export class PostgresDatabase
+  extends SqlDatabase<Transaction>
+  implements AsyncDisposable
+{
   readonly pool: pg.Pool;
   private readonly log: Logger;
   private readonly tracer = inject(Tracer);
   private readonly durations: Histogram;
   private readonly retriesCounter: Counter;
-  private readonly current: AsyncContext<Transaction>;
-  private pinned: Transaction | undefined;
-
   constructor(
     /** The database's config section, such as `postgres`. */
     readonly name: string,
     private readonly settings: PostgresSettings,
   ) {
+    super(
+      new AsyncContext<Transaction>(`${name} transaction`),
+      postgresQueries,
+    );
     this.log = inject(Logger).child(name);
-    this.current = new AsyncContext<Transaction>(`${name} transaction`);
     this.pool = new pg.Pool(poolOptions(settings));
     this.pool.on('error', (error) =>
       this.log.error('Idle connection failed', { err: error }),
@@ -122,7 +119,7 @@ export class PostgresDatabase implements AsyncDisposable {
   }
 
   /** Runs a query and returns its rows and row count. */
-  async query<Row = Record<string, unknown>>(
+  override async query<Row = Record<string, unknown>>(
     query: SqlQuery,
   ): Promise<QueryResult<Row>> {
     if (!isSqlQuery(query)) {
@@ -140,9 +137,9 @@ export class PostgresDatabase implements AsyncDisposable {
         span.setAttribute('db.query.text', text);
         let outcome = 'success';
         try {
-          const transaction = this.current.get() ?? this.pinned;
+          const transaction = this.ambient();
           if (transaction?.done === true) {
-            throw ended();
+            throw transactionEnded();
           }
           const executor = transaction?.client ?? this.pool;
           const result = await executor.query({
@@ -175,46 +172,9 @@ export class PostgresDatabase implements AsyncDisposable {
     );
   }
 
-  /**
-   * Typed queries on a `table()` from `@tessellation/orm`.
-   *
-   * ```ts
-   * await db.from(recipes).find({ where: { authorId }, with: { author: true } });
-   * ```
-   */
-  from<T extends AnyTable>(table: T): Repository<T, SqlQuery> {
-    return new Repository(table, postgresQueries, this);
-  }
-
   /** How the current schema differs from the tables' definitions; empty when it matches. */
   async schemaChanges(tables: readonly AnyTable[]): Promise<SchemaChange[]> {
     return schemaChanges(tables, await introspect(this), postgresSchema);
-  }
-
-  /** All rows. */
-  async many<Row = Record<string, unknown>>(query: SqlQuery): Promise<Row[]> {
-    return (await this.query<Row>(query)).rows;
-  }
-
-  /** The only row, or undefined when there is none. Throws when the query returns more than one row. */
-  async one<Row = Record<string, unknown>>(
-    query: SqlQuery,
-  ): Promise<Row | undefined> {
-    return atMostOne((await this.query<Row>(query)).rows);
-  }
-
-  /** The first row, or undefined: for a query that may return several rows when one will do. */
-  async first<Row = Record<string, unknown>>(
-    query: SqlQuery,
-  ): Promise<Row | undefined> {
-    return (await this.query<Row>(query)).rows[0];
-  }
-
-  /** The first column of the only row, or undefined. Throws when the query returns more than one row. */
-  async value<T = unknown>(query: SqlQuery): Promise<T | undefined> {
-    const row = await this.one(query);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the column type, as with query().
-    return row === undefined ? undefined : (Object.values(row)[0] as T);
   }
 
   /**
@@ -225,7 +185,7 @@ export class PostgresDatabase implements AsyncDisposable {
     fn: () => Promise<R>,
     options: TransactionOptions = {},
   ): Promise<R> {
-    const outer = this.current.get() ?? this.pinned;
+    const outer = this.ambient();
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
     }
@@ -264,49 +224,28 @@ export class PostgresDatabase implements AsyncDisposable {
     }
   }
 
-  /**
-   * Opens a transaction that every query joins until `rollback()`, which
-   * undoes them all: for tests that share a database. `transaction()` calls
-   * inside become savepoints, and queries share one connection.
-   *
-   * ```ts
-   * let test: TestTransaction;
-   * beforeEach(async () => (test = await db.testTransaction()));
-   * afterEach(() => test.rollback());
-   * ```
-   */
-  async testTransaction(): Promise<TestTransaction> {
-    if (this.pinned !== undefined || this.current.get() !== undefined) {
-      throw new Error('A test transaction is already open.');
-    }
+  protected async beginTest(): Promise<Transaction> {
     const client = await this.pool.connect();
-    const transaction: Transaction = {
-      client,
-      savepoints: { count: 0 },
-      lock: Promise.resolve(),
-      done: false,
-    };
     try {
       await client.query('begin');
     } catch (error) {
       client.release(true);
       throw error;
     }
-    this.pinned = transaction;
-    const rollback = async (): Promise<void> => {
-      if (transaction.done) {
-        return;
-      }
-      await transaction.lock;
-      transaction.done = true;
-      this.pinned = undefined;
-      try {
-        await client.query('rollback');
-      } finally {
-        client.release();
-      }
+    return {
+      client,
+      savepoints: { count: 0 },
+      lock: Promise.resolve(),
+      done: false,
     };
-    return { rollback, [Symbol.asyncDispose]: rollback };
+  }
+
+  protected async rollbackTest(transaction: Transaction): Promise<void> {
+    try {
+      await transaction.client.query('rollback');
+    } finally {
+      transaction.client.release();
+    }
   }
 
   private async attempt<R>(
@@ -322,7 +261,7 @@ export class PostgresDatabase implements AsyncDisposable {
     };
     let broken = false;
     try {
-      return await this.current.run(transaction, async () => {
+      return await this.transactions.run(transaction, async () => {
         const mode = [
           options.isolation === undefined
             ? ''
@@ -354,45 +293,25 @@ export class PostgresDatabase implements AsyncDisposable {
     }
   }
 
-  private async savepoint<R>(
-    outer: Transaction,
-    fn: () => Promise<R>,
-  ): Promise<R> {
-    if (outer.done) {
-      throw ended();
-    }
-    const previous = outer.lock;
-    const turn: PromiseWithResolvers<void> = Promise.withResolvers();
-    outer.lock = turn.promise;
-    await previous;
-
-    const inner: Transaction = {
+  protected nested(outer: Transaction): Transaction {
+    return {
       client: outer.client,
       savepoints: outer.savepoints,
       lock: Promise.resolve(),
       done: false,
     };
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another savepoint may have ended the transaction while this one waited.
-      if (outer.done) {
-        throw ended();
-      }
-      const name = sql.identifier(`sp_${(outer.savepoints.count += 1)}`);
-      return await this.current.run(inner, async () => {
-        await this.query(sql`savepoint ${name}`);
-        try {
-          const result = await fn();
-          await this.query(sql`release savepoint ${name}`);
-          return result;
-        } catch (error) {
-          await this.query(sql`rollback to savepoint ${name}`);
-          throw error;
-        }
-      });
-    } finally {
-      inner.done = true;
-      turn.resolve();
-    }
+  }
+
+  protected async savepointStep(
+    step: SavepointStep,
+    name: SqlQuery,
+  ): Promise<void> {
+    const statement = {
+      savepoint: sql`savepoint ${name}`,
+      release: sql`release savepoint ${name}`,
+      rollback: sql`rollback to savepoint ${name}`,
+    }[step];
+    await this.query(statement);
   }
 
   async connect(log: Logger): Promise<void> {

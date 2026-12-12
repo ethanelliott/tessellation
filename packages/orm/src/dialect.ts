@@ -16,6 +16,7 @@ export { atMostOne } from './lib/rows.js';
 export {
   type CommandOptions,
   type CommandOutput,
+  runSchemaCli,
   runSchemaCommand,
 } from './lib/schema/command.js';
 export {
@@ -33,4 +34,12 @@ export {
   type IndexSchema,
   type TableSchema,
 } from './lib/schema/schema.js';
+export {
+  type SavepointStep,
+  SqlDatabase,
+  type SqlResult,
+  transactionEnded,
+  type TransactionSlot,
+  type TransactionState,
+} from './lib/sql-database.js';
 export { createSqlTag, isSqlQuery } from './lib/sql.js';

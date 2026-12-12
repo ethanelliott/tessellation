@@ -271,3 +271,19 @@ async function dispatch(
   output.error(usage(options));
   return 2;
 }
+
+/**
+ * Runs the schema command a database package's bin script names, with the
+ * process's arguments and output, and sets its exit code.
+ *
+ * ```ts
+ * #!/usr/bin/env node
+ * await runSchemaCli(postgresCommand());
+ * ```
+ */
+export async function runSchemaCli(options: CommandOptions): Promise<void> {
+  process.exitCode = await runSchemaCommand(process.argv.slice(2), options, {
+    out: (line) => process.stdout.write(`${line}\n`),
+    error: (line) => process.stderr.write(`${line}\n`),
+  });
+}
