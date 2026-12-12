@@ -715,7 +715,7 @@ its first log lines:
 
 ```json
 {
-  "message": "HTTP security settings",
+  "msg": "HTTP security settings",
   "cors": ["https://app.example.com"],
   "corsCredentials": true,
   "docs": false,
