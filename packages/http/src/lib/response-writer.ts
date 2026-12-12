@@ -2,14 +2,12 @@ import { open } from 'node:fs/promises';
 
 import { type Logger, runInInjectionContext } from '@tessellation/core';
 
-import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
-import type { HttpError } from './errors.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { FileBody } from './files/file.js';
 import { planFile, readFile } from './files/send-file.js';
-import { Html } from './html.js';
+import { outgoing, type Outgoing, serializePayload } from './payload.js';
 import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink, ResponseStream } from './request.js';
@@ -23,14 +21,6 @@ export interface WriterOptions {
   readonly securityHeaders: readonly (readonly [string, string])[];
   readonly compressor: Compressor | undefined;
   readonly etag: boolean;
-}
-
-interface Outgoing {
-  readonly status: number;
-  readonly body: unknown;
-  readonly headers: Record<string, string>;
-  readonly cookies: readonly string[];
-  readonly error: HttpError | undefined;
 }
 
 interface ActiveStream {
@@ -279,50 +269,6 @@ export class ResponseWriter {
       this.logger.warn('A response body failed to close', { err: error });
     });
   }
-}
-
-function outgoing(reply: Reply): Outgoing {
-  return {
-    status: reply.status,
-    body: reply.body,
-    headers: { ...reply.headers },
-    cookies: reply.cookies,
-    error: reply.error,
-  };
-}
-
-function serializePayload(
-  response: Outgoing,
-  route: CompiledRoute | undefined,
-): string | Uint8Array | undefined {
-  const { headers, body, status } = response;
-  if (body === undefined || (body === null && status === 204)) {
-    return undefined;
-  }
-  if (typeof body === 'string') {
-    headers['content-type'] ??= 'text/plain; charset=utf-8';
-    return body;
-  }
-  if (body instanceof Html) {
-    headers['content-type'] ??= 'text/html; charset=utf-8';
-    return body.value;
-  }
-  if (body instanceof Uint8Array) {
-    headers['content-type'] ??= 'application/octet-stream';
-    return body;
-  }
-  const serialize =
-    (response.error !== undefined
-      ? undefined
-      : route?.serializers.get(status)) ?? JSON.stringify;
-  const payload: unknown = serialize(body);
-  if (typeof payload !== 'string') {
-    throw new TypeError(
-      `The response body could not be serialized as JSON (it is ${describeValue(body)}).`,
-    );
-  }
-  headers['content-type'] ??= 'application/json';
-  return payload;
 }
 
 async function copy(

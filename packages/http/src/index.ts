@@ -54,6 +54,15 @@ export {
 } from './lib/files/static-files.js';
 export { forMethods, WRITE_METHODS } from './lib/for-methods.js';
 export { html, Html } from './lib/html.js';
+export {
+  IDEMPOTENCY_STORE,
+  type IdempotencyOptions,
+  type IdempotencyRecord,
+  type IdempotencyStore,
+  idempotent,
+  type IdempotentResponse,
+  MemoryIdempotencyStore,
+} from './lib/idempotency.js';
 export { type MultipartOptions, MultipartPart } from './lib/multipart.js';
 export type { ProblemCause, ProblemDetails } from './lib/problem-details.js';
 export {

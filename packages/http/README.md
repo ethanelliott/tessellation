@@ -515,6 +515,28 @@ Provide `RATE_LIMIT_STORE` to share counts across instances, such as
 `RedisRateLimitStore` from `@tessellation/redis`:
 `provide(RATE_LIMIT_STORE, { useClass: RedisRateLimitStore })`.
 
+## Idempotency keys
+
+Clients retry writes after timeouts. `idempotent()` makes those retries safe:
+the first request with an `Idempotency-Key` header runs, and a retry with the
+same key gets the same response back, marked `idempotency-replayed: true`,
+without running the handler again.
+
+```ts
+r.post('/payments', {
+  middleware: [idempotent({ required: true, ttl: '24h' })],
+  handler: ({ body }) => inject(Payments).charge(body),
+});
+```
+
+Keys are scoped to the route and the authenticated principal. A retry that
+arrives while the first request still runs gets 409 with `retry-after`, and
+a key reused with another path or query gets 422. Responses are kept exactly
+as sent, with their headers and cookies. 5xx responses, streams and files are
+not kept, so those requests run again. Keys live in memory; to share them
+between instances, provide `IDEMPOTENCY_STORE` with `RedisIdempotencyStore`
+from `@tessellation/redis`.
+
 ## Load shedding
 
 With `http.loadShedding.enabled`, the server answers `503` with `Retry-After`
