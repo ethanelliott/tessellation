@@ -41,8 +41,20 @@ export function scrubUrlCredentials(text: string): string {
 
 const MAX_DEPTH = 8;
 
+const MAX_CACHED_KEYS = 1024;
+const normalizedKeys = new Map<string, string>();
+
 export function normalizeKey(key: string): string {
-  return key.toLowerCase().replace(/[-_]/g, '');
+  const cached = normalizedKeys.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const normalized = key.toLowerCase().replace(/[-_]/g, '');
+  if (normalizedKeys.size === MAX_CACHED_KEYS) {
+    normalizedKeys.clear();
+  }
+  normalizedKeys.set(key, normalized);
+  return normalized;
 }
 
 export function redactFields(

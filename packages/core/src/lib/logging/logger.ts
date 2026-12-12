@@ -23,6 +23,7 @@ import {
   redactFields,
   scrubUrlCredentials,
 } from './redact.js';
+import { stdoutLines } from './stdout-lines.js';
 
 /** Receives every log record that passes the level threshold. */
 export interface LogSink {
@@ -37,12 +38,20 @@ export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
     const pretty = format === 'pretty' || (format === 'auto' && stream.isTTY);
     const colors = pretty && stream.isTTY && stream.hasColors();
 
+    if (pretty) {
+      return {
+        write: (record) => {
+          stream.write(`${formatPretty(record, { colors })}\n`);
+        },
+      };
+    }
+    const lines = stdoutLines();
     return {
       write: (record) => {
-        // eslint-disable-next-line no-console -- the default log sink.
-        console.log(
-          pretty ? formatPretty(record, { colors }) : formatJson(record, json),
-        );
+        lines.write(formatJson(record, json));
+        if (SEVERITY[record.level] >= SEVERITY.error) {
+          lines.flush();
+        }
       },
     };
   },
@@ -110,7 +119,7 @@ export class Logger {
     return new Logger({
       ...state,
       name,
-      bindings: { ...state.bindings, ...extra },
+      bindings: { ...state.bindings, ...redacted(extra, state.redact) },
       threshold: thresholdFor(name, state.settings),
     });
   }
@@ -154,14 +163,7 @@ export class Logger {
     const base =
       context === undefined
         ? state.bindings
-        : { ...context, ...state.bindings };
-    const all =
-      fields === undefined
-        ? base
-        : {
-            ...base,
-            ...(fields instanceof Error ? { err: fields } : fields),
-          };
+        : { ...redacted(context, state.redact), ...state.bindings };
     state.sink.write({
       time: new Date(),
       level,
@@ -169,9 +171,22 @@ export class Logger {
       message:
         state.redact === undefined ? message : scrubUrlCredentials(message),
       fields:
-        state.redact === undefined ? all : redactFields(all, state.redact),
+        fields === undefined
+          ? base
+          : { ...base, ...redacted(callFields(fields), state.redact) },
     });
   }
+}
+
+function callFields(fields: LogFields | Error): LogFields {
+  return fields instanceof Error ? { err: fields } : fields;
+}
+
+function redacted(
+  fields: LogFields,
+  keys: ReadonlySet<string> | undefined,
+): LogFields {
+  return keys === undefined ? fields : redactFields(fields, keys);
 }
 
 function rootState(): LoggerState {
