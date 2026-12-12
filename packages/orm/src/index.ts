@@ -1,4 +1,15 @@
 export {
+  type Aggregate,
+  type AggregateOptions,
+  type AggregateRow,
+  type Aggregates,
+  avg,
+  count,
+  max,
+  min,
+  sum,
+} from './lib/aggregate.js';
+export {
   bigint,
   boolean,
   bytes,
@@ -16,6 +27,7 @@ export {
   updatedAt,
   uuid,
 } from './lib/columns.js';
+export { CursorError } from './lib/cursor.js';
 export { index, type IndexDefinition, unique } from './lib/indexes.js';
 export type {
   MigrationContext,
@@ -23,7 +35,15 @@ export type {
 } from './lib/migrations/files.js';
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
-export { type FindOptions, type Loaded, Repository } from './lib/repository.js';
+export {
+  type FindOptions,
+  type Increments,
+  type Loaded,
+  type Page,
+  type PageOptions,
+  Repository,
+  type Selected,
+} from './lib/repository.js';
 export type { SchemaChange } from './lib/schema/diff.js';
 export type { SqlQuery } from './lib/sql.js';
 export {

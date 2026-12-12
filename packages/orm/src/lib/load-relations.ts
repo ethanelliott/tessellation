@@ -1,5 +1,3 @@
-import type { SqlFragment } from './dialect.js';
-import type { Repository } from './repository.js';
 import { type AnyRelation, type AnyTable, metaOf, tableName } from './table.js';
 import { anyOf } from './where.js';
 
@@ -7,8 +5,18 @@ const CHUNK = 500;
 
 type Loaded = Record<string, unknown>;
 
-export async function loadRelations<Q extends SqlFragment>(
-  repository: Repository<AnyTable, Q>,
+interface RelationSource {
+  readonly table: AnyTable;
+  related: (table: AnyTable) => {
+    find: (options: {
+      where: Record<string, unknown>;
+      orderBy: Record<string, 'asc'>;
+    }) => Promise<Loaded[]>;
+  };
+}
+
+export async function loadRelations(
+  repository: RelationSource,
   rows: Loaded[],
   wanted: Readonly<Record<string, unknown>>,
 ): Promise<void> {
@@ -32,8 +40,8 @@ export async function loadRelations<Q extends SqlFragment>(
   }
 }
 
-async function fetch<Q extends SqlFragment>(
-  repository: Repository<AnyTable, Q>,
+async function fetch(
+  repository: RelationSource,
   relation: AnyRelation,
   rows: readonly Loaded[],
 ): Promise<Map<unknown, Loaded[]>> {
@@ -45,7 +53,7 @@ async function fetch<Q extends SqlFragment>(
         .map((key) => [identity(key), key]),
     ).values(),
   ];
-  const target = repository.sibling(relation.target);
+  const target = repository.related(relation.target);
   const primary = metaOf(relation.target).primaryKey.at(0);
   const grouped = new Map<unknown, Loaded[]>();
   for (let start = 0; start < keys.length; start += CHUNK) {
