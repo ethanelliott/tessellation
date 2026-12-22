@@ -20,6 +20,7 @@ interface Heartbeat {
 
 export class NodeWebSockets {
   private readonly server: WebSocketServer;
+  private readonly protocols = new WeakMap<IncomingMessage, string>();
   private readonly heartbeat: Heartbeat | undefined;
   private readonly maxBackpressure: number;
 
@@ -27,6 +28,10 @@ export class NodeWebSockets {
     this.server = new WebSocketServer({
       noServer: true,
       maxPayload: options.maxPayload,
+      handleProtocols: (_, request) => {
+        const protocol = this.protocols.get(request) ?? '';
+        return protocol === '' ? false : protocol;
+      },
     });
     this.maxBackpressure = options.maxBackpressure;
     this.heartbeat = startHeartbeat(this.server, options.idleTimeout);
@@ -53,6 +58,7 @@ export class NodeWebSockets {
     { raw, socket, head }: UpgradeRequest,
   ): void {
     socket.once('close', () => session.abandon());
+    this.protocols.set(raw, session.protocol);
     this.server.handleUpgrade(raw, socket, head, (ws) => {
       this.opened(session, ws, socket.remoteAddress ?? '');
     });

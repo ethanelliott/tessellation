@@ -18,6 +18,8 @@ export interface WebSocketConnection<Data = unknown> {
   /** What the route's `upgrade` returned. */
   readonly data: Data;
   readonly remoteAddress: string;
+  /** The subprotocol agreed with the client, or an empty string for none. */
+  readonly protocol: string;
   /** Sends a message. False, and the message is dropped, if the socket is closed or already has more than `http.websocket.maxBackpressure` waiting. */
   send: (message: string | Uint8Array) => boolean;
   close: (code?: number, reason?: string) => void;
@@ -90,6 +92,7 @@ export interface SessionLifecycle {
 export interface SessionOptions {
   readonly route: string;
   readonly handlers: WebSocketHandlers<unknown>;
+  readonly protocol: string;
   readonly reply: UpgradeReply;
   readonly injector: Injector;
   readonly logger: Logger;
@@ -104,6 +107,7 @@ export class WebSocketSession {
   private ended = false;
 
   readonly route: string;
+  readonly protocol: string;
   private readonly handlers: WebSocketHandlers<unknown>;
   private readonly reply: UpgradeReply;
   private readonly injector: Injector;
@@ -113,6 +117,7 @@ export class WebSocketSession {
 
   constructor(options: SessionOptions) {
     this.route = options.route;
+    this.protocol = options.protocol;
     this.handlers = options.handlers;
     this.reply = options.reply;
     this.injector = options.injector;
@@ -123,7 +128,7 @@ export class WebSocketSession {
 
   /** Called by the transport once the handshake completes. */
   opened(transport: TransportSocket): void {
-    this.socket = new WebSocketFacade(this.id, this.reply.data, transport);
+    this.socket = new WebSocketFacade(this, this.reply.data, transport);
     this.lifecycle.opened(this);
     void this.call('open', (handlers, socket) => handlers.open?.(socket));
   }
@@ -212,11 +217,17 @@ class WebSocketFacade implements WebSocketConnection {
   closed: boolean | 'reported' = false;
   private readonly subscriptions = new Set<() => void>();
 
+  readonly id: string;
+  readonly protocol: string;
+
   constructor(
-    readonly id: string,
+    { id, protocol }: { readonly id: string; readonly protocol: string },
     readonly data: unknown,
     private readonly transport: TransportSocket,
-  ) {}
+  ) {
+    this.id = id;
+    this.protocol = protocol;
+  }
 
   get remoteAddress(): string {
     return this.transport.remoteAddress;

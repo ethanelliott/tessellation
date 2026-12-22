@@ -177,6 +177,13 @@ export interface WebSocketRouteOptions<
   /** Runs before the upgrade. */
   middleware?: readonly Middleware[];
   providers?: readonly Provider[];
+  /**
+   * The subprotocols this endpoint speaks, such as `graphql-transport-ws`.
+   * The first one the client offers that is listed becomes `socket.protocol`;
+   * a client that offers only others is refused with 400. When left out, the
+   * first one offered is accepted, whatever it is.
+   */
+  protocols?: readonly string[];
   /** Returns the connection's `data`, or throws to refuse it. */
   upgrade?: (
     context: RequestContext<
@@ -199,6 +206,7 @@ interface ErasedRouteOptions extends RouteDocs {
     context: RequestContext<unknown, unknown, unknown>,
   ) => MaybePromise<unknown>;
   readonly websocket?: WebSocketHandlers<unknown>;
+  readonly protocols?: readonly string[];
 }
 
 export interface RouteDefinition<E = unknown> {

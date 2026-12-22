@@ -3,12 +3,14 @@ import { createHash } from 'node:crypto';
 import { inject, InjectionToken, settings } from '@tessellation/core';
 
 import { principal } from './auth/strategy.js';
+import type { CompiledRoute } from './compile.js';
 import { documentErrors } from './documented-errors.js';
 import { badRequest, conflict, HttpError } from './errors.js';
 import { encodeReply } from './payload.js';
 import { errorReply } from './problem-details.js';
 import { Reply } from './reply.js';
 import { MiddlewareContextImpl } from './request-scope.js';
+import type { HttpRequest } from './request.js';
 import type { Middleware, MiddlewareContext } from './routes.js';
 
 /** A response kept for replay. */
@@ -123,6 +125,13 @@ export interface IdempotencyOptions {
   lockTimeout?: settings.Duration;
   /** The request header carrying the key. Defaults to `idempotency-key`. */
   header?: string;
+  /**
+   * Refuse a key reused with a different body, besides a different method,
+   * path or query. Defaults to true. Set false when a retry of the same
+   * request may differ, as with a timestamp in it. Bodies streamed with
+   * `upload()` are never compared.
+   */
+  compareBody?: boolean;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -134,6 +143,7 @@ interface Policy {
   readonly lockTimeout: number;
   readonly header: string;
   readonly required: boolean;
+  readonly compareBody: boolean;
 }
 
 /**
@@ -141,7 +151,7 @@ interface Policy {
  * header runs, and later ones with the same key get its response again,
  * marked `idempotency-replayed: true`, without running the handler. A retry
  * that arrives while the first is still running gets 409; a key reused for a
- * different method, path or query gets 422. Keys are scoped to the route and
+ * different method, path, query or body gets 422. Keys are scoped to the route and
  * the authenticated principal. Responses that ask for another try (408, 425,
  * 429 and 5xx), and streamed or file responses, are not kept, so those
  * requests run again.
@@ -163,6 +173,7 @@ export function idempotent(options: IdempotencyOptions = {}): Middleware {
     ),
     header: (options.header ?? 'idempotency-key').toLowerCase(),
     required: options.required ?? false,
+    compareBody: options.compareBody ?? true,
   };
 
   return documentErrors(
@@ -194,7 +205,7 @@ async function runOnce(
 ): Promise<Reply> {
   const store = inject(IDEMPOTENCY_STORE);
   const scoped = scopedKey(context, key);
-  const fingerprint = fingerprintOf(context);
+  const fingerprint = await fingerprintOf(context, policy);
   const held = await store.claim(scoped, fingerprint, policy.lockTimeout);
   if (held !== undefined) {
     return answerHeld(held, fingerprint);
@@ -224,14 +235,47 @@ function scopedKey(context: MiddlewareContext, key: string): string {
   return `${context.route.method} ${context.route.path}|${who}|${key}`;
 }
 
-function fingerprintOf({ request }: MiddlewareContext): string {
-  return createHash('sha256')
-    .update(`${request.method} ${request.path}?${request.queryString}`)
-    .digest('base64url');
+async function fingerprintOf(
+  context: MiddlewareContext,
+  { compareBody }: Policy,
+): Promise<string> {
+  const { request } = context;
+  const target = digest(
+    `${request.method} ${request.path}?${request.queryString}`,
+  );
+  const streamed = compiledRouteOf(context)?.upload !== undefined;
+  return compareBody && !streamed
+    ? `${target}.${digest(comparable(await request.body(), request))}`
+    : target;
+}
+
+function comparable(body: Uint8Array, request: HttpRequest): Uint8Array {
+  const boundary = /^multipart\/.*;\s*boundary=(?:"([^"]+)"|([^\s;]+))/i.exec(
+    request.headers['content-type'] ?? '',
+  );
+  const marker = boundary?.[1] ?? boundary?.[2];
+  return marker === undefined
+    ? body
+    : Buffer.from(
+        Buffer.from(body).toString('latin1').replaceAll(marker, ''),
+        'latin1',
+      );
+}
+
+function digest(data: string | Uint8Array): string {
+  return createHash('sha256').update(data).digest('base64url');
+}
+
+function sameRequest(held: string, fingerprint: string): boolean {
+  return (
+    held === fingerprint ||
+    fingerprint.startsWith(`${held}.`) ||
+    held.startsWith(`${fingerprint}.`)
+  );
 }
 
 function answerHeld(record: IdempotencyRecord, fingerprint: string): Reply {
-  if (record.fingerprint !== fingerprint) {
+  if (!sameRequest(record.fingerprint, fingerprint)) {
     return refuse(
       new HttpError(
         422,
@@ -268,11 +312,7 @@ function keep(
   if (response.status >= 500 || TRY_AGAIN.has(response.status)) {
     return undefined;
   }
-  const route =
-    context instanceof MiddlewareContextImpl
-      ? context.compiledRoute
-      : undefined;
-  const encoded = encodeReply(response, route);
+  const encoded = encodeReply(response, compiledRouteOf(context));
   if (encoded === undefined) {
     return undefined;
   }
@@ -284,6 +324,14 @@ function keep(
       ? {}
       : { body: Buffer.from(encoded.payload).toString('base64') }),
   };
+}
+
+function compiledRouteOf(
+  context: MiddlewareContext,
+): CompiledRoute | undefined {
+  return context instanceof MiddlewareContextImpl
+    ? context.compiledRoute
+    : undefined;
 }
 
 function invalidKey(header: string): HttpError {

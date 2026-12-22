@@ -17,6 +17,7 @@ import type {
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
 import { UploadBody } from './upload.js';
+import { checkProtocols } from './websocket-protocol.js';
 import type { WebSocketHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
@@ -47,6 +48,7 @@ export interface CompiledRoute {
   };
   readonly serializers: Map<number, Serializer>;
   readonly websocket: WebSocketHandlers<unknown> | undefined;
+  readonly protocols: readonly string[] | undefined;
 }
 
 interface Scope {
@@ -146,6 +148,9 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
       `${node.method} ${path} streams its body with upload(), which takes content types itself: use upload({ types }) instead of accepts.`,
     );
   }
+  if (options.protocols !== undefined) {
+    checkProtocols(path, options.protocols);
+  }
   return {
     method: node.method,
     path,
@@ -172,6 +177,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     },
     serializers: serializersFor(responses),
     websocket: options.websocket,
+    protocols: options.protocols,
   };
 }
 

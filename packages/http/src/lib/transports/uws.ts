@@ -111,7 +111,7 @@ function upgrade(
       response.upgrade<SocketState>(
         { session, closed: false },
         headers['sec-websocket-key'] ?? '',
-        headers['sec-websocket-protocol']?.split(',')[0]?.trim() ?? '',
+        session.protocol,
         headers['sec-websocket-extensions'] ?? '',
         context,
       ),

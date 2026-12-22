@@ -10,7 +10,7 @@ import {
   provideConfigValues,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { WebSocket as Client } from 'ws';
+import { WebSocket as Client, type ClientOptions } from 'ws';
 import { z } from 'zod';
 
 import {
@@ -24,6 +24,7 @@ import {
   routes,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
+import { compileRoutes } from './compile.js';
 
 const TRANSPORTS = await testTransports();
 
@@ -61,6 +62,14 @@ const tree = routes('/ws', (r) => [
   r.websocket('/echo', {
     message: (socket, message) => {
       socket.send(message);
+    },
+  }),
+  r.websocket('/graphql', {
+    protocols: ['graphql-transport-ws', 'graphql-ws'],
+    open: (socket) => {
+      socket.send(
+        `speaking ${socket.protocol === '' ? 'nothing' : socket.protocol}`,
+      );
     },
   }),
   r.websocket('/rooms/:room', {
@@ -141,10 +150,12 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
 
   function connect(
     url: string,
-    headers: Record<string, string> = {},
-    autoPong = true,
+    {
+      protocols = [],
+      ...options
+    }: ClientOptions & { protocols?: string[] } = {},
   ): Promise<Client> {
-    const client = new Client(url, { headers, autoPong });
+    const client = new Client(url, protocols, options);
     clients.push(client);
     const inbox = {
       queue: [] as string[],
@@ -210,19 +221,54 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
       'HTTP 401',
     );
     await expect(
-      connect(`ws://${base}/ws/rooms/BAD`, { 'x-api-key': KEY }),
+      connect(`ws://${base}/ws/rooms/BAD`, { headers: { 'x-api-key': KEY } }),
     ).rejects.toThrow('HTTP 400');
     await expect(connect(`ws://${base}/ws/nowhere`)).rejects.toThrow(
       'HTTP 404',
     );
 
     const client = await connect(`ws://${base}/ws/rooms/lobby`, {
-      'x-api-key': KEY,
+      headers: { 'x-api-key': KEY },
     });
     expect(JSON.parse(await nextMessage(client))).toEqual({
       joined: 'lobby',
       as: 'ada',
     });
+  });
+
+  it('agrees on a subprotocol, and refuses clients that share none', async () => {
+    const { base } = await start();
+    const offer = (path: string, ...protocols: string[]): Promise<unknown> => {
+      const client = new Client(`ws://${base}${path}`, protocols);
+      clients.push(client);
+      return new Promise((resolve, reject) => {
+        client.once('open', () => resolve(client.protocol));
+        client.once('unexpected-response', (_request, response) =>
+          resolve(response.statusCode),
+        );
+        client.once('error', reject);
+      });
+    };
+
+    expect(await offer('/ws/graphql', 'mqtt', 'graphql-ws')).toBe('graphql-ws');
+    expect(await offer('/ws/graphql', 'mqtt')).toBe(400);
+    expect(await offer('/ws/graphql')).toBe('');
+    expect(await offer('/ws/echo', 'anything', 'else')).toBe('anything');
+
+    const client = await connect(`ws://${base}/ws/graphql`, {
+      protocols: ['graphql-ws'],
+    });
+    expect(await nextMessage(client)).toBe('speaking graphql-ws');
+  });
+
+  it('refuses protocols that could not be sent', () => {
+    for (const protocols of [[], ['two words'], ['a,b']]) {
+      expect(() =>
+        compileRoutes([
+          routes('/', (r) => [r.websocket('/chat', { protocols })]),
+        ]),
+      ).toThrow('/chat');
+    }
   });
 
   it('answers plain requests to a WebSocket route with 426', async () => {
@@ -237,12 +283,11 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
   it('publishes to topics, restoring the upgrade context in handlers', async () => {
     const { app, base, logs } = await start();
     const ada = await connect(`ws://${base}/ws/rooms/lobby`, {
-      'x-api-key': KEY,
-      'x-request-id': 'upgrade-1',
+      headers: { 'x-api-key': KEY, 'x-request-id': 'upgrade-1' },
     });
     await nextMessage(ada);
     const grace = await connect(`ws://${base}/ws/rooms/lobby`, {
-      'x-api-key': `${KEY}-2`,
+      headers: { 'x-api-key': `${KEY}-2` },
     });
     await nextMessage(grace);
 
@@ -282,7 +327,7 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     const { app, base } = await start();
     const chat = app.injector.get(Chat);
     const ada = await connect(`ws://${base}/ws/rooms/lobby`, {
-      'x-api-key': KEY,
+      headers: { 'x-api-key': KEY },
     });
     await nextMessage(ada);
     expect(chat.subscriberCount).toBe(1);
@@ -339,7 +384,7 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     'closes connections whose client stops answering pings',
     async () => {
       const { base } = await start({ websocket: { idleTimeout: '200ms' } });
-      const silent = await connect(`ws://${base}/ws/echo`, {}, false);
+      const silent = await connect(`ws://${base}/ws/echo`, { autoPong: false });
       const live = await connect(`ws://${base}/ws/echo`);
       let pings = 0;
       live.on('ping', () => pings++);
@@ -364,7 +409,7 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     'keeps silent connections when the idle timeout is 0',
     async () => {
       const { base } = await start({ websocket: { idleTimeout: 0 } });
-      const silent = await connect(`ws://${base}/ws/echo`, {}, false);
+      const silent = await connect(`ws://${base}/ws/echo`, { autoPong: false });
       let pinged = false;
       silent.on('ping', () => (pinged = true));
 
