@@ -25,7 +25,7 @@ export function planFile(
   stats: Stats,
 ): FilePlan {
   const { size } = stats;
-  const etag = `"${size.toString(36)}-${Math.floor(stats.mtimeMs).toString(36)}"`;
+  const etag = etagOf(stats, headers['content-encoding']);
   const lastModified = stats.mtime.toUTCString();
   const head = request.method === 'HEAD';
   const whole = { status, headers, start: 0, length: size, withBody: !head };
@@ -38,6 +38,7 @@ export function planFile(
 
   if (notModified(request, etag, stats)) {
     delete headers['content-type'];
+    delete headers['content-encoding'];
     return { status: 304, headers, start: 0, length: 0, withBody: false };
   }
   const header = request.headers['range'];
@@ -52,6 +53,7 @@ export function planFile(
   if (range === 'unsatisfiable') {
     headers['content-range'] = `bytes */${size}`;
     delete headers['content-type'];
+    delete headers['content-encoding'];
     return { status: 416, headers, start: 0, length: 0, withBody: false };
   }
   if (range === undefined) {
@@ -65,6 +67,11 @@ export function planFile(
     length: range.end - range.start + 1,
     withBody: true,
   };
+}
+
+function etagOf(stats: Stats, encoding: string | undefined): string {
+  const version = `${stats.size.toString(36)}-${Math.floor(stats.mtimeMs).toString(36)}`;
+  return `"${encoding === undefined ? version : `${version}-${encoding}`}"`;
 }
 
 function notModified(

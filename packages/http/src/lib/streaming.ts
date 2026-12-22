@@ -20,6 +20,15 @@ export class StreamBody {
   ) {}
 }
 
+export class EventStreamBody extends StreamBody {
+  constructor(
+    open: (signal: AbortSignal) => AsyncIterable<StreamChunk>,
+    readonly compress: boolean,
+  ) {
+    super(open, true);
+  }
+}
+
 export interface StreamOptions {
   /** Defaults to 200. */
   status?: number;
@@ -99,6 +108,12 @@ export interface SseOptions {
   retry?: settings.Duration;
   /** Events a slow client may fall behind by before the stream closes. Defaults to 1000. */
   maxQueue?: number;
+  /**
+   * Compresses the events when `http.compression` is enabled and the client
+   * accepts it. Defaults to false: each open stream then holds a compressor's
+   * memory, 300 KB to 900 KB, for as long as it lasts.
+   */
+  compress?: boolean;
   headers?: Record<string, string>;
 }
 
@@ -143,7 +158,7 @@ export function sse(
     encodeEvent({ retry: options.retry });
   }
 
-  const body = new StreamBody(
+  const body = new EventStreamBody(
     (signal) =>
       eventStream(
         typeof source === 'function'
@@ -152,7 +167,7 @@ export function sse(
         signal,
         { heartbeat, retry: options.retry },
       ),
-    true,
+    options.compress ?? false,
   );
   return new Reply(200, body, {
     headers: {
