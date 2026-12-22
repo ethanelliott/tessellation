@@ -238,6 +238,7 @@ Registered by `provideBullMQ()` from `@tessellation/bullmq`.
 | `bullmq.tls` | boolean | `false` | Use TLS. |
 | `bullmq.prefix` | string: a key prefix without spaces | `bull` | Prefix of every key BullMQ writes. |
 | `bullmq.hashtags` | boolean | `false` | Wrap queue names in a hashtag (`{emails}`), for Dragonfly and Redis Cluster. |
+| `bullmq.jobsQueue` | string: a queue name without spaces, colons or braces |  | Queue of the jobs `provideJob()` schedules. Defaults to `scheduled-jobs-<application.name>`, so applications that share a Redis and a prefix run only their own. Set it where processes of one application have different names. |
 | `bullmq.workers` | boolean | `true` | Run workers in this instance. |
 | `bullmq.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
 | `bullmq.connectTimeout` | duration | `5s` | Timeout of a connection attempt or readiness ping. |

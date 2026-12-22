@@ -387,6 +387,11 @@ describe('defineQueue and provideWorker', () => {
 describe('the bullmq job backend', () => {
   const shared = provideConfig(JobsConfig, { backend: 'bullmq' });
 
+  const hourly = (name: string): Provider[] => [
+    shared,
+    provideJob({ name, schedule: { every: '1h' }, run: () => undefined }),
+  ];
+
   it('runs each occurrence once, however many instances schedule it', async () => {
     const runs: number[] = [];
     const replica = (): Provider[] => [
@@ -445,15 +450,77 @@ describe('the bullmq job backend', () => {
     await app.injector.get(Jobs).trigger('new');
   });
 
-  it('keeps the schedules of another application, and warns', async () => {
-    const job = (name: string): Provider[] => [
+  it('gives applications that share a prefix their own runs', async () => {
+    const runs: string[] = [];
+    const ticking = (name: string): Provider[] => [
       shared,
-      provideJob({ name, schedule: { every: '1h' }, run: () => undefined }),
+      provideJob({
+        name,
+        schedule: { every: 100 },
+        run: () => {
+          runs.push(name);
+        },
+      }),
     ];
-    const orders = await start(job('orders-job'), { application: 'orders' });
+    const orders = await start(ticking('orders-tick'), {
+      application: 'orders',
+    });
     const billing = await start(
-      job('billing-job'),
-      { application: 'billing' },
+      ticking('billing-tick'),
+      { application: 'team:billing' },
+      orders.prefix,
+    );
+    const count = (name: string): number =>
+      runs.filter((run) => run === name).length;
+
+    await eventually(
+      () => count('orders-tick') >= 5 && count('billing-tick') >= 5,
+    );
+
+    const messages = [...orders.logs, ...billing.logs].map(
+      ({ message }) => message,
+    );
+    expect(messages.filter((text) => /Skipped|Another/.test(text))).toEqual([]);
+  });
+
+  it('moves its schedules out of the queue applications used to share', async () => {
+    const before = { jobsQueue: 'scheduled-jobs' };
+    const orders = await start(hourly('orders-job'), {
+      ...before,
+      application: 'orders',
+    });
+    const billing = await start(
+      hourly('billing-job'),
+      { ...before, application: 'billing' },
+      orders.prefix,
+    );
+    await orders.app.stop();
+    await billing.app.stop();
+
+    await start(hourly('orders-job'), { application: 'orders' }, orders.prefix);
+
+    const redis = new Redis(redisUrl);
+    const schedules = await redis.keys(`${orders.prefix}:*:repeat:*-job`);
+    await redis.quit();
+    expect(
+      schedules
+        .map((key) => key.slice(orders.prefix.length).replaceAll(/[{}]/g, ''))
+        .toSorted(),
+    ).toEqual([
+      ':scheduled-jobs-orders:repeat:orders-job',
+      ':scheduled-jobs:repeat:billing-job',
+    ]);
+  });
+
+  it('keeps the schedules of another application in the same queue, and warns', async () => {
+    const jobsQueue = 'shared-jobs';
+    const orders = await start(hourly('orders-job'), {
+      application: 'orders',
+      jobsQueue,
+    });
+    const billing = await start(
+      hourly('billing-job'),
+      { application: 'billing', jobsQueue },
       orders.prefix,
     );
 
@@ -467,7 +534,7 @@ describe('the bullmq job backend', () => {
       ),
     ).toMatchObject({
       level: 'warn',
-      fields: { job: 'orders-job', owner: 'orders', prefix: orders.prefix },
+      fields: { job: 'orders-job', owner: 'orders', queue: jobsQueue },
     });
   });
 });

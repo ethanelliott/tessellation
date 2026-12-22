@@ -9,7 +9,7 @@ import type { Redis } from 'ioredis';
 
 import { BullMQ } from './bullmq.js';
 
-const QUEUE = 'scheduled-jobs';
+const SHARED_QUEUE = 'scheduled-jobs';
 const OWNER = 'application';
 const KEEP = { removeOnComplete: 100, removeOnFail: 100 };
 
@@ -19,16 +19,20 @@ export class BullMQJobBackend implements JobBackend {
   private readonly log = inject(Logger).child('jobs');
   private readonly application =
     inject(ApplicationConfig, { optional: true })?.name ?? 'app';
+  private readonly queueName: string;
   private readonly queue: Queue<unknown>;
   private worker: Worker | undefined;
   private connection: Redis | undefined;
 
   constructor() {
     const { bullmq } = this;
+    this.queueName =
+      bullmq.settings.jobsQueue ??
+      `${SHARED_QUEUE}-${this.application.replaceAll(':', '-')}`;
     this.queue = bullmq.queue(
-      QUEUE,
+      this.queueName,
       () =>
-        new Queue(bullmq.keyName(QUEUE), {
+        new Queue(bullmq.keyName(this.queueName), {
           connection: bullmq.redis,
           prefix: bullmq.prefix,
         }),
@@ -37,6 +41,7 @@ export class BullMQJobBackend implements JobBackend {
 
   async start(jobs: readonly ScheduledJob[], run: JobRunner): Promise<void> {
     await this.register(jobs);
+    await this.leaveSharedQueue(jobs);
     if (this.bullmq.workersEnabled) {
       this.process(jobs.length, run);
     }
@@ -75,13 +80,46 @@ export class BullMQJobBackend implements JobBackend {
     }
   }
 
+  private async leaveSharedQueue(jobs: readonly ScheduledJob[]): Promise<void> {
+    if (this.queueName === SHARED_QUEUE) {
+      return;
+    }
+    const shared = new Queue(this.bullmq.keyName(SHARED_QUEUE), {
+      connection: this.bullmq.redis,
+      prefix: this.bullmq.prefix,
+      skipMetasUpdate: true,
+    });
+    shared.on('error', (error) =>
+      this.log.warn('Queue error', { queue: SHARED_QUEUE, err: error }),
+    );
+    try {
+      const names = new Set(jobs.map((job) => job.name));
+      for (const scheduler of await shared.getJobSchedulers()) {
+        const owner = ownerOf(scheduler);
+        const ours =
+          owner === undefined
+            ? names.has(scheduler.key)
+            : owner === this.application;
+        if (ours) {
+          await shared.removeJobScheduler(scheduler.key);
+          this.log.info('Moved a job schedule out of the shared queue', {
+            job: scheduler.key,
+            queue: this.queueName,
+          });
+        }
+      }
+    } finally {
+      await shared.close();
+    }
+  }
+
   private async unregister(scheduler: JobSchedulerJson): Promise<void> {
     const job = scheduler.key;
     const owner = ownerOf(scheduler);
     if (owner !== undefined && owner !== this.application) {
       this.log.warn(
-        "Another application schedules jobs under the same bullmq.prefix, so each may take the other's runs. Give each its own prefix",
-        { job, owner, prefix: this.bullmq.prefix },
+        "Another application schedules jobs in the same bullmq.jobsQueue, so each may take the other's runs. Give each its own queue",
+        { job, owner, queue: this.queueName },
       );
       return;
     }
@@ -94,7 +132,7 @@ export class BullMQJobBackend implements JobBackend {
   private process(concurrency: number, run: JobRunner): void {
     this.connection = this.bullmq.workerConnection();
     this.worker = new Worker(
-      this.bullmq.keyName(QUEUE),
+      this.bullmq.keyName(this.queueName),
       (job: Job, _token, signal) => run(job.name, scheduledAt(job), signal),
       {
         connection: this.connection,

@@ -21,6 +21,16 @@ const shape = {
     .default('bull'),
   /** Wrap queue names in a hashtag (`{emails}`), for Dragonfly and Redis Cluster. */
   hashtags: settings.boolean().default(false),
+  /**
+   * Queue of the jobs `provideJob()` schedules. Defaults to
+   * `scheduled-jobs-<application.name>`, so applications that share a Redis
+   * and a prefix run only their own. Set it where processes of one
+   * application have different names.
+   */
+  jobsQueue: settings.string(
+    /^[^\s:{}]+$/,
+    'a queue name without spaces, colons or braces',
+  ),
   /** Run workers in this instance. */
   workers: settings.boolean().default(true),
   /** Connection attempts on start, with backoff. */
