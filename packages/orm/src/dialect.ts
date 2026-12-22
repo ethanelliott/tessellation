@@ -1,5 +1,10 @@
 export type { ColumnConfig, ColumnKind } from './lib/columns.js';
-export type { Executor, QueryDialect, SqlTag } from './lib/dialect.js';
+export type {
+  BatchOptions,
+  Executor,
+  QueryDialect,
+  SqlTag,
+} from './lib/dialect.js';
 export { checkSchema, type SchemaCheck } from './lib/migrations/check.js';
 export {
   type Migration,

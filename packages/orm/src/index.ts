@@ -46,14 +46,10 @@ export type {
 } from './lib/migrations/files.js';
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
-export {
-  type Increments,
-  type InsertOrIgnoreOptions,
-  Repository,
-  type UpsertOptions,
-} from './lib/repository.js';
+export { Repository } from './lib/repository.js';
 export type { SchemaChange } from './lib/schema/diff.js';
 export type { SqlQuery } from './lib/sql.js';
+export type { StreamOptions } from './lib/stream.js';
 export {
   type AnyTable,
   type Insert,
@@ -83,3 +79,8 @@ export {
   ne,
   type Where,
 } from './lib/where.js';
+export type {
+  Increments,
+  InsertOrIgnoreOptions,
+  UpsertOptions,
+} from './lib/write-options.js';

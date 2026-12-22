@@ -1,7 +1,8 @@
-import type { QueryDialect } from './dialect.js';
+import type { BatchOptions, QueryDialect } from './dialect.js';
 import { Repository } from './repository.js';
 import { atMostOne } from './rows.js';
 import type { SqlQuery } from './sql.js';
+import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import type { AnyTable } from './table.js';
 import type { TestTransaction } from './testing.js';
 
@@ -13,6 +14,8 @@ export interface TransactionState {
   lock: Promise<void>;
   /** Set once the transaction or savepoint has ended. */
   done: boolean;
+  /** What `afterCommit()` was given, to run once the outermost transaction commits. */
+  readonly afterCommit: (() => unknown)[];
 }
 
 /** Where the transaction the running code belongs to is kept: an `AsyncContext` from `@tessellation/core`. */
@@ -101,6 +104,58 @@ export abstract class SqlDatabase<T extends TransactionState> {
   }
 
   /**
+   * Runs `fn` once the transaction the running code is in has committed, for
+   * what must not happen if it rolls back: sending an email, publishing to a
+   * topic, clearing a cache. Dropped if the transaction, or the nested one it
+   * was called in, rolls back. Outside a transaction it runs at once.
+   *
+   * `transaction()` waits for these functions, which run one after another
+   * outside the transaction. One that throws is logged, since the commit
+   * cannot be undone; use a job for work that must happen.
+   */
+  async afterCommit(fn: () => unknown): Promise<void> {
+    const transaction = this.transactions.get();
+    if (transaction === undefined) {
+      await this.runAfterCommit([fn]);
+      return;
+    }
+    if (transaction.done) {
+      throw transactionEnded();
+    }
+    transaction.afterCommit.push(fn);
+  }
+
+  /**
+   * The query's rows one at a time, read from the database in batches, for
+   * results too large to hold in memory. Stop early by leaving the loop.
+   *
+   * ```ts
+   * for await (const row of db.stream<Order>(sql`select * from orders`)) {
+   *   file.write(toCsv(row));
+   * }
+   * ```
+   */
+  async *stream<Row = Record<string, unknown>>(
+    query: SqlQuery,
+    { batch = DEFAULT_BATCH }: StreamOptions = {},
+  ): AsyncGenerator<Row, void, undefined> {
+    const batches = this.batches<Row>(query, {
+      size: batchSize(batch),
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with query().
+      read: (rows) => rows as Row[],
+    });
+    for await (const rows of batches) {
+      yield* rows;
+    }
+  }
+
+  /** The query's rows as `read` makes them, `size` at a time; queries `read` makes see the same transaction. */
+  abstract batches<R>(
+    query: SqlQuery,
+    options: BatchOptions<R>,
+  ): AsyncGenerator<R[], void, undefined>;
+
+  /**
    * Opens a transaction that every query joins until `rollback()`, which
    * undoes them all: for tests that share a database. `transaction()` calls
    * inside become savepoints.
@@ -128,6 +183,22 @@ export abstract class SqlDatabase<T extends TransactionState> {
     };
     return { rollback, [Symbol.asyncDispose]: rollback };
   }
+
+  /** Runs what a committed transaction's `afterCommit()` calls left, in order. */
+  protected async runAfterCommit(
+    functions: readonly (() => unknown)[],
+  ): Promise<void> {
+    for (const fn of functions) {
+      try {
+        await fn();
+      } catch (error) {
+        this.afterCommitFailed(error);
+      }
+    }
+  }
+
+  /** Logs an error thrown by a function given to `afterCommit()`. */
+  protected abstract afterCommitFailed(error: unknown): void;
 
   /** The transaction the running code belongs to, else the open test transaction. */
   protected ambient(): T | undefined {
@@ -176,6 +247,7 @@ export abstract class SqlDatabase<T extends TransactionState> {
         try {
           const result = await fn();
           await this.savepointStep('release', name);
+          outer.afterCommit.push(...inner.afterCommit);
           return result;
         } catch (error) {
           await this.savepointStep('rollback', name);

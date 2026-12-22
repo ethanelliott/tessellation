@@ -17,6 +17,7 @@ import type {
   SqlQuery,
 } from '@tessellation/orm';
 import {
+  type BatchOptions,
   isSqlQuery,
   type SavepointStep,
   schemaChanges,
@@ -53,6 +54,28 @@ interface Transaction {
   readonly savepoints: { count: number };
   lock: Promise<void>;
   done: boolean;
+  readonly afterCommit: (() => unknown)[];
+}
+
+function taken<T>(rows: Iterator<T>, size: number): T[] {
+  const batch: T[] = [];
+  while (batch.length < size) {
+    const next = rows.next();
+    if (next.done === true) {
+      break;
+    }
+    batch.push(next.value);
+  }
+  return batch;
+}
+
+function newTransaction(savepoints = { count: 0 }): Transaction {
+  return {
+    savepoints,
+    lock: Promise.resolve(),
+    done: false,
+    afterCommit: [],
+  };
 }
 
 /**
@@ -119,7 +142,9 @@ export class SqliteDatabase
     }
     const { pinned } = this;
     if (pinned !== undefined) {
-      return this.exclusive(() => this.savepoint(pinned, fn));
+      const result = await this.exclusive(() => this.savepoint(pinned, fn));
+      await this.runAfterCommit(pinned.afterCommit.splice(0));
+      return result;
     }
     const mode = options.mode ?? 'immediate';
     if (!MODES.has(mode)) {
@@ -128,12 +153,18 @@ export class SqliteDatabase
       );
     }
 
+    const transaction = newTransaction();
+    const result = await this.committed(transaction, fn, mode);
+    await this.runAfterCommit(transaction.afterCommit);
+    return result;
+  }
+
+  private async committed<R>(
+    transaction: Transaction,
+    fn: () => Promise<R>,
+    mode: TransactionMode,
+  ): Promise<R> {
     const release = await this.acquire();
-    const transaction: Transaction = {
-      savepoints: { count: 0 },
-      lock: Promise.resolve(),
-      done: false,
-    };
     try {
       return await this.transactions.run(transaction, async () => {
         this.execute(sql.unsafe(`begin ${mode}`));
@@ -154,9 +185,42 @@ export class SqliteDatabase
     }
   }
 
+  /**
+   * The query's rows as `read` makes them, `size` at a time. Between batches
+   * other queries run, so rows written meanwhile may appear.
+   */
+  override async *batches<R>(
+    query: SqlQuery,
+    { size, read }: BatchOptions<R>,
+  ): AsyncGenerator<R[], void, undefined> {
+    const transaction = this.ambient();
+    const turn = async <T>(fn: () => T): Promise<T> => {
+      if (transaction?.done === true) {
+        throw transactionEnded();
+      }
+      return transaction === undefined ? this.exclusive(fn) : fn();
+    };
+    const statement = await turn(() => this.connection.prepare(query.text));
+    const rows = statement.iterate(...query.values.map(toParameter));
+    try {
+      let full = true;
+      while (full) {
+        const batch = await turn(() => taken(rows, size));
+        full = batch.length === size;
+        yield await read(batch);
+      }
+    } finally {
+      rows.return?.();
+    }
+  }
+
+  protected afterCommitFailed(error: unknown): void {
+    this.log.error('A function given to afterCommit() failed', { err: error });
+  }
+
   protected async beginTest(): Promise<Transaction> {
     await this.exclusive(() => this.execute(sql`begin immediate`));
-    return { savepoints: { count: 0 }, lock: Promise.resolve(), done: false };
+    return newTransaction();
   }
 
   protected async rollbackTest(): Promise<void> {
@@ -312,11 +376,7 @@ export class SqliteDatabase
   }
 
   protected nested(outer: Transaction): Transaction {
-    return {
-      savepoints: outer.savepoints,
-      lock: Promise.resolve(),
-      done: false,
-    };
+    return newTransaction(outer.savepoints);
   }
 
   protected savepointStep(step: SavepointStep, name: SqlQuery): Promise<void> {

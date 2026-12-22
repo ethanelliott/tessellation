@@ -31,6 +31,7 @@ import {
   json,
   max,
   min,
+  ne,
   oneOf,
   real,
   relations,
@@ -713,6 +714,39 @@ describe('postgres repository', () => {
         conflict: ['slug'],
       }),
     ).rejects.toThrow();
+  });
+
+  it('streams rows with their relations', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, { migrations });
+    const ada = await db.from(users).insert({ email: 'ada', name: 'Ada' });
+    await db.from(recipes).insertMany(
+      Array.from({ length: 5 }, (_, index) => ({
+        title: `Soup ${index}`,
+        course: 'main' as const,
+        authorId: ada.id,
+      })),
+    );
+
+    const seen: unknown[] = [];
+    const rows = db.from(recipes).stream({
+      select: ['title'],
+      where: { title: ne('Soup 3') },
+      orderBy: { title: 'asc' },
+      with: { author: { select: ['name'] } },
+      batch: 2,
+    });
+    for await (const row of rows) {
+      seen.push(row);
+    }
+
+    expect(seen).toEqual(
+      [0, 1, 2, 4].map((index) => ({
+        title: `Soup ${index}`,
+        author: { name: 'Ada' },
+      })),
+    );
   });
 
   it('loads relations of relations, choosing columns, rows and order', async () => {

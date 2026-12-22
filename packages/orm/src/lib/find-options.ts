@@ -146,3 +146,15 @@ export interface Page<R> {
   /** Pass as `after` for the next page; undefined on the last page. */
   readonly next: string | undefined;
 }
+
+export type Values = Readonly<Record<string, unknown>>;
+
+export interface ReadOptions {
+  readonly select?: readonly string[] | undefined;
+  readonly where?: Values | undefined;
+  readonly orderBy?: Values | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+  readonly with?: Values | undefined;
+  readonly forUpdate?: FindOptions<AnyTable, NoRelations>['forUpdate'];
+}
