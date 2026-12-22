@@ -28,6 +28,17 @@ export {
   uuid,
 } from './lib/columns.js';
 export { CursorError } from './lib/cursor.js';
+export type {
+  FindOptions,
+  Loaded,
+  ManyRelationOptions,
+  OneRelationOptions,
+  OrderBy,
+  Page,
+  PageOptions,
+  Selected,
+  WithOption,
+} from './lib/find-options.js';
 export { index, type IndexDefinition, unique } from './lib/indexes.js';
 export type {
   MigrationContext,
@@ -36,13 +47,10 @@ export type {
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
 export {
-  type FindOptions,
   type Increments,
-  type Loaded,
-  type Page,
-  type PageOptions,
+  type InsertOrIgnoreOptions,
   Repository,
-  type Selected,
+  type UpsertOptions,
 } from './lib/repository.js';
 export type { SchemaChange } from './lib/schema/diff.js';
 export type { SqlQuery } from './lib/sql.js';

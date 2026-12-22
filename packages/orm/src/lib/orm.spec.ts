@@ -553,6 +553,39 @@ describe('Repository queries', () => {
     await repository.increment({ id: 1 }, { label: 1 });
   });
 
+  it('writes locks, and refuses ones it does not know', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(users, dialect, executor);
+
+    await repository.find({ select: ['id'], limit: 1, forUpdate: true });
+    await repository.find({ select: ['id'], forUpdate: 'skip locked' });
+    await repository.find({ select: ['id'], forUpdate: 'nowait' });
+
+    expect(queries.map((query) => query.text)).toEqual([
+      'select "id" from "users" limit ? offset ? for update',
+      'select "id" from "users" for update skip locked',
+      'select "id" from "users" for update nowait',
+    ]);
+    await expect(
+      repository.find({ forUpdate: '; drop table users' as never }),
+    ).rejects.toThrow('forUpdate must be');
+  });
+
+  it('refuses relations and options that are not declared', async () => {
+    const { executor } = recording(() => [{ id: 1, author_id: 'u1' }]);
+    const repository = new Repository(recipes, dialect, executor);
+
+    await expect(
+      repository.find({ with: { steps: { with: { recipe: true } } } as never }),
+    ).rejects.toThrow('steps has no relation recipe');
+    await expect(
+      repository.find({ with: { author: { where: {} } } as never }),
+    ).rejects.toThrow('with.author cannot take where; it takes select, with.');
+    await expect(
+      repository.find({ with: { author: 'yes' } as never }),
+    ).rejects.toThrow('with.author must be true or an object');
+  });
+
   it('takes conditions written in sql', async () => {
     const { executor, queries } = recording();
     const repository = new Repository(recipes, dialect, executor);

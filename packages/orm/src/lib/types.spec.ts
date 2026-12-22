@@ -242,4 +242,48 @@ describe('queries', () => {
     expectTypeOf<Found['comments']>().toEqualTypeOf<Row<typeof comments>[]>();
     expectTypeOf<typeof posts>().toExtend<AnyTable>();
   });
+
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('type nested relations, and reject ones their tables do not have', () => {
+    const noteTable = table('notes', {
+      id: id(),
+      postId: uuid(),
+      by: integer(),
+    });
+    const notes = relations(noteTable, (r) => ({ writer: r.one(users, 'by') }));
+    const nested = relations(postTable, (r) => ({
+      editor: r.one(users, 'editorId'),
+      notes: r.many(notes, 'postId'),
+    }));
+    const query = async (
+      repository: Repository<typeof nested>,
+    ): Promise<void> => {
+      const [post] = await repository.find({
+        with: {
+          editor: { select: ['name'] },
+          notes: {
+            select: ['by'],
+            orderBy: { id: 'desc' },
+            with: { writer: true },
+          },
+        },
+      });
+      expectTypeOf(post.editor).toEqualTypeOf<{ name: string } | null>();
+      expectTypeOf(post.notes[0].by).toEqualTypeOf<number>();
+      expectTypeOf(post.notes[0].writer).toEqualTypeOf<Row<typeof users>>();
+      expectTypeOf(post.notes[0]).not.toHaveProperty('postId');
+      // @ts-expect-error notes has no relation nope.
+      void repository.find({ with: { notes: { with: { nope: true } } } });
+      void repository.find({
+        // @ts-expect-error notes has no relation nope, beside one it has.
+        with: { notes: { with: { writer: true, nope: true } } },
+      });
+      // @ts-expect-error notes has no column title.
+      void repository.find({ with: { notes: { select: ['title'] } } });
+      // @ts-expect-error where is for many() relations.
+      void repository.find({ with: { editor: { with: {}, where: {} } } });
+    };
+    expectTypeOf(query).toBeFunction();
+    expectTypeOf(nested).toExtend<AnyTable>();
+  });
 });

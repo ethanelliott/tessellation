@@ -641,6 +641,155 @@ describe('postgres repository', () => {
     }
   });
 
+  it('upserts many rows, whatever their columns, with the later of two winning', async () => {
+    const accounts = table('accounts', {
+      id: uuid().primaryKey().defaultFn(randomUUID),
+      email: text().unique(),
+      name: text().default('unnamed'),
+      visits: bigint().default(0n),
+      updatedAt: updatedAt(),
+    });
+    const migrations = scratch();
+    await generate([accounts], migrations, 'create accounts');
+    const { db } = await start([accounts], { migrations });
+    const [ada] = await db
+      .from(accounts)
+      .insertMany([{ email: 'ada', name: 'Ada', visits: 7n }]);
+
+    const stored = await db
+      .from(accounts)
+      .upsertMany(
+        [
+          { email: 'ada', name: 'Ada L.' },
+          { email: 'bo', name: 'Bo' },
+          { email: 'cy' },
+          { email: 'bo', name: 'Bo B.' },
+        ],
+        { conflict: ['email'] },
+      );
+
+    expect(stored.map(({ email, name }) => [email, name])).toEqual([
+      ['ada', 'Ada L.'],
+      ['bo', 'Bo'],
+      ['cy', 'unnamed'],
+      ['bo', 'Bo B.'],
+    ]);
+    expect(stored[0]).toMatchObject({ id: ada.id, visits: 7n });
+    expect(stored[3].id).toBe(stored[1].id);
+    expect(
+      await db.from(accounts).upsertMany([], { conflict: ['email'] }),
+    ).toEqual([]);
+
+    const many = Array.from({ length: 20_000 }, (_, index) => ({
+      email: `user${index}`,
+      name: 'x',
+    }));
+    await db.from(accounts).upsertMany(many, { conflict: ['email'] });
+    await db.from(accounts).upsertMany(many, { conflict: ['email'] });
+    expect(await db.from(accounts).count()).toBe(20_003);
+  });
+
+  it('inserts only the rows that conflict with none', async () => {
+    const tags = table('tags', {
+      id: id(),
+      slug: text().unique(),
+      label: text().unique(),
+    });
+    const migrations = scratch();
+    await generate([tags], migrations, 'create tags');
+    const { db } = await start([tags], { migrations });
+    await db.from(tags).insert({ slug: 'soup', label: 'Soup' });
+
+    const added = await db.from(tags).insertOrIgnore([
+      { slug: 'soup', label: 'Other' },
+      { slug: 'main', label: 'Main' },
+      { slug: 'main', label: 'Main again' },
+    ]);
+
+    expect(added.map((tag) => tag.label)).toEqual(['Main']);
+    expect(await db.from(tags).count()).toBe(2);
+    await expect(
+      db.from(tags).insertOrIgnore([{ slug: 'new', label: 'Soup' }], {
+        conflict: ['slug'],
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('loads relations of relations, choosing columns, rows and order', async () => {
+    const people = table('people', { id: id(), name: text() });
+    const noteTable = table('notes', {
+      id: id(),
+      postId: integer(),
+      writerId: integer().nullable(),
+      body: text(),
+      rank: integer(),
+    });
+    const postTable = table('posts', {
+      id: id(),
+      title: text(),
+      authorId: integer(),
+    });
+    const notes = relations(noteTable, (r) => ({
+      writer: r.one(people, 'writerId'),
+      post: r.one(postTable, 'postId'),
+    }));
+    const posts = relations(postTable, (r) => ({
+      author: r.one(people, 'authorId'),
+      notes: r.many(notes, 'postId'),
+    }));
+    const migrations = scratch();
+    await generate([people, posts, notes], migrations, 'create posts');
+    const { db } = await start([people, posts, notes], { migrations });
+    await db.from(people).insertMany([{ name: 'Ada' }, { name: 'Bo' }]);
+    await db.from(posts).insertMany([
+      { title: 'One', authorId: 1 },
+      { title: 'Two', authorId: 2 },
+    ]);
+    await db.from(notes).insertMany([
+      { postId: 1, writerId: 2, body: 'b', rank: 2 },
+      { postId: 1, writerId: null, body: 'a', rank: 1 },
+      { postId: 1, writerId: 1, body: 'hidden', rank: 0 },
+    ]);
+
+    const found = await db.from(posts).find({
+      select: ['title'],
+      orderBy: { id: 'asc' },
+      with: {
+        author: { select: ['name'] },
+        notes: {
+          select: ['body'],
+          where: { rank: gte(1) },
+          orderBy: { rank: 'asc' },
+          with: { writer: true },
+        },
+      },
+    });
+
+    expect(found).toEqual([
+      {
+        title: 'One',
+        author: { name: 'Ada' },
+        notes: [
+          { body: 'a', writer: null },
+          { body: 'b', writer: { id: 2, name: 'Bo' } },
+        ],
+      },
+      { title: 'Two', author: { name: 'Bo' }, notes: [] },
+    ]);
+  });
+
+  it('locks rows for update, only in a transaction', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, { migrations });
+    await db.from(users).insert({ email: 'ada', name: 'Ada' });
+    const claim = (): Promise<unknown> =>
+      db.from(users).findOne({ forUpdate: 'skip locked' });
+
+    await expect(claim()).rejects.toThrow('needs a transaction()');
+    expect(await db.transaction(claim)).toMatchObject({ name: 'Ada' });
+  });
+
   it('pages, aggregates, increments and filters with sql', async () => {
     const migrations = scratch();
     await generate(tables, migrations, 'create recipes');

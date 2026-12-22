@@ -6,88 +6,30 @@ import {
 } from './aggregate.js';
 import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
-import { insertBatches } from './insert-batches.js';
+import type {
+  FindOptions,
+  KeyOf,
+  NoRelations,
+  Page,
+  PageOptions,
+  Selected,
+  WithOption,
+} from './find-options.js';
+import { insertBatches, type PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
+import { RowValues } from './row-values.js';
 import { preciseAlias, Statements } from './statements.js';
 import {
   type AnyTable,
   columnName,
   columnOf,
-  type ColumnsOf,
   type Insert,
-  type Many,
   metaOf,
-  type One,
-  type RelationsOf,
   type Row,
   tableName,
   type Update,
 } from './table.js';
 import { namesRows, type Where } from './where.js';
-
-type KeyOf<T extends AnyTable> = keyof ColumnsOf<T> & string;
-
-/** Relations to load with each row: `{ author: true }`. */
-export type WithOption<T extends AnyTable> = {
-  [K in keyof RelationsOf<T>]?: true;
-};
-
-type RelationValue<R> =
-  R extends One<infer Target, infer Null>
-    ? Null extends true
-      ? Row<Target> | null
-      : Row<Target>
-    : R extends Many<infer Target>
-      ? Row<Target>[]
-      : never;
-
-/** A row with the relations named in `with`. */
-export type Loaded<T extends AnyTable, W> = Row<T> & {
-  [
-    K in keyof W & keyof RelationsOf<T> as W[K] extends true ? K : never
-  ]: RelationValue<RelationsOf<T>[K]>;
-};
-
-/** A row with the columns named in `select`, and the relations named in `with`. */
-export type Selected<T extends AnyTable, W, S extends KeyOf<T>> = [
-  KeyOf<T>,
-] extends [S]
-  ? Loaded<T, W>
-  : Pick<Loaded<T, W>, Extract<S | keyof W, keyof Loaded<T, W>>>;
-
-export interface FindOptions<
-  T extends AnyTable,
-  W,
-  S extends KeyOf<T> = KeyOf<T>,
-> {
-  /** Columns to read, leaving the others out of each row. Defaults to every column. */
-  select?: readonly S[];
-  where?: Where<T>;
-  /** Columns to sort by, in order: `{ createdAt: 'desc', name: 'asc' }`. */
-  orderBy?: { [K in keyof ColumnsOf<T>]?: 'asc' | 'desc' };
-  limit?: number;
-  offset?: number;
-  /** Relations to load, one query each. */
-  with?: W & Record<Exclude<keyof W, keyof RelationsOf<T>>, never>;
-}
-
-export interface PageOptions<
-  T extends AnyTable,
-  W,
-  S extends KeyOf<T> = KeyOf<T>,
-> extends Omit<FindOptions<T, W, S>, 'limit' | 'offset'> {
-  /** Rows per page. */
-  limit: number;
-  /** The `next` cursor of the page before; omit for the first page. */
-  after?: string | undefined;
-}
-
-/** One page of rows, and the cursor of the next page if there is one. */
-export interface Page<R> {
-  readonly items: R[];
-  /** Pass as `after` for the next page; undefined on the last page. */
-  readonly next: string | undefined;
-}
 
 type NumericKey<T extends AnyTable> = {
   [K in KeyOf<T>]: NonNullable<Row<T>[K]> extends number | bigint ? K : never;
@@ -99,6 +41,11 @@ export type Increments<T extends AnyTable> = {
     ? bigint
     : number;
 };
+
+export interface InsertOrIgnoreOptions<T extends AnyTable> {
+  /** The columns of the one unique index to check. Defaults to every unique index. */
+  conflict?: readonly KeyOf<T>[];
+}
 
 export interface UpsertOptions<T extends AnyTable> {
   /** The columns of the unique index a conflicting row matches on. */
@@ -119,9 +66,8 @@ interface ReadOptions {
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
   readonly with?: Values | undefined;
+  readonly forUpdate?: FindOptions<AnyTable, NoRelations>['forUpdate'];
 }
-// eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- no relations asked for.
-type NoRelations = Record<never, never>;
 
 /**
  * Typed queries on one table: `db.from(recipes)`. Queries go through the
@@ -132,6 +78,7 @@ export class Repository<
   Q extends SqlFragment = SqlFragment,
 > {
   private readonly statements: Statements<Q>;
+  private readonly values: RowValues;
 
   constructor(
     readonly table: T,
@@ -139,6 +86,7 @@ export class Repository<
     private readonly executor: Executor<Q>,
   ) {
     this.statements = new Statements(table, dialect);
+    this.values = new RowValues(table);
   }
 
   /** Rows matching `where`, sorted, limited, with the columns and relations asked for. */
@@ -254,24 +202,28 @@ export class Repository<
    * allow, and returns them in order. Inserts every row or, if one fails, none.
    */
   async insertMany(values: readonly Insert<T>[]): Promise<Row<T>[]> {
-    const batches = insertBatches(
-      values.map((value) => this.insertValues(value)),
-      this.dialect.maxParameters ?? Number.POSITIVE_INFINITY,
+    return this.write(
+      values.map((value) => ({ values: this.values.insert(value) })),
+      ({ rows }) => this.statements.insert(rows),
     );
-    const insert = async (): Promise<Row<T>[]> => {
-      const inserted: Row<T>[][] = [];
-      for (const batch of batches) {
-        inserted.push(
-          await this.rows(
-            this.statements.returning(this.statements.insert(batch)),
-          ),
-        );
-      }
-      return inserted.flat();
-    };
-    return batches.length > 1 && this.executor.transaction !== undefined
-      ? this.executor.transaction(insert)
-      : insert();
+  }
+
+  /**
+   * Inserts the rows that no stored row conflicts with, and returns those
+   * inserted: safe to repeat, and to run at the same time as others.
+   *
+   * ```ts
+   * const added = await db.from(tags).insertOrIgnore([{ slug: 'soup' }, { slug: 'main' }]);
+   * ```
+   */
+  async insertOrIgnore(
+    values: readonly Insert<T>[],
+    { conflict }: InsertOrIgnoreOptions<T> = {},
+  ): Promise<Row<T>[]> {
+    return this.write(
+      values.map((value) => ({ values: this.values.insert(value) })),
+      ({ rows }) => this.statements.insertOrIgnore(rows, conflict),
+    );
   }
 
   /**
@@ -279,26 +231,7 @@ export class Repository<
    * Columns with `onUpdate()` are set on an update too.
    */
   async upsert(values: Insert<T>, options: UpsertOptions<T>): Promise<Row<T>> {
-    const row = this.insertValues(values);
-    const conflict = new Set<string>(options.conflict);
-    const update =
-      options.update ??
-      this.entries(values)
-        .map(([key]) => key)
-        .filter((key) => !conflict.has(key));
-    const set =
-      update.length === 0
-        ? []
-        : this.onUpdate(new Set([...update, ...conflict]));
-    const stored = (
-      await this.rows(
-        this.statements.upsert(row, {
-          conflict: options.conflict,
-          update,
-          set,
-        }),
-      )
-    ).at(0);
+    const stored = (await this.upsertMany([values], options)).at(0);
     if (stored === undefined) {
       throw new Error(
         `The upsert into ${tableName(this.table)} returned no row.`,
@@ -307,13 +240,52 @@ export class Repository<
     return stored;
   }
 
+  /**
+   * Inserts rows, or updates those they conflict with, in as few statements as
+   * their columns allow, and returns them in order. Writes every row or, if
+   * one fails, none. Of two rows for the same key, the later one wins.
+   *
+   * ```ts
+   * await db.from(prices).upsertMany(quotes, { conflict: ['symbol'] });
+   * ```
+   */
+  async upsertMany(
+    values: readonly Insert<T>[],
+    options: UpsertOptions<T>,
+  ): Promise<Row<T>[]> {
+    const conflict = new Set<string>(options.conflict);
+    const rows = values.map((value) => {
+      const row = this.values.insert(value);
+      return {
+        values: row,
+        key: this.conflictKey(row, options.conflict),
+        update:
+          options.update ??
+          this.values
+            .given(value)
+            .map(([key]) => key)
+            .filter((key) => !conflict.has(key)),
+      };
+    });
+    return this.write(rows, ({ rows: batch, update }) =>
+      this.statements.upsert(batch, {
+        conflict: options.conflict,
+        update,
+        set:
+          update.length === 0
+            ? []
+            : this.values.onUpdate(new Set([...update, ...conflict])),
+      }),
+    );
+  }
+
   /** Updates the rows matching `where` and returns them as stored. */
   async update(where: Where<T>, values: Update<T>): Promise<Row<T>[]> {
-    const set = this.entries(values);
+    const set = this.values.given(values);
     if (set.length === 0) {
       throw new TypeError('update() needs at least one column to set.');
     }
-    set.push(...this.onUpdate(new Set(set.map(([key]) => key))));
+    set.push(...this.values.onUpdate(new Set(set.map(([key]) => key))));
     return this.rows(this.statements.update(guarded(where, 'update'), set));
   }
 
@@ -339,7 +311,7 @@ export class Repository<
     return this.rows(
       this.statements.update(
         guarded(where, 'increment'),
-        this.onUpdate(new Set(increments.map(([key]) => key))),
+        this.values.onUpdate(new Set(increments.map(([key]) => key))),
         increments,
       ),
     );
@@ -359,10 +331,60 @@ export class Repository<
   }
 
   private related(table: AnyTable): {
-    find: (options: FindOptions<AnyTable, NoRelations>) => Promise<Values[]>;
+    load: (options: ReadOptions) => Promise<Record<string, unknown>[]>;
   } {
-    const repository = new Repository(table, this.dialect, this.executor);
-    return { find: async (options) => repository.find(options) };
+    const repository = this.sibling(table);
+    return {
+      load: async (options) =>
+        repository.trimmed((await repository.read(options)).rows, options),
+    };
+  }
+
+  private async write(
+    planned: readonly PlannedRow[],
+    statement: (batch: {
+      rows: PlannedRow['values'][];
+      update: readonly string[];
+    }) => Q,
+  ): Promise<Row<T>[]> {
+    const batches = insertBatches(
+      planned,
+      (this.dialect.maxParameters ?? Number.POSITIVE_INFINITY) -
+        metaOf(this.table).keys.length,
+    );
+    const run = async (): Promise<Row<T>[]> => {
+      const written: Row<T>[][] = [];
+      for (const batch of batches) {
+        const query = statement({
+          rows: batch.map((row) => row.values),
+          update: batch[0]?.update ?? [],
+        });
+        written.push(await this.rows(this.statements.returning(query)));
+      }
+      return written.flat();
+    };
+    return batches.length > 1 && this.executor.transaction !== undefined
+      ? this.executor.transaction(run)
+      : run();
+  }
+
+  private conflictKey(
+    row: PlannedRow['values'],
+    conflict: readonly string[],
+  ): string | undefined {
+    const values = new Map(row);
+    return conflict.every((key) => values.has(key))
+      ? JSON.stringify(
+          conflict.map((key) =>
+            this.dialect.toDriver(
+              columnOf(this.table, key).config,
+              values.get(key),
+            ),
+          ),
+          (_, value: unknown) =>
+            typeof value === 'bigint' ? value.toString() : value,
+        )
+      : undefined;
   }
 
   async rows(query: Q): Promise<Row<T>[]> {
@@ -374,6 +396,14 @@ export class Repository<
     options: ReadOptions,
     precise: readonly string[] = [],
   ): Promise<{ rows: Record<string, unknown>[]; raw: readonly Values[] }> {
+    if (
+      options.forUpdate !== undefined &&
+      this.executor.inTransaction === false
+    ) {
+      throw new Error(
+        'forUpdate locks rows until the transaction ends, so it needs a transaction().',
+      );
+    }
     const keys =
       options.select === undefined
         ? undefined
@@ -423,17 +453,6 @@ export class Repository<
       .map((name) => relations[name].from);
   }
 
-  private onUpdate(given: ReadonlySet<string>): [string, unknown][] {
-    const set: [string, unknown][] = [];
-    for (const key of metaOf(this.table).keys) {
-      const onUpdate = columnOf(this.table, key).config.onUpdate;
-      if (onUpdate !== undefined && !given.has(key)) {
-        set.push([key, onUpdate()]);
-      }
-    }
-    return set;
-  }
-
   private fromDriver(raw: Values, keys?: readonly string[]): Row<T> {
     const row: Record<string, unknown> = {};
     for (const key of keys ?? metaOf(this.table).keys) {
@@ -446,29 +465,6 @@ export class Repository<
     }
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- every column was read and converted above.
     return row as Row<T>;
-  }
-
-  private insertValues(values: Values): [string, unknown][] {
-    const entries = this.entries(values);
-    const given = new Set(entries.map(([key]) => key));
-    for (const key of metaOf(this.table).keys) {
-      const { defaultFn } = columnOf(this.table, key).config;
-      if (defaultFn !== undefined && !given.has(key)) {
-        entries.push([key, defaultFn()]);
-      }
-    }
-    return entries;
-  }
-
-  private entries(values: Values): [string, unknown][] {
-    const entries: [string, unknown][] = [];
-    for (const [key, value] of Object.entries(values)) {
-      columnOf(this.table, key);
-      if (value !== undefined) {
-        entries.push([key, value]);
-      }
-    }
-    return entries;
   }
 }
 
