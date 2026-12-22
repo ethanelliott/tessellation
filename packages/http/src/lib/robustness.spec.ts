@@ -1,4 +1,6 @@
+import { once } from 'node:events';
 import { connect as connectTcp, type Socket } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type Application,
@@ -6,11 +8,12 @@ import {
   inject,
   LOG_SINK,
   type LogRecord,
+  MetricsRegistry,
   provide,
   provideConfigValues,
   type Provider,
 } from '@tessellation/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket as Client } from 'ws';
 import { z } from 'zod';
 
@@ -196,6 +199,97 @@ describe('over a socket', () => {
     await new Promise((resolve) => socket.once('data', resolve));
     return socket;
   }
+
+  describe.each(['uws', 'node'])(
+    'a body the %s transport cannot read',
+    (transport) => {
+      const unhandled: unknown[] = [];
+      const record = (error: unknown): void => void unhandled.push(error);
+
+      beforeEach(() => {
+        unhandled.length = 0;
+        process.on('unhandledRejection', record);
+      });
+      afterEach(() => {
+        process.off('unhandledRejection', record);
+      });
+
+      const pause: Middleware = async (_context, next) => {
+        await sleep(50);
+        return next();
+      };
+      const tree = routes('/', { middleware: [pause] }, (r) => [
+        r.get('/health', { handler: () => 'ok' }),
+        r.post('/read', { body: z.object({}), handler: () => 'ok' }),
+        r.post('/ignored', { handler: () => 'ok' }),
+      ]);
+
+      async function post(
+        base: string,
+        { path, head, body }: { path: string; head: string; body: string },
+      ): Promise<Socket> {
+        const [host, port] = base.split(':') as [string, string];
+        const socket = connectTcp(Number(port), host);
+        socket.on('error', () => undefined);
+        await once(socket, 'connect');
+        socket.write(
+          `POST ${path} HTTP/1.1\r\nhost: ${host}\r\ncontent-type: application/json\r\n${head}\r\n\r\n${body}`,
+        );
+        return socket;
+      }
+
+      it.each(['/read', '/ignored'])(
+        'survives a client that disconnects while %s is waiting on middleware',
+        async (path) => {
+          const { app, base } = await listen(tree, { transport });
+          const socket = await post(base, {
+            path,
+            head: 'content-length: 100',
+            body: '{',
+          });
+          await sleep(20);
+
+          socket.destroy();
+          await sleep(100);
+
+          expect(unhandled).toEqual([]);
+          expect(await app.injector.get(MetricsRegistry).render()).toContain(
+            'http_requests_in_flight 0',
+          );
+          expect((await fetch(`http://${base}/health`)).status).toBe(200);
+        },
+      );
+
+      it('fails a body the client stops sending with client_disconnected', async () => {
+        const { base, logs } = await listen(tree, { transport });
+        const socket = await post(base, {
+          path: '/read',
+          head: 'content-length: 100',
+          body: '{',
+        });
+        await sleep(100);
+
+        socket.destroy();
+        await sleep(50);
+
+        expect(logs.filter(({ level }) => level === 'error')).toEqual([]);
+      });
+
+      it('survives a chunked body over the limit that no handler reads', async () => {
+        const { base } = await listen(tree, { transport, bodyLimit: '1kb' });
+        const socket = await post(base, {
+          path: '/ignored',
+          head: 'transfer-encoding: chunked',
+          body: `800\r\n${'x'.repeat(0x800)}\r\n0\r\n\r\n`,
+        });
+        await sleep(100);
+
+        expect(unhandled).toEqual([]);
+        expect((await fetch(`http://${base}/health`)).status).toBe(200);
+        socket.destroy();
+      });
+    },
+  );
 
   it('closes idle keep-alive connections after http.keepAliveTimeout', async () => {
     const tree = routes('/', (r) => [

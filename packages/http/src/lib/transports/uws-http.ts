@@ -138,17 +138,18 @@ export class UwsRequest extends HttpRequest {
       return rejected(bodyTooLarge(limit));
     }
 
-    return new Promise((resolve, reject) => {
+    const body = new Promise<Uint8Array>((resolve, reject) => {
       sink.onAbort(() => reject(clientDisconnected()));
-      this.response.collectBody(limit, (body) => {
-        if (body === null) {
+      this.response.collectBody(limit, (bytes) => {
+        if (bytes === null) {
           this.closeConnection = true;
           reject(bodyTooLarge(limit));
         } else {
-          resolve(new Uint8Array(body.slice(0)));
+          resolve(new Uint8Array(bytes.slice(0)));
         }
       });
     });
+    return handled(body);
   }
 }
 
@@ -164,7 +165,10 @@ function expectsBody(headers: Headers, declared: number): boolean {
 }
 
 function rejected(error: Error): Promise<never> {
-  const promise = Promise.reject(error);
+  return handled(Promise.reject(error));
+}
+
+function handled<T>(promise: Promise<T>): Promise<T> {
   // eslint-disable-next-line tessellation/require-error-cause -- marks the rejection handled; callers still receive it.
   promise.catch(() => undefined);
   return promise;

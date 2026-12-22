@@ -81,6 +81,10 @@ class NodeRequest extends HttpRequest {
       queue.fail(bodyTooLarge(limit));
       return queue;
     }
+    if (raw.destroyed) {
+      queue.fail(clientDisconnected());
+      return queue;
+    }
 
     raw.on('data', (chunk: Buffer) => {
       if (!queue.push(chunk)) {
@@ -112,6 +116,9 @@ class NodeRequest extends HttpRequest {
     ) {
       return Promise.resolve(EMPTY_BODY);
     }
+    if (raw.destroyed) {
+      return Promise.reject(clientDisconnected());
+    }
 
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
@@ -139,12 +146,8 @@ class NodeRequest extends HttpRequest {
           );
         }
       });
-      raw.on('error', (error) => {
-        if (!rejected) {
-          rejected = true;
-          reject(error);
-        }
-      });
+      raw.on('error', () => reject(clientDisconnected()));
+      raw.on('close', () => reject(clientDisconnected()));
     });
   }
 }
