@@ -38,6 +38,7 @@ import { ResponseWriter } from './response-writer.js';
 import { RouteRunner } from './route-runner.js';
 import { type RouteMatch, Router } from './router.js';
 import type { WebSocketOrigins } from './websocket-origins.js';
+import { checkUpgrade } from './websocket-protocol.js';
 import { UpgradeReply, WebSocketSession } from './websocket.js';
 
 export interface EngineOptions {
@@ -69,6 +70,7 @@ interface Exchange {
   requestInjector: Injector | undefined;
   scope: RequestScope | undefined;
   work: Promise<Reply> | undefined;
+  protocol?: string;
 }
 
 type FoundRoute = Extract<RouteMatch<CompiledRoute>, { kind: 'found' }>;
@@ -330,10 +332,7 @@ export class HttpEngine {
     }
     try {
       if (route.websocket !== undefined) {
-        if (request.headers['upgrade']?.toLowerCase() !== 'websocket') {
-          throw websocketRequired();
-        }
-        this.webSocketOrigins?.check(request);
+        exchange.protocol = checkUpgrade(request, route, this.webSocketOrigins);
       }
       const own = requestInjector(route, request, this.injector);
       exchange.requestInjector = own;
@@ -382,6 +381,7 @@ export class HttpEngine {
       new WebSocketSession({
         route: route.path,
         handlers: route.websocket,
+        protocol: exchange.protocol ?? '',
         reply,
         injector: requestInjector ?? this.injector,
         logger: this.logger,

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   createTestApplication,
   type TestApplication,
@@ -19,6 +21,7 @@ import {
   reply,
   routes,
   stream,
+  upload,
 } from '../index.js';
 import { testClient } from '../testing.js';
 
@@ -69,6 +72,10 @@ async function start(
           counters.payments += 1;
           return stream(letters());
         },
+      }),
+      r.post('/upload', {
+        body: upload(),
+        handler: ({ body }) => body.text(),
       }),
       r.delete('/:id', { handler: () => noContent() }),
       r.get('/', { handler: () => ({ count: counters.payments }) }),
@@ -189,6 +196,102 @@ describe('idempotent()', () => {
     expect(await reused.json()).toMatchObject({
       code: 'idempotency_key_reused',
     });
+  });
+
+  it('answers 422 when a key is reused with another body', async () => {
+    const { client, counters } = await start();
+    const send = (body: string): Promise<Response> =>
+      client.fetch('/payments', {
+        method: 'POST',
+        headers: { 'idempotency-key': 'k' },
+        body,
+      });
+
+    expect((await send('{"amount":10}')).status).toBe(201);
+    expect((await send('{"amount":10}')).status).toBe(201);
+    const reused = await send('{"amount":99}');
+
+    expect(reused.status).toBe(422);
+    expect(await reused.json()).toMatchObject({
+      code: 'idempotency_key_reused',
+    });
+    expect(counters.payments).toBe(1);
+  });
+
+  it('takes a form sent again under another boundary as the same request', async () => {
+    const { client, counters } = await start();
+    const send = async (amount: string): Promise<number> => {
+      const form = new FormData();
+      form.set('amount', amount);
+      const encoded = new Request('http://localhost', {
+        method: 'POST',
+        body: form,
+      });
+      const response = await client.fetch('/payments', {
+        method: 'POST',
+        headers: {
+          'idempotency-key': 'form',
+          'content-type': encoded.headers.get('content-type') ?? '',
+        },
+        body: await encoded.bytes(),
+      });
+      return response.status;
+    };
+
+    expect([await send('10'), await send('10'), await send('99')]).toEqual([
+      201, 201, 422,
+    ]);
+    expect(counters.payments).toBe(1);
+  });
+
+  it('can leave bodies out, and never reads a streamed one', async () => {
+    const { client, counters } = await start({ compareBody: false });
+    for (const body of ['1', '2']) {
+      const response = await client.fetch('/payments', {
+        method: 'POST',
+        headers: { 'idempotency-key': 'k' },
+        body,
+      });
+      expect(response.status).toBe(201);
+    }
+    expect(counters.payments).toBe(1);
+
+    await app?.stop();
+    const strict = await start();
+    for (const body of ['one', 'two']) {
+      const response = await strict.client.fetch('/payments/upload', {
+        method: 'POST',
+        headers: { 'idempotency-key': 'k' },
+        body,
+      });
+      expect(await response.text()).toBe('one');
+    }
+  });
+
+  it('replays responses kept before bodies were compared', async () => {
+    const { client, counters } = await start();
+    const store = app?.injector.get(IDEMPOTENCY_STORE);
+    const target = createHash('sha256')
+      .update('POST /payments?')
+      .digest('base64url');
+    await store?.complete(
+      'POST /payments||old',
+      {
+        state: 'done',
+        fingerprint: target,
+        response: { status: 204, headers: {}, cookies: [] },
+      },
+      60_000,
+    );
+
+    const response = await client.fetch('/payments', {
+      method: 'POST',
+      headers: { 'idempotency-key': 'old' },
+      body: '{}',
+    });
+
+    expect(response.status).toBe(204);
+    expect(counters.payments).toBe(0);
   });
 
   it('does not keep server errors or streamed responses, so they run again', async () => {

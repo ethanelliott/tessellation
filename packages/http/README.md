@@ -434,6 +434,18 @@ WebSockets use the same topics as server-sent events and services:
 The upgrade request goes through middleware and validation, and handlers run
 in its async context.
 
+`protocols` lists the subprotocols an endpoint speaks. The first one a client
+offers that is listed becomes `socket.protocol`; a client that offers only
+others is refused with 400, and one that offers none connects with an empty
+`socket.protocol`:
+
+```ts
+r.websocket('/graphql', {
+  protocols: ['graphql-transport-ws'],
+  message: (socket, text) => inject(GraphQl).receive(socket, text),
+});
+```
+
 Browsers send cookies with WebSocket upgrades from any site and CORS does not
 apply to them, so the upgrade is refused with 403 when its `Origin` is
 neither the server's own host nor listed in `http.websocket.origins` (which
@@ -567,7 +579,10 @@ r.post('/payments', {
 
 Keys are scoped to the route and the authenticated principal. A retry that
 arrives while the first request still runs gets 409 with `retry-after`, and
-a key reused with another path or query gets 422. Responses are kept exactly
+a key reused with another path, query or body gets 422. Bodies are compared
+byte for byte, apart from the boundary of a multipart form; set
+`compareBody: false` if a client's retries carry something new, such as a
+timestamp. Bodies streamed with `upload()` are not compared. Responses are kept exactly
 as sent, with their headers and cookies. Responses that ask for another try
 (408, 425, 429 and 5xx), streams and files are not kept, so those requests
 run again. Keys live in memory; to share them
