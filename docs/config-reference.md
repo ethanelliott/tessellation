@@ -18,6 +18,7 @@ Registered by every application.
 | `application.name` | string: a name without spaces, "$", "{" or "}" | `app` | The service's name: `service.name` in everything exported over OTLP. |
 | `application.shutdownTimeout` | duration | `10s` | How long stop hooks and disposal may take before `stop()` rejects with `ShutdownTimeoutError`; 0 waits forever. |
 | `application.shutdownDelay` | duration | `0` | How long to wait between no longer being ready and running stop hooks, so load balancers stop sending traffic. |
+| `application.processes` | integer, 0 to 1024 | `1` | How many processes `bootstrapApplication()` runs the application in, sharing its ports, to use more than one CPU; 0 runs one per CPU available. |
 
 ## logging
 
@@ -56,7 +57,7 @@ Registered by every application.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this process; a backend such as `redis` reaches every instance. |
+| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this instance, in every one of its `application.processes`; a backend such as `redis` reaches every instance. |
 
 ## cache
 
