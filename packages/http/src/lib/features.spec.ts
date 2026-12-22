@@ -18,7 +18,7 @@ import {
   provideConfigValues,
   type Provider,
 } from '@tessellation/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
@@ -151,6 +151,18 @@ describe('Compressor.negotiate', () => {
 });
 
 describe('MemoryRateLimitStore', () => {
+  it('accepts windows longer than a timer can wait', () => {
+    vi.useFakeTimers();
+    using store = new MemoryRateLimitStore();
+    const month = 30 * 86_400_000;
+    store.hit('a', month);
+
+    vi.advanceTimersByTime(3_600_000);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(store.hit('a', month).count).toBe(2);
+    vi.useRealTimers();
+  });
+
   it('counts per key in fixed windows', async () => {
     const store = new MemoryRateLimitStore();
     expect(store.hit('a', 30).count).toBe(1);
