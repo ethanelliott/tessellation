@@ -5,16 +5,20 @@ import {
   anyOf,
   type AnyTable,
   avg,
+  between,
   count,
+  countDistinct,
   createdAt,
   CursorError,
   factory,
+  gt,
   gte,
   id,
   ilike,
   type Insert,
   integer,
   json,
+  like,
   type Loaded,
   max,
   min,
@@ -29,6 +33,7 @@ import {
   timestamp,
   type Update,
   uuid,
+  type Where,
 } from '../index.js';
 import type { SqlFragment, SqlTag } from './dialect.js';
 
@@ -605,5 +610,135 @@ describe('Repository queries', () => {
     expect(() => table('bad', { sql: text() })).toThrow(
       'cannot have a column keyed "sql"',
     );
+  });
+});
+
+describe('conditions on related rows', () => {
+  async function whereOf(
+    where: Where<typeof recipes>,
+  ): Promise<{ text: string; values: readonly unknown[] }> {
+    const { executor, queries } = recording();
+    await new Repository(recipes, dialect, executor).find({
+      select: ['id'],
+      where,
+    });
+    const [{ text: query, values }] = queries;
+    return {
+      text: query.replace('select "id" from "recipes" where ', ''),
+      values,
+    };
+  }
+
+  it('matches the row a relation points to', async () => {
+    expect(await whereOf({ name: 'Soup', author: { role: 'admin' } })).toEqual({
+      text: '"name" = ? and exists (select 1 from "users" as "related_1" where "related_1"."id" = "recipes"."author_id" and "related_1"."role" = ?)',
+      values: ['Soup', 'admin'],
+    });
+  });
+
+  it('matches some, none or every one of many rows', async () => {
+    const link =
+      'exists (select 1 from "steps" as "related_1" where "related_1"."recipe_id" = "recipes"."id"';
+
+    expect(
+      await whereOf({ steps: { some: { text: like('boil%') }, none: {} } }),
+    ).toEqual({
+      text: `${link} and "related_1"."text" like ?) and not ${link})`,
+      values: ['boil%'],
+    });
+    expect(await whereOf({ steps: { every: { text: 'x' } } })).toEqual({
+      text: `not ${link} and ("related_1"."text" = ?) is not true)`,
+      values: ['x'],
+    });
+  });
+
+  it('nests, and combines with and, or and not', async () => {
+    const notes = relations(
+      table('notes', { id: id(), recipeId: integer() }),
+      (r) => ({
+        recipe: r.one(recipes, 'recipeId'),
+      }),
+    );
+    const { executor, queries } = recording();
+
+    await new Repository(notes, dialect, executor).count({
+      or: [{ id: 1 }, { not: { recipe: { author: { displayName: 'Ada' } } } }],
+    });
+
+    expect(queries[0]).toEqual(
+      new Fragment(
+        'select count(*) as count from "notes" where ("id" = ? or not (exists (select 1 from "recipes" as "related_1" where "related_1"."id" = "notes"."recipe_id" and exists (select 1 from "users" as "related_2" where "related_2"."id" = "related_1"."author_id" and "related_2"."display_name" = ?))))',
+        [1, 'Ada'],
+      ),
+    );
+  });
+
+  it('refuses what it does not know, and deletes that name no rows', async () => {
+    const repository = new Repository(recipes, dialect, recording().executor);
+
+    await expect(whereOf({ steps: { text: 'x' } as never })).rejects.toThrow(
+      'where.steps takes some, none or every, not text.',
+    );
+    await expect(whereOf({ steps: {} })).rejects.toThrow(
+      'where.steps needs some, none or every.',
+    );
+    await expect(repository.delete({ steps: { every: {} } })).rejects.toThrow(
+      'delete() needs a where that names the rows',
+    );
+    await expect(repository.delete({ author: {} })).rejects.toThrow(
+      'delete() needs a where that names the rows',
+    );
+    await expect(repository.delete({ steps: { none: {} } })).resolves.toBe(0);
+  });
+});
+
+describe('distinct and having', () => {
+  it('reads distinct rows', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+
+    await repository.find({
+      select: ['servings'],
+      distinct: true,
+      orderBy: { servings: 'asc' },
+    });
+
+    expect(queries[0]?.text).toBe(
+      'select distinct "servings" from "recipes" order by "servings" asc',
+    );
+    await expect(
+      repository.find({
+        select: ['servings'],
+        distinct: true,
+        orderBy: { name: 'asc' },
+      }),
+    ).rejects.toThrow('sorted by columns in select, not name');
+    await expect(
+      repository.find({ distinct: true, with: { author: true } }),
+    ).rejects.toThrow('cannot be combined');
+  });
+
+  it('keeps the groups that match having', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+
+    await repository.aggregate({
+      groupBy: ['authorId'],
+      select: { cooks: countDistinct('editorId'), total: sum('servings') },
+      having: { cooks: gt(1), total: between(2, 9), authorId: ne('u1') },
+    });
+
+    expect(queries[0]).toEqual(
+      new Fragment(
+        'select "author_id" as "authorId", count(distinct "editor_id") as "cooks", sum("servings") as "total" from "recipes" group by "author_id" having count(distinct "editor_id") > ? and sum("servings") between ? and ? and "author_id" <> ?',
+        [1, 2, 9, 'u1'],
+      ),
+    );
+    await expect(
+      repository.aggregate({
+        select: { total: count() },
+        having: { name: 'x' } as never,
+      }),
+    ).rejects.toThrow('can only filter groups by what it selects, not name');
   });
 });

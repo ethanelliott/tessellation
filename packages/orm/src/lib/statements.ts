@@ -9,6 +9,7 @@ import {
 import { compileWhere } from './where.js';
 
 export interface SelectParts {
+  readonly distinct?: boolean | undefined;
   readonly columns?: readonly string[] | undefined;
   readonly where?: Readonly<Record<string, unknown>> | undefined;
   readonly orderBy?: Readonly<Record<string, unknown>> | undefined;
@@ -55,7 +56,10 @@ export class Statements<Q extends SqlFragment> {
       columns,
       ...this.preciseColumns(parts.precise ?? []),
     ]);
-    let query = sql`select ${selected} from ${this.name}${this.where(parts.where)}`;
+    const kind = sql.unsafe(
+      parts.distinct === true ? 'select distinct' : 'select',
+    );
+    let query = sql`${kind} ${selected} from ${this.name}${this.where(parts.where)}`;
     const order = Object.entries(parts.orderBy ?? {}).filter(
       ([, direction]) => direction !== undefined,
     );
@@ -220,6 +224,29 @@ function count(value: number, name: string): number {
     );
   }
   return value;
+}
+
+export function checkDistinct(
+  options: Pick<SelectParts, 'distinct' | 'orderBy' | 'forUpdate'> & {
+    readonly select?: readonly string[] | undefined;
+    readonly with?: object | undefined;
+  },
+): void {
+  if (options.distinct !== true) {
+    return;
+  }
+  if (options.with !== undefined || options.forUpdate !== undefined) {
+    throw new TypeError('distinct cannot be combined with with or forUpdate.');
+  }
+  const { select } = options;
+  const unread = Object.keys(options.orderBy ?? {}).find(
+    (key) => select !== undefined && !select.includes(key),
+  );
+  if (unread !== undefined) {
+    throw new TypeError(
+      `distinct rows can only be sorted by columns in select, not ${unread}.`,
+    );
+  }
 }
 
 function waiting(lock: unknown): string {

@@ -4,6 +4,7 @@ import {
   type AnyTable,
   columnOf,
   type ColumnsOf,
+  type Link,
   type Many,
   metaOf,
   type One,
@@ -110,6 +111,20 @@ export interface RelationBuilder<T extends AnyTable> {
       from: F,
     ): Many<Target>;
   };
+  /**
+   * The rows of the target that a third table links to this row: `from` is
+   * that table's column holding this row's primary key, and `to` its column
+   * holding the target's. Adds nothing to the schema: declare the foreign
+   * keys with `one()` on the linking table.
+   */
+  manyToMany: <Target extends AnyTable, L extends AnyTable>(
+    target: Target,
+    link: L,
+    keys: {
+      from: KeysTaking<L, ValueAt<T, SoleKey<T>>>;
+      to: KeysTaking<L, ValueAt<Target, SoleKey<Target>>>;
+    },
+  ) => Many<Target>;
 }
 
 /**
@@ -122,6 +137,7 @@ export interface RelationBuilder<T extends AnyTable> {
  *   author: r.one(users, 'authorId', { onDelete: 'cascade' }),
  *   parent: r.one(recipeTable, 'parentId'),
  *   steps: r.many(steps, 'recipeId'),
+ *   tags: r.manyToMany(tags, recipeTags, { from: 'recipeId', to: 'tagId' }),
  * }));
  * ```
  */
@@ -129,7 +145,19 @@ export function relations<T extends AnyTable, const R extends Relations>(
   table: T,
   build: (builder: RelationBuilder<T>) => R,
 ): Table<ColumnsOf<T>, R> {
-  const builder: unknown = {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the overloads only narrow which keys the calls above accept.
+  const defined = build(builderFor(table) as RelationBuilder<T>);
+  const meta = metaOf(table);
+  const related: unknown = {
+    ...table,
+    [TABLE]: { ...meta, relations: { ...meta.relations, ...defined } },
+  };
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the same columns, with the relations typed.
+  return related as Table<ColumnsOf<T>, R>;
+}
+
+function builderFor(table: AnyTable): unknown {
+  return {
     one: (
       target: AnyTable,
       from: string,
@@ -154,16 +182,22 @@ export function relations<T extends AnyTable, const R extends Relations>(
       columnOf(target, to);
       return { kind: 'many', target, from: from ?? soleKey(table), to };
     },
+    manyToMany: (
+      target: AnyTable,
+      link: AnyTable,
+      { from, to }: Omit<Link, 'table'>,
+    ): AnyRelation => {
+      columnOf(link, from);
+      columnOf(link, to);
+      return {
+        kind: 'many',
+        target,
+        from: soleKey(table),
+        to: soleKey(target),
+        link: { table: link, from, to },
+      };
+    },
   };
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the overloads only narrow which keys the calls above accept.
-  const defined = build(builder as RelationBuilder<T>);
-  const meta = metaOf(table);
-  const related: unknown = {
-    ...table,
-    [TABLE]: { ...meta, relations: { ...meta.relations, ...defined } },
-  };
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the same columns, with the relations typed.
-  return related as Table<ColumnsOf<T>, R>;
 }
 
 function soleKey(table: AnyTable): string {

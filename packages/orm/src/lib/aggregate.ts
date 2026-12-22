@@ -7,7 +7,7 @@ import {
   type Row,
   tableName,
 } from './table.js';
-import { compileWhere, type Where } from './where.js';
+import { comparison, compileWhere, type Match, type Where } from './where.js';
 
 type AggregateFunction = 'count' | 'sum' | 'avg' | 'min' | 'max';
 
@@ -19,6 +19,7 @@ export class Aggregate<
   constructor(
     readonly fn: F,
     readonly column: K,
+    readonly distinct = false,
   ) {}
 }
 
@@ -28,6 +29,10 @@ export function count<const K extends string>(column: K): Aggregate<'count', K>;
 export function count(column?: string): Aggregate<'count'> {
   return new Aggregate('count', column);
 }
+/** How many different values a column has, not counting null. */
+export const countDistinct = <const K extends string>(
+  column: K,
+): Aggregate<'count', K> => new Aggregate('count', column, true);
 /** The total of a column; null when no row has a value. */
 export const sum = <const K extends string>(column: K): Aggregate<'sum', K> =>
   new Aggregate('sum', column);
@@ -78,9 +83,23 @@ export interface AggregateOptions<
   groupBy?: readonly G[];
   /** The aggregates to compute, by the name each is returned under. */
   select: A;
+  /**
+   * Keeps only the groups whose grouped columns and aggregates all match:
+   * `{ total: gt(100) }`. To choose which rows are counted, use `where`.
+   */
+  having?: { [K in G | keyof A]?: Match<AggregateRow<T, G, A>[K]> };
   /** Grouped columns and aggregates to sort by: `{ total: 'desc' }`. */
   orderBy?: Partial<Record<G | keyof A, 'asc' | 'desc'>>;
   limit?: number;
+}
+
+interface AnyAggregateOptions {
+  readonly where?: Readonly<Record<string, unknown>> | undefined;
+  readonly groupBy?: readonly string[] | undefined;
+  readonly select: Aggregates<AnyTable>;
+  readonly having?: Readonly<Record<string, unknown>> | undefined;
+  readonly orderBy?: Readonly<Record<string, unknown>> | undefined;
+  readonly limit?: number | undefined;
 }
 
 export class AggregateQuery<Q extends SqlFragment> {
@@ -89,9 +108,7 @@ export class AggregateQuery<Q extends SqlFragment> {
     private readonly dialect: QueryDialect<Q>,
   ) {}
 
-  statement(
-    options: AggregateOptions<AnyTable, string, Aggregates<AnyTable>>,
-  ): Q {
+  statement(options: AnyAggregateOptions): Q {
     const { sql } = this.dialect;
     const groupBy = options.groupBy ?? [];
     const aliases = new Set<string>(groupBy);
@@ -121,6 +138,10 @@ export class AggregateQuery<Q extends SqlFragment> {
     if (groupBy.length > 0) {
       query = sql`${query} group by ${sql.join(groupBy.map((key) => this.column(key)))}`;
     }
+    const having = this.having(options);
+    if (having.length > 0) {
+      query = sql`${query} having ${sql.join(having, sql` and `)}`;
+    }
     const order = Object.entries(options.orderBy ?? {}).filter(
       ([, direction]) => direction !== undefined,
     );
@@ -132,9 +153,40 @@ export class AggregateQuery<Q extends SqlFragment> {
       : sql`${query} limit ${wholeNumber(options.limit)}`;
   }
 
+  private having(options: AnyAggregateOptions): Q[] {
+    const { sql } = this.dialect;
+    return Object.entries(options.having ?? {})
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => {
+        if (options.groupBy?.includes(key) === true) {
+          return comparison(this.column(key), value, {
+            sql,
+            driver: (operand) => this.toDriver(key, operand),
+          });
+        }
+        if (!Object.hasOwn(options.select, key)) {
+          throw new TypeError(
+            `aggregate() can only filter groups by what it selects, not ${key}.`,
+          );
+        }
+        const aggregate = options.select[key];
+        return comparison(this.expression(aggregate), value, {
+          sql,
+          driver: (operand) =>
+            aggregate.fn === 'count' || aggregate.fn === 'avg'
+              ? operand
+              : this.toDriver(aggregate.column ?? '', operand),
+        });
+      });
+  }
+
+  private toDriver(key: string, value: unknown): unknown {
+    return this.dialect.toDriver(columnOf(this.table, key).config, value);
+  }
+
   row(
     raw: Readonly<Record<string, unknown>>,
-    options: AggregateOptions<AnyTable, string, Aggregates<AnyTable>>,
+    options: AnyAggregateOptions,
   ): Record<string, unknown> {
     const row: Record<string, unknown> = {};
     for (const key of options.groupBy ?? []) {
@@ -182,7 +234,8 @@ export class AggregateQuery<Q extends SqlFragment> {
       }
       return sql`count(*)`;
     }
-    return sql`${sql.unsafe(aggregate.fn)}(${this.column(aggregate.column)})`;
+    const distinct = sql.unsafe(aggregate.distinct ? 'distinct ' : '');
+    return sql`${sql.unsafe(aggregate.fn)}(${distinct}${this.column(aggregate.column)})`;
   }
 
   private orderTerm(
