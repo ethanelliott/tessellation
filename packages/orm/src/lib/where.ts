@@ -1,4 +1,4 @@
-import type { QueryDialect, SqlFragment } from './dialect.js';
+import type { ListOperator, QueryDialect, SqlFragment } from './dialect.js';
 import {
   type AnyTable,
   columnName,
@@ -8,7 +8,17 @@ import {
 } from './table.js';
 
 type Operator =
-  '=' | '<>' | '>' | '>=' | '<' | '<=' | 'in' | 'like' | 'ilike' | 'between';
+  | ListOperator
+  | '='
+  | '<>'
+  | '>'
+  | '>='
+  | '<'
+  | '<='
+  | 'in'
+  | 'like'
+  | 'ilike'
+  | 'between';
 
 /** A comparison in a `where`, from `gt()`, `anyOf()` and the like. */
 export class Condition<T> {
@@ -38,6 +48,12 @@ export const anyOf = <T>(values: readonly T[]): Condition<T> =>
 /** Matches a pattern, `%` for any text and `_` for any character. */
 export const like = (pattern: string): Condition<string> =>
   new Condition('like', [pattern]);
+/** An array column that holds every one of `values`. */
+export const contains = <const T>(values: readonly T[]): Condition<T[]> =>
+  new Condition('contains', [values]);
+/** An array column that holds at least one of `values`. */
+export const overlaps = <const T>(values: readonly T[]): Condition<T[]> =>
+  new Condition('overlaps', [values]);
 /** `like`, ignoring case. */
 export const ilike = (pattern: string): Condition<string> =>
   new Condition('ilike', [pattern]);
@@ -140,6 +156,12 @@ function compare<Q extends SqlFragment>(
         : sql`${name} in (${sql.join(operands.map((item) => sql`${driver(item)}`))})`;
     case 'between':
       return sql`${name} between ${driver(first)} and ${driver(second)}`;
+    case 'contains':
+    case 'overlaps':
+      if (column.config.kind !== 'array') {
+        throw new TypeError(`${operator}() is for array columns, not ${key}.`);
+      }
+      return dialect.compareLists(operator, name, driver(first));
     case 'ilike':
       return sql`lower(${name}) like lower(${first})`;
     case '<>':

@@ -43,13 +43,15 @@ export const max = <const K extends string>(column: K): Aggregate<'max', K> =>
 
 type KeyOf<T extends AnyTable> = keyof ColumnsOf<T> & string;
 
+type SumOf<V> = V extends bigint ? bigint : V extends string ? string : number;
+
 type AggregateValue<T extends AnyTable, A> =
   A extends Aggregate<'count'>
     ? number
     : A extends Aggregate<'avg'>
       ? number | null
       : A extends Aggregate<'sum', infer K extends KeyOf<T>>
-        ? (Row<T>[K] extends bigint | null ? bigint : number) | null
+        ? SumOf<NonNullable<Row<T>[K]>> | null
         : A extends Aggregate<'min' | 'max', infer K extends KeyOf<T>>
           ? Row<T>[K] | null
           : never;
@@ -153,11 +155,13 @@ export class AggregateQuery<Q extends SqlFragment> {
     if (value === null || value === undefined) {
       return null;
     }
-    if (aggregate.fn === 'avg') {
-      return Number(value);
-    }
     const column = columnOf(this.table, aggregate.column ?? '');
-    if (aggregate.fn === 'sum') {
+    if (aggregate.fn === 'avg') {
+      return (
+        this.dialect.average?.(column.config, Number(value)) ?? Number(value)
+      );
+    }
+    if (aggregate.fn === 'sum' && column.config.kind !== 'decimal') {
       return column.config.kind === 'bigint' ? toBigInt(value) : Number(value);
     }
     return this.dialect.fromDriver(column.config, value);

@@ -1,8 +1,10 @@
-import type {
-  ColumnConfig,
-  ColumnContext,
-  ColumnKind,
-  ColumnSchema,
+import {
+  type ColumnConfig,
+  type ColumnContext,
+  type ColumnKind,
+  type ColumnSchema,
+  decimalSize,
+  decimalUnits,
 } from '@tessellation/orm/dialect';
 
 const TYPES: Record<ColumnKind, string> = {
@@ -17,7 +19,11 @@ const TYPES: Record<ColumnKind, string> = {
   date: 'text',
   json: 'text',
   bytes: 'blob',
+  decimal: 'integer',
+  array: 'text',
 };
+
+const MOST_DIGITS = 18;
 
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
@@ -29,12 +35,37 @@ function quoteText(text: string): string {
   return `'${text.replaceAll("'", "''")}'`;
 }
 
-function literal(kind: ColumnKind, value: unknown): string | undefined {
+function typeOf(config: ColumnConfig): string {
+  if (
+    config.kind === 'decimal' &&
+    decimalSize(config).precision > MOST_DIGITS
+  ) {
+    throw new RangeError(
+      `SQLite holds decimals of at most ${MOST_DIGITS} digits, not ${decimalSize(config).precision}.`,
+    );
+  }
+  return TYPES[config.kind];
+}
+
+export function listJson(values: readonly unknown[]): string {
+  return JSON.stringify(values, (_key, value: unknown) =>
+    typeof value === 'bigint' ? value.toString() : value,
+  );
+}
+
+function literal(config: ColumnConfig, value: unknown): string | undefined {
+  const { kind } = config;
   if (value === null) {
     return undefined;
   }
   if (kind === 'json') {
     return quoteText(JSON.stringify(value));
+  }
+  if (Array.isArray(value)) {
+    return quoteText(listJson(value));
+  }
+  if (kind === 'decimal') {
+    return String(decimalUnits(config, value));
   }
   if (typeof value === 'boolean') {
     return value ? '1' : '0';
@@ -53,7 +84,7 @@ function defaultOf(config: ColumnConfig): string | undefined {
   if (value === undefined) {
     return undefined;
   }
-  return value.kind === 'now' ? NOW : literal(config.kind, value.value);
+  return value.kind === 'now' ? NOW : literal(config, value.value);
 }
 
 export function isIdentity(
@@ -70,7 +101,7 @@ export function column(
   config: ColumnConfig,
   context: ColumnContext,
 ): ColumnSchema {
-  const type = TYPES[config.kind];
+  const type = typeOf(config);
   const identity = isIdentity(type, context.name, context.primaryKey);
   return {
     name: context.name,

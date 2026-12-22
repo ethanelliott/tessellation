@@ -74,6 +74,8 @@ const dialect: QueryDialect<Fragment> = {
   noLimit: '-1',
   toDriver: (_, value) => value,
   fromDriver: (_, value) => value,
+  compareLists: (operator, column, list) =>
+    sql`${column} ${sql.unsafe(operator)} ${list}`,
 };
 
 const users = table('users', {

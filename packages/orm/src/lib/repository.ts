@@ -32,14 +32,20 @@ import {
 import { namesRows, type Where } from './where.js';
 
 type NumericKey<T extends AnyTable> = {
-  [K in KeyOf<T>]: NonNullable<Row<T>[K]> extends number | bigint ? K : never;
+  [K in KeyOf<T>]: NonNullable<Row<T>[K]> extends number | bigint | string
+    ? K
+    : never;
 }[KeyOf<T>];
 
-/** Amounts to add to numeric columns, negative to subtract. */
-export type Increments<T extends AnyTable> = {
-  [K in NumericKey<T>]?: NonNullable<Row<T>[K]> extends bigint
-    ? bigint
+type Amount<V> = V extends bigint
+  ? bigint
+  : V extends string
+    ? `${number}`
     : number;
+
+/** Amounts to add to numeric columns, negative to subtract. A decimal column takes text. */
+export type Increments<T extends AnyTable> = {
+  [K in NumericKey<T>]?: Amount<NonNullable<Row<T>[K]>>;
 };
 
 export interface InsertOrIgnoreOptions<T extends AnyTable> {
@@ -301,7 +307,9 @@ export class Repository<
       throw new TypeError('increment() needs at least one column to add to.');
     }
     for (const [key, amount] of increments) {
+      const decimal = columnOf(this.table, key).config.kind === 'decimal';
       if (
+        !decimal &&
         typeof amount !== 'bigint' &&
         (typeof amount !== 'number' || !Number.isFinite(amount))
       ) {

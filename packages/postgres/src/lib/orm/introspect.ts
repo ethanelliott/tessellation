@@ -1,11 +1,13 @@
 import type { ReferentialAction, SqlQuery } from '@tessellation/orm';
-import type {
-  ColumnSchema,
-  DatabaseSchema,
-  Executor,
-  ForeignKeySchema,
-  IndexSchema,
-  TableSchema,
+import {
+  type CheckSchema,
+  type ColumnSchema,
+  type DatabaseSchema,
+  type Executor,
+  type ForeignKeySchema,
+  type IndexSchema,
+  isManagedCheck,
+  type TableSchema,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
@@ -102,6 +104,10 @@ function readForeignKey(row: Record<string, unknown>): ForeignKeySchema {
   };
 }
 
+function readCheck(row: Record<string, unknown>): CheckSchema {
+  return { name: text(row['name']), condition: text(row['condition']) };
+}
+
 function columnsQuery(schema: string | undefined): SqlQuery {
   return sql`select c.relname as "table", a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
       not a.attnotnull as nullable, pg_get_expr(d.adbin, d.adrelid) as "default", a.attidentity <> '' as identity
@@ -121,12 +127,12 @@ function constraintsQuery(schema: string | undefined): SqlQuery {
       f.relname as references_table,
       array(select a.attname::text from unnest(con.confkey) with ordinality k(attnum, position)
         join pg_attribute a on a.attrelid = con.confrelid and a.attnum = k.attnum order by k.position) as "references",
-      con.confdeltype as on_delete
+      con.confdeltype as on_delete, pg_get_expr(con.conbin, con.conrelid) as condition
     from pg_constraint con
     join pg_class c on c.oid = con.conrelid
     join pg_namespace n on n.oid = c.relnamespace
     left join pg_class f on f.oid = con.confrelid
-    where n.nspname = coalesce(${schema ?? null}::text, current_schema()) and con.contype in ('p', 'f')
+    where n.nspname = coalesce(${schema ?? null}::text, current_schema()) and con.contype in ('p', 'f', 'c')
     order by c.relname, con.conname`;
 }
 
@@ -165,6 +171,12 @@ export async function introspect(
     constraints.rows.filter((row) => row['type'] === 'f'),
     readForeignKey,
   );
+  const checks = grouped(
+    constraints.rows.filter(
+      (row) => row['type'] === 'c' && isManagedCheck(text(row['name'])),
+    ),
+    readCheck,
+  );
   const indexesByTable = grouped(indexes.rows, readIndex);
   const tables = [...byTable].map(([name, tableColumns]): TableSchema => ({
     name,
@@ -172,6 +184,7 @@ export async function introspect(
     primaryKey: primaryKeys.get(name)?.at(0) ?? [],
     indexes: indexesByTable.get(name) ?? [],
     foreignKeys: foreignKeys.get(name) ?? [],
+    checks: checks.get(name) ?? [],
   }));
   return { tables };
 }

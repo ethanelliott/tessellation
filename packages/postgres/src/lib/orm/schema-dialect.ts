@@ -1,10 +1,14 @@
 import type { SchemaChange } from '@tessellation/orm';
 import {
+  type CheckSchema,
   type ColumnConfig,
   type ColumnContext,
   type ColumnKind,
   type ColumnSchema,
   constraintName,
+  decimalSize,
+  decimalText,
+  decimalUnits,
   type ForeignKeySchema,
   type IndexSchema,
   type RenderedMigration,
@@ -12,7 +16,7 @@ import {
   type TableSchema,
 } from '@tessellation/orm/dialect';
 
-const TYPES: Record<ColumnKind, string> = {
+const TYPES: Record<Exclude<ColumnKind, 'array' | 'decimal'>, string> = {
   id: 'integer',
   integer: 'integer',
   bigint: 'bigint',
@@ -25,6 +29,21 @@ const TYPES: Record<ColumnKind, string> = {
   json: 'jsonb',
   bytes: 'bytea',
 };
+
+function typeOf(config: ColumnConfig): string {
+  if (config.element !== undefined) {
+    return `${typeOf(config.element)}[]`;
+  }
+  const { kind } = config;
+  if (kind === 'array') {
+    throw new TypeError('An array column needs a kind of element.');
+  }
+  if (kind === 'decimal') {
+    const { precision, scale } = decimalSize(config);
+    return `numeric(${precision},${scale})`;
+  }
+  return TYPES[kind];
+}
 
 export function quote(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
@@ -52,15 +71,35 @@ function defaultOf(config: ColumnConfig): string | undefined {
   if (value.kind === 'now') {
     return 'now()';
   }
-  return literal(config.kind, value.value);
+  return literal(config, value.value);
 }
 
-function literal(kind: ColumnKind, value: unknown): string | undefined {
+function arrayLiteral(values: readonly unknown[]): string {
+  const items = values.map((value) => {
+    if (typeof value === 'boolean') {
+      return value ? 't' : 'f';
+    }
+    const text = String(value);
+    return text === '' || /[{}",\\\s]|^null$/i.test(text)
+      ? `"${text.replaceAll(/["\\]/g, String.raw`\$&`)}"`
+      : text;
+  });
+  return `{${items.join(',')}}`;
+}
+
+function literal(config: ColumnConfig, value: unknown): string | undefined {
+  const { kind } = config;
   if (value === null) {
     return undefined;
   }
   if (kind === 'json') {
     return quoteText(canonicalJson(value));
+  }
+  if (Array.isArray(value)) {
+    return quoteText(arrayLiteral(value));
+  }
+  if (kind === 'decimal') {
+    return decimalText(config, decimalUnits(config, value));
   }
   if (typeof value === 'string') {
     return quoteText(value);
@@ -79,7 +118,7 @@ function column(config: ColumnConfig, context: ColumnContext): ColumnSchema {
   const identity = config.kind === 'id';
   return {
     name: context.name,
-    type: TYPES[config.kind],
+    type: typeOf(config),
     nullable: config.nullable && !context.primaryKey.includes(context.name),
     default: identity ? undefined : defaultOf(config),
     identity,
@@ -108,6 +147,10 @@ function primaryKeyName(table: string): string {
   return constraintName([table], 'pkey');
 }
 
+function checkConstraint({ name, condition }: CheckSchema): string {
+  return `constraint ${quote(name)} check (${condition})`;
+}
+
 function createTable(table: TableSchema): string {
   const lines = table.columns.map(columnDefinition);
   if (table.primaryKey.length > 0) {
@@ -115,6 +158,7 @@ function createTable(table: TableSchema): string {
       `constraint ${quote(primaryKeyName(table.name))} primary key (${list(table.primaryKey)})`,
     );
   }
+  lines.push(...table.checks.map(checkConstraint));
   return `create table ${quote(table.name)} (\n  ${lines.join(',\n  ')}\n)`;
 }
 
@@ -240,6 +284,39 @@ function addColumn(
   }
 }
 
+function renderConstraint(
+  change: Extract<
+    SchemaChange,
+    { kind: 'addForeignKey' | 'dropForeignKey' | 'addCheck' | 'dropCheck' }
+  >,
+  output: Output,
+): void {
+  const { name } = change.table;
+  const table = quote(name);
+  switch (change.kind) {
+    case 'addForeignKey':
+      output.foreignKeys.push(addForeignKey(name, change.foreignKey));
+      return;
+    case 'dropForeignKey':
+      output.main.push(
+        `alter table ${table} drop constraint ${quote(change.foreignKey.name)}`,
+      );
+      return;
+    case 'addCheck':
+      output.main.push(
+        `alter table ${table} add ${checkConstraint(change.check)}`,
+      );
+      output.warnings.push(
+        `check ${change.check.name} is added to ${name}; this fails if a row breaks it`,
+      );
+      return;
+    case 'dropCheck':
+      output.main.push(
+        `alter table ${table} drop constraint ${quote(change.check.name)}`,
+      );
+  }
+}
+
 function renderChange(change: SchemaChange, output: Output): void {
   const table = change.table.name;
   switch (change.kind) {
@@ -275,17 +352,12 @@ function renderChange(change: SchemaChange, output: Output): void {
     case 'dropIndex':
       output.main.push(`drop index ${quote(change.index.name)}`);
       return;
-    case 'addForeignKey':
-      output.foreignKeys.push(addForeignKey(table, change.foreignKey));
-      return;
     case 'dropTable':
       output.dropped.push(quote(table));
       output.warnings.push(`table ${table} is dropped with its data`);
       return;
-    case 'dropForeignKey':
-      output.main.push(
-        `alter table ${quote(table)} drop constraint ${quote(change.foreignKey.name)}`,
-      );
+    default:
+      renderConstraint(change, output);
   }
 }
 

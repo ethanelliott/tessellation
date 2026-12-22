@@ -27,7 +27,13 @@ function createTable(table: TableSchema, name = table.name): string {
   if (table.primaryKey.length > 0 && !identity) {
     lines.push(`primary key (${list(table.primaryKey)})`);
   }
-  lines.push(...table.foreignKeys.map(foreignKey));
+  lines.push(
+    ...table.foreignKeys.map(foreignKey),
+    ...table.checks.map(
+      ({ name: rule, condition }) =>
+        `constraint ${quote(rule)} check (${condition})`,
+    ),
+  );
   return `create table ${quote(name)} (\n  ${lines.join(',\n  ')}\n)`;
 }
 
@@ -133,6 +139,10 @@ function warningsFor(change: SchemaChange): string[] {
               `${table}.${change.to.name} becomes not null; this fails if it holds nulls`,
             ]
           : []),
+      ];
+    case 'addCheck':
+      return [
+        `check ${change.check.name} is added to ${table}; this fails if a row breaks it`,
       ];
     default:
       return [];

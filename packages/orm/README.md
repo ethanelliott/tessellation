@@ -55,24 +55,57 @@ export type NewRecipe = Insert<typeof recipes>;
 and `Update` makes every column optional. Keys become `snake_case` column
 names; `.named()` overrides one, and `casing: 'preserve'` a table.
 
-| Column                       | PostgreSQL                 | SQLite                | TypeScript   |
-| ---------------------------- | -------------------------- | --------------------- | ------------ |
-| `id()`                       | `integer` identity         | `integer primary key` | `number`     |
-| `integer()`                  | `integer`                  | `integer`             | `number`     |
-| `bigint()`                   | `bigint`                   | `integer`             | `bigint`     |
-| `real()`                     | `double precision`         | `real`                | `number`     |
-| `text()`, `oneOf([...])`     | `text`                     | `text`                | `string`     |
-| `uuid()`                     | `uuid`                     | `text`                | `string`     |
-| `boolean()`                  | `boolean`                  | `integer`, 0 or 1     | `boolean`    |
-| `timestamp()`, `createdAt()` | `timestamp with time zone` | `text`, ISO 8601      | `Date`       |
-| `date()`                     | `date`                     | `text`                | `YYYY-MM-DD` |
-| `json<T>()`                  | `jsonb`                    | `text`                | `T`          |
-| `bytes()`                    | `bytea`                    | `blob`                | `Uint8Array` |
+| Column                       | PostgreSQL                 | SQLite                   | TypeScript   |
+| ---------------------------- | -------------------------- | ------------------------ | ------------ |
+| `id()`                       | `integer` identity         | `integer primary key`    | `number`     |
+| `integer()`                  | `integer`                  | `integer`                | `number`     |
+| `bigint()`                   | `bigint`                   | `integer`                | `bigint`     |
+| `real()`                     | `double precision`         | `real`                   | `number`     |
+| `text()`, `oneOf([...])`     | `text`                     | `text`                   | `string`     |
+| `uuid()`                     | `uuid`                     | `text`                   | `string`     |
+| `boolean()`                  | `boolean`                  | `integer`, 0 or 1        | `boolean`    |
+| `timestamp()`, `createdAt()` | `timestamp with time zone` | `text`, ISO 8601         | `Date`       |
+| `date()`                     | `date`                     | `text`                   | `YYYY-MM-DD` |
+| `json<T>()`                  | `jsonb`                    | `text`                   | `T`          |
+| `bytes()`                    | `bytea`                    | `blob`                   | `Uint8Array` |
+| `decimal(12, 2)`             | `numeric(12,2)`            | `integer`, in hundredths | `string`     |
+| `array(text())`              | `text[]`                   | `text`, as JSON          | `string[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
 `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`.
 `updatedAt()` is a timestamp set on insert and on every update through the
 ORM.
+
+`decimal()` is exact, for money and the like, and read as text such as
+`'12.50'`, since a `number` would round it. A value with more decimal places
+than the column throws rather than being rounded. Comparisons, sorting, `sum`,
+`min` and `max` are exact too, and `increment()` takes text:
+`increment({ id }, { balance: '-4.99' })`. SQLite holds up to 18 digits.
+
+`array()` holds `text`, `oneOf`, `uuid`, `integer`, `bigint`, `real` or
+`boolean` values. `where` compares it with `contains([...])`, for lists that
+hold every value, and `overlaps([...])`, for any.
+
+### Checks
+
+`checks` holds every row to rules of your own, whatever writes it:
+
+```ts
+table(
+  'bookings',
+  { startsAt: timestamp(), endsAt: timestamp(), seats: integer() },
+  {
+    checks: (c) => [
+      check('seats', `${c.seats.sql} > 0`),
+      check('times', `${c.endsAt.sql} > ${c.startsAt.sql}`),
+    ],
+  },
+);
+```
+
+The condition is SQL. The constraint's name carries a hash of it, as a partial
+index's does, so changing it replaces the constraint. `generate` and the check
+on start leave alone constraints written by hand in a migration.
 
 ### Indexes
 

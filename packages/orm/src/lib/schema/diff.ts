@@ -1,4 +1,5 @@
 import type {
+  CheckSchema,
   ColumnSchema,
   DatabaseSchema,
   ForeignKeySchema,
@@ -45,16 +46,24 @@ export type SchemaChange =
       readonly table: TableSchema;
       readonly current: TableSchema;
       readonly foreignKey: ForeignKeySchema;
+    }
+  | {
+      readonly kind: 'addCheck' | 'dropCheck';
+      readonly table: TableSchema;
+      readonly current: TableSchema;
+      readonly check: CheckSchema;
     };
 
 const ORDER: readonly SchemaChange['kind'][] = [
   'dropForeignKey',
+  'dropCheck',
   'dropIndex',
   'createTable',
   'addColumn',
   'alterColumn',
   'setPrimaryKey',
   'dropColumn',
+  'addCheck',
   'createIndex',
   'addForeignKey',
   'dropTable',
@@ -127,6 +136,12 @@ function diffTable(current: TableSchema, table: TableSchema): SchemaChange[] {
   )) {
     changes.push({ kind: 'dropForeignKey', table, current, foreignKey });
   }
+  for (const check of missing(table.checks, current.checks, sameName)) {
+    changes.push({ kind: 'addCheck', table, current, check });
+  }
+  for (const check of missing(current.checks, table.checks, sameName)) {
+    changes.push({ kind: 'dropCheck', table, current, check });
+  }
   return changes;
 }
 
@@ -173,6 +188,10 @@ function sameForeignKey(a: ForeignKeySchema, b: ForeignKeySchema): boolean {
   );
 }
 
+function sameName(a: CheckSchema, b: CheckSchema): boolean {
+  return a.name === b.name;
+}
+
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
@@ -201,6 +220,10 @@ export function describeChange(change: SchemaChange): string {
       return `${table}.${change.foreignKey.columns.join(', ')} should reference ${change.foreignKey.table}`;
     case 'dropForeignKey':
       return `foreign key ${change.foreignKey.name} on ${table} is in the database but not defined`;
+    case 'addCheck':
+      return `check ${change.check.name} on ${table} is defined but not in the database`;
+    case 'dropCheck':
+      return `check ${change.check.name} on ${table} is in the database but not defined`;
   }
 }
 

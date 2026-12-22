@@ -1,5 +1,11 @@
 export type { ColumnConfig, ColumnKind } from './lib/columns.js';
-export type { Executor, QueryDialect, SqlTag } from './lib/dialect.js';
+export { decimalSize, decimalText, decimalUnits } from './lib/decimal.js';
+export type {
+  Executor,
+  ListOperator,
+  QueryDialect,
+  SqlTag,
+} from './lib/dialect.js';
 export { checkSchema, type SchemaCheck } from './lib/migrations/check.js';
 export {
   type Migration,
@@ -26,12 +32,14 @@ export {
   type SchemaDialect,
 } from './lib/schema/generate.js';
 export {
+  type CheckSchema,
   type ColumnContext,
   type ColumnSchema,
   constraintName,
   type DatabaseSchema,
   type ForeignKeySchema,
   type IndexSchema,
+  isManagedCheck,
   type TableSchema,
 } from './lib/schema/schema.js';
 export {
