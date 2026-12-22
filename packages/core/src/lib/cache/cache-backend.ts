@@ -33,12 +33,26 @@ export function provideCache(): Provider[] {
   return provideConfig(CacheConfig);
 }
 
+/** How a backend stores an entry with tags. */
+export interface TaggedEntryOptions {
+  readonly ttlMs: number;
+  readonly tags: readonly string[];
+}
+
 /** Stores cache entries as text. */
 export interface CacheBackend {
   get: (key: string) => Promise<string | undefined>;
   /** Stores `value` under `key` for `ttlMs` milliseconds. */
   set: (key: string, value: string, ttlMs: number) => Promise<void>;
   delete: (key: string) => Promise<void>;
+  /** Stores a value as `set` does, filed under `tags` for `deleteByTag`. Left out, the cache refuses tags. */
+  setTagged?: (
+    key: string,
+    value: string,
+    options: TaggedEntryOptions,
+  ) => Promise<void>;
+  /** Removes every entry whose latest value was stored with `tag`. */
+  deleteByTag?: (tag: string) => Promise<void>;
   /** Releases what the backend holds. */
   close?: () => Promise<void>;
 }
@@ -71,11 +85,13 @@ export function provideCacheBackend(
 interface MemoryEntry {
   readonly value: string;
   readonly expiresAt: number;
+  readonly tags: readonly string[];
 }
 
 /** Keeps entries in this process, evicting the least recently used past `maxEntries`. */
 export class MemoryCacheBackend implements CacheBackend {
   private readonly entries = new Map<string, MemoryEntry>();
+  private readonly tagged = new Map<string, Set<string>>();
 
   constructor(private readonly maxEntries = 10_000) {}
 
@@ -89,34 +105,67 @@ export class MemoryCacheBackend implements CacheBackend {
     if (entry === undefined) {
       return Promise.resolve(undefined);
     }
-    this.entries.delete(key);
     if (entry.expiresAt <= Date.now()) {
+      this.remove(key);
       return Promise.resolve(undefined);
     }
+    this.entries.delete(key);
     this.entries.set(key, entry);
     return Promise.resolve(entry.value);
   }
 
   set(key: string, value: string, ttlMs: number): Promise<void> {
-    this.entries.delete(key);
-    this.entries.set(key, { value, expiresAt: Date.now() + ttlMs });
+    return this.setTagged(key, value, { ttlMs, tags: [] });
+  }
+
+  setTagged(
+    key: string,
+    value: string,
+    { ttlMs, tags }: TaggedEntryOptions,
+  ): Promise<void> {
+    this.remove(key);
+    this.entries.set(key, { value, expiresAt: Date.now() + ttlMs, tags });
+    for (const tag of tags) {
+      const keys = this.tagged.get(tag) ?? new Set();
+      this.tagged.set(tag, keys.add(key));
+    }
     for (const oldest of this.entries.keys()) {
       if (this.entries.size <= this.maxEntries) {
         break;
       }
-      this.entries.delete(oldest);
+      this.remove(oldest);
     }
     return Promise.resolve();
   }
 
   delete(key: string): Promise<void> {
-    this.entries.delete(key);
+    this.remove(key);
+    return Promise.resolve();
+  }
+
+  deleteByTag(tag: string): Promise<void> {
+    for (const key of [...(this.tagged.get(tag) ?? [])]) {
+      this.remove(key);
+    }
     return Promise.resolve();
   }
 
   close(): Promise<void> {
     this.entries.clear();
+    this.tagged.clear();
     return Promise.resolve();
+  }
+
+  private remove(key: string): void {
+    const { tags = [] } = this.entries.get(key) ?? {};
+    this.entries.delete(key);
+    for (const tag of tags) {
+      const keys = this.tagged.get(tag);
+      keys?.delete(key);
+      if (keys?.size === 0) {
+        this.tagged.delete(tag);
+      }
+    }
   }
 }
 

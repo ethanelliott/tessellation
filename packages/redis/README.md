@@ -63,7 +63,8 @@ const project = await inject(Cache).getOrSet(`project:${id}`, () =>
 );
 ```
 
-Entries live under `<prefix>:cache:`, expire with Redis's own TTL, and are
+Entries live under `<prefix>:cache:`, and the keys of each tag in a sorted set
+under `<prefix>:cache-tag:`. Entries expire with Redis's own TTL, and are
 read as a miss when Redis is down, so the cache never takes the application
 with it.
 

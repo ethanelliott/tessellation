@@ -565,10 +565,26 @@ cache:
   backend: memory # or redis, with provideRedis() from @tessellation/redis
 ```
 
+`tags` files entries under names that one call can clear, and `staleFor` keeps
+answering with an entry whose `ttl` has passed while one load in the
+background replaces it, so no caller waits for a slow source again:
+
+```ts
+await cache.getOrSet(`invoice:${id}`, () => invoices.find(id), {
+  ttl: '1m',
+  staleFor: '10m',
+  tags: [`customer:${customerId}`],
+});
+await cache.deleteByTag(`customer:${customerId}`);
+```
+
+If that load fails, a warning is logged and the old value is served until
+`staleFor` has passed. `get()` never returns a stale value.
+
 Values come back as copies of plain data, as JSON gives them. `undefined` is
 never cached; return `null` to cache a missing value. Reads and writes that
-fail in the backend log a warning and fall through to `load`; `delete()`
-throws instead, so a failed invalidation is not silent.
+fail in the backend log a warning and fall through to `load`; `delete()` and
+`deleteByTag()` throw instead, so a failed invalidation is not silent.
 
 ## Scheduled jobs
 

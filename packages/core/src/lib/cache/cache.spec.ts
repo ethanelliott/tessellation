@@ -170,6 +170,93 @@ describe('Cache', () => {
     await expect(cache.delete('k')).rejects.toThrow('down');
   });
 
+  it('removes the entries stored with a tag, and only those', async () => {
+    const cache = cacheWith({ maxEntries: 3 });
+    await cache.set('a', 1, { tags: ['ada', 'open'] });
+    await cache.getOrSet('b', () => 2, { tags: ['ada'] });
+    await cache.set('c', 3, { tags: ['bo'] });
+
+    await cache.deleteByTag('ada');
+    expect(await cache.get('a')).toBeUndefined();
+    expect(await cache.get('b')).toBeUndefined();
+    expect(await cache.get('c')).toBe(3);
+
+    await cache.set('c', 4);
+    await cache.deleteByTag('bo');
+    expect(await cache.get('c')).toBe(4);
+    await cache.deleteByTag('nobody');
+  });
+
+  it('does not cache a value whose tag was deleted while it loaded', async () => {
+    const cache = cacheWith();
+    const gate = Promise.withResolvers<string>();
+    const loaded = cache.getOrSet('k', () => gate.promise, { tags: ['t'] });
+
+    await cache.deleteByTag('t');
+    gate.resolve('stale');
+
+    expect(await loaded).toBe('stale');
+    expect(await cache.get('k')).toBeUndefined();
+  });
+
+  it('refuses tags when the backend has none', async () => {
+    const cache = cacheWith({ backend: 'flaky' }, [
+      provideCacheBackend('flaky', () => new FailingBackend()),
+    ]);
+
+    await expect(cache.deleteByTag('t')).rejects.toThrow('has no tags');
+    await expect(cache.set('k', 1, { tags: ['t'] })).rejects.toThrow(
+      'has no tags',
+    );
+    expect(await cache.getOrSet('k', () => 1, { tags: [] })).toBe(1);
+  });
+
+  it('serves a stale value at once while one load replaces it', async () => {
+    vi.useFakeTimers();
+    const cache = cacheWith();
+    const options = { ttl: '1m', staleFor: '1h' } as const;
+    await cache.getOrSet('k', () => 'old', options);
+    expect(await cache.getOrSet('k', () => 'unused', options)).toBe('old');
+
+    vi.advanceTimersByTime(60_000);
+    const gate = Promise.withResolvers<string>();
+    const load = vi.fn(() => gate.promise);
+    expect(await cache.get('k')).toBeUndefined();
+    expect(await cache.getOrSet('k', load, options)).toBe('old');
+    expect(await cache.getOrSet('k', load, options)).toBe('old');
+    expect(load).toHaveBeenCalledTimes(1);
+
+    gate.resolve('new');
+    await vi.waitFor(async () => expect(await cache.get('k')).toBe('new'));
+
+    vi.advanceTimersByTime(60_000 + 3_600_000);
+    expect(await cache.getOrSet('k', () => 'newest', options)).toBe('newest');
+  });
+
+  it('keeps a stale value when its refresh fails, and drops a refresh overtaken by a delete', async () => {
+    vi.useFakeTimers();
+    const cache = cacheWith();
+    const options = { ttl: '1m', staleFor: '1h', tags: ['t'] } as const;
+    await cache.getOrSet('k', () => 'old', options);
+    vi.advanceTimersByTime(60_000);
+
+    const flaky = vi.fn(() => Promise.reject(new Error('source down')));
+    expect(await cache.getOrSet('k', flaky, options)).toBe('old');
+    await vi.waitFor(async () => {
+      expect(await cache.getOrSet('k', flaky, options)).toBe('old');
+      expect(flaky).toHaveBeenCalledTimes(2);
+    });
+    await vi.advanceTimersByTimeAsync(1);
+
+    const gate = Promise.withResolvers<string>();
+    await cache.getOrSet('k', () => gate.promise, options);
+    await cache.deleteByTag('t');
+    gate.resolve('overtaken');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await cache.get('k')).toBeUndefined();
+    expect(await cache.getOrSet('k', () => 'fresh', options)).toBe('fresh');
+  });
+
   it('names the backends it knows when cache.backend is not provided', () => {
     expect(() => cacheWith({ backend: 'redis' })).toThrow(
       'cache.backend is "redis", which is not provided. Provided: memory.',
@@ -189,6 +276,23 @@ describe('MemoryCacheBackend', () => {
     expect(await backend.get('a')).toBe('1');
     expect(await backend.get('b')).toBeUndefined();
     expect(await backend.get('c')).toBe('3');
+  });
+
+  it('forgets the tags of entries it evicts, replaces or expires', async () => {
+    vi.useFakeTimers();
+    const backend = new MemoryCacheBackend(1);
+    const tagsHeld = (): number =>
+      (backend as unknown as { tagged: Map<string, unknown> }).tagged.size;
+
+    await backend.setTagged('a', '1', { ttlMs: 1000, tags: ['x'] });
+    await backend.setTagged('b', '2', { ttlMs: 1000, tags: ['y', 'y'] });
+    expect(tagsHeld()).toBe(1);
+    await backend.set('b', '3', 1000);
+    expect(tagsHeld()).toBe(0);
+    await backend.setTagged('b', '4', { ttlMs: 1000, tags: ['z'] });
+    vi.advanceTimersByTime(1000);
+    expect(await backend.get('b')).toBeUndefined();
+    expect(tagsHeld()).toBe(0);
   });
 
   it('honours cache.maxEntries', async () => {
