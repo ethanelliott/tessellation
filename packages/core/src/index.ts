@@ -20,7 +20,11 @@ export {
   type StopHook,
 } from './lib/application/hooks.js';
 export { CacheConfig, provideCache } from './lib/cache/cache-backend.js';
-export { Cache, type CacheEntryOptions } from './lib/cache/cache.js';
+export {
+  Cache,
+  type CacheEntryOptions,
+  type CacheLoadOptions,
+} from './lib/cache/cache.js';
 export { ConfigError, type ConfigIssue } from './lib/config/config-error.js';
 export {
   type ConfigOptions,

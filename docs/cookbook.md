@@ -274,6 +274,8 @@ const invoice = await inject(Cache).getOrSet(
 ```
 
 Delete the key when the data changes: ``await inject(Cache).delete(`invoice:${id}`)``.
+To clear many keys at once, store them with `tags` and call `deleteByTag()`. Add
+`staleFor: '10m'` to answer with the old value while a new one loads.
 Entries live in memory, per instance. With `provideRedis()` from
 `@tessellation/redis` and `cache.backend: redis`, every instance shares them.
 A cache backend that is down reads as a miss, so requests still load.

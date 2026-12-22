@@ -3,6 +3,7 @@ export {
   type CacheBackendProvider,
   MemoryCacheBackend,
   provideCacheBackend,
+  type TaggedEntryOptions,
 } from './lib/cache/cache-backend.js';
 export { CONFIG_OPTIONS } from './lib/config/config-options.js';
 export {

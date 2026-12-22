@@ -70,6 +70,60 @@ describe('RedisCacheBackend', () => {
     expect(await cache.get('short')).toBeUndefined();
   });
 
+  it('removes tagged entries for every instance', async () => {
+    const prefix = `tags-${crypto.randomUUID()}`;
+    const [first, second] = await Promise.all([
+      start({ prefix }),
+      start({ prefix }),
+    ]);
+    const cache = first.injector.get(Cache);
+    const many = Array.from({ length: 1200 }, (_, index) => `many:${index}`);
+    await Promise.all(
+      many.map((key) => cache.set(key, 1, { tags: ['many', 'all'] })),
+    );
+    await cache.set('kept', 'yes', { tags: ['all'] });
+
+    await second.injector.get(Cache).deleteByTag('many');
+
+    const left = await Promise.all(many.map((key) => cache.get(key)));
+    expect(left.filter((value) => value !== undefined)).toEqual([]);
+    expect(await cache.get('kept')).toBe('yes');
+    await cache.deleteByTag('all');
+    expect(await cache.get('kept')).toBeUndefined();
+    expect(
+      await first.injector.get(RedisClient).redis.keys(`${prefix}:*`),
+    ).toEqual([]);
+  });
+
+  it('keeps a tag as long as its longest entry, without the expired ones', async () => {
+    const app = await start({ prefix: 'tag-index' });
+    const cache = app.injector.get(Cache);
+    const { redis } = app.injector.get(RedisClient);
+    await cache.set('short', 1, { ttl: '50ms', tags: ['t'] });
+    await cache.set('long', 1, { ttl: '10m', tags: ['t'] });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await cache.set('mid', 1, { ttl: '1m', tags: ['t'] });
+
+    expect(await redis.zrange('tag-index:cache-tag:t', 0, -1)).toEqual([
+      'tag-index:cache:mid',
+      'tag-index:cache:long',
+    ]);
+    expect(await redis.pttl('tag-index:cache-tag:t')).toBeGreaterThan(590_000);
+    await cache.deleteByTag('t');
+  });
+
+  it('shares stale values, and refreshes them', async () => {
+    const cache = (await start()).injector.get(Cache);
+    const options = { ttl: '50ms', staleFor: '1m' } as const;
+    await cache.getOrSet('k', () => 'old', options);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(await cache.getOrSet('k', () => 'new', { staleFor: '1m' })).toBe(
+      'old',
+    );
+    await expect.poll(() => cache.get('k')).toBe('new');
+  });
+
   it('loads through when Redis is unreachable', async () => {
     const app = await start();
     const client = app.injector.get(RedisClient);
