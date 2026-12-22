@@ -132,6 +132,28 @@ describe('createClient', () => {
     );
   });
 
+  it.each(['', '.', '..'])(
+    'refuses %j as a path param, which would address another route',
+    async (noteId) => {
+      const api = await client();
+
+      await expect(
+        api.get('/notes/:noteId', { params: { noteId } }),
+      ).rejects.toThrow('The "noteId" parameter of /notes/:noteId cannot be');
+    },
+  );
+
+  it('refuses dot segments in wildcard params', async () => {
+    const api = await client();
+
+    await expect(
+      api.get('/files/*path', { params: { path: 'a/../../notes/1' } }),
+    ).rejects.toThrow('would address another path');
+    expect(await api.get('/files/*path', { params: { path: 'a/..b' } })).toBe(
+      'a/..b',
+    );
+  });
+
   it("sends the client headers, then each call's", async () => {
     const seen: Headers[] = [];
     const api = createClient<Api>('http://test', {

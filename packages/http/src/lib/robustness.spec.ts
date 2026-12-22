@@ -169,6 +169,16 @@ describe('MemoryRateLimitStore', () => {
     expect(store.hit('a', 60_000).count).toBe(1);
     expect(store.hit('c', 60_000).count).toBe(2);
   });
+
+  it('makes room for many keys at once, so a full store stays fast', () => {
+    using store = new MemoryRateLimitStore({ maxKeys: 1000 });
+    for (let key = 0; key <= 1000; key += 1) {
+      store.hit(`k${key}`, 60_000);
+    }
+
+    expect(store.size).toBe(991);
+    expect(store.hit('k1000', 60_000).count).toBe(2);
+  });
 });
 
 describe('over a socket', () => {

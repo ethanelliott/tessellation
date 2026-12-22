@@ -76,6 +76,24 @@ describe('urlFor', () => {
     );
   });
 
+  it('refuses parameters that would address another path', async () => {
+    await using app = await createTestApplication({
+      providers: [provideRoutes(projects), provideHttp()],
+    });
+    const build = (name: string, params: Record<string, string>): string =>
+      runInInjectionContext(app.injector, () => urlFor(name, params));
+
+    expect(() => build('project', { projectId: '..' })).toThrow(
+      'would address another path',
+    );
+    expect(() => build('project', { projectId: '' })).toThrow(
+      'would address another path',
+    );
+    expect(() => build('file', { path: 'a/../b' })).toThrow(
+      'would address another path',
+    );
+  });
+
   it('refuses one name on two paths', async () => {
     const clash = routes('/', (r) => [
       r.get('/a', { name: 'same', handler: () => null }),

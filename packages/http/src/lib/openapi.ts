@@ -269,12 +269,7 @@ function queryParameters(
     return [];
   }
   const json = components.inline(route.query, 'input');
-  const listed = json?.['required'];
-  const required = new Set(
-    Array.isArray(listed)
-      ? listed.filter((name: unknown) => typeof name === 'string')
-      : [],
-  );
+  const required = new Set(json?.required);
 
   return Object.entries(json?.properties ?? {}).map(([name, schema]) => {
     const parameter: Record<string, unknown> = {

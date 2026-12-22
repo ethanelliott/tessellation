@@ -555,8 +555,9 @@ r.post('/payments', {
 Keys are scoped to the route and the authenticated principal. A retry that
 arrives while the first request still runs gets 409 with `retry-after`, and
 a key reused with another path or query gets 422. Responses are kept exactly
-as sent, with their headers and cookies. 5xx responses, streams and files are
-not kept, so those requests run again. Keys live in memory; to share them
+as sent, with their headers and cookies. Responses that ask for another try
+(408, 425, 429 and 5xx), streams and files are not kept, so those requests
+run again. Keys live in memory; to share them
 between instances, provide `IDEMPOTENCY_STORE` with `RedisIdempotencyStore`
 from `@tessellation/redis`.
 
@@ -702,7 +703,7 @@ http:
   cors:
     origins: https://app.example.com, https://*.preview.example.com
     credentials: true
-  websocket: { maxPayload: 64kb, idleTimeout: 2m }
+  websocket: { maxPayload: 64kb, maxBackpressure: 1mb, idleTimeout: 2m }
   docs: { enabled: true, path: /docs, title: Users API, version: 1.0.0 }
 ```
 

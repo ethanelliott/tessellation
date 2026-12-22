@@ -16,6 +16,7 @@ export interface TransportOptions {
   websocket: {
     /** Largest accepted message, in bytes. */
     maxPayload: number;
+    maxBackpressure: number;
     /** Close connections silent for this many milliseconds; 0 disables. */
     idleTimeout: number;
   };

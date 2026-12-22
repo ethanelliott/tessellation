@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
@@ -20,6 +21,7 @@ import {
   HttpServer,
   provideHttp,
   provideRoutes,
+  reply,
   routes,
   type RouteTree,
   sse,
@@ -296,6 +298,103 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
 
     expect(await reader.read()).toEqual({ done: true, value: undefined });
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('closes the source of a stream it does not send for HEAD', async () => {
+    const readable = Readable.from(['a']);
+    let cancelled = false;
+    const web = new ReadableStream<string>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const { url } = await start(
+      routes('/', (r) => [
+        r.get('/readable', { handler: () => stream(readable) }),
+        r.get('/web', { handler: () => stream(web) }),
+      ]),
+      config,
+    );
+
+    const response = await fetch(`${url}/readable`, { method: 'HEAD' });
+    await fetch(`${url}/web`, { method: 'HEAD' });
+
+    expect(response.headers.get('content-length')).toBeNull();
+    expect(readable.destroyed).toBe(true);
+    expect(cancelled).toBe(true);
+  });
+
+  it.each([204, 304])('sends no content-length with a %i', async (status) => {
+    const { url } = await start(
+      routes('/', (r) => [
+        r.get('/empty', { handler: () => reply(status, undefined) }),
+      ]),
+      config,
+    );
+
+    const response = await fetch(`${url}/empty`);
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-length')).toBeNull();
+  });
+
+  it('closes the source when the client left before the reply', async () => {
+    const readable = Readable.from(['a']);
+    const entered = gate();
+    const leave = gate();
+    const { url } = await start(
+      routes('/', (r) => [
+        r.get('/late', {
+          handler: async () => {
+            entered.open();
+            await leave.promise;
+            return stream(readable);
+          },
+        }),
+      ]),
+      config,
+    );
+    const controller = new AbortController();
+    const request = Promise.allSettled([
+      fetch(`${url}/late`, { signal: controller.signal }),
+    ]);
+    await entered.promise;
+    controller.abort();
+    await request;
+    await sleep(100);
+    leave.open();
+
+    await expect.poll(() => readable.destroyed).toBe(true);
+  });
+
+  it('gives an aborted signal to a handler that first reads it after the client left', async () => {
+    const entered = gate();
+    const leave = gate();
+    const seen: boolean[] = [];
+    const { url } = await start(
+      routes('/', (r) => [
+        r.get('/late', {
+          handler: async (context) => {
+            entered.open();
+            await leave.promise;
+            seen.push(context.signal.aborted);
+            return null;
+          },
+        }),
+      ]),
+      config,
+    );
+    const controller = new AbortController();
+    const request = Promise.allSettled([
+      fetch(`${url}/late`, { signal: controller.signal }),
+    ]);
+    await entered.promise;
+    controller.abort();
+    await request;
+    await sleep(100);
+    leave.open();
+
+    await expect.poll(() => seen).toEqual([true]);
   });
 
   it('answers HEAD without opening the stream', async () => {

@@ -18,7 +18,7 @@ export interface WebSocketConnection<Data = unknown> {
   /** What the route's `upgrade` returned. */
   readonly data: Data;
   readonly remoteAddress: string;
-  /** Sends a message. False if the socket is closed or backed up. */
+  /** Sends a message. False, and the message is dropped, if the socket is closed or already has more than `http.websocket.maxBackpressure` waiting. */
   send: (message: string | Uint8Array) => boolean;
   close: (code?: number, reason?: string) => void;
   /**
