@@ -14,6 +14,9 @@ interface MetricIdentity<M extends Metric<unknown>> {
   readonly labels: readonly string[] | undefined;
 }
 
+/** Told the name of a metric whose collect hook failed, and the error. */
+export type CollectFailure = (metric: string, error: unknown) => void;
+
 /**
  * The application's metrics. Asking for an existing metric returns it.
  * Metrics are always recorded; `provideMetrics()` serves and exports them.
@@ -74,16 +77,32 @@ export class MetricsRegistry {
     return this.defaults;
   }
 
-  /** Runs every metric's collect hook, and returns the metrics. */
-  async collect(): Promise<Metric<unknown>[]> {
-    const metrics = [...this.metrics.values()];
-    await Promise.all(metrics.map(async (metric) => metric.collect()));
-    return metrics;
+  /**
+   * Runs every metric's collect hook, and returns the metrics. With `failed`,
+   * a metric whose hook throws is reported to it and left out; without it,
+   * the error is thrown.
+   */
+  async collect(failed?: CollectFailure): Promise<Metric<unknown>[]> {
+    const metrics = await Promise.all(
+      [...this.metrics.values()].map(async (metric) => {
+        try {
+          await metric.collect();
+          return metric;
+        } catch (error) {
+          if (failed === undefined) {
+            throw error;
+          }
+          failed(metric.name, error);
+          return undefined;
+        }
+      }),
+    );
+    return metrics.filter((metric) => metric !== undefined);
   }
 
-  /** All metrics in the Prometheus text format. */
-  async render(): Promise<string> {
-    const metrics = await this.collect();
+  /** All metrics in the Prometheus text format. `failed` is as in `collect()`. */
+  async render(failed?: CollectFailure): Promise<string> {
+    const metrics = await this.collect(failed);
     return `${metrics.flatMap((metric) => metric.render(this.defaults)).join('\n')}\n`;
   }
 

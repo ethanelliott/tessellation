@@ -278,7 +278,7 @@ logging:
 
 Sensitive fields (`authorization`, `password`, `token`, `jwt`, `databaseUrl`,
 `dsn`, ...) are redacted, as are passwords in URLs within any message or value
-(`postgres://app:[Redacted]@db/app`). Provide
+(`postgres://app:[Redacted]@db/app`), and both within errors and their causes. Provide
 `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
 every record logged inside `fn`.
 
@@ -446,7 +446,9 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
   `network`, `invalid_response` or `circuit_open`. Its message names the
   client, method and URL, without the query string. An abort rejects with the
   signal's reason.
-- `headers` can be a function, called before each attempt.
+- `headers` can be a function, called before each attempt. They are sent only to
+  the origin of `baseUrl`, so following a link to another host does not leak a
+  token.
 - With `provideMetrics()`: `http_client_request_duration_seconds`, and
   `http_client_circuit_open` for clients with a circuit breaker.
 
@@ -588,6 +590,10 @@ provideJob({ name: 'refresh', schedule: { every: '30s' }, run: refresh });
 Runs of a job never overlap in one instance, and shutdown aborts and awaits
 running jobs. `inject(Jobs).trigger(name)` runs one now, and `status()`
 reports each job's last run.
+
+Cron expressions follow the clocks of their time zone. With the `local`
+backend, a job at a set hour that the clocks skip runs as soon as they have
+gone forward, and one at an hour that happens twice runs the first time only.
 
 `jobs.backend` decides where jobs run:
 

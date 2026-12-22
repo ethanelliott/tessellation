@@ -61,7 +61,15 @@ interface Calendar {
   readonly nextDay: (time: Date) => void;
   readonly nextHour: (time: Date) => void;
   readonly nextMinute: (time: Date) => void;
+  readonly clockChange: (time: Date) => ClockChange;
 }
+
+interface ClockChange {
+  readonly skippedHours: readonly number[];
+  readonly repeated: boolean;
+}
+
+const NO_CLOCK_CHANGE: ClockChange = { skippedHours: [], repeated: false };
 
 const UTC_CALENDAR: Calendar = {
   parts: (time) => ({
@@ -85,7 +93,14 @@ const UTC_CALENDAR: Calendar = {
   nextMinute: (time) => {
     time.setUTCMinutes(time.getUTCMinutes() + 1, 0, 0);
   },
+  clockChange: () => NO_CLOCK_CHANGE,
 };
+
+const DAY_MINUTES = 24 * 60;
+
+function minuteOfDay({ hour, minute }: TimeParts): number {
+  return hour * 60 + minute;
+}
 
 function zonedCalendar(timeZone: string): Calendar {
   const format = timeZoneFormat(timeZone);
@@ -110,8 +125,16 @@ function zonedCalendar(timeZone: string): Calendar {
     time.setTime(time.getTime() + minutes * 60_000);
   };
   const nextDay = (time: Date): void => {
-    const { hour, minute } = parts(time);
-    skipMinutes(time, (23 - hour) * 60 + 60 - minute);
+    const from = parts(time);
+    skipMinutes(time, DAY_MINUTES - minuteOfDay(from));
+    const landed = parts(time);
+    if (landed.date !== from.date) {
+      const late = minuteOfDay(landed);
+      skipMinutes(time, -late);
+      if (parts(time).date === from.date) {
+        skipMinutes(time, late);
+      }
+    }
   };
   return {
     parts,
@@ -121,7 +144,26 @@ function zonedCalendar(timeZone: string): Calendar {
       skipMinutes(time, 60 - parts(time).minute);
     },
     nextMinute,
+    clockChange: (time) => clockChangeAt(time, parts),
   };
+}
+
+function clockChangeAt(time: Date, parts: Calendar['parts']): ClockChange {
+  const now = parts(time);
+  const hourAgo = parts(new Date(time.getTime() - 3_600_000));
+  const minuteAgo = parts(new Date(time.getTime() - 60_000));
+  const before = minuteAgo.date === now.date ? minuteAgo.hour : -1;
+  return {
+    skippedHours: hoursBetween(before, now.hour),
+    repeated: hourAgo.date === now.date && hourAgo.hour === now.hour,
+  };
+}
+
+function hoursBetween(before: number, after: number): number[] {
+  return Array.from(
+    { length: Math.max(0, after - before - 1) },
+    (_, index) => before + 1 + index,
+  );
 }
 
 function timeZoneFormat(timeZone: string): Intl.DateTimeFormat {
@@ -179,7 +221,7 @@ export class CronSchedule {
     const time = new Date(after.getTime());
     calendar.nextMinute(time);
     for (let step = 0; step < 100_000; step += 1) {
-      const advance = this.advance(calendar.parts(time), calendar);
+      const advance = this.advance(time, calendar);
       if (advance === undefined) {
         return time;
       }
@@ -189,16 +231,21 @@ export class CronSchedule {
   }
 
   private advance(
-    parts: TimeParts,
+    time: Date,
     calendar: Calendar,
   ): ((time: Date) => void) | undefined {
+    const parts = calendar.parts(time);
     if (!this.month.values.has(parts.month)) {
       return calendar.nextMonth;
     }
     if (!this.dayMatches(parts.date, parts.weekday)) {
       return calendar.nextDay;
     }
-    if (!this.hour.values.has(parts.hour)) {
+    const change = this.hour.any ? NO_CLOCK_CHANGE : calendar.clockChange(time);
+    if (change.skippedHours.some((hour) => this.hour.values.has(hour))) {
+      return undefined;
+    }
+    if (change.repeated || !this.hour.values.has(parts.hour)) {
       return calendar.nextHour;
     }
     if (!this.minute.values.has(parts.minute)) {
@@ -240,19 +287,20 @@ function parseField(text: string, spec: FieldSpec, expression: string): Field {
 }
 
 function parseRange(part: string, spec: FieldSpec): Range | undefined {
-  const [bounds = ''] = part.split('/');
-  const stepText = part.split('/').at(1);
+  const [bounds = '', stepText, ...extra] = part.split('/') as (
+    string | undefined
+  )[];
   const step = stepText === undefined ? 1 : Number(stepText);
-  if (!Number.isInteger(step) || step < 1) {
+  if (extra.length > 0 || !Number.isInteger(step) || step < 1) {
     return undefined;
   }
   if (bounds === '*') {
     return { start: spec.min, end: spec.max, step };
   }
   if (bounds.includes('-')) {
-    const [from = '', to = ''] = bounds.split('-');
+    const [from, ...to] = bounds.split('-');
     const start = parseValue(from, spec);
-    const end = parseValue(to, spec);
+    const end = parseValue(to.join('-'), spec);
     return start === undefined || end === undefined || start > end
       ? undefined
       : { start, end, step };

@@ -20,6 +20,8 @@ export interface OtlpBatchOptions<T> extends OtlpTarget {
 
 export class OtlpBatch<T> implements AsyncDisposable {
   private queue: T[] = [];
+  private inFlight = 0;
+  private dropped = 0;
   private readonly timer: NodeJS.Timeout;
   private sending: Promise<void> = Promise.resolve();
 
@@ -31,7 +33,8 @@ export class OtlpBatch<T> implements AsyncDisposable {
   }
 
   add(item: T): void {
-    if (this.queue.length >= (this.options.maxQueue ?? 4096)) {
+    if (this.queue.length + this.inFlight >= (this.options.maxQueue ?? 4096)) {
+      this.dropped += 1;
       return;
     }
     this.queue.push(item);
@@ -46,6 +49,7 @@ export class OtlpBatch<T> implements AsyncDisposable {
     }
     const batch = this.queue;
     this.queue = [];
+    this.inFlight += batch.length;
     this.sending = this.sending.then(async () => this.send(batch));
     return this.sending;
   }
@@ -56,22 +60,30 @@ export class OtlpBatch<T> implements AsyncDisposable {
   }
 
   private async send(batch: T[]): Promise<void> {
-    const failure = await postOtlp(this.options, this.options.payload(batch));
+    const failure = await postOtlp(this.options, () =>
+      this.options.payload(batch),
+    );
+    this.inFlight -= batch.length;
     if (failure !== undefined) {
       this.options.failed(failure, batch.length);
+    }
+    if (this.dropped > 0) {
+      const { dropped } = this;
+      this.dropped = 0;
+      this.options.failed('too many were waiting to be sent', dropped);
     }
   }
 }
 
 export async function postOtlp(
   target: OtlpTarget,
-  payload: unknown,
+  payload: () => unknown,
 ): Promise<string | undefined> {
   try {
     const response = await fetch(target.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...target.headers },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(payload()),
       signal: AbortSignal.timeout(10_000),
     });
     await response.body?.cancel();

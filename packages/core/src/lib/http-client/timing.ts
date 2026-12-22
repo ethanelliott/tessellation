@@ -1,5 +1,6 @@
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { errorMessage } from '../util/errors.js';
+import { timerDelay } from '../util/timeout.js';
 
 export function durationOption(
   value: Duration | undefined,
@@ -29,7 +30,7 @@ export async function pause(
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', abort);
       resolve();
-    }, ms);
+    }, timerDelay(ms));
     if (signal?.aborted === true) {
       abort();
       return;

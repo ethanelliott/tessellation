@@ -46,6 +46,15 @@ export class Cache implements AsyncDisposable {
     if (value === undefined) {
       return;
     }
+    this.loading.delete(key);
+    await this.store(key, value, options);
+  }
+
+  private async store(
+    key: string,
+    value: unknown,
+    options: CacheEntryOptions,
+  ): Promise<void> {
     try {
       await this.backend.set(key, JSON.stringify(value), this.ttlOf(options));
     } catch (error) {
@@ -55,12 +64,15 @@ export class Cache implements AsyncDisposable {
 
   /** Removes the entry under `key`. Throws when the backend fails, so stale values are not served silently. */
   async delete(key: string): Promise<void> {
+    this.loading.delete(key);
     await this.backend.delete(key);
   }
 
   /**
    * The value under `key`, or else the result of `load`, cached. Concurrent
-   * calls for the same key in this process share one `load`.
+   * calls for the same key in this process share one `load`. A `set()` or
+   * `delete()` of the key while it loads wins: the result is returned to
+   * those already waiting, but not cached.
    */
   getOrSet<T>(
     key: string,
@@ -72,8 +84,15 @@ export class Cache implements AsyncDisposable {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- calls for one key load one type.
       return pending as Promise<T>;
     }
-    const loaded = this.load(key, load, options).finally(() => {
-      this.loading.delete(key);
+    const isCurrent = (): boolean => this.loading.get(key) === loaded;
+    const loaded = this.load(key, load, async (value) => {
+      if (value !== undefined && isCurrent()) {
+        await this.store(key, value, options);
+      }
+    }).finally(() => {
+      if (isCurrent()) {
+        this.loading.delete(key);
+      }
     });
     this.loading.set(key, loaded);
     return loaded;
@@ -86,14 +105,14 @@ export class Cache implements AsyncDisposable {
   private async load<T>(
     key: string,
     load: () => T | Promise<T>,
-    options: CacheEntryOptions,
+    store: (value: T) => Promise<void>,
   ): Promise<T> {
     const cached = await this.get<T>(key);
     if (cached !== undefined) {
       return cached;
     }
     const value = await load();
-    await this.set(key, value, options);
+    await store(value);
     return value;
   }
 

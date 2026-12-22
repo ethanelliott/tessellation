@@ -116,6 +116,26 @@ describe('MetricsRegistry', () => {
     expect(await registry.render()).toContain('queue_depth 10');
   });
 
+  it('leaves out a metric whose collect hook fails, and reports it', async () => {
+    const registry = new MetricsRegistry();
+    registry.counter('fine_total', 'Fine.').inc();
+    registry.gauge('broken', 'Broken.', {
+      collect: () => {
+        throw new Error('no database');
+      },
+    });
+    const failures: string[] = [];
+
+    const text = await registry.render((metric, error) =>
+      failures.push(`${metric}: ${String(error)}`),
+    );
+
+    expect(text).toContain('fine_total 1');
+    expect(text).not.toContain('broken');
+    expect(failures).toEqual(['broken: Error: no database']);
+    await expect(registry.render()).rejects.toThrow('no database');
+  });
+
   it('times with histograms', () => {
     const histogram = new MetricsRegistry().histogram('t', 't', {
       labels: ['op'],
