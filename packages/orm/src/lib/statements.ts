@@ -16,6 +16,7 @@ export interface SelectParts {
   readonly offset?: number | undefined;
   /** Columns to read again as `preciseAlias()`, where the dialect can. */
   readonly precise?: readonly string[] | undefined;
+  readonly forUpdate?: true | 'skip locked' | 'nowait' | undefined;
 }
 
 export interface UpsertParts {
@@ -75,7 +76,9 @@ export class Statements<Q extends SqlFragment> {
           : sql`${count(parts.limit, 'limit')}`;
       query = sql`${query} limit ${limit} offset ${count(parts.offset ?? 0, 'offset')}`;
     }
-    return query;
+    return parts.forUpdate === undefined || this.dialect.rowLocks === false
+      ? query
+      : sql`${query} for update${sql.unsafe(waiting(parts.forUpdate))}`;
   }
 
   count(where: Readonly<Record<string, unknown>> | undefined): Q {
@@ -112,8 +115,24 @@ export class Statements<Q extends SqlFragment> {
     return this.dialect.sql`${query} returning ${this.columns}`;
   }
 
+  insertOrIgnore(
+    rows: readonly (readonly [string, unknown][])[],
+    conflict: readonly string[] | undefined,
+  ): Q {
+    const { sql } = this.dialect;
+    const insert = this.insert(rows);
+    if (rows[0]?.length === 0) {
+      return insert;
+    }
+    const target =
+      conflict === undefined
+        ? sql.unsafe('')
+        : sql` (${this.columnList(conflict)})`;
+    return sql`${insert} on conflict${target} do nothing`;
+  }
+
   upsert(
-    row: readonly [string, unknown][],
+    rows: readonly (readonly [string, unknown][])[],
     { conflict, update, set }: UpsertParts,
   ): Q {
     const { sql } = this.dialect;
@@ -125,9 +144,7 @@ export class Statements<Q extends SqlFragment> {
       }),
       ...this.assignments(set),
     ];
-    return this.returning(
-      sql`${this.insert([row])} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}`,
-    );
+    return sql`${this.insert(rows)} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}`;
   }
 
   update(
@@ -203,4 +220,18 @@ function count(value: number, name: string): number {
     );
   }
   return value;
+}
+
+function waiting(lock: unknown): string {
+  switch (lock) {
+    case true:
+      return '';
+    case 'skip locked':
+    case 'nowait':
+      return ` ${lock}`;
+    default:
+      throw new TypeError(
+        `forUpdate must be true, "skip locked" or "nowait", not ${String(lock)}.`,
+      );
+  }
 }

@@ -183,9 +183,16 @@ combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
 `insertMany` round it out. `update` and `delete` refuse an empty `where`.
 
 `insertMany` inserts every row or, if one fails, none. `upsert` overwrites the
-columns it is given, or those in `update`, when a row conflicts. A column left
+columns it is given, or those in `update`, when a row conflicts; `upsertMany`
+does so for many rows, and the later of two rows for one key wins. A column left
 to its `defaultFn`, such as a generated id, keeps its stored value, and
-`updatedAt()` advances.
+`updatedAt()` advances. `insertOrIgnore` skips rows that conflict instead, and
+returns those it inserted:
+
+```ts
+await db.from(prices).upsertMany(quotes, { conflict: ['symbol'] });
+const added = await db.from(tags).insertOrIgnore([{ slug: 'soup' }]);
+```
 
 PostgreSQL keeps timestamps to the microsecond and a `Date` to the
 millisecond, so a `createdAt` read from a row may not equal the stored one.
@@ -193,7 +200,47 @@ Compare with `gte` and `lt` rather than by equality. `page()` cursors keep the
 full precision.
 
 `with` loads each relation in one more query, typed in the result: `r.one()`
-is the row, or null when the key is nullable, and `r.many()` an array.
+is the row, or null when the key is nullable, and `r.many()` an array. Options
+in place of `true` choose the related rows' columns and relations of their
+own, and for `r.many()` which rows and in what order:
+
+```ts
+const posts = await db.from(postTable).find({
+  with: {
+    author: { select: ['name'] },
+    comments: {
+      where: { hidden: false },
+      orderBy: { createdAt: 'asc' },
+      with: { author: true },
+    },
+  },
+});
+```
+
+Nesting follows the table a relation names, so relate to the table that
+`relations()` returned, `r.many(comments, 'postId')`, rather than the bare
+`table()`. Declare the inner relations first.
+
+`forUpdate` locks the rows found until the transaction ends. With
+`'skip locked'`, workers can share a table as a queue without taking the same
+row:
+
+```ts
+await db.transaction(async () => {
+  const job = await db.from(jobs).findOne({
+    where: { doneAt: null },
+    orderBy: { id: 'asc' },
+    forUpdate: 'skip locked',
+  });
+  if (job !== undefined) {
+    await run(job);
+    await db.from(jobs).update({ id: job.id }, { doneAt: new Date() });
+  }
+});
+```
+
+SQLite has no row locks, and needs none: its transactions keep every other
+writer out from the start, unless their mode is `deferred`.
 
 `select` reads only some columns, and the rows are typed to match:
 

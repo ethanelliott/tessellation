@@ -58,6 +58,11 @@ export abstract class SqlDatabase<T extends TransactionState> {
     query: SqlQuery,
   ): Promise<SqlResult<Row>>;
 
+  /** Whether the running code is in a transaction, so that its queries join one. */
+  get inTransaction(): boolean {
+    return this.ambient() !== undefined;
+  }
+
   /** All rows. */
   async many<Row = Record<string, unknown>>(query: SqlQuery): Promise<Row[]> {
     return (await this.query<Row>(query)).rows;

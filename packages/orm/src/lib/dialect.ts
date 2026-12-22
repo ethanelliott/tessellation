@@ -22,6 +22,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly noLimit: string;
   /** The most parameters one statement may have. Defaults to no maximum. */
   readonly maxParameters?: number;
+  /** Whether `for update` can lock rows. Defaults to true; where false, `forUpdate` relies on the transaction's own lock. */
+  readonly rowLocks?: boolean;
   /** A value as the driver should receive it. */
   toDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** A value as the driver returned it, as the row type has it. */
@@ -39,6 +41,8 @@ export interface Executor<Q extends SqlFragment = SqlFragment> {
     readonly rows: readonly Record<string, unknown>[];
     readonly rowCount: number;
   }>;
+  /** Whether the running code is in a transaction, where the database can tell. */
+  readonly inTransaction?: boolean;
   /** Runs `fn` in a transaction, joining the one already open if any. */
   transaction?: <R>(fn: () => Promise<R>) => Promise<R>;
 }
