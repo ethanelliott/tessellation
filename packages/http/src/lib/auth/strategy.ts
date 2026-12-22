@@ -2,6 +2,7 @@ import { AsyncContext, InjectionToken } from '@tessellation/core';
 
 import { unauthorized } from '../errors.js';
 import type { HttpRequest } from '../request.js';
+import type { Middleware } from '../routes.js';
 
 /** Who is making the request. */
 export interface Principal {
@@ -23,6 +24,8 @@ export interface AuthStrategy {
   readonly name: string;
   /** The OpenAPI security scheme describing this strategy. */
   readonly scheme?: Readonly<Record<string, unknown>>;
+  /** Runs around `authenticate()` and the rest of the request, to change the reply. */
+  readonly middleware?: Middleware;
   authenticate: (
     request: HttpRequest,
   ) => Principal | undefined | Promise<Principal | undefined>;

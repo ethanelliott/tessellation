@@ -10,3 +10,8 @@ export {
   RedisRateLimitStore,
 } from './lib/rate-limit-store.js';
 export { provideRedis, RedisClient } from './lib/redis.js';
+export {
+  type RedisSessionPrincipal,
+  RedisSessionStore,
+  type RedisStoredSession,
+} from './lib/session-store.js';
