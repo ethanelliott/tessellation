@@ -1,4 +1,6 @@
 import { isJsonObject } from './json.js';
+import { compileMatcher, type Matcher } from './match-schema.js';
+import { type Projection, projections } from './projections.js';
 
 export type JsonSchema =
   | boolean
@@ -11,6 +13,9 @@ export type JsonSchema =
       prefixItems?: JsonSchema[];
       anyOf?: JsonSchema[];
       oneOf?: JsonSchema[];
+      allOf?: JsonSchema[];
+      required?: string[];
+      enum?: unknown[];
       [key: string]: unknown;
     };
 
@@ -21,11 +26,11 @@ export function isJsonSchemaObject(
 }
 
 export type Serializer = (value: unknown) => string;
-type Projection = (value: unknown) => unknown;
 
 const LOCAL_REF = /^#\/\$defs\/(.+)$/;
 
 class Compiler {
+  readonly unions: Matcher[][] = [];
   private readonly functions: string[] = [];
   private readonly definitions = new Map<string, string | undefined>();
 
@@ -42,21 +47,98 @@ class Compiler {
     if (nullable !== undefined) {
       return this.nullable(nullable);
     }
-    if (
-      schema.type === 'array' &&
-      schema.items !== undefined &&
-      schema.prefixItems === undefined
-    ) {
-      return this.array(schema.items);
+    if (isComposed(schema)) {
+      const options = schema.anyOf ?? schema.oneOf;
+      return options === undefined
+        ? this.intersection(schema.allOf ?? [])
+        : this.union(options);
     }
-    if (
-      schema.type === 'object' &&
-      schema.properties !== undefined &&
-      !keepsExtraProperties(schema)
-    ) {
-      return this.object(schema.properties);
+    if (schema.type === 'array') {
+      return schema.prefixItems === undefined
+        ? this.array(schema.items)
+        : this.tuple(schema.prefixItems, schema.items);
     }
-    return undefined;
+    return schema.type === 'object' ? this.objectOrRecord(schema) : undefined;
+  }
+
+  private objectOrRecord(
+    schema: Exclude<JsonSchema, boolean>,
+  ): string | undefined {
+    if (schema.patternProperties !== undefined) {
+      return undefined;
+    }
+    const { properties, additionalProperties: rest } = schema;
+    if (rest === undefined || rest === false) {
+      return properties === undefined ? undefined : this.object(properties);
+    }
+    return this.record(properties ?? {}, rest);
+  }
+
+  private union(options: readonly JsonSchema[]): string | undefined {
+    const projections = options.map((option) => this.compile(option));
+    if (projections.every((projection) => projection === undefined)) {
+      return undefined;
+    }
+    const index = this.unions.length;
+    this.unions.push(
+      options.map((option) => compileMatcher(option, this.defs)),
+    );
+    return this.define(
+      (name) =>
+        `function ${name}(v) { return h.choose(v, u[${index}], ${list(projections)}); }`,
+    );
+  }
+
+  private intersection(members: readonly JsonSchema[]): string | undefined {
+    const projections = members.map((member) => this.compile(member));
+    if (projections.includes(undefined)) {
+      return undefined;
+    }
+    return this.define(
+      (name) =>
+        `function ${name}(v) { return h.mergeAll(v, ${list(projections)}); }`,
+    );
+  }
+
+  private record(
+    properties: Readonly<Record<string, JsonSchema>>,
+    rest: JsonSchema,
+  ): string | undefined {
+    const known = Object.entries(properties)
+      .map(([key, property]) => [key, this.compile(property)] as const)
+      .filter(([, projection]) => projection !== undefined);
+    const other = this.compile(rest);
+    if (known.length === 0 && other === undefined) {
+      return undefined;
+    }
+    const cases = known.map(
+      ([key, projection]) =>
+        `case ${JSON.stringify(key)}: return ${projection}(v);`,
+    );
+    const declared = Object.keys(properties).map((key) => JSON.stringify(key));
+    return this.define(
+      (name) =>
+        `function ${name}(v) {\n` +
+        `  return h.mapValues(v, (key, v) => {\n` +
+        `    switch (key) { ${cases.join(' ')} }\n` +
+        `    return ${other === undefined ? 'v' : `[${declared.join(', ')}].includes(key) ? v : ${other}(v)`};\n` +
+        `  });\n}`,
+    );
+  }
+
+  private tuple(
+    items: readonly JsonSchema[],
+    rest: JsonSchema | undefined,
+  ): string | undefined {
+    const projections = items.map((item) => this.compile(item));
+    const other = rest === undefined ? undefined : this.compile(rest);
+    if ([...projections, other].every((item) => item === undefined)) {
+      return undefined;
+    }
+    return this.define(
+      (name) =>
+        `function ${name}(v) { return h.mapItems(v, ${list(projections)}, ${other}); }`,
+    );
   }
 
   private nullable(schema: JsonSchema): string | undefined {
@@ -69,8 +151,8 @@ class Compiler {
         );
   }
 
-  private array(items: JsonSchema): string | undefined {
-    const item = this.compile(items);
+  private array(items: JsonSchema | undefined): string | undefined {
+    const item = items === undefined ? undefined : this.compile(items);
     return item === undefined
       ? undefined
       : this.define(
@@ -135,19 +217,25 @@ class Compiler {
   }
 }
 
-function keepsExtraProperties(schema: Exclude<JsonSchema, boolean>): boolean {
+function isComposed(schema: Exclude<JsonSchema, boolean>): boolean {
   return (
-    (schema.additionalProperties !== undefined &&
-      schema.additionalProperties !== false) ||
-    schema.patternProperties !== undefined
+    schema.type === undefined &&
+    schema.properties === undefined &&
+    (schema.anyOf ?? schema.oneOf ?? schema.allOf) !== undefined
   );
+}
+
+function list(projections: readonly (string | undefined)[]): string {
+  return `[${projections.map((name) => name ?? 'undefined').join(', ')}]`;
 }
 
 function nullableInner(
   schema: Exclude<JsonSchema, boolean>,
 ): JsonSchema | undefined {
-  const options = schema.anyOf ?? schema.oneOf;
-  if (options?.length === 2 && Object.keys(schema).length === 1) {
+  const options = isComposed(schema)
+    ? (schema.anyOf ?? schema.oneOf)
+    : undefined;
+  if (options?.length === 2) {
     const nonNull = options.filter(
       (option) => !(typeof option === 'object' && option.type === 'null'),
     );
@@ -176,7 +264,10 @@ export function compileProjection(schema: JsonSchema): Projection | undefined {
     return undefined;
   }
   // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-type-assertion -- compiles the generated serializer, built only from the route's schema.
-  return new Function(compiler.source(entry))() as Projection;
+  return new Function('h', 'u', compiler.source(entry))(
+    projections,
+    compiler.unions,
+  ) as Projection;
 }
 
 export function compileSerializer(schema: JsonSchema): Serializer {

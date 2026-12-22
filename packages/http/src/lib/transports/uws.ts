@@ -61,9 +61,10 @@ function webSocketBehavior(
   options: TransportOptions,
   handler: RequestHandler,
 ): WebSocketBehavior<SocketState> {
-  const { maxPayload, idleTimeout } = options.websocket;
+  const { maxPayload, maxBackpressure, idleTimeout } = options.websocket;
   return {
     maxPayloadLength: maxPayload,
+    maxBackpressure,
     idleTimeout:
       idleTimeout > 0 ? Math.max(8, Math.round(idleTimeout / 1000)) : 0,
     sendPingsAutomatically: true,

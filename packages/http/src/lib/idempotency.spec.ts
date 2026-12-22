@@ -16,6 +16,7 @@ import {
   provideAuth,
   provideHttp,
   provideRoutes,
+  reply,
   routes,
   stream,
 } from '../index.js';
@@ -209,6 +210,41 @@ describe('idempotent()', () => {
 
     expect(counters.payments).toBe(4);
   });
+
+  it.each([408, 425, 429])(
+    'does not keep a %i, so the retry runs',
+    async (status) => {
+      let calls = 0;
+      app = await createTestApplication({
+        providers: [
+          provideRoutes(
+            routes('/', { middleware: [idempotent()] }, (r) => [
+              r.post('/busy', {
+                handler: () => {
+                  calls += 1;
+                  return calls === 1
+                    ? reply(status, { error: 'later' })
+                    : reply(200, { done: true });
+                },
+              }),
+            ]),
+          ),
+          provideHttp(),
+        ],
+      });
+      const client = testClient(app);
+      const send = (): Promise<Response> =>
+        client.fetch('/busy', {
+          method: 'POST',
+          headers: { 'idempotency-key': 'k' },
+        });
+
+      expect((await send()).status).toBe(status);
+      expect((await send()).status).toBe(200);
+      expect((await send()).headers.get('idempotency-replayed')).toBe('true');
+      expect(calls).toBe(2);
+    },
+  );
 
   it('replays responses without a body', async () => {
     const { client } = await start();

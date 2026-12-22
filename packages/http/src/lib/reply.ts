@@ -1,6 +1,13 @@
 import { type CookieOptions, serializeCookie } from './cookies.js';
 import type { HttpError } from './errors.js';
 
+/** The headers and cookies a `Reply` starts with. */
+export interface ReplyInit {
+  readonly headers?: Readonly<Record<string, string>>;
+  /** `Set-Cookie` values, each sent as its own header. */
+  readonly cookies?: readonly string[];
+}
+
 /**
  * A response with an explicit status and headers. `Status` is the literal
  * status where it is known, so a route's handler can only return the
@@ -9,13 +16,6 @@ import type { HttpError } from './errors.js';
  * A reply is immutable: `header()`, `cookie()` and `clearCookie()` return a
  * copy, so middleware never changes a reply it did not make.
  */
-/** The headers and cookies a `Reply` starts with. */
-export interface ReplyInit {
-  readonly headers?: Readonly<Record<string, string>>;
-  /** `Set-Cookie` values, each sent as its own header. */
-  readonly cookies?: readonly string[];
-}
-
 export class Reply<Body = unknown, Status extends number = number> {
   /** The headers, with lower-case names. */
   readonly headers: Readonly<Record<string, string>>;

@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import { settings } from '@tessellation/core';
 
 import { Html } from './html.js';
@@ -13,6 +15,8 @@ export class StreamBody {
     readonly open: (signal: AbortSignal) => AsyncIterable<StreamChunk>,
     /** End the response at once when the server shuts down. */
     readonly endOnShutdown = false,
+    /** Frees what the body holds when it is never opened, as when answering HEAD. */
+    readonly release?: () => unknown,
   ) {}
 }
 
@@ -39,12 +43,29 @@ export function stream(
   source: AsyncIterable<StreamChunk>,
   options: StreamOptions = {},
 ): Reply<StreamBody> {
-  return new Reply(options.status ?? 200, new StreamBody(() => source), {
+  const body = new StreamBody(
+    () => source,
+    false,
+    () => releaseSource(source),
+  );
+  return new Reply(options.status ?? 200, body, {
     headers: {
       ...lowerCaseKeys(options.headers),
       'content-type': options.contentType ?? 'application/octet-stream',
     },
   });
+}
+
+function releaseSource(source: AsyncIterable<StreamChunk>): unknown {
+  if (source instanceof Readable) {
+    return source.destroy();
+  }
+  if (source instanceof ReadableStream) {
+    return source.cancel();
+  }
+  return 'return' in source && typeof source.return === 'function'
+    ? Reflect.apply(source.return, source, [])
+    : undefined;
 }
 
 /** One server-sent event. */

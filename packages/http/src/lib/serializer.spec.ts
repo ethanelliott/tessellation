@@ -118,6 +118,173 @@ describe('compileSerializer', () => {
     });
   });
 
+  describe('composed schemas', () => {
+    const Cat = z.object({ kind: z.literal('cat'), name: z.string() });
+    const Dog = z.object({
+      kind: z.literal('dog'),
+      breed: z.string(),
+      owner: z.object({ id: z.number() }).optional(),
+    });
+    const cat = { kind: 'cat', name: 'Tom', secret: 1 };
+    const dog = {
+      kind: 'dog',
+      breed: 'Lab',
+      owner: { id: 1, secret: 1 },
+      secret: 1,
+      name: 'not declared for dogs',
+    };
+    const sentCat = { kind: 'cat', name: 'Tom' };
+    const sentDog = { kind: 'dog', breed: 'Lab', owner: { id: 1 } };
+
+    it.each<[string, z.ZodType, [value: unknown, sent: unknown]]>([
+      ['a union', z.union([Cat, Dog]), [dog, sentDog]],
+      [
+        'a discriminated union',
+        z.array(z.discriminatedUnion('kind', [Cat, Dog])),
+        [
+          [cat, dog],
+          [sentCat, sentDog],
+        ],
+      ],
+      ['a union with a primitive', z.union([z.string(), Cat]), [cat, sentCat]],
+      [
+        'a union with an array',
+        z.union([z.array(Cat), Cat]),
+        [[cat], [sentCat]],
+      ],
+      [
+        'a described nullable',
+        Cat.nullable().describe('A cat'),
+        [cat, sentCat],
+      ],
+      ['a record', z.record(z.string(), Cat), [{ a: cat }, { a: sentCat }]],
+      [
+        'an object with typed extra properties',
+        z.object({ first: Dog, n: z.number() }).catchall(Cat),
+        [
+          { first: dog, n: 1, other: cat },
+          { first: sentDog, n: 1, other: sentCat },
+        ],
+      ],
+      [
+        'a loose object',
+        z.looseObject({ pet: Cat }),
+        [
+          { pet: cat, extra: 1 },
+          { pet: sentCat, extra: 1 },
+        ],
+      ],
+      [
+        'a tuple',
+        z.tuple([z.string(), Cat]),
+        [
+          ['x', cat],
+          ['x', sentCat],
+        ],
+      ],
+      [
+        'a tuple with a rest',
+        z.tuple([z.string()], Cat),
+        [
+          ['x', cat, cat],
+          ['x', sentCat, sentCat],
+        ],
+      ],
+      [
+        'an intersection',
+        Cat.and(z.object({ age: z.number() })),
+        [
+          { ...cat, age: 3 },
+          { ...sentCat, age: 3 },
+        ],
+      ],
+      [
+        'an intersection of named schemas',
+        Cat.meta({ id: 'SerializerCat' }).and(z.object({ age: z.number() })),
+        [
+          { ...cat, age: 3 },
+          { ...sentCat, age: 3 },
+        ],
+      ],
+    ])(
+      'writes only declared properties of %s',
+      (_name, schema, [value, sent]) => {
+        expect(JSON.parse(serializerFor(schema)(value))).toEqual(sent);
+      },
+    );
+
+    it('keeps what any member a value matches declares', () => {
+      const serialize = serializerFor(
+        z.union([
+          z.object({ id: z.number(), tag: z.object({ a: z.number() }) }),
+          z.object({
+            id: z.number(),
+            name: z.string(),
+            tag: z.object({ b: z.number() }),
+          }),
+        ]),
+      );
+
+      expect(
+        JSON.parse(
+          serialize({ id: 1, name: 'x', tag: { a: 1, b: 2, c: 3 }, secret: 1 }),
+        ),
+      ).toEqual({ id: 1, name: 'x', tag: { a: 1, b: 2 } });
+    });
+
+    it('writes only declared properties of a value that matches no member', () => {
+      const serialize = serializerFor(z.union([Cat, Dog, z.array(Cat)]));
+
+      expect(
+        JSON.parse(serialize({ kind: 'cow', name: 'Bo', secret: 1 })),
+      ).toEqual({ kind: 'cow', name: 'Bo' });
+    });
+
+    it('keeps everything a member that accepts anything matches', () => {
+      const serialize = serializerFor(
+        z.union([Cat, z.record(z.string(), z.unknown())]),
+      );
+
+      expect(JSON.parse(serialize(cat))).toEqual(cat);
+    });
+
+    it('writes dates and null as JSON.stringify does', () => {
+      const serialize = serializerFor(
+        z.union([Cat, z.iso.datetime(), z.null()]),
+      );
+      const date = new Date('2026-01-01T00:00:00.000Z');
+
+      expect(serialize(date)).toBe('"2026-01-01T00:00:00.000Z"');
+      expect(serialize(null)).toBe('null');
+    });
+
+    it('projects recursive unions', () => {
+      type Tree = { leaf: string } | { children: Tree[] };
+      const Tree: z.ZodType<Tree> = z
+        .union([
+          z.object({ leaf: z.string() }),
+          z.object({
+            get children() {
+              return z.array(Tree);
+            },
+          }),
+        ])
+        .meta({ id: 'SerializerTree' });
+
+      expect(
+        JSON.parse(
+          serializerFor(Tree)({
+            children: [
+              { leaf: 'a', secret: 1 },
+              { children: [], secret: 1 },
+            ],
+            secret: 1,
+          }),
+        ),
+      ).toEqual({ children: [{ leaf: 'a' }, { children: [] }] });
+    });
+  });
+
   it('passes through values that do not match the schema', () => {
     const serialize = serializerFor(
       z.object({ when: z.object({ x: z.number() }) }),

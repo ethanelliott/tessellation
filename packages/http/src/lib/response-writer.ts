@@ -7,6 +7,7 @@ import { describeValue } from './describe.js';
 import { etagMatches, weakEtag } from './etag.js';
 import { FileBody } from './files/file.js';
 import { planFile, readFile } from './files/send-file.js';
+import { INTERRUPTED, Interruptible } from './interruptible.js';
 import { outgoing, type Outgoing, serializePayload } from './payload.js';
 import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
@@ -68,6 +69,7 @@ export class ResponseWriter {
 
   send(delivery: Delivery, reply: Reply): Promise<void> | undefined {
     if (delivery.sink.aborted) {
+      this.release(reply.body);
       return undefined;
     }
     checkHeaders(reply.headers);
@@ -163,6 +165,7 @@ export class ResponseWriter {
         head: true,
         cookies: response.cookies,
       });
+      this.release(body);
       return undefined;
     }
     return this.pump(delivery, response, body);
@@ -210,7 +213,7 @@ export class ResponseWriter {
     const { sink } = delivery;
     const active = this.track(sink, body);
     const { signal } = active.controller;
-    const stopped = whenAborted(signal);
+    const stopped = new Interruptible(signal);
     const out =
       sink.stream?.(response.status, response.headers, response.cookies) ??
       collect(sink, response);
@@ -232,6 +235,7 @@ export class ResponseWriter {
         });
       }
     } finally {
+      stopped.release();
       this.streams.delete(active);
       active.controller.abort(
         new DOMException('The response ended.', 'AbortError'),
@@ -264,8 +268,18 @@ export class ResponseWriter {
     return active;
   }
 
+  private release(body: unknown): void {
+    if (body instanceof StreamBody) {
+      this.settle(body.release?.());
+    }
+  }
+
   private close(iterator: AsyncIterator<StreamChunk> | undefined): void {
-    void Promise.resolve(iterator?.return?.()).catch((error: unknown) => {
+    this.settle(iterator?.return?.());
+  }
+
+  private settle(closing: unknown): void {
+    void Promise.resolve(closing).catch((error: unknown) => {
       this.logger.warn('A response body failed to close', { err: error });
     });
   }
@@ -274,11 +288,11 @@ export class ResponseWriter {
 async function copy(
   iterator: AsyncIterator<StreamChunk>,
   out: ResponseStream,
-  stopped: Promise<'stopped'>,
+  stopped: Interruptible,
 ): Promise<void> {
   for (;;) {
-    const next = await Promise.race([iterator.next(), stopped]);
-    if (next === 'stopped' || next.done === true) {
+    const next = await stopped.wait(iterator.next());
+    if (next === INTERRUPTED || next.done === true) {
       return;
     }
     const chunk: unknown = next.value;
@@ -292,21 +306,9 @@ async function copy(
     }
     const wait = out.write(chunk);
     if (wait !== undefined) {
-      await Promise.race([wait, stopped]);
+      await stopped.wait(wait);
     }
   }
-}
-
-function whenAborted(signal: AbortSignal): Promise<'stopped'> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve('stopped');
-    } else {
-      signal.addEventListener('abort', () => resolve('stopped'), {
-        once: true,
-      });
-    }
-  });
 }
 
 function endStream(out: ResponseStream, destroy: boolean): void {

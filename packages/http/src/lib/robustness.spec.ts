@@ -10,7 +10,7 @@ import {
   provideConfigValues,
   type Provider,
 } from '@tessellation/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as Client } from 'ws';
 import { z } from 'zod';
 
@@ -165,6 +165,28 @@ describe('MemoryRateLimitStore', () => {
 
     expect(store.hit('a', 60_000).count).toBe(1);
     expect(store.hit('c', 60_000).count).toBe(2);
+  });
+
+  it('makes room for many keys at once, so a full store stays fast', () => {
+    using store = new MemoryRateLimitStore({ maxKeys: 1000 });
+    for (let key = 0; key <= 1000; key += 1) {
+      store.hit(`k${key}`, 60_000);
+    }
+
+    expect(store.size).toBe(991);
+    expect(store.hit('k1000', 60_000).count).toBe(2);
+  });
+
+  it('accepts windows longer than a timer can wait', () => {
+    vi.useFakeTimers();
+    using store = new MemoryRateLimitStore();
+    const month = 30 * 86_400_000;
+    store.hit('a', month);
+
+    vi.advanceTimersByTime(3_600_000);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(store.hit('a', month).count).toBe(2);
+    vi.useRealTimers();
   });
 });
 

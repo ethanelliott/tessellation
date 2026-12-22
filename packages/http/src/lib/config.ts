@@ -149,6 +149,8 @@ const httpShape = {
     .nested({
       /** Largest accepted message. */
       maxPayload: settings.size().default('64kb'),
+      /** Bytes a socket may have waiting for a slow client; past it, `send()` drops messages and returns false. */
+      maxBackpressure: settings.size().default('1mb'),
       /** Close connections whose client stops answering pings; 0 disables. */
       idleTimeout: settings.duration().default('2m'),
       /**

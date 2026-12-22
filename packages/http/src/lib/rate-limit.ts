@@ -19,6 +19,8 @@ export interface RateLimitStore {
   hit: (key: string, windowMs: number) => RateLimitHit | Promise<RateLimitHit>;
 }
 
+const MAX_SWEEP_INTERVAL = 3_600_000;
+
 /** Fixed-window counts in memory, holding at most `maxKeys` keys (100,000 by default). */
 export class MemoryRateLimitStore implements RateLimitStore, Disposable {
   private readonly windows = new Map<string, RateLimitHit>();
@@ -39,7 +41,7 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
       this.windows.set(key, entry);
       this.sweeper ??= setInterval(
         () => this.sweep(),
-        Math.max(windowMs, 1000),
+        Math.min(Math.max(windowMs, 1000), MAX_SWEEP_INTERVAL),
       ).unref();
     }
     entry.count += 1;
@@ -56,8 +58,9 @@ export class MemoryRateLimitStore implements RateLimitStore, Disposable {
       return;
     }
     this.sweep();
+    const target = this.maxKeys - Math.ceil(this.maxKeys / 100);
     for (const oldest of this.windows.keys()) {
-      if (this.windows.size < this.maxKeys) {
+      if (this.windows.size <= target) {
         break;
       }
       this.windows.delete(oldest);

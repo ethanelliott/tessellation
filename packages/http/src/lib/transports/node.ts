@@ -178,11 +178,7 @@ class NodeSink implements ResponseSink {
       outgoing['content-length'] = String(
         typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength,
       );
-    } else if (
-      status !== 204 &&
-      status !== 304 &&
-      !(head && Object.hasOwn(headers, 'content-length'))
-    ) {
+    } else if (status !== 204 && status !== 304 && !head) {
       outgoing['content-length'] = '0';
     }
     if (this.request.closeConnection) {

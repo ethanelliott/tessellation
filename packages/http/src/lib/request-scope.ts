@@ -13,17 +13,19 @@ export class RequestScope {
   get signal(): AbortSignal {
     if (this.controller === undefined) {
       this.controller = new AbortController();
-      if (this.reason === undefined) {
-        this.sink.onAbort(() =>
-          this.abort(
-            new DOMException('The client disconnected.', 'AbortError'),
-          ),
-        );
-      } else {
+      if (this.reason !== undefined) {
         this.controller.abort(this.reason);
+      } else if (this.sink.aborted) {
+        this.disconnected();
+      } else {
+        this.sink.onAbort(() => this.disconnected());
       }
     }
     return this.controller.signal;
+  }
+
+  private disconnected(): void {
+    this.abort(new DOMException('The client disconnected.', 'AbortError'));
   }
 
   abort(reason: unknown): void {

@@ -208,9 +208,11 @@ export class UwsSink implements ResponseSink {
       close = this.writeHead({ status, headers, cookies }) || close;
       if (body === undefined) {
         if (status === 204 || status === 304) {
-          response.endWithoutBody(undefined, close);
+          this.endWithoutLength(close);
         } else if (head && Object.hasOwn(headers, 'content-length')) {
           response.endWithoutBody(Number(headers['content-length']), close);
+        } else if (head) {
+          this.endWithoutLength(close);
         } else {
           response.end(undefined, close);
         }
@@ -222,6 +224,13 @@ export class UwsSink implements ResponseSink {
         response.end(body, close);
       }
     });
+  }
+
+  private endWithoutLength(close: boolean): void {
+    if (close) {
+      this.response.writeHeader('connection', 'close');
+    }
+    this.response.endWithoutBody();
   }
 
   private writeHead({

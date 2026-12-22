@@ -234,6 +234,7 @@ function reply(
           response.headers
             .get('content-type')
             ?.startsWith('text/event-stream') ?? false,
+          () => body.cancel(),
         ),
     { headers, cookies },
   );

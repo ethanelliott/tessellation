@@ -21,12 +21,14 @@ interface Heartbeat {
 export class NodeWebSockets {
   private readonly server: WebSocketServer;
   private readonly heartbeat: Heartbeat | undefined;
+  private readonly maxBackpressure: number;
 
   constructor(options: TransportOptions['websocket']) {
     this.server = new WebSocketServer({
       noServer: true,
       maxPayload: options.maxPayload,
     });
+    this.maxBackpressure = options.maxBackpressure;
     this.heartbeat = startHeartbeat(this.server, options.idleTimeout);
   }
 
@@ -63,7 +65,7 @@ export class NodeWebSockets {
   ): void {
     ws.on('error', () => undefined);
     this.heartbeat?.track(ws);
-    const transport = new NodeSocket(ws, remoteAddress);
+    const transport = new NodeSocket(ws, remoteAddress, this.maxBackpressure);
     ws.on('message', (data: Buffer, isBinary: boolean) => {
       session.received(isBinary ? new Uint8Array(data) : data.toString('utf8'));
     });
@@ -108,10 +110,14 @@ class NodeSocket implements TransportSocket {
   constructor(
     private readonly ws: WsSocket,
     readonly remoteAddress: string,
+    private readonly maxBackpressure: number,
   ) {}
 
   send(message: string | Uint8Array): boolean {
-    if (this.ws.readyState !== this.ws.OPEN) {
+    if (
+      this.ws.readyState !== this.ws.OPEN ||
+      this.ws.bufferedAmount > this.maxBackpressure
+    ) {
       return false;
     }
     this.ws.send(message);

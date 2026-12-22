@@ -174,6 +174,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.errors.exposeInternal` | boolean | `false` | List non-`HttpError` causes in error responses. Development only. |
 | `http.errors.stack` | boolean | `false` | Add the stack of the error behind each error response, and list internal causes. Development only. |
 | `http.websocket.maxPayload` | size | `64kb` | Largest accepted message. |
+| `http.websocket.maxBackpressure` | size | `1mb` | Bytes a socket may have waiting for a slow client; past it, `send()` drops messages and returns false. |
 | `http.websocket.idleTimeout` | duration | `2m` | Close connections whose client stops answering pings; 0 disables. |
 | `http.websocket.origins` | list of string: an origin such as https://app.example.com, or * |  | Origins whose pages may open WebSockets, besides the server's own host: exact, `https://*.example.com` or `*` for any. Defaults to `cors.origins`. Requests without an `Origin` header (not from a browser) are always let through. |
 | `http.docs.enabled` | boolean | `false` | Serve Swagger UI and the OpenAPI document. Off by default; turn it on where the API should be browsable, such as in development. |

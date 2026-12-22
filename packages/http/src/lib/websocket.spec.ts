@@ -29,6 +29,7 @@ const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 const clients: Client[] = [];
+const floods: number[] = [];
 
 afterEach(async () => {
   for (const client of clients.splice(0)) {
@@ -85,6 +86,16 @@ const tree = routes('/ws', (r) => [
         room: socket.data.room,
         text: `${socket.data.user}: ${String(message)}`,
       });
+    },
+  }),
+  r.websocket('/flood', {
+    message: (socket) => {
+      const chunk = 'x'.repeat(64 * 1024);
+      let sent = 0;
+      while (sent < 1000 && socket.send(chunk)) {
+        sent += 1;
+      }
+      floods.push(sent);
     },
   }),
   r.websocket('/broken', {
@@ -278,6 +289,19 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
 
     ada.close();
     await expect.poll(() => chat.subscriberCount).toBe(0);
+  });
+
+  it('stops queueing for a client that does not read', async () => {
+    floods.length = 0;
+    const { base } = await start();
+    const client = await connect(`ws://${base}/ws/flood`);
+    client.pause();
+
+    client.send('go');
+
+    await expect.poll(() => floods).toHaveLength(1);
+    expect(floods[0]).toBeGreaterThan(15);
+    expect(floods[0]).toBeLessThan(1000);
   });
 
   it('closes the connection with 1011 when a handler fails', async () => {

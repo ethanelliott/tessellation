@@ -1,6 +1,7 @@
 import { inject } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
+import { encodeParam } from './path-param.js';
 import { parsePattern } from './router.js';
 
 /** Path parameters for {@link urlFor}, by name. */
@@ -57,10 +58,14 @@ function fillPattern(pattern: string, params: UrlParams, name: string): string {
         `The URL for "${name}" (${pattern}) needs the "${segment.value}" parameter.`,
       );
     }
-    const text = String(params[segment.value]);
-    return segment.kind === 'wildcard'
-      ? text.split('/').map(encodeURIComponent).join('/')
-      : encodeURIComponent(text);
+    const value = params[segment.value];
+    const encoded = encodeParam(value, segment.kind);
+    if (encoded === undefined) {
+      throw new Error(
+        `The "${segment.value}" parameter of the URL for "${name}" (${pattern}) cannot be ${JSON.stringify(value)}: it would address another path.`,
+      );
+    }
+    return encoded;
   });
   return `/${segments.join('/')}`;
 }

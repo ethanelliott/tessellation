@@ -1,6 +1,7 @@
 import { settings } from '@tessellation/core';
 
 import { HttpError } from './errors.js';
+import { INTERRUPTED, Interruptible } from './interruptible.js';
 import {
   boundaryOf,
   multipartLimits,
@@ -118,23 +119,20 @@ export class Upload implements AsyncIterable<Uint8Array> {
     const { signal } = this;
     signal.throwIfAborted();
     const iterator = this.source[Symbol.asyncIterator]();
-    const { promise: aborted, reject } = Promise.withResolvers<never>();
-    const onAbort = (): void => {
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    // eslint-disable-next-line tessellation/require-error-cause -- marks the rejection handled; the race below still receives it.
-    aborted.catch(() => undefined);
+    const aborted = new Interruptible(signal);
     try {
       for (;;) {
-        const result = await Promise.race([iterator.next(), aborted]);
+        const result = await aborted.wait(iterator.next());
+        if (result === INTERRUPTED) {
+          throw signal.reason;
+        }
         if (result.done === true) {
           return;
         }
         yield result.value;
       }
     } finally {
-      signal.removeEventListener('abort', onAbort);
+      aborted.release();
     }
   }
 

@@ -126,7 +126,15 @@ export interface IdempotencyOptions {
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const TRY_AGAIN = new Set([408, 425, 429]);
 const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
+
+interface Policy {
+  readonly ttl: number;
+  readonly lockTimeout: number;
+  readonly header: string;
+  readonly required: boolean;
+}
 
 /**
  * Makes retries of a write safe: the first request with an `Idempotency-Key`
@@ -134,8 +142,9 @@ const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
  * marked `idempotency-replayed: true`, without running the handler. A retry
  * that arrives while the first is still running gets 409; a key reused for a
  * different method, path or query gets 422. Keys are scoped to the route and
- * the authenticated principal. Responses with a 5xx status, and streamed or
- * file responses, are not kept, so those requests run again.
+ * the authenticated principal. Responses that ask for another try (408, 425,
+ * 429 and 5xx), and streamed or file responses, are not kept, so those
+ * requests run again.
  *
  * Keys live in `IDEMPOTENCY_STORE`, in memory by default; share them between
  * instances with the Redis store from `@tessellation/redis`.
@@ -145,13 +154,6 @@ const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
  * r.post('/payments', { middleware: [idempotent({ required: true })], handler: pay });
  * ```
  */
-interface Policy {
-  readonly ttl: number;
-  readonly lockTimeout: number;
-  readonly header: string;
-  readonly required: boolean;
-}
-
 export function idempotent(options: IdempotencyOptions = {}): Middleware {
   const policy: Policy = {
     ttl: settings.toMilliseconds(options.ttl ?? '24h', 'idempotent() ttl'),
@@ -263,7 +265,7 @@ function keep(
   context: MiddlewareContext,
   response: Reply,
 ): IdempotentResponse | undefined {
-  if (response.status >= 500) {
+  if (response.status >= 500 || TRY_AGAIN.has(response.status)) {
     return undefined;
   }
   const route =

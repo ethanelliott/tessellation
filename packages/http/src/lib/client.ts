@@ -5,6 +5,7 @@ import type {
   HeaderValues,
   QueryValue,
 } from './client-types.js';
+import { encodeParam } from './path-param.js';
 
 type Fetch = (input: Request) => Promise<Response>;
 type HeaderSource = HeaderValues | (() => HeaderValues | Promise<HeaderValues>);
@@ -117,10 +118,13 @@ function fillPath(
           `The path ${pattern} needs the "${key}" parameter.`,
         );
       }
-      const text = String(value);
-      return kind === '*'
-        ? text.split('/').map(encodeURIComponent).join('/')
-        : encodeURIComponent(text);
+      const encoded = encodeParam(value, kind === '*' ? 'wildcard' : 'param');
+      if (encoded === undefined) {
+        throw new TypeError(
+          `The "${key}" parameter of ${pattern} cannot be ${JSON.stringify(value)}: it would address another path.`,
+        );
+      }
+      return encoded;
     },
   );
 }
