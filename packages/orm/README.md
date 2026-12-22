@@ -182,6 +182,16 @@ A value in `where` matches by equality, `null` by `is null`. The operators are
 combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
 `insertMany` round it out. `update` and `delete` refuse an empty `where`.
 
+`insertMany` inserts every row or, if one fails, none. `upsert` overwrites the
+columns it is given, or those in `update`, when a row conflicts. A column left
+to its `defaultFn`, such as a generated id, keeps its stored value, and
+`updatedAt()` advances.
+
+PostgreSQL keeps timestamps to the microsecond and a `Date` to the
+millisecond, so a `createdAt` read from a row may not equal the stored one.
+Compare with `gte` and `lt` rather than by equality. `page()` cursors keep the
+full precision.
+
 `with` loads each relation in one more query, typed in the result: `r.one()`
 is the row, or null when the key is nullable, and `r.many()` an array.
 

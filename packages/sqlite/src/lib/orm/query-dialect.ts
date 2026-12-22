@@ -32,6 +32,7 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   name: 'sqlite',
   sql,
   noLimit: '-1',
+  maxParameters: 32_766,
   toDriver,
   fromDriver,
 };

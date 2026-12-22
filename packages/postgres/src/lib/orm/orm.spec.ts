@@ -557,6 +557,90 @@ describe('postgres repository', () => {
     expect(await db.from(users).count()).toBe(0);
   });
 
+  it('keeps the stored id and advances updatedAt when an upsert updates', async () => {
+    const accounts = table('accounts', {
+      id: uuid().primaryKey().defaultFn(randomUUID),
+      email: text().unique(),
+      name: text(),
+      updatedAt: updatedAt(),
+    });
+    const migrations = scratch();
+    await generate([accounts], migrations, 'create accounts');
+    const { db } = await start([accounts], { migrations });
+    const first = await db.from(accounts).insert({
+      email: 'ada@example.com',
+      name: 'Ada',
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+
+    const second = await db
+      .from(accounts)
+      .upsert(
+        { email: 'ada@example.com', name: 'Ada L.' },
+        { conflict: ['email'] },
+      );
+
+    expect(second).toMatchObject({ id: first.id, name: 'Ada L.' });
+    expect(second.updatedAt.getTime()).toBeGreaterThan(
+      first.updatedAt.getTime(),
+    );
+  });
+
+  it('inserts every row or none, however many statements it takes', async () => {
+    const notes = table('notes', {
+      id: id(),
+      body: text().default('empty'),
+      rank: integer().default(0),
+    });
+    const migrations = scratch();
+    await generate([notes], migrations, 'create notes');
+    const { db } = await start([notes], { migrations });
+
+    expect(await db.from(notes).insertMany([])).toEqual([]);
+    const empty = await db.from(notes).insertMany([{}, {}, {}]);
+    expect(empty.map((note) => note.id)).toEqual([1, 2, 3]);
+
+    const many = await db
+      .from(notes)
+      .insertMany(
+        Array.from({ length: 40_000 }, (_, rank) => ({ body: 'x', rank })),
+      );
+    expect(many.map((note) => note.rank)).toEqual(
+      Array.from({ length: 40_000 }, (_, rank) => rank),
+    );
+
+    await expect(
+      db
+        .from(notes)
+        .insertMany([{ body: 'kept?' }, { id: 1, body: 'duplicate id' }]),
+    ).rejects.toThrow();
+    expect(await db.from(notes).exists({ body: 'kept?' })).toBe(false);
+  });
+
+  it('pages through rows written within one millisecond of each other', async () => {
+    const events = table('events', { id: id(), at: createdAt() });
+    const migrations = scratch();
+    await generate([events], migrations, 'create events');
+    const { db } = await start([events], { migrations });
+    await db.query(
+      sql`insert into events (at) select '2026-12-01T00:00:00Z'::timestamptz + n * interval '100 microseconds' from generate_series(1, 25) n`,
+    );
+
+    for (const direction of ['asc', 'desc'] as const) {
+      const seen: number[] = [];
+      let after: string | undefined;
+      do {
+        const page = await db
+          .from(events)
+          .page({ orderBy: { at: direction }, limit: 4, after });
+        seen.push(...page.items.map((event) => event.id));
+        after = page.next;
+      } while (after !== undefined && seen.length < 100);
+      const ids = Array.from({ length: 25 }, (_, index) => index + 1);
+      expect(seen).toEqual(direction === 'asc' ? ids : ids.reverse());
+    }
+  });
+
   it('pages, aggregates, increments and filters with sql', async () => {
     const migrations = scratch();
     await generate(tables, migrations, 'create recipes');

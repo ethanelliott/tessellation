@@ -14,6 +14,20 @@ export interface SelectParts {
   readonly orderBy?: Readonly<Record<string, unknown>> | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
+  /** Columns to read again as `preciseAlias()`, where the dialect can. */
+  readonly precise?: readonly string[] | undefined;
+}
+
+export interface UpsertParts {
+  readonly conflict: readonly string[];
+  /** Columns to overwrite with the inserted values on a conflict. */
+  readonly update: readonly string[];
+  /** Columns to set to other values on a conflict. */
+  readonly set: readonly [string, unknown][];
+}
+
+export function preciseAlias(key: string): string {
+  return `precise:${key}`;
 }
 
 export class Statements<Q extends SqlFragment> {
@@ -36,7 +50,11 @@ export class Statements<Q extends SqlFragment> {
       parts.columns === undefined
         ? this.columns
         : this.columnList(parts.columns);
-    let query = sql`select ${columns} from ${this.name}${this.where(parts.where)}`;
+    const selected = sql.join([
+      columns,
+      ...this.preciseColumns(parts.precise ?? []),
+    ]);
+    let query = sql`select ${selected} from ${this.name}${this.where(parts.where)}`;
     const order = Object.entries(parts.orderBy ?? {}).filter(
       ([, direction]) => direction !== undefined,
     );
@@ -96,17 +114,19 @@ export class Statements<Q extends SqlFragment> {
 
   upsert(
     row: readonly [string, unknown][],
-    conflict: readonly string[],
-    update: readonly string[],
+    { conflict, update, set }: UpsertParts,
   ): Q {
     const { sql } = this.dialect;
-    const identifier = (key: string): Q =>
-      sql.identifier(columnName(columnOf(this.table, key)));
-    const assignments = (update.length > 0 ? update : conflict.slice(0, 1)).map(
-      (key) => sql`${identifier(key)} = excluded.${identifier(key)}`,
-    );
+    const overwritten = update.length > 0 ? update : conflict.slice(0, 1);
+    const assignments = [
+      ...overwritten.map((key) => {
+        const name = this.identifier(key);
+        return sql`${name} = excluded.${name}`;
+      }),
+      ...this.assignments(set),
+    ];
     return this.returning(
-      sql`${this.insert([row])} on conflict (${sql.join(conflict.map(identifier))}) do update set ${sql.join(assignments)}`,
+      sql`${this.insert([row])} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}`,
     );
   }
 
@@ -121,10 +141,7 @@ export class Statements<Q extends SqlFragment> {
         const name = this.identifier(key);
         return sql`${name} = ${name} + ${this.value(key, amount)}`;
       }),
-      ...set.map(
-        ([key, value]) =>
-          sql`${this.identifier(key)} = ${this.value(key, value)}`,
-      ),
+      ...this.assignments(set),
     ];
     return this.returning(
       sql`update ${this.name} set ${sql.join(assignments)}${this.where(where)}`,
@@ -133,6 +150,27 @@ export class Statements<Q extends SqlFragment> {
 
   delete(where: Readonly<Record<string, unknown>>): Q {
     return this.dialect.sql`delete from ${this.name}${this.where(where)}`;
+  }
+
+  private assignments(set: readonly [string, unknown][]): Q[] {
+    return set.map(
+      ([key, value]) =>
+        this.dialect.sql`${this.identifier(key)} = ${this.value(key, value)}`,
+    );
+  }
+
+  private preciseColumns(keys: readonly string[]): Q[] {
+    const { sql } = this.dialect;
+    return keys.flatMap((key) => {
+      const { config } = columnOf(this.table, key);
+      const precise = this.dialect.preciseColumn?.(
+        config,
+        this.identifier(key),
+      );
+      return precise === undefined
+        ? []
+        : [sql`${precise} as ${sql.identifier(preciseAlias(key))}`];
+    });
   }
 
   private columnList(keys: readonly string[]): Q {

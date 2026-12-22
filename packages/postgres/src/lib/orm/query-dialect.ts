@@ -39,10 +39,21 @@ function localDate(value: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function preciseColumn(
+  column: ColumnConfig,
+  name: SqlQuery,
+): SqlQuery | undefined {
+  return column.kind === 'timestamp'
+    ? sql`to_char(${name} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+    : undefined;
+}
+
 export const postgresQueries: QueryDialect<SqlQuery> = {
   name: 'postgres',
   sql,
   noLimit: 'all',
+  maxParameters: 65_535,
   toDriver,
   fromDriver,
+  preciseColumn,
 };

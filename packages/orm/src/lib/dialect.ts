@@ -20,10 +20,17 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly sql: SqlTag<Q>;
   /** What `limit` takes to mean no limit. */
   readonly noLimit: string;
+  /** The most parameters one statement may have. Defaults to no maximum. */
+  readonly maxParameters?: number;
   /** A value as the driver should receive it. */
   toDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** A value as the driver returned it, as the row type has it. */
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
+  /**
+   * An expression for a column's value as ISO 8601 text, for `page()` cursors,
+   * when `fromDriver` loses some of its precision.
+   */
+  preciseColumn?: (column: ColumnConfig, name: Q) => Q | undefined;
 }
 
 /** Runs queries: a database package's `Database`. */
@@ -32,4 +39,6 @@ export interface Executor<Q extends SqlFragment = SqlFragment> {
     readonly rows: readonly Record<string, unknown>[];
     readonly rowCount: number;
   }>;
+  /** Runs `fn` in a transaction, joining the one already open if any. */
+  transaction?: <R>(fn: () => Promise<R>) => Promise<R>;
 }

@@ -39,7 +39,13 @@ export function pageOrder(
   return order;
 }
 
-export function encodeCursor(order: Order, row: Values): string {
+const PRECISE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{4,9}Z$/;
+
+export function encodeCursor(
+  order: Order,
+  row: Values,
+  precise: (key: string) => unknown,
+): string {
   const values = order.map(([key]) => {
     const value = row[key];
     if (value === null || value === undefined) {
@@ -47,7 +53,10 @@ export function encodeCursor(order: Order, row: Values): string {
         `page() cannot continue after a row whose ${key} is null; order by columns that are never null.`,
       );
     }
-    return tagged(value, key);
+    const exact = precise(key);
+    return typeof exact === 'string' && PRECISE_TIME.test(exact)
+      ? { d: exact }
+      : tagged(value, key);
   });
   return Buffer.from(
     JSON.stringify({ k: order.map(([key]) => key), v: values }),
@@ -130,11 +139,9 @@ function untagged(value: unknown): unknown {
     return value;
   }
   if (typeof value === 'object' && value !== null) {
-    if ('d' in value && typeof value.d === 'string') {
-      const date = new Date(value.d);
-      if (!Number.isNaN(date.getTime())) {
-        return date;
-      }
+    const time = 'd' in value ? timeOf(value.d) : undefined;
+    if (time !== undefined) {
+      return time;
     }
     if (
       'n' in value &&
@@ -145,4 +152,15 @@ function untagged(value: unknown): unknown {
     }
   }
   throw new CursorError('The cursor holds a value it cannot use.');
+}
+
+function timeOf(text: unknown): Date | string | undefined {
+  if (typeof text !== 'string') {
+    return undefined;
+  }
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    return undefined;
+  }
+  return PRECISE_TIME.test(text) ? text : date;
 }

@@ -510,6 +510,72 @@ describe('sqlite repository', () => {
     expect(await db.from(users).count()).toBe(0);
   });
 
+  it('keeps the stored id and advances updatedAt when an upsert updates', async () => {
+    const accounts = table('accounts', {
+      id: uuid().primaryKey().defaultFn(randomUUID),
+      email: text().unique(),
+      name: text(),
+      updatedAt: updatedAt(),
+    });
+    const migrations = scratch();
+    await generate([accounts], migrations, 'create accounts');
+    const { db } = await start([accounts], {
+      path: ':memory:',
+      migrations,
+    });
+    const first = await db.from(accounts).insert({
+      email: 'ada@example.com',
+      name: 'Ada',
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+
+    const second = await db
+      .from(accounts)
+      .upsert(
+        { email: 'ada@example.com', name: 'Ada L.' },
+        { conflict: ['email'] },
+      );
+
+    expect(second).toMatchObject({ id: first.id, name: 'Ada L.' });
+    expect(second.updatedAt.getTime()).toBeGreaterThan(
+      first.updatedAt.getTime(),
+    );
+  });
+
+  it('inserts every row or none, however many statements it takes', async () => {
+    const notes = table('notes', {
+      id: id(),
+      body: text().default('empty'),
+      rank: integer().default(0),
+    });
+    const migrations = scratch();
+    await generate([notes], migrations, 'create notes');
+    const { db } = await start([notes], {
+      path: ':memory:',
+      migrations,
+    });
+
+    expect(await db.from(notes).insertMany([])).toEqual([]);
+    const empty = await db.from(notes).insertMany([{}, {}, {}]);
+    expect(empty.map((note) => note.id)).toEqual([1, 2, 3]);
+
+    const many = await db
+      .from(notes)
+      .insertMany(
+        Array.from({ length: 40_000 }, (_, rank) => ({ body: 'x', rank })),
+      );
+    expect(many.map((note) => note.rank)).toEqual(
+      Array.from({ length: 40_000 }, (_, rank) => rank),
+    );
+
+    await expect(
+      db
+        .from(notes)
+        .insertMany([{ body: 'kept?' }, { id: 1, body: 'duplicate id' }]),
+    ).rejects.toThrow();
+    expect(await db.from(notes).exists({ body: 'kept?' })).toBe(false);
+  });
+
   it('pages, aggregates, increments and filters with sql', async () => {
     const migrations = scratch();
     await generate(tables, migrations, 'create recipes');
