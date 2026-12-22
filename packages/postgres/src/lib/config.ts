@@ -28,6 +28,8 @@ export const postgresShape = {
   statementTimeout: settings.duration(),
   /** Log queries slower than this at warn level. */
   slowQuery: settings.duration().default('1s'),
+  /** How many different queries each connection keeps prepared, so that PostgreSQL can reuse their plans. Queries run once, or past this many, are not. Behind PgBouncer in transaction mode this needs its `max_prepared_statements`. */
+  preparedStatements: settings.integer(0, 10_000).default(0),
   /** Default for `transaction()`'s `retries`. */
   transactionRetries: settings.integer(0, 10).default(0),
   /** Directory of migrations, applied in name order on start. */
