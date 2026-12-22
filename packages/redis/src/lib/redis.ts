@@ -18,7 +18,7 @@ function redisOptions(s: RedisSettings): RedisOptions {
     ...(s.host === undefined ? {} : { host: s.host }),
     ...(s.port === undefined ? {} : { port: s.port }),
     ...(s.username === undefined ? {} : { username: s.username }),
-    ...(s.password === undefined ? {} : { password: s.password }),
+    ...(s.password === undefined ? {} : { password: s.password.reveal() }),
     ...(s.db === undefined ? {} : { db: s.db }),
     ...(s.tls ? { tls: {} } : {}),
     connectTimeout: s.connectTimeout,
@@ -113,13 +113,20 @@ export class RedisClient implements AsyncDisposable {
       // eslint-disable-next-line tessellation/require-error-cause -- the 'error' listener logs connection failures.
       redis.connect().catch(() => undefined);
     }
-    await withTimeout(
-      new Promise<void>((resolve) => {
-        redis.once('ready', () => resolve());
-      }),
-      `Not connected (${redis.status}).`,
-      this.timeout,
-    );
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    const onReady = (): void => {
+      resolve(undefined);
+    };
+    redis.once('ready', onReady);
+    try {
+      await withTimeout(
+        promise,
+        `Not connected (${redis.status}).`,
+        this.timeout,
+      );
+    } finally {
+      redis.off('ready', onReady);
+    }
   }
 }
 

@@ -6,7 +6,7 @@ import {
 } from '@tessellation/core';
 import { afterEach, describe, expect, it, inject as provided } from 'vitest';
 
-import { provideRedis, RedisClient } from '../index.js';
+import { provideRedis, RedisClient, RedisConfig } from '../index.js';
 
 const redisUrl = provided('redisUrl');
 
@@ -37,6 +37,42 @@ describe('provideRedis', () => {
     expect(await client.redis.ping()).toBe('PONG');
     const report = await app.injector.get(HealthService).readiness();
     expect(report.checks['redis-client'].status).toBe('up');
+  });
+
+  it('leaves no listeners behind when readiness checks fail', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          redis: { url: 'redis://127.0.0.1:1', connectTimeout: '20ms' },
+          logging: { level: 'silent' },
+        }),
+        provideRedis(),
+      ],
+    });
+    const client = app.injector.get(RedisClient);
+    const before = client.redis.listenerCount('ready');
+
+    for (let probe = 0; probe < 5; probe += 1) {
+      await expect(client.ping()).rejects.toThrow('Not connected');
+    }
+
+    expect(client.redis.listenerCount('ready')).toBe(before);
+    client.redis.disconnect();
+  });
+
+  it('keeps the password out of logs and JSON', () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ redis: { password: 'hunter2' } }),
+        provideRedis(),
+      ],
+    });
+    const client = app.injector.get(RedisClient);
+
+    expect(client.redis.options.password).toBe('hunter2');
+    expect(JSON.stringify(app.injector.get(RedisConfig))).not.toContain(
+      'hunter2',
+    );
   });
 
   it('fails to start when Redis cannot be reached', async () => {

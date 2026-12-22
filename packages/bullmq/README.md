@@ -59,6 +59,9 @@ the application runs. The options are BullMQ's per-worker options, such as
 - `run` runs in the injection context. It gets the job's `data`, `id`,
   `name`, `attempt` (1 first), a `signal`, and the BullMQ `job` itself for
   progress updates.
+- On shutdown the `signal` aborts and active jobs are awaited. A job that
+  passes it on and stops goes back to the queue for another worker, without
+  using up an attempt; one that ignores it can finish.
 - Throw to fail the attempt; throw `UnrecoverableError` to skip retries.
 - Delivery is at least once, so make `run` safe to run twice.
 
@@ -70,6 +73,11 @@ on one instance that runs workers, instead of on every instance. Job
 schedules live in the `scheduled-jobs` queue. An instance that starts removes
 the schedules of jobs it does not schedule, so a job deleted from the code
 stops running after the next deploy.
+
+Every instance of one application shares this queue, so applications that
+share a Redis each need their own `bullmq.prefix`. Without one they take each
+other's runs, and an application only removes the schedules of others when both
+have the same `application.name`. A warning says so on start.
 
 ## Topics
 

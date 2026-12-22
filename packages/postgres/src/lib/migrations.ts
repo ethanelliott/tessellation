@@ -33,6 +33,7 @@ class PostgresMigrations implements MigrationStore {
     try {
       await this.lock(client);
       locked = true;
+      await client.query('set statement_timeout = 0');
       await client.query(
         'create table if not exists tessellation_migrations (name text primary key, checksum text not null, applied_at timestamptz not null default now())',
       );
@@ -136,7 +137,9 @@ class PostgresMigrations implements MigrationStore {
 
   private async unlock(client: pg.PoolClient): Promise<void> {
     await client
-      .query(`select pg_advisory_unlock(${MIGRATION_LOCK})`)
+      .query(
+        `reset statement_timeout; select pg_advisory_unlock(${MIGRATION_LOCK})`,
+      )
       .catch((error: unknown) => {
         this.options.log.warn('Could not release the migration lock', {
           err: error,

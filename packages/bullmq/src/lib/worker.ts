@@ -16,6 +16,7 @@ import {
   type WorkerOptions as BullMQWorkerOptions,
   type Job,
   UnrecoverableError,
+  WaitingError,
   Worker,
 } from 'bullmq';
 import type { Redis } from 'ioredis';
@@ -31,7 +32,11 @@ export interface WorkerContext<Data> {
   readonly name: string;
   /** 1 on the first attempt. */
   readonly attempt: number;
-  /** Aborted when the job is cancelled or the worker closes. */
+  /**
+   * Aborted when the job is cancelled or the worker closes. A job that
+   * rejects with the abort as the worker closes goes back to the queue, for
+   * another worker to run, without using up an attempt.
+   */
   readonly signal: AbortSignal;
   /** The BullMQ job, for progress updates and other BullMQ features. */
   readonly job: Job<Data>;
@@ -95,6 +100,7 @@ class QueueWorkers {
   private readonly log = inject(Logger).child('bullmq');
   private readonly durations: Histogram;
   private readonly workers = new Map<string, RunningWorker>();
+  private readonly stopping = new AbortController();
   private closing: Promise<void> | undefined;
   private announcedDisabled = false;
 
@@ -130,7 +136,8 @@ class QueueWorkers {
     const connection = this.bullmq.workerConnection();
     const worker = new Worker<Data, Result>(
       this.bullmq.keyName(name),
-      (job, _token, signal) => this.run(job, { queue: name, process, signal }),
+      (job, token, signal) =>
+        this.run(job, { queue: name, process, token, signal }),
       {
         ...options,
         connection,
@@ -155,6 +162,9 @@ class QueueWorkers {
         this.log.info('Worker stopped', { queue: name });
       }),
     ).then(() => undefined);
+    this.stopping.abort(
+      new DOMException('The worker is closing.', 'AbortError'),
+    );
     return this.closing;
   }
 
@@ -183,7 +193,7 @@ class QueueWorkers {
 
   private async execute<Data, Result>(
     job: Job<Data, Result>,
-    { queue, process, signal }: Processing<Data, Result>,
+    { queue, process, token, signal }: Processing<Data, Result>,
     span: Span,
   ): Promise<Result> {
     const started = performance.now();
@@ -196,7 +206,10 @@ class QueueWorkers {
           id: job.id ?? '',
           name: job.name,
           attempt: job.attemptsMade + 1,
-          signal: signal ?? new AbortController().signal,
+          signal: AbortSignal.any([
+            this.stopping.signal,
+            ...(signal === undefined ? [] : [signal]),
+          ]),
           job,
         }),
       );
@@ -205,6 +218,10 @@ class QueueWorkers {
       });
       return result;
     } catch (error) {
+      if (this.wasInterrupted(error)) {
+        outcome = 'interrupted';
+        return await this.returnToQueue(job, token);
+      }
       outcome = 'failure';
       span.status = 'error';
       this.logFailure(job, error, started);
@@ -215,6 +232,25 @@ class QueueWorkers {
         outcome,
       });
     }
+  }
+
+  private async returnToQueue(
+    job: Job,
+    token: string | undefined,
+  ): Promise<never> {
+    await job.moveToWait(token);
+    this.log.info('Job interrupted by shutdown; returned to the queue');
+    throw new WaitingError();
+  }
+
+  private wasInterrupted(error: unknown): boolean {
+    const { signal } = this.stopping;
+    return (
+      signal.aborted &&
+      (error === signal.reason ||
+        (error instanceof Error &&
+          (error.name === 'AbortError' || error.cause === signal.reason)))
+    );
   }
 
   private logFailure(job: Job, error: unknown, started: number): void {
@@ -237,6 +273,7 @@ class QueueWorkers {
 interface Processing<Data, Result> {
   readonly queue: string;
   readonly process: WorkerDefinition<Data, Result>['run'];
+  readonly token: string | undefined;
   readonly signal: AbortSignal | undefined;
 }
 

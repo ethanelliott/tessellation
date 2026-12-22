@@ -200,7 +200,7 @@ Registered by `provideDatabase()` from `@tessellation/postgres`; a database from
 | `postgres.idleTimeout` | duration | `30s` | Close idle connections after this long. |
 | `postgres.connectionTimeout` | duration | `5s` | Give up connecting after this long. |
 | `postgres.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
-| `postgres.statementTimeout` | duration |  | Cancel statements running longer than this (statement_timeout). |
+| `postgres.statementTimeout` | duration |  | Cancel statements running longer than this (statement_timeout). Migrations are not limited. |
 | `postgres.slowQuery` | duration | `1s` | Log queries slower than this at warn level. |
 | `postgres.transactionRetries` | integer, 0 to 10 | `0` | Default for `transaction()`'s `retries`. |
 | `postgres.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
@@ -252,7 +252,7 @@ Registered by `provideRedis()` from `@tessellation/redis`.
 | `redis.host` | string: a host name |  | Server host, when not given in `url`. |
 | `redis.port` | integer, 1 to 65535 |  | Server port, when not given in `url`. |
 | `redis.username` | string: a user name |  | User name, when not given in `url`. |
-| `redis.password` | string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
+| `redis.password` | secret string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
 | `redis.db` | integer, 0 to 1000 |  | Database number. |
 | `redis.tls` | boolean | `false` | Use TLS. |
 | `redis.prefix` | string: a key prefix without spaces | `tessellation` | Prefix of every key written. |
