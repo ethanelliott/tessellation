@@ -4,6 +4,7 @@ import type { Histogram } from '../metrics/metrics.js';
 import { MetricsRegistry } from '../metrics/registry.js';
 import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
 import { errorMessage } from '../util/errors.js';
+import { timerDelay } from '../util/timeout.js';
 import { CircuitBreaker } from './circuit-breaker.js';
 import { failure, parseJson, statusError, validateBody } from './failures.js';
 import { HttpClientError } from './http-client-error.js';
@@ -342,19 +343,21 @@ export class HttpClient {
     const timer = Number.isFinite(timeout)
       ? setTimeout(() => {
           controller.abort(new Error('The request timed out.'));
-        }, timeout)
+        }, timerDelay(timeout))
       : undefined;
 
     try {
+      const headers = await this.headersFor(request);
+      const body =
+        options.json === undefined
+          ? options.body
+          : JSON.stringify(options.json);
       let response: Response;
       try {
         response = await this.fetch(request.url, {
           method: request.method,
-          headers: await this.headersFor(request),
-          body:
-            options.json === undefined
-              ? options.body
-              : JSON.stringify(options.json),
+          headers,
+          body,
           signal,
           ...(options.body instanceof ReadableStream ? { duplex: 'half' } : {}),
         });
@@ -377,10 +380,20 @@ export class HttpClient {
     }
   }
 
+  private async defaultHeaders({
+    url,
+  }: PreparedRequest): Promise<Readonly<Record<string, string>>> {
+    if (
+      this.baseUrl !== undefined &&
+      url.origin !== new URL(this.baseUrl).origin
+    ) {
+      return {};
+    }
+    return typeof this.headers === 'function' ? this.headers() : this.headers;
+  }
+
   private async headersFor(request: PreparedRequest): Promise<Headers> {
-    const defaults =
-      typeof this.headers === 'function' ? await this.headers() : this.headers;
-    const headers = new Headers(defaults);
+    const headers = new Headers(await this.defaultHeaders(request));
     for (const [name, value] of Object.entries(request.options.headers ?? {})) {
       if (value === undefined) {
         headers.delete(name);

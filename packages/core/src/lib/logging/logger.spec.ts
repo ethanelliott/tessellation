@@ -414,6 +414,39 @@ describe('redaction', () => {
     expect(password.reveal()).toBe('hunter2');
   });
 
+  it('redacts errors, with their stack, cause and properties, without changing them', () => {
+    const { logger, records } = setup();
+    const url = 'postgres://app:hunter2@db/app';
+    const cause = Object.assign(new Error('refused'), { password: 'hunter2' });
+    const error = new RangeError(`Could not connect to ${url}`, { cause });
+
+    logger.error('Failed', error);
+    logger.error('Failed', {
+      err: new AggregateError([new Error(url)], 'Several'),
+    });
+
+    const logged = records[0]?.fields['err'];
+    expect(logged).toBeInstanceOf(RangeError);
+    expect(records.map((record) => formatJson(record)).join('')).not.toContain(
+      'hunter2',
+    );
+    expect(formatPretty(records[0])).not.toContain('hunter2');
+    expect(formatJson(records[0])).toContain(
+      'postgres://app:[Redacted]@db/app',
+    );
+    expect(error.message).toContain('hunter2');
+    expect(cause.password).toBe('hunter2');
+  });
+
+  it('keeps errors without anything to redact as they are', () => {
+    const { logger, records } = setup();
+    const error = new Error('plain', { cause: new Error('cause') });
+
+    logger.error('Failed', error);
+
+    expect(records[0]?.fields['err']).toBe(error);
+  });
+
   it('can be turned off', () => {
     const { logger, records } = setup({ redact: { enabled: false } });
 

@@ -51,12 +51,15 @@ export function provideMetrics(
     provide(HEALTH_SERVER_ROUTES, {
       useFactory: () => {
         const registry = inject(MetricsRegistry);
+        const log = inject(Logger).child('metrics');
         return {
           path: inject(MetricsConfig).path,
           handle: async () => ({
             status: 200,
             contentType: 'text/plain; version=0.0.4; charset=utf-8',
-            body: await registry.render(),
+            body: await registry.render((metric, error) =>
+              log.warn('Could not collect a metric', { metric, err: error }),
+            ),
           }),
         };
       },

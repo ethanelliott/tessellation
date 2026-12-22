@@ -3,6 +3,7 @@ import {
   parseDuration,
   toMilliseconds,
 } from '../config/settings-schema.js';
+import { timerDelay } from '../util/timeout.js';
 import { CronSchedule } from './cron.js';
 import type { JobDefinition, JobSchedule, ScheduledJob } from './jobs.js';
 
@@ -30,7 +31,7 @@ export function abortAfter(
   }
   return setTimeout(() => {
     controller.abort(new DOMException('The job timed out.', 'TimeoutError'));
-  }, timeout);
+  }, timerDelay(timeout));
 }
 
 export function scheduledJob(

@@ -411,6 +411,40 @@ describe('HttpClient', () => {
     ).toEqual(['Bearer 1', undefined]);
   });
 
+  it('sends its headers only to the origin of its baseUrl', async () => {
+    const other = await upstream();
+    const client = setup().client({
+      headers: () => ({ authorization: 'Bearer secret' }),
+    });
+
+    await client.get(`${server.url}/same`);
+    await client.get(`${other.url}/other`, { headers: { 'x-own': '1' } });
+    await other.close();
+
+    expect(server.requests[0]?.headers.authorization).toBe('Bearer secret');
+    expect(other.requests[0]?.headers.authorization).toBeUndefined();
+    expect(other.requests[0]?.headers['x-own']).toBe('1');
+  });
+
+  it('throws what a headers function throws, without retrying', async () => {
+    let calls = 0;
+    const client = setup().client({
+      headers: () => {
+        calls += 1;
+        throw new TypeError('no token');
+      },
+    });
+
+    await expect(client.get('/')).rejects.toThrow(new TypeError('no token'));
+    expect(calls).toBe(1);
+  });
+
+  it('accepts timeouts longer than a timer can wait', async () => {
+    const client = setup().client({ timeout: '30d' });
+
+    await expect(client.get('/')).resolves.toBeUndefined();
+  });
+
   it('refuses a relative path without a baseUrl, and json with a body', async () => {
     const { client } = setup();
 

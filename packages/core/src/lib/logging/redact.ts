@@ -88,7 +88,48 @@ function redactValue(
     }
     return copy ?? value;
   }
+  if (value instanceof Error) {
+    return redactError(value, keys, depth);
+  }
   return isPlainObject(value) ? redactObject(value, keys, depth) : value;
+}
+
+const ERROR_PROPERTIES = ['message', 'stack', 'cause', 'errors'];
+
+function redactError(
+  error: Error,
+  keys: ReadonlySet<string>,
+  depth: number,
+): Error {
+  const names = new Set([...ERROR_PROPERTIES, ...Object.keys(error)]);
+  const values: Record<string, unknown> = {};
+  for (const name of names) {
+    if (Object.hasOwn(error, name)) {
+      values[name] = Reflect.get(error, name);
+    }
+  }
+  const redacted = redactObject(values, keys, depth);
+  return redacted === values ? error : copyError(error, redacted);
+}
+
+function copyError(
+  error: Error,
+  values: Readonly<Record<string, unknown>>,
+): Error {
+  const properties = Object.getOwnPropertyDescriptors(error);
+  for (const [name, value] of Object.entries(values)) {
+    Reflect.set(properties, name, {
+      value,
+      enumerable: Object.prototype.propertyIsEnumerable.call(error, name),
+      configurable: true,
+      writable: true,
+    });
+  }
+  const copy: unknown = Object.create(
+    Reflect.getPrototypeOf(error),
+    properties,
+  );
+  return copy instanceof Error ? copy : error;
 }
 
 function redactObject(

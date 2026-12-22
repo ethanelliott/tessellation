@@ -84,6 +84,9 @@ describe('CronSchedule', () => {
     expect(() => new CronSchedule('61 * * * *')).toThrow('bad minute "61"');
     expect(() => new CronSchedule('* * * foo *')).toThrow('bad month "foo"');
     expect(() => new CronSchedule('*/0 * * * *')).toThrow('bad minute');
+    expect(() => new CronSchedule('1/2/3 * * * *')).toThrow('bad minute');
+    expect(() => new CronSchedule('1-5-7 * * * *')).toThrow('bad minute');
+    expect(() => new CronSchedule('1- * * * *')).toThrow('bad minute');
   });
 
   it('follows a time zone, across daylight saving changes', () => {
@@ -103,6 +106,52 @@ describe('CronSchedule', () => {
     expect(() => new CronSchedule('* * * * *', 'Mars/Olympus')).toThrow(
       'Invalid time zone "Mars/Olympus"',
     );
+  });
+
+  it.each([
+    [
+      'finds midnight on the day after the clocks go forward',
+      ['0 0 * * 1', 'America/New_York', '2026-03-07T12:00:00Z'],
+      ['2026-03-09T04:00:00.000Z', '2026-03-16T04:00:00.000Z'],
+    ],
+    [
+      'finds midnight on the day after the clocks go back',
+      ['0 0 * * 1', 'America/New_York', '2026-10-31T12:00:00Z'],
+      ['2026-11-02T05:00:00.000Z', '2026-11-09T05:00:00.000Z'],
+    ],
+    [
+      'runs a time the clocks skip as soon as they have gone forward',
+      ['30 2 * * *', 'America/New_York', '2026-03-07T12:00:00Z'],
+      ['2026-03-08T07:00:00.000Z', '2026-03-09T06:30:00.000Z'],
+    ],
+    [
+      'runs a time that happens twice only once',
+      ['30 1 * * *', 'America/New_York', '2026-10-31T12:00:00Z'],
+      ['2026-11-01T05:30:00.000Z', '2026-11-02T06:30:00.000Z'],
+    ],
+    [
+      'keeps hourly schedules hourly when the clocks go back',
+      ['0 * * * *', 'America/New_York', '2026-11-01T04:30:00Z'],
+      [
+        '2026-11-01T05:00:00.000Z',
+        '2026-11-01T06:00:00.000Z',
+        '2026-11-01T07:00:00.000Z',
+      ],
+    ],
+    [
+      'runs midnight schedules on a day that starts at 01:00',
+      ['0 0 * * *', 'Africa/Cairo', '2026-04-23T12:00:00Z'],
+      ['2026-04-23T22:00:00.000Z', '2026-04-24T21:00:00.000Z'],
+    ],
+  ])('%s', (_name, [expression, zone, from], expected) => {
+    const schedule = new CronSchedule(expression, zone);
+    let time = new Date(from);
+    const runs = expected.map(() => {
+      time = schedule.next(time);
+      return time.toISOString();
+    });
+
+    expect(runs).toEqual(expected);
   });
 });
 
@@ -188,6 +237,24 @@ describe('jobs', () => {
       name: 'slow',
       schedule: 'every 10ms',
     });
+  });
+
+  it('accepts timeouts longer than a timer can wait', async () => {
+    const aborted: boolean[] = [];
+    await start([
+      {
+        name: 'month',
+        schedule: { cron: '@yearly' },
+        runOnStart: true,
+        timeout: '30d',
+        run: async ({ signal }) => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          aborted.push(signal.aborted);
+        },
+      },
+    ]);
+
+    await expect.poll(() => aborted).toEqual([false]);
   });
 
   it('aborts on timeout and keeps scheduling after failures', async () => {

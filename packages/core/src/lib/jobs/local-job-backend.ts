@@ -1,6 +1,5 @@
+import { timerDelay } from '../util/timeout.js';
 import type { JobBackend, JobRunner, ScheduledJob } from './jobs.js';
-
-const MAX_DELAY = 2 ** 31 - 1;
 
 interface Planned {
   readonly job: ScheduledJob;
@@ -60,20 +59,17 @@ export class LocalJobBackend implements JobBackend {
 
   private arm(planned: Planned, at: Date): void {
     const delay = Math.max(0, at.getTime() - Date.now());
-    planned.timer = setTimeout(
-      () => {
-        if (this.stopped) {
-          return;
-        }
-        const now = new Date();
-        if (now < at) {
-          this.arm(planned, at);
-          return;
-        }
-        this.plan(planned, now);
-        void this.run?.(planned.job.name, at);
-      },
-      Math.min(delay, MAX_DELAY),
-    );
+    planned.timer = setTimeout(() => {
+      if (this.stopped) {
+        return;
+      }
+      const now = new Date();
+      if (now < at) {
+        this.arm(planned, at);
+        return;
+      }
+      this.plan(planned, now);
+      void this.run?.(planned.job.name, at);
+    }, timerDelay(delay));
   }
 }

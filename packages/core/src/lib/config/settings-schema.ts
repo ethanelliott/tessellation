@@ -191,7 +191,6 @@ const UNITS: Record<string, number> = {
   d: 86_400_000,
 };
 
-/** Parses a duration such as `5000`, `"500ms"`, `"5s"` or `"180d"` into milliseconds. */
 export function parseDuration(value: unknown): number | undefined {
   if (typeof value === 'number') {
     return Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -207,6 +206,7 @@ export function parseDuration(value: unknown): number | undefined {
   return undefined;
 }
 
+/** A duration such as `5000`, `"500ms"`, `"5s"` or `"180d"`, parsed into milliseconds. */
 export function duration(): FieldParser<number, Duration, false> {
   return field<number, Duration>(
     optional(
@@ -321,7 +321,6 @@ const SIZE_UNITS: Record<string, number> = {
   gb: 1024 ** 3,
 };
 
-/** Parses a size such as `512`, `"64kb"` or `"1gb"` (binary units) into bytes. */
 /**
  * Milliseconds from a `Duration`. `Infinity` passes through; anything else
  * that is not a duration throws a `TypeError` naming the option.
@@ -372,6 +371,7 @@ function parseSize(value: unknown): number | undefined {
   return undefined;
 }
 
+/** A size such as `512`, `"64kb"` or `"1gb"` (binary units), parsed into bytes. */
 export function size(): FieldParser<number, Size, false> {
   return field<number, Size>(
     optional(

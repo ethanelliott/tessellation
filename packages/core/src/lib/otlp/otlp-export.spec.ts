@@ -21,6 +21,7 @@ import {
   Tracer,
 } from '../../index.js';
 import { REDACTED } from '../../integration.js';
+import { OtlpBatch } from './otlp.js';
 
 interface Collector {
   url: string;
@@ -315,6 +316,49 @@ describe('otel metrics', () => {
     });
   });
 
+  it('keeps exporting the other metrics when a collect hook fails', async () => {
+    const logs: LogRecord[] = [];
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          otel: {
+            endpoint: otel.url,
+            logs: { exporter: 'none' },
+            metrics: { interval: '20ms' },
+          },
+          metrics: { processMetrics: false },
+        }),
+        provide(LOG_SINK, {
+          useValue: { write: (record) => logs.push(record) },
+        }),
+        provideMetrics(),
+        onStart(() => {
+          const metrics = inject(MetricsRegistry);
+          metrics.counter('fine_total', 'Fine.').inc();
+          metrics.gauge('broken', 'Broken.', {
+            collect: () => Promise.reject(new Error('no database')),
+          });
+        }),
+      ],
+    });
+
+    await app.start();
+    await expect
+      .poll(() => otel.received.get('/v1/metrics')?.length ?? 0)
+      .toBeGreaterThanOrEqual(2);
+    await app.stop();
+
+    const sent = JSON.stringify(otel.received.get('/v1/metrics'));
+    expect(sent).toContain('fine_total');
+    expect(sent).not.toContain('broken');
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        message: 'Could not collect a metric',
+        fields: expect.objectContaining({ metric: 'broken' }) as unknown,
+      }),
+    );
+  });
+
   it('pushes on its interval', async () => {
     const app = createApplication({
       providers: [
@@ -393,5 +437,55 @@ describe('OTEL_* environment variables', () => {
     });
 
     expect(app.get(ApplicationConfig).name).toBe('from-code');
+  });
+});
+
+describe('OtlpBatch', () => {
+  it('holds at most maxQueue items, counting those being sent', async () => {
+    const failures: [string, number][] = [];
+    const sent: number[] = [];
+    const batch = new OtlpBatch<number>({
+      url: otel.url,
+      batchSize: 10,
+      maxQueue: 25,
+      payload: (items) => {
+        sent.push(...items);
+        return { items };
+      },
+      failed: (reason, count) => failures.push([reason, count]),
+    });
+
+    for (let item = 0; item < 100; item += 1) {
+      batch.add(item);
+    }
+    await batch.flush();
+
+    expect(sent).toEqual(Array.from({ length: 25 }, (_, item) => item));
+    expect(failures).toEqual([['too many were waiting to be sent', 75]]);
+    batch.add(100);
+    await batch[Symbol.asyncDispose]();
+    expect(sent.at(-1)).toBe(100);
+  });
+
+  it('reports a batch it cannot encode, and sends the next', async () => {
+    const failures: [string, number][] = [];
+    const batch = new OtlpBatch<number>({
+      url: otel.url,
+      payload: ([item]) => {
+        if (item === 0) {
+          throw new Error('cannot encode');
+        }
+        return { item };
+      },
+      failed: (reason, count) => failures.push([reason, count]),
+    });
+
+    batch.add(0);
+    await batch.flush();
+    batch.add(1);
+    await batch[Symbol.asyncDispose]();
+
+    expect(failures).toEqual([['cannot encode', 1]]);
+    expect(otel.received.get('/')).toEqual([{ item: 1 }]);
   });
 });

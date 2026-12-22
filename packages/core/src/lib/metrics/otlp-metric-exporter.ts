@@ -42,10 +42,12 @@ export class OtlpMetricExporter {
   }
 
   private async send(): Promise<void> {
-    const metrics = await this.registry.collect();
+    const metrics = await this.registry.collect((metric, error) =>
+      this.log.warn('Could not collect a metric', { metric, err: error }),
+    );
     const now = Date.now();
     const defaults = this.registry.defaultLabels;
-    const failure = await postOtlp(this.settings, {
+    const failure = await postOtlp(this.settings, () => ({
       resourceMetrics: [
         {
           resource: resource(this.settings.resource),
@@ -59,7 +61,7 @@ export class OtlpMetricExporter {
           ],
         },
       ],
-    });
+    }));
     if (failure !== undefined) {
       this.log.warn('Could not export metrics', {
         reason: failure,

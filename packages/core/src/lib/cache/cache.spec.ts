@@ -105,6 +105,34 @@ describe('Cache', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('does not cache a value that was deleted or replaced while it loaded', async () => {
+    const cache = cacheWith();
+    const load = (
+      value: string,
+    ): PromiseWithResolvers<string> & { result: Promise<string> } => {
+      const gate = Promise.withResolvers<string>();
+      return Object.assign(gate, {
+        result: cache.getOrSet('key', () => gate.promise.then(() => value)),
+      });
+    };
+
+    const deleted = load('stale');
+    await cache.delete('key');
+    const fresh = load('fresh');
+    fresh.resolve('');
+    expect(await fresh.result).toBe('fresh');
+    deleted.resolve('');
+    expect(await deleted.result).toBe('stale');
+    expect(await cache.get('key')).toBe('fresh');
+
+    await cache.delete('key');
+    const replaced = load('stale');
+    await cache.set('key', 'set');
+    replaced.resolve('');
+    await replaced.result;
+    expect(await cache.get('key')).toBe('set');
+  });
+
   it('does not cache a failed load, so the next call tries again', async () => {
     const cache = cacheWith();
     const load = vi
