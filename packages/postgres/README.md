@@ -62,6 +62,10 @@ Every query inside `transaction()`, from any service, runs in the transaction.
 Nested calls create savepoints. Options: `isolation`, `readOnly` and `retries`,
 which reruns the function after a serialization failure or deadlock.
 
+After a failed query, PostgreSQL refuses the rest of the transaction and rolls
+it back, so `transaction()` throws even if the function catches the error. Run
+a query that may fail in a nested `transaction()`, which undoes only itself.
+
 ```ts
 await db.transaction(() => transfer(from, to, amount), {
   isolation: 'serializable',

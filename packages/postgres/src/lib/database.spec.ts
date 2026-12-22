@@ -192,6 +192,31 @@ describe('Database', () => {
     ]);
   });
 
+  it('throws when a caught query error rolled the transaction back', async () => {
+    const { db } = await start();
+    await db.query(sql`create table entries (id int primary key)`);
+
+    const lost = db.transaction(async () => {
+      await db.query(sql`insert into entries values (1)`);
+      await expect(db.query(sql`select 1 / 0`)).rejects.toThrow(
+        'division by zero',
+      );
+      await expect(db.query(sql`select 1`)).rejects.toThrow('aborted');
+    });
+    await expect(lost).rejects.toMatchObject({
+      message: expect.stringContaining('was rolled back') as string,
+      cause: { message: 'division by zero' },
+    });
+
+    await db.transaction(async () => {
+      await db.query(sql`insert into entries values (2)`);
+      await expect(
+        db.transaction(async () => db.query(sql`select 1 / 0`)),
+      ).rejects.toThrow('division by zero');
+    });
+    expect(await db.many(sql`select id from entries`)).toEqual([{ id: 2 }]);
+  });
+
   it('refuses queries from work that outlives its transaction', async () => {
     const { db } = await start();
     await db.query(sql`create table items (name text)`);

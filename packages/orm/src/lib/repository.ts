@@ -6,8 +6,9 @@ import {
 } from './aggregate.js';
 import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
+import { insertBatches } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
-import { Statements } from './statements.js';
+import { preciseAlias, Statements } from './statements.js';
 import {
   type AnyTable,
   columnName,
@@ -102,7 +103,10 @@ export type Increments<T extends AnyTable> = {
 export interface UpsertOptions<T extends AnyTable> {
   /** The columns of the unique index a conflicting row matches on. */
   conflict: readonly KeyOf<T>[];
-  /** Columns to overwrite on a conflict. Defaults to every given column but the conflict's. */
+  /**
+   * Columns to overwrite on a conflict. Defaults to every given column but the
+   * conflict's; one left to its `defaultFn` keeps the stored value.
+   */
   update?: readonly KeyOf<T>[];
 }
 
@@ -142,7 +146,7 @@ export class Repository<
     const W extends WithOption<T> = NoRelations,
     const S extends KeyOf<T> = KeyOf<T>,
   >(options: FindOptions<T, W, S> = {}): Promise<Selected<T, W, S>[]> {
-    const rows = await this.read(options, []);
+    const { rows } = await this.read(options);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
     return this.trimmed(rows, options) as Selected<T, W, S>[];
   }
@@ -175,7 +179,7 @@ export class Repository<
       after === undefined
         ? options.where
         : { and: [options.where ?? {}, afterCursor(order, after)] };
-    const rows = await this.read(
+    const { rows, raw } = await this.read(
       {
         ...rest,
         where,
@@ -188,7 +192,7 @@ export class Repository<
     const last = items.at(-1);
     const next =
       rows.length > limit && last !== undefined
-        ? encodeCursor(order, last)
+        ? encodeCursor(order, last, (key) => raw[limit - 1][preciseAlias(key)])
         : undefined;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
     return { items: this.trimmed(items, options) as Selected<T, W, S>[], next };
@@ -245,35 +249,55 @@ export class Repository<
     return row;
   }
 
-  /** Inserts rows, in as few statements as their columns allow, and returns them in order. */
+  /**
+   * Inserts rows, in as few statements as their columns and the database
+   * allow, and returns them in order. Inserts every row or, if one fails, none.
+   */
   async insertMany(values: readonly Insert<T>[]): Promise<Row<T>[]> {
-    const rows = values.map((value) => this.insertValues(value));
-    const result: Row<T>[] = [];
-    let start = 0;
-    while (start < rows.length) {
-      const shape = shapeOf(rows[start]);
-      let end = start + 1;
-      while (end < rows.length && shapeOf(rows[end]) === shape) {
-        end += 1;
+    const batches = insertBatches(
+      values.map((value) => this.insertValues(value)),
+      this.dialect.maxParameters ?? Number.POSITIVE_INFINITY,
+    );
+    const insert = async (): Promise<Row<T>[]> => {
+      const inserted: Row<T>[][] = [];
+      for (const batch of batches) {
+        inserted.push(
+          await this.rows(
+            this.statements.returning(this.statements.insert(batch)),
+          ),
+        );
       }
-      const statement = this.statements.returning(
-        this.statements.insert(rows.slice(start, end)),
-      );
-      result.push(...(await this.rows(statement)));
-      start = end;
-    }
-    return result;
+      return inserted.flat();
+    };
+    return batches.length > 1 && this.executor.transaction !== undefined
+      ? this.executor.transaction(insert)
+      : insert();
   }
 
-  /** Inserts a row, or updates the one it conflicts with, and returns it. */
+  /**
+   * Inserts a row, or updates the one it conflicts with, and returns it.
+   * Columns with `onUpdate()` are set on an update too.
+   */
   async upsert(values: Insert<T>, options: UpsertOptions<T>): Promise<Row<T>> {
     const row = this.insertValues(values);
     const conflict = new Set<string>(options.conflict);
     const update =
       options.update ??
-      row.map(([key]) => key).filter((key) => !conflict.has(key));
+      this.entries(values)
+        .map(([key]) => key)
+        .filter((key) => !conflict.has(key));
+    const set =
+      update.length === 0
+        ? []
+        : this.onUpdate(new Set([...update, ...conflict]));
     const stored = (
-      await this.rows(this.statements.upsert(row, options.conflict, update))
+      await this.rows(
+        this.statements.upsert(row, {
+          conflict: options.conflict,
+          update,
+          set,
+        }),
+      )
     ).at(0);
     if (stored === undefined) {
       throw new Error(
@@ -341,28 +365,30 @@ export class Repository<
     return { find: async (options) => repository.find(options) };
   }
 
-  async rows(query: Q, keys?: readonly string[]): Promise<Row<T>[]> {
+  async rows(query: Q): Promise<Row<T>[]> {
     const { rows } = await this.executor.query(query);
-    return rows.map((raw) => this.fromDriver(raw, keys));
+    return rows.map((raw) => this.fromDriver(raw));
   }
 
   private async read(
     options: ReadOptions,
-    needed: readonly string[],
-  ): Promise<Record<string, unknown>[]> {
+    precise: readonly string[] = [],
+  ): Promise<{ rows: Record<string, unknown>[]; raw: readonly Values[] }> {
     const keys =
       options.select === undefined
         ? undefined
         : [
             ...new Set([
               ...options.select,
-              ...needed,
+              ...precise,
               ...this.relationKeys(options.with),
             ]),
           ];
-    const rows: Record<string, unknown>[] = await this.rows(
-      this.statements.select({ ...options, columns: keys }),
-      keys,
+    const { rows: raw } = await this.executor.query(
+      this.statements.select({ ...options, columns: keys, precise }),
+    );
+    const rows: Record<string, unknown>[] = raw.map((row) =>
+      this.fromDriver(row, keys),
     );
     if (options.with !== undefined) {
       await loadRelations(
@@ -371,7 +397,7 @@ export class Repository<
         options.with,
       );
     }
-    return rows;
+    return { rows, raw };
   }
 
   private trimmed(
@@ -444,10 +470,6 @@ export class Repository<
     }
     return entries;
   }
-}
-
-function shapeOf(row: readonly [string, unknown][]): string {
-  return row.map(([key]) => key).join('\0');
 }
 
 function guarded(where: Values, action: string): Values {

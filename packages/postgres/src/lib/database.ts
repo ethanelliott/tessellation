@@ -50,6 +50,7 @@ export interface TransactionOptions {
   retries?: number;
 }
 
+const ABORTED = '25P02';
 const RETRYABLE = new Set(['40001', '40P01']);
 
 function sqlState(error: unknown): string | undefined {
@@ -71,6 +72,7 @@ interface Transaction {
   readonly savepoints: { count: number };
   lock: Promise<void>;
   done: boolean;
+  failure?: unknown;
 }
 
 /**
@@ -125,7 +127,12 @@ export class PostgresDatabase
     if (!isSqlQuery(query)) {
       throw new TypeError('Database queries must be sql`...` templates.');
     }
-    const { text, values } = query;
+    const result = await this.execute(query);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with pg itself.
+    return { rows: result.rows as Row[], rowCount: result.rowCount ?? 0 };
+  }
+
+  private async execute({ text, values }: SqlQuery): Promise<pg.QueryResult> {
     const operation = /^\s*(\w+)/.exec(text)?.[1]?.toUpperCase() ?? 'UNKNOWN';
     const started = performance.now();
 
@@ -136,21 +143,22 @@ export class PostgresDatabase
         span.setAttribute('db.operation.name', operation);
         span.setAttribute('db.query.text', text);
         let outcome = 'success';
+        const transaction = this.ambient();
         try {
-          const transaction = this.ambient();
           if (transaction?.done === true) {
             throw transactionEnded();
           }
           const executor = transaction?.client ?? this.pool;
-          const result = await executor.query({
+          return await executor.query({
             text,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- pg reads the values without changing them.
             values: values as unknown[],
           });
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with pg itself.
-          return { rows: result.rows as Row[], rowCount: result.rowCount ?? 0 };
         } catch (error) {
           outcome = 'error';
+          if (transaction !== undefined && sqlState(error) !== ABORTED) {
+            transaction.failure = error;
+          }
           throw error;
         } finally {
           const elapsed = performance.now() - started;
@@ -179,7 +187,9 @@ export class PostgresDatabase
 
   /**
    * Runs `fn` in a transaction, committed if it resolves and rolled back if
-   * it throws. Every query inside uses it; nested calls create savepoints.
+   * it throws. Every query inside uses it; nested calls create savepoints. A
+   * failed query makes PostgreSQL roll the whole transaction back, so this
+   * throws even if `fn` catches the error, unless a nested call contained it.
    */
   async transaction<R>(
     fn: () => Promise<R>,
@@ -273,7 +283,7 @@ export class PostgresDatabase
         await this.query(sql`${sql.unsafe(`begin ${mode}`.trim())}`);
         try {
           const result = await fn();
-          await this.query(sql`commit`);
+          await this.commit(transaction);
           return result;
         } catch (error) {
           try {
@@ -290,6 +300,16 @@ export class PostgresDatabase
     } finally {
       transaction.done = true;
       client.release(broken);
+    }
+  }
+
+  private async commit(transaction: Transaction): Promise<void> {
+    const { command } = await this.execute(sql`commit`);
+    if (command === 'ROLLBACK') {
+      throw new Error(
+        'The transaction was rolled back, because a query in it failed and the error was caught. Run a query that may fail in a nested transaction().',
+        { cause: transaction.failure },
+      );
     }
   }
 
