@@ -70,14 +70,21 @@ the application runs. The options are BullMQ's per-worker options, such as
 Scheduled jobs use core's `provideJob()`. `provideBullMQ()` provides the
 `bullmq` job backend; set `jobs.backend: bullmq` and each occurrence runs once,
 on one instance that runs workers, instead of on every instance. Job
-schedules live in the `scheduled-jobs` queue. An instance that starts removes
+schedules live in the queue `scheduled-jobs-<application.name>`. An instance that starts removes
 the schedules of jobs it does not schedule, so a job deleted from the code
 stops running after the next deploy.
 
-Every instance of one application shares this queue, so applications that
-share a Redis each need their own `bullmq.prefix`. Without one they take each
-other's runs, and an application only removes the schedules of others when both
-have the same `application.name`. A warning says so on start.
+Every instance of one application must share this queue, and no other
+application may, or they take each other's runs:
+
+- Applications that share a Redis and a `bullmq.prefix` each need their own
+  `application.name`. It is `app` unless set.
+- Where processes of one application have different names, such as `shop-web`
+  and `shop-worker`, set the same `bullmq.jobsQueue` in each.
+
+An application leaves the schedules of others alone when it finds any in its
+queue, and warns on start. Queues made with `defineQueue()` are shared by
+everything under one prefix.
 
 ## Topics
 
@@ -93,6 +100,7 @@ under `bullmq.prefix`.
 | `url`             |         | `redis://` or `rediss://` URL; or `host`, `port`, `username`, `password`, `db`, `tls` |
 | `prefix`          | `bull`  | Prefix of every key                                                                   |
 | `hashtags`        | `false` | Wrap queue names in a hashtag; needed on Dragonfly and Redis Cluster                  |
+| `jobsQueue`       |         | Queue of scheduled jobs; `scheduled-jobs-<application.name>` unless set               |
 | `workers`         | `true`  | Run workers in this instance                                                          |
 | `connectAttempts` | `5`     | Connection attempts on start                                                          |
 | `connectTimeout`  | `5s`    | Timeout of a connection attempt and of the readiness ping                             |
