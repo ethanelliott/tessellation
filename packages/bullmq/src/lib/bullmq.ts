@@ -191,17 +191,20 @@ export class BullMQ implements AsyncDisposable {
       // eslint-disable-next-line tessellation/require-error-cause -- the 'error' listener logs connection failures.
       redis.connect().catch(() => undefined);
     }
-    await withTimeout(
-      new Promise<void>((resolve) => {
-        if (redis.status === 'ready') {
-          resolve();
-        } else {
-          redis.once('ready', () => resolve());
-        }
-      }),
-      this.timeout,
-      `Not connected (${redis.status}).`,
-    );
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    const onReady = (): void => {
+      resolve(undefined);
+    };
+    redis.once('ready', onReady);
+    try {
+      await withTimeout(
+        promise,
+        this.timeout,
+        `Not connected (${redis.status}).`,
+      );
+    } finally {
+      redis.off('ready', onReady);
+    }
   }
 }
 

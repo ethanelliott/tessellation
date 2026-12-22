@@ -481,6 +481,20 @@ describe('Database', () => {
       );
     });
 
+    it('does not limit migrations to statementTimeout', async () => {
+      const directory = migrations({
+        '001_items.sql':
+          "create table items as select current_setting('statement_timeout') as name;",
+      });
+
+      const { db } = await start({
+        migrations: directory,
+        statementTimeout: '5s',
+      });
+
+      expect(await db.one(sql`select name from items`)).toEqual({ name: '0' });
+    });
+
     it('reports migration status without applying anything', async () => {
       const directory = migrations({});
       const { db } = await start({ migrations: directory });

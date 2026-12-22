@@ -10,7 +10,7 @@ const shape = {
   /** User name, when not given in `url`. */
   username: settings.string(/\S/, 'a user name'),
   /** Password, when not given in `url`; read it from a file with `${file:...}`. */
-  password: settings.string(),
+  password: settings.secret(),
   /** Database number. */
   db: settings.integer(0, 1000),
   /** Use TLS. */

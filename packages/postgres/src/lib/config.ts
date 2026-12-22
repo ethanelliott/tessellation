@@ -24,7 +24,7 @@ export const postgresShape = {
   connectionTimeout: settings.duration().default('5s'),
   /** Connection attempts on start, with backoff. */
   connectAttempts: settings.integer(1, 100).default(5),
-  /** Cancel statements running longer than this (statement_timeout). */
+  /** Cancel statements running longer than this (statement_timeout). Migrations are not limited. */
   statementTimeout: settings.duration(),
   /** Log queries slower than this at warn level. */
   slowQuery: settings.duration().default('1s'),

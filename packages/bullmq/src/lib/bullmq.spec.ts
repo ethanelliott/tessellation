@@ -80,7 +80,7 @@ interface Started {
 
 async function start(
   providers: Provider[],
-  config: Record<string, unknown> = {},
+  { application = 'app', ...config }: Record<string, unknown> = {},
   prefix = `test-${randomHex(6)}`,
 ): Promise<Started> {
   prefixes.push(prefix);
@@ -89,6 +89,7 @@ async function start(
   const app = createApplication({
     providers: [
       provideConfigValues({
+        application: { name: application },
         bullmq: { url: redisUrl, prefix, hashtags, ...config },
         logging: { level: 'debug' },
       }),
@@ -310,6 +311,73 @@ describe('defineQueue and provideWorker', () => {
     expect(state).not.toBeNull();
   });
 
+  it('returns a job its shutdown interrupts to the queue, without using an attempt', async () => {
+    const Long = defineQueue('long');
+    let started = false;
+    const { app, logs, prefix } = await start([
+      provideWorker({
+        queue: Long,
+        run: async ({ signal }) => {
+          started = true;
+          await new Promise((resolve) =>
+            signal.addEventListener('abort', resolve),
+          );
+          signal.throwIfAborted();
+        },
+      }),
+    ]);
+    const job = await add(app, Long, {});
+    await eventually(() => started);
+
+    await app.stop();
+
+    expect(logs.map((record) => record.message)).toContain(
+      'Job interrupted by shutdown; returned to the queue',
+    );
+    expect(logs.map((record) => record.message)).not.toContain('Job failed');
+
+    const attempts: number[] = [];
+    const second = await start(
+      [
+        provideWorker({
+          queue: Long,
+          run: ({ attempt }) => {
+            attempts.push(attempt);
+          },
+        }),
+      ],
+      {},
+      prefix,
+    );
+    await eventually(() => attempts.length === 1);
+    expect(attempts).toEqual([1]);
+    const rerun = await second.app.injector.get(Long).getJob(job.id ?? '');
+    await eventually(async () => (await rerun?.getState()) === 'completed');
+  });
+
+  it('fails a job that throws something else as the worker closes', async () => {
+    const Failing = defineQueue('failing');
+    let started = false;
+    const { app, logs } = await start([
+      provideWorker({
+        queue: Failing,
+        run: async ({ signal }) => {
+          started = true;
+          await new Promise((resolve) =>
+            signal.addEventListener('abort', resolve),
+          );
+          throw new Error('bad input');
+        },
+      }),
+    ]);
+    await add(app, Failing, {});
+    await eventually(() => started);
+
+    await app.stop();
+
+    expect(logs.map((record) => record.message)).toContain('Job failed');
+  });
+
   it('rejects invalid queue names', () => {
     expect(() => defineQueue('a:b')).toThrow('Invalid queue name');
     expect(() => defineQueue('{x}')).toThrow('Invalid queue name');
@@ -375,6 +443,32 @@ describe('the bullmq job backend', () => {
       )?.fields,
     ).toMatchObject({ job: 'old' });
     await app.injector.get(Jobs).trigger('new');
+  });
+
+  it('keeps the schedules of another application, and warns', async () => {
+    const job = (name: string): Provider[] => [
+      shared,
+      provideJob({ name, schedule: { every: '1h' }, run: () => undefined }),
+    ];
+    const orders = await start(job('orders-job'), { application: 'orders' });
+    const billing = await start(
+      job('billing-job'),
+      { application: 'billing' },
+      orders.prefix,
+    );
+
+    const redis = new Redis(redisUrl);
+    const schedules = await redis.keys(`${orders.prefix}:*:repeat:*-job`);
+    await redis.quit();
+    expect(schedules).toHaveLength(2);
+    expect(
+      billing.logs.find((record) =>
+        record.message.startsWith('Another application schedules jobs'),
+      ),
+    ).toMatchObject({
+      level: 'warn',
+      fields: { job: 'orders-job', owner: 'orders', prefix: orders.prefix },
+    });
   });
 });
 
