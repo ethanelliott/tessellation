@@ -1,9 +1,9 @@
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip, zstdCompress } from 'node:zlib';
 
+import { type Encoding, negotiateEncoding } from './accept-encoding.js';
 import { mergeVary } from './headers.js';
-
-export type Encoding = 'zstd' | 'br' | 'gzip';
+import { StreamCompressor } from './stream-compressor.js';
 
 interface CompressionSettings {
   readonly encodings: readonly Encoding[];
@@ -45,26 +45,13 @@ export class Compressor {
     headers: Record<string, string>,
     body: string | Uint8Array,
   ): Promise<string | Uint8Array> {
-    const type = headers['content-type'] ?? '';
-    if (
-      !COMPRESSIBLE.test(type) ||
-      Object.hasOwn(headers, 'content-encoding') ||
-      /\bno-transform\b/i.test(headers['cache-control'] ?? '')
-    ) {
-      return body;
-    }
-
-    headers['vary'] = mergeVary(headers['vary'], 'Accept-Encoding');
-
     const size =
       typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;
-    const encoding =
-      size < this.threshold ? undefined : this.negotiate(acceptEncoding);
+    const encoding = this.choose(acceptEncoding, headers, size);
     if (encoding === undefined) {
       return body;
     }
 
-    headers['content-encoding'] = encoding;
     if (typeof body === 'string') {
       return COMPRESSORS[encoding](Buffer.from(body));
     }
@@ -84,35 +71,44 @@ export class Compressor {
     return compressed;
   }
 
-  /** The most preferred encoding the client accepts (q > 0), if any. */
-  negotiate(acceptEncoding: string | undefined): Encoding | undefined {
-    if (acceptEncoding === undefined || acceptEncoding === '') {
+  stream(
+    acceptEncoding: string | undefined,
+    headers: Record<string, string>,
+  ): StreamCompressor | undefined {
+    const size = Number(headers['content-length'] ?? Infinity);
+    const encoding = this.choose(acceptEncoding, headers, size);
+    return encoding === undefined ? undefined : new StreamCompressor(encoding);
+  }
+
+  private choose(
+    acceptEncoding: string | undefined,
+    headers: Record<string, string>,
+    size: number,
+  ): Encoding | undefined {
+    if (!transformable(headers)) {
       return undefined;
     }
-
-    const quality = new Map<string, number>();
-    for (const part of acceptEncoding.split(',')) {
-      const [name = '', ...params] = part.trim().toLowerCase().split(';');
-      const q = params
-        .map((param) => param.trim())
-        .find((param) => param.startsWith('q='));
-      quality.set(name.trim(), q === undefined ? 1 : qualityValue(q.slice(2)));
-    }
-
-    let best: Encoding | undefined;
-    let bestQuality = 0;
-    for (const encoding of this.encodings) {
-      const q = quality.get(encoding) ?? quality.get('*') ?? 0;
-      if (q > bestQuality) {
-        best = encoding;
-        bestQuality = q;
+    headers['vary'] = mergeVary(headers['vary'], 'Accept-Encoding');
+    const encoding =
+      size < this.threshold
+        ? undefined
+        : negotiateEncoding(acceptEncoding, this.encodings);
+    if (encoding !== undefined) {
+      headers['content-encoding'] = encoding;
+      const { etag = '' } = headers;
+      if (etag.startsWith('"')) {
+        headers['etag'] = `W/${etag}`;
       }
     }
-    return best;
+    return encoding;
   }
 }
 
-function qualityValue(text: string): number {
-  const value = Number(text);
-  return Number.isNaN(value) ? 0 : value;
+function transformable(headers: Readonly<Record<string, string>>): boolean {
+  return (
+    COMPRESSIBLE.test(headers['content-type'] ?? '') &&
+    !Object.hasOwn(headers, 'content-encoding') &&
+    !Object.hasOwn(headers, 'content-range') &&
+    !/\bno-transform\b/i.test(headers['cache-control'] ?? '')
+  );
 }

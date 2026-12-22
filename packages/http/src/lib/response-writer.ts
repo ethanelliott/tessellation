@@ -12,7 +12,8 @@ import { outgoing, type Outgoing, serializePayload } from './payload.js';
 import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink, ResponseStream } from './request.js';
-import { StreamBody, type StreamChunk } from './streaming.js';
+import type { StreamCompressor } from './stream-compressor.js';
+import { EventStreamBody, StreamBody, type StreamChunk } from './streaming.js';
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
@@ -22,6 +23,10 @@ export interface WriterOptions {
   readonly securityHeaders: readonly (readonly [string, string])[];
   readonly compressor: Compressor | undefined;
   readonly etag: boolean;
+}
+
+interface StreamedResponse extends Outgoing {
+  readonly compressor?: StreamCompressor | undefined;
 }
 
 interface ActiveStream {
@@ -156,6 +161,7 @@ export class ResponseWriter {
     const { headers } = response;
     headers['content-type'] ??= 'application/octet-stream';
     this.finishHeaders(headers);
+    const compressor = this.streamCompressor(delivery, response, body);
     delete headers['content-length'];
     if (delivery.request.method === 'HEAD') {
       delivery.sink.send({
@@ -165,10 +171,24 @@ export class ResponseWriter {
         head: true,
         cookies: response.cookies,
       });
+      compressor?.destroy();
       this.release(body);
       return undefined;
     }
-    return this.pump(delivery, response, body);
+    return this.pump(delivery, { ...response, compressor }, body);
+  }
+
+  private streamCompressor(
+    { request }: Delivery,
+    { headers, status }: Outgoing,
+    body: StreamBody,
+  ): StreamCompressor | undefined {
+    const events = /^text\/event-stream\b/i.test(headers['content-type']);
+    const wanted =
+      !events || (body instanceof EventStreamBody && body.compress);
+    return wanted && status !== 204 && status !== 304
+      ? this.compressor?.stream(request.headers['accept-encoding'], headers)
+      : undefined;
   }
 
   private async sendFile(
@@ -207,10 +227,11 @@ export class ResponseWriter {
 
   private async pump(
     delivery: Delivery,
-    response: Outgoing,
+    response: StreamedResponse,
     body: StreamBody,
   ): Promise<void> {
     const { sink } = delivery;
+    const { compressor } = response;
     const active = this.track(sink, body);
     const { signal } = active.controller;
     const stopped = new Interruptible(signal);
@@ -224,7 +245,7 @@ export class ResponseWriter {
         body.open(signal),
       );
       iterator = source[Symbol.asyncIterator]();
-      await copy(iterator, out, stopped);
+      await copy(iterator, compressor?.wrap(out) ?? out, stopped);
     } catch (error) {
       if (!signal.aborted) {
         failed = true;
@@ -243,8 +264,11 @@ export class ResponseWriter {
       delivery.scope?.abort(signal.reason);
       this.close(iterator);
       if (!sink.aborted) {
-        endStream(out, failed || active.destroy);
+        const destroy = failed || active.destroy;
+        await (destroy ? undefined : compressor?.finish());
+        endStream(out, destroy);
       }
+      compressor?.destroy();
     }
   }
 

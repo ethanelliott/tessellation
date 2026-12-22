@@ -10,6 +10,7 @@ import { open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 
 import {
   type Application,
@@ -53,10 +54,16 @@ beforeAll(() => {
   write('public/.env', 'SECRET=1');
   write('public/.well-known/security.txt', 'Contact: me');
   write('public/clip.bin', BYTES);
+  const bundle = Buffer.from('console.log("bundle");');
+  write('public/bundle.js', bundle);
+  write('public/bundle.js.br', brotliCompressSync(bundle));
+  write('public/bundle.js.gz', gzipSync(bundle));
+  write('public/index.html.br', brotliCompressSync('<h1>home</h1>'));
   write('public/naïve résumé.txt', 'unicode');
   write('secret.txt', 'outside');
   symlinkSync(join(root, 'secret.txt'), join(root, 'public/leak.txt'));
   symlinkSync(root, join(root, 'public/up'));
+  symlinkSync(join(root, 'secret.txt'), join(root, 'public/app.3f9a.js.gz'));
   symlinkSync('app.3f9a.js', join(root, 'public/alias.js'));
 });
 
@@ -390,6 +397,58 @@ describe.each(TRANSPORTS)('Files over %s', (transport) => {
       expect(await (await fetch(`${following}/site/leak.txt`)).text()).toBe(
         'outside',
       );
+    });
+
+    it('sends the precompressed file a client accepts, when asked to', async () => {
+      const get = async (
+        base: string,
+        path: string,
+        headers: Record<string, string> = {},
+      ): Promise<{ response: Response; text: string }> => {
+        const response = await fetch(base + path, {
+          headers: { 'accept-encoding': 'identity', ...headers },
+        });
+        return { response, text: await response.text() };
+      };
+      const url = await serve({ precompressed: true });
+      const script = '/site/bundle.js';
+
+      const br = await get(url, script, { 'accept-encoding': 'gzip, br' });
+      expect(br.text).toBe('console.log("bundle");');
+      expect(Object.fromEntries(br.response.headers)).toMatchObject({
+        'content-encoding': 'br',
+        'content-type': 'application/javascript; charset=utf-8',
+        vary: 'Accept-Encoding',
+      });
+      const gzip = await get(url, script, { 'accept-encoding': 'gzip' });
+      expect(gzip.response.headers.get('content-encoding')).toBe('gzip');
+      const plain = await get(url, script);
+      expect(plain.text).toBe('console.log("bundle");');
+      expect(plain.response.headers.get('content-encoding')).toBeNull();
+      expect(plain.response.headers.get('vary')).toBe('Accept-Encoding');
+
+      const tags = [br, gzip, plain].map(
+        ({ response }) => response.headers.get('etag') ?? '',
+      );
+      expect(new Set(tags).size).toBe(3);
+      const again = await get(url, script, {
+        'accept-encoding': 'br',
+        'if-none-match': tags[0],
+      });
+      expect(again.response.status).toBe(304);
+      expect(again.response.headers.get('vary')).toBe('Accept-Encoding');
+
+      const leak = await get(url, '/site/app.3f9a.js', {
+        'accept-encoding': 'gzip',
+      });
+      expect(leak.response.headers.get('content-encoding')).toBeNull();
+      const page = await get(url, '/site/', { 'accept-encoding': 'br' });
+      expect(page.text).toBe('<h1>home</h1>');
+      expect(page.response.headers.get('content-encoding')).toBe('br');
+      const off = await get(await serve(), script, {
+        'accept-encoding': 'br',
+      });
+      expect(off.response.headers.get('content-encoding')).toBeNull();
     });
 
     it('serves .well-known, and dotfiles when allowed', async () => {

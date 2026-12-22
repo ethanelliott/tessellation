@@ -38,7 +38,7 @@ import {
   upload,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
-import { Compressor } from './compression.js';
+import { negotiateEncoding } from './accept-encoding.js';
 
 const TRANSPORTS = await testTransports();
 
@@ -123,30 +123,24 @@ const tree = routes('/', (r) => [
   }),
 ]);
 
-describe('Compressor.negotiate', () => {
-  const compressor = new Compressor({
-    encodings: ['zstd', 'br', 'gzip'],
-    threshold: 1024,
-  });
+describe('negotiateEncoding', () => {
+  const negotiate = (accept: string | undefined): string | undefined =>
+    negotiateEncoding(accept, ['zstd', 'br', 'gzip']);
 
   it('picks the most preferred encoding the client accepts', () => {
-    expect(compressor.negotiate('gzip, deflate, br, zstd')).toBe('zstd');
-    expect(compressor.negotiate('gzip, br')).toBe('br');
-    expect(compressor.negotiate('gzip')).toBe('gzip');
-    expect(compressor.negotiate('identity')).toBeUndefined();
-    expect(compressor.negotiate(undefined)).toBeUndefined();
+    expect(negotiate('gzip, deflate, br, zstd')).toBe('zstd');
+    expect(negotiate('gzip, br')).toBe('br');
+    expect(negotiate('gzip')).toBe('gzip');
+    expect(negotiate('identity')).toBeUndefined();
+    expect(negotiate(undefined)).toBeUndefined();
   });
 
   it('honours quality values and wildcards', () => {
-    expect(compressor.negotiate('br;q=0.5, gzip;q=1')).toBe('gzip');
-    expect(compressor.negotiate('br;q=0, gzip')).toBe('gzip');
-    expect(compressor.negotiate('*')).toBe('zstd');
-    expect(compressor.negotiate('*;q=0')).toBeUndefined();
-    expect(
-      new Compressor({ encodings: ['gzip'], threshold: 1024 }).negotiate(
-        'br, gzip',
-      ),
-    ).toBe('gzip');
+    expect(negotiate('br;q=0.5, gzip;q=1')).toBe('gzip');
+    expect(negotiate('br;q=0, gzip')).toBe('gzip');
+    expect(negotiate('*')).toBe('zstd');
+    expect(negotiate('*;q=0')).toBeUndefined();
+    expect(negotiateEncoding('br, gzip', ['gzip'])).toBe('gzip');
   });
 });
 

@@ -285,6 +285,13 @@ r.get('/rides/:riderId', {
 });
 ```
 
+With `http.compression` enabled, streams of text, JSON, XML and the like are
+compressed as they go, and whatever the source has produced is sent whenever it
+pauses. Server-sent events are compressed only with
+`sse(source, { compress: true })`, since every open stream then holds a
+compressor's memory. A response that already has a `content-encoding`, or
+`cache-control: no-transform`, is left alone.
+
 ## Files and static assets
 
 ```ts
@@ -314,6 +321,12 @@ trailing slash redirects to the path with one. By default, clients revalidate
 every time and get a 304 while a file is unchanged. Hashed assets can set
 `maxAge` and `immutable` instead. `fallback` is sent, uncached, to browsers
 asking for a page that matches no file: `index.html` for a client-routed app.
+
+Files are not compressed on the way out, whatever `http.compression` says.
+Compress them once in the build instead, and set `precompressed`: `app.js.br`,
+`app.js.zst` or `app.js.gz` is then sent for `app.js` to clients that accept
+it. Rebuild them with the file they stand for, as their contents aren't
+checked against it.
 
 ## Reverse proxy
 

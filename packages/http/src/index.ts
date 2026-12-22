@@ -1,3 +1,4 @@
+export type { Encoding } from './lib/accept-encoding.js';
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
 export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {
@@ -17,7 +18,6 @@ export {
   type Principal,
   principal,
 } from './lib/auth/strategy.js';
-export type { Encoding } from './lib/compression.js';
 export { HttpConfig, type HttpSettings } from './lib/config.js';
 export {
   type CookieOptions,
