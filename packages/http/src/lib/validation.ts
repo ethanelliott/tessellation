@@ -37,7 +37,10 @@ export function validateParams(
   values: readonly string[],
   issues: ValidationIssue[],
 ): Record<string, unknown> | Promise<Record<string, unknown>> {
-  const params = decodeParams(route.paramNames, values);
+  const params: Record<string, unknown> = decodeParams(
+    route.paramNames,
+    values,
+  );
   const levels = route.paramLevels;
   for (let index = 0; index < levels.length; index += 1) {
     const output = validateLevel(levels[index], params, issues);
@@ -117,6 +120,14 @@ function issuePath(issue: StandardSchemaIssue): string {
     .join('.');
 }
 
+export function invalidMessageDetail(
+  issues: readonly StandardSchemaIssue[],
+): string {
+  const [first] = issues;
+  const path = issuePath(first);
+  return `The message is invalid: ${path === '' ? '' : `${path}: `}${first.message}`;
+}
+
 export function invalidRequestDetail(
   issues: readonly ValidationIssue[],
 ): string {
@@ -130,11 +141,11 @@ export function invalidRequestDetail(
   return `The request is invalid: ${where}: ${message}${more}.`;
 }
 
-function decodeParams(
+export function decodeParams(
   names: readonly string[],
   values: readonly string[],
-): Record<string, unknown> {
-  const params: Record<string, unknown> = {};
+): Record<string, string> {
+  const params: Record<string, string> = {};
   for (let index = 0; index < names.length; index += 1) {
     params[names[index]] = decodeComponent(values[index]);
   }

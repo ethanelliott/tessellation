@@ -22,6 +22,20 @@ export interface CircuitBreakerOptions {
   resetAfter?: Duration;
 }
 
+/** Limits how many requests a client has out at once. The rest wait, first come, first served. */
+export interface ConcurrencyOptions {
+  /**
+   * Requests out at once, in this process. Each attempt counts until its
+   * body is read, or until its headers arrive with `request()`. A wait
+   * before a retry does not count.
+   */
+  max: number;
+  /** Requests that may wait. Past it they fail at once, with `kind: 'overloaded'`. Defaults to 1000. */
+  queue?: number;
+  /** How long a request waits before it fails with `kind: 'overloaded'`, apart from `timeout`. `Infinity` waits for as long as it takes. Defaults to 30s. */
+  queueTimeout?: Duration;
+}
+
 export interface HttpClientOptions {
   /** Names the client in logs, metrics and errors. Defaults to the host. */
   name?: string;
@@ -41,6 +55,8 @@ export interface HttpClientOptions {
   fetch?: typeof fetch;
   /** Fails requests fast, with `kind: 'circuit_open'`, after repeated failures. Off unless given. */
   circuitBreaker?: CircuitBreakerOptions;
+  /** Limits how many requests are out at once. Off unless set. */
+  concurrency?: ConcurrencyOptions;
 }
 
 export interface HttpClientRequestOptions {

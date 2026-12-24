@@ -288,7 +288,8 @@ export class HttpEngine {
 
   private finished(exchange: Exchange, sent: Reply): void {
     if (exchange.requestInjector !== undefined) {
-      releaseInjector(exchange.requestInjector, this.logger, exchange.work);
+      const pending = exchange.scope?.outlasting ?? exchange.work;
+      releaseInjector(exchange.requestInjector, this.logger, pending);
     }
     this.record(exchange, sent);
   }

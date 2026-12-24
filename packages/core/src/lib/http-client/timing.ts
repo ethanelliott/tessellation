@@ -39,7 +39,7 @@ export async function pause(
   });
 }
 
-function abortReason(signal: AbortSignal | undefined): Error {
+export function abortReason(signal: AbortSignal | undefined): Error {
   try {
     signal?.throwIfAborted();
   } catch (error) {

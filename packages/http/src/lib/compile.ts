@@ -4,6 +4,7 @@ import { SECURED } from './auth/provide-auth.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { checkCached } from './response-cache.js';
 import { parsePattern } from './router.js';
 import type {
   BodyType,
@@ -18,7 +19,7 @@ import type {
 import { compileSerializer, type Serializer } from './serializer.js';
 import { UploadBody } from './upload.js';
 import { checkProtocols } from './websocket-protocol.js';
-import type { WebSocketHandlers } from './websocket.js';
+import type { ErasedHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
 
@@ -47,7 +48,8 @@ export interface CompiledRoute {
     readonly errors: ReadonlyMap<number, DocumentedError>;
   };
   readonly serializers: Map<number, Serializer>;
-  readonly websocket: WebSocketHandlers<unknown> | undefined;
+  readonly websocket: ErasedHandlers | undefined;
+  readonly events: readonly string[] | undefined;
   readonly protocols: readonly string[] | undefined;
 }
 
@@ -141,6 +143,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const middleware = scope.middleware.filter((entry) =>
     appliesTo(entry, node.method),
   );
+  checkCached(`${node.method} ${path}`, middleware);
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {
@@ -177,6 +180,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     },
     serializers: serializersFor(responses),
     websocket: options.websocket,
+    events: options.events && Object.keys(options.events),
     protocols: options.protocols,
   };
 }

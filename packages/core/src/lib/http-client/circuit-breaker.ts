@@ -42,18 +42,22 @@ export class CircuitBreaker {
   }
 
   admit(request: PreparedRequest): Admission {
-    const { state } = this;
-    if (state.kind === 'closed') {
+    this.refuseWhileOpen(request);
+    if (this.state.kind === 'closed') {
       return { probe: false };
     }
+    this.state = { kind: 'half-open', probing: true };
+    return { probe: true };
+  }
+
+  refuseWhileOpen(request: PreparedRequest): void {
+    const { state } = this;
     if (state.kind === 'open' && Date.now() < state.until) {
       throw circuitOpen(request, state.until - Date.now());
     }
     if (state.kind === 'half-open' && state.probing) {
       throw circuitOpen(request, undefined);
     }
-    this.state = { kind: 'half-open', probing: true };
-    return { probe: true };
   }
 
   succeeded(admission: Admission, value: unknown): void {

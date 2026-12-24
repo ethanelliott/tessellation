@@ -125,6 +125,9 @@ Registered by `provideHttpClient()`.
 | `httpClients.<name>.circuitBreaker.enabled` | boolean |  | Set false to turn the breaker off. The breaker is on once it is configured here or in code. |
 | `httpClients.<name>.circuitBreaker.failures` | integer, 1 to 1000 |  | Failed attempts in a row that open the circuit. Defaults to 5. |
 | `httpClients.<name>.circuitBreaker.resetAfter` | duration |  | How long the circuit stays open before a request probes the service. Defaults to 30s. |
+| `httpClients.<name>.concurrency.max` | integer, 1 to 100000 |  | Requests out at once, in each process. No limit unless set here or in code. |
+| `httpClients.<name>.concurrency.queue` | integer, 0 to 10000000 |  | Requests that may wait before more fail at once. Defaults to 1000. |
+| `httpClients.<name>.concurrency.queueTimeout` | duration |  | How long a request waits before it fails. Defaults to 30s. |
 
 ## http
 
