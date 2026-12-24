@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type Application,
+  AsyncContext,
   createApplication,
   defineTopic,
   inject,
@@ -104,6 +105,71 @@ async function readUntil(
 
 describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
   const config = { transport };
+
+  it('keeps what middleware set up for the request', async () => {
+    const Tenant = new AsyncContext<string>('tenant');
+    const Greeting = new InjectionToken<string>('Greeting', {
+      factory: () => 'hello',
+    });
+    const say = (): string => `${inject(Greeting)} ${Tenant.require()}`;
+    async function* greetings(): AsyncGenerator<{ data: string }> {
+      yield { data: say() };
+      await sleep(1);
+      yield { data: say() };
+    }
+    const closed: string[] = [];
+    async function* text(): AsyncGenerator<string> {
+      try {
+        yield say();
+        await sleep(1);
+        yield `, ${say()}`;
+      } finally {
+        closed.push(say());
+      }
+    }
+    const { url } = await start(
+      routes(
+        '/',
+        {
+          middleware: [
+            ({ request }, next) =>
+              Tenant.run(request.header('x-tenant') ?? '', next),
+          ],
+        },
+        (r) => [
+          r.get('/pushed', {
+            handler: () =>
+              sse(async (events) => {
+                events.send({ data: say() });
+                await sleep(1);
+                events.send({ data: say() });
+                events.close();
+              }),
+          }),
+          r.get('/pulled', { handler: () => sse(greetings()) }),
+          r.get('/text', { handler: () => stream(text()) }),
+        ],
+      ),
+      config,
+    );
+    const get = async (path: string, tenant: string): Promise<string> => {
+      const response = await fetch(`${url}${path}`, {
+        headers: { 'x-tenant': tenant },
+      });
+      return response.text();
+    };
+
+    const [pushed, pulled, streamed] = await Promise.all([
+      get('/pushed', 'acme'),
+      get('/pulled', 'globex'),
+      get('/text', 'initech'),
+    ]);
+
+    expect(pushed.match(/hello acme/g)).toHaveLength(2);
+    expect(pulled.match(/hello globex/g)).toHaveLength(2);
+    expect(streamed).toBe('hello initech, hello initech');
+    expect(closed).toEqual(['hello initech']);
+  });
 
   it('sends each chunk as it is produced, with chunked encoding', async () => {
     const second = gate();
