@@ -630,6 +630,7 @@ oauthLogin('/login/github', () => ({
 - `tokens` holds the access token, to call the provider's API with.
 - `onFailure: (error) => redirect('/login?failed', 303)` shows failed sign-ins
   your way. `error.code` is `login_denied`, `login_expired` or `login_failed`.
+
 ### Passkeys
 
 `passkeys()` signs people in with a fingerprint, face or PIN on their device in
