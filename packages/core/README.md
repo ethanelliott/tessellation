@@ -472,14 +472,15 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
   `Retry-After` is honoured up to `maxRetryDelay` (10s). A `POST` or `PATCH`
   is retried only with `idempotent: true`.
 - Failures throw `HttpClientError`, whose `kind` is `status`, `timeout`,
-  `network`, `invalid_response` or `circuit_open`. Its message names the
+  `network`, `invalid_response`, `circuit_open` or `overloaded`. Its message names the
   client, method and URL, without the query string. An abort rejects with the
   signal's reason.
 - `headers` can be a function, called before each attempt. They are sent only to
   the origin of `baseUrl`, so following a link to another host does not leak a
   token.
 - With `provideMetrics()`: `http_client_request_duration_seconds`, and
-  `http_client_circuit_open` for clients with a circuit breaker.
+  `http_client_circuit_open` for clients with a circuit breaker and
+  `http_client_waiting_requests` for those with a concurrency limit.
 
 ### Circuit breaker
 
@@ -503,6 +504,29 @@ provideHttpClient(Weather, {
 - **Logs:** opening logs a warning and closing logs an info line.
 - **Scope:** each client has one breaker, whatever host a request goes to.
 
+### Concurrency limit
+
+```ts
+provideHttpClient(Weather, {
+  baseUrl: 'https://api.weather.example/v2',
+  concurrency: { max: 20 },
+});
+```
+
+At most `max` requests are out at once, so a burst here doesn't overwhelm the
+service or go past what it allows. The rest wait, first come, first served.
+
+- **Waiting:** a request waits up to `queueTimeout` (default 30s), which is
+  separate from `timeout`. After that, or at once when `queue` requests (default 1000) are already waiting, it fails with `kind: 'overloaded'`. An abort ends the
+  wait too.
+- **What counts:** each attempt, until its body is read. With `request()` it
+  counts until the headers arrive, however long the body is streamed. The pause
+  before a retry doesn't count.
+- **With a circuit breaker:** requests don't wait while the circuit is open; they
+  fail at once.
+- **Scope:** each client in each process has its own limit. With three instances
+  of four processes, `max: 20` allows 240 in all.
+
 `httpClients.<name>` in the configuration overrides the options given to
 `provideHttpClient()`:
 
@@ -514,6 +538,7 @@ httpClients:
     retries: 3
     headers: { x-api-key: '${env:WEATHER_API_KEY}' }
     circuitBreaker: { failures: 5, resetAfter: 30s }
+    concurrency: { max: 20, queue: 1000, queueTimeout: 30s }
 ```
 
 `circuitBreaker` in the configuration turns the breaker on for a client
