@@ -13,6 +13,15 @@ export {
   jwtVerifier,
 } from './lib/auth/jwt.js';
 export {
+  type NewPasskey,
+  type Passkey,
+  type PasskeyLogin,
+  type PasskeyOptions,
+  passkeys,
+  type Passkeys,
+  type PasskeyUser,
+} from './lib/auth/passkeys.js';
+export {
   hashPassword,
   needsRehash,
   verifyPassword,
