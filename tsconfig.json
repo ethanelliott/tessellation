@@ -32,6 +32,9 @@
     },
     {
       "path": "./packages/mail"
+    },
+    {
+      "path": "./packages/storage"
     }
   ],
   "compilerOptions": {}

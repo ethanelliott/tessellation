@@ -24,6 +24,7 @@ const PACKAGES = [
   'cli',
   'redis',
   'mail',
+  'storage',
 ];
 const REQUIRED_FILES = [
   'package.json',
