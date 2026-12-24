@@ -1,7 +1,8 @@
+import type { Stats } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
-import type { settings } from '@tessellation/core';
+import { settings } from '@tessellation/core';
 
 import { type Encoding, negotiateEncoding } from '../accept-encoding.js';
 import { notFound } from '../errors.js';
@@ -9,7 +10,16 @@ import { redirect, type Reply } from '../reply.js';
 import type { HttpRequest } from '../request.js';
 import { routes, type RouteTree } from '../routes.js';
 import { contentTypeOf } from './content-types.js';
-import { cacheControl, file, type FileBody, statIfPresent } from './file.js';
+import { FileMemory } from './file-memory.js';
+import {
+  cacheControl,
+  file,
+  type FileBody,
+  type FileOptions,
+  fileReply,
+  statIfPresent,
+} from './file.js';
+import { SharedLookups } from './shared-lookups.js';
 
 export interface StaticFilesOptions {
   /** The directory to serve. */
@@ -42,6 +52,12 @@ export interface StaticFilesOptions {
    * whether or not `http.compression` is enabled.
    */
   precompressed?: boolean;
+  /**
+   * How much memory may hold files of up to 256 KB, so that they are not read
+   * from disk each time, such as `64mb`. Defaults to 16 MB; 0 holds none. A
+   * file that changes is read again on the next request.
+   */
+  memory?: settings.Size;
 }
 
 const PRECOMPRESSED: readonly (readonly [Encoding, string])[] = [
@@ -50,7 +66,16 @@ const PRECOMPRESSED: readonly (readonly [Encoding, string])[] = [
   ['gzip', '.gz'],
 ];
 
-type Found = 'directory' | { readonly file: string } | undefined;
+interface FoundFile {
+  readonly path: string;
+  readonly stats: Stats;
+}
+
+interface Variant extends FoundFile {
+  readonly encoding: Encoding;
+}
+
+type Found = 'directory' | FoundFile | undefined;
 type Served = Reply<FileBody> | Reply<undefined>;
 
 class StaticDirectory {
@@ -61,6 +86,11 @@ class StaticDirectory {
   private readonly dotfiles: boolean;
   private readonly followSymlinks: boolean;
   private readonly precompressed: boolean;
+  private readonly memory: FileMemory;
+  private readonly found = new SharedLookups((path) => this.look(path));
+  private readonly variants = new SharedLookups((path) =>
+    this.lookForVariants(path),
+  );
   private realRoot: Promise<string> | undefined;
 
   constructor(options: StaticFilesOptions) {
@@ -74,6 +104,9 @@ class StaticDirectory {
     this.dotfiles = options.dotfiles ?? false;
     this.followSymlinks = options.followSymlinks ?? false;
     this.precompressed = options.precompressed ?? false;
+    this.memory = new FileMemory(
+      settings.toBytes(options.memory ?? '16mb', 'staticFiles() memory'),
+    );
     if (options.fallback !== undefined) {
       this.fallback = this.inside(options.fallback);
       if (this.fallback === undefined) {
@@ -85,72 +118,81 @@ class StaticDirectory {
   }
 
   async serve(relative: string, request: HttpRequest): Promise<Served> {
-    const found = await this.find(relative);
+    const found = await this.found.get(relative);
     if (found === 'directory' && this.index !== false) {
       if (!request.path.endsWith('/')) {
         const query =
           request.queryString === '' ? '' : `?${request.queryString}`;
         return redirect(`${request.path}/${query}`, 301);
       }
-      const page = await this.find(join(relative, this.index));
+      const page = await this.found.get(join(relative, this.index));
       if (typeof page === 'object') {
-        return this.send(request, page.file, this.cache);
+        return this.send(request, page, this.cache);
       }
     }
     if (typeof found === 'object') {
-      return this.send(request, found.file, this.cache);
+      return this.send(request, found, this.cache);
     }
-    if (
-      this.fallback !== undefined &&
-      wantsPage(request) &&
-      (await this.contains(this.fallback))
-    ) {
-      return this.send(request, this.fallback, 'no-cache');
+    if (this.fallback !== undefined && wantsPage(request)) {
+      const page = await this.lookAt(this.fallback);
+      if (typeof page === 'object') {
+        return this.send(request, page, 'no-cache');
+      }
     }
     throw notFound('No file here.', { code: 'file_not_found' });
   }
 
   private async send(
     request: HttpRequest,
-    path: string,
+    found: FoundFile,
     cache: string,
   ): Promise<Reply<FileBody>> {
     const headers = { 'cache-control': cache };
-    const variants = this.precompressed ? await this.variants(path) : [];
+    const variants = this.precompressed
+      ? await this.variants.get(found.path)
+      : [];
     if (variants.length === 0) {
-      return file(path, { headers });
+      return this.reply(found, { headers });
     }
-    const encoding = negotiateEncoding(
+    const accepted = negotiateEncoding(
       request.headers['accept-encoding'],
-      variants.map(([name]) => name),
+      variants.map(({ encoding }) => encoding),
     );
-    const variant = variants.find(([name]) => name === encoding);
-    return file(variant?.[1] ?? path, {
-      contentType: contentTypeOf(path),
+    const variant = variants.find(({ encoding }) => encoding === accepted);
+    return this.reply(variant ?? found, {
+      contentType: contentTypeOf(found.path),
       headers: {
         ...headers,
         vary: 'Accept-Encoding',
-        ...(encoding === undefined ? {} : { 'content-encoding': encoding }),
+        ...(accepted === undefined ? {} : { 'content-encoding': accepted }),
       },
     });
   }
 
-  private async variants(path: string): Promise<[Encoding, string][]> {
-    const found = await Promise.all(
+  private async reply(
+    { path, stats }: FoundFile,
+    options: FileOptions,
+  ): Promise<Reply<FileBody>> {
+    const loaded =
+      this.memory.get(path, stats) ?? (await this.memory.load(path, stats));
+    return loaded === undefined
+      ? file(path, options)
+      : fileReply(loaded, options);
+  }
+
+  private async lookForVariants(path: string): Promise<Variant[]> {
+    const variants = await Promise.all(
       PRECOMPRESSED.map(
-        async ([encoding, extension]): Promise<[Encoding, string][]> => {
-          const variant = path + extension;
-          const stats = await statIfPresent(variant);
-          return stats?.isFile() === true && (await this.contains(variant))
-            ? [[encoding, variant]]
-            : [];
+        async ([encoding, extension]): Promise<Variant | undefined> => {
+          const found = await this.lookAt(path + extension);
+          return typeof found === 'object' ? { ...found, encoding } : undefined;
         },
       ),
     );
-    return found.flat();
+    return variants.filter((variant) => variant !== undefined);
   }
 
-  private async find(relative: string): Promise<Found> {
+  private async look(relative: string): Promise<Found> {
     const segments = relative.split('/').filter((segment) => segment !== '');
     const refused =
       relative.includes('\0') ||
@@ -158,17 +200,20 @@ class StaticDirectory {
         (segment) => segment === '..' || (!this.dotfiles && hidden(segment)),
       );
     const target = refused ? undefined : this.inside(segments.join('/'));
-    const stats =
-      target === undefined ? undefined : await statIfPresent(target);
+    return target === undefined ? undefined : this.lookAt(target);
+  }
+
+  private async lookAt(path: string): Promise<Found> {
+    const stats = await statIfPresent(path);
     if (
-      target === undefined ||
       stats === undefined ||
-      !(await this.contains(target))
+      (this.memory.get(path, stats) === undefined &&
+        !(await this.contains(path)))
     ) {
       return undefined;
     }
     if (stats.isFile()) {
-      return { file: target };
+      return { path, stats };
     }
     return stats.isDirectory() ? 'directory' : undefined;
   }

@@ -17,7 +17,15 @@ import {
   createApplication,
   provideConfigValues,
 } from '@tessellation/core';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import {
   file,
@@ -29,6 +37,7 @@ import {
   staticFiles,
 } from '../../index.js';
 import { testTransports } from '../../test-support/transports.js';
+import { FileMemory } from './file-memory.js';
 import { parseRange, readFile } from './send-file.js';
 
 const TRANSPORTS = await testTransports();
@@ -355,6 +364,78 @@ describe.each(TRANSPORTS)('Files over %s', (transport) => {
         ).text(),
       ).toBe('unicode');
       expect((await fetch(`${url}/api/health`)).status).toBe(200);
+    });
+
+    it('answers the same from memory as from disk', async () => {
+      const varying = new Set([
+        'date',
+        'x-request-id',
+        'content-length',
+        'transfer-encoding',
+      ]);
+      const answers = async (url: string): Promise<unknown[]> => {
+        const path = `${url}/site/bundle.js`;
+        const etag = (await fetch(path)).headers.get('etag') ?? '';
+        const requests: [string, RequestInit][] = [
+          [path, {}],
+          [path, { method: 'HEAD' }],
+          [path, { headers: { 'if-none-match': etag } }],
+          [path, { headers: { range: 'bytes=8-10' } }],
+          [path, { headers: { range: 'bytes=900-' } }],
+          [path, { headers: { 'accept-encoding': 'gzip' } }],
+          [`${url}/site/`, {}],
+        ];
+        return Promise.all(
+          requests.map(async ([target, init]) => {
+            const response = await fetch(target, init);
+            const headers = [...response.headers].filter(
+              ([name]) => !varying.has(name),
+            );
+            return [response.status, headers, await response.text()];
+          }),
+        );
+      };
+      const fromDisk = await answers(
+        await serve({ precompressed: true, memory: 0 }),
+      );
+      const get = vi.spyOn(FileMemory.prototype, 'get');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 60_000);
+
+      try {
+        const url = await serve({ precompressed: true });
+        await answers(url);
+        get.mockClear();
+        const fromMemory = await answers(url);
+
+        expect(fromMemory).toEqual(fromDisk);
+        expect(get.mock.results.some(({ value }) => value !== undefined)).toBe(
+          true,
+        );
+      } finally {
+        get.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
+    it('sends a file that changed, and stops sending one that is gone', async () => {
+      const path = join(root, 'public/changing.txt');
+      writeFileSync(path, 'first');
+      const url = await serve();
+      const read = async (): Promise<string> =>
+        (await fetch(`${url}/site/changing.txt`)).text();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 60_000);
+
+      try {
+        expect([await read(), await read()]).toEqual(['first', 'first']);
+        writeFileSync(path, 'other');
+        expect(await read()).toBe('other');
+        rmSync(path);
+        expect((await fetch(`${url}/site/changing.txt`)).status).toBe(404);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('revalidates by default', async () => {

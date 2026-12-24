@@ -33,6 +33,7 @@ export { LOG_LEVELS } from './lib/logging/logging-config.js';
 export { DEFAULT_REDACTED_KEYS, REDACTED } from './lib/logging/redact.js';
 export { DEFAULT_BUCKETS } from './lib/metrics/metrics.js';
 export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
+export { PerDelivery } from './lib/topics/per-delivery.js';
 export {
   provideTopicBackend,
   type TopicBackend,

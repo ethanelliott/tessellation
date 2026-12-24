@@ -44,6 +44,14 @@ export async function file(
   if (stats?.isFile() !== true) {
     throw notFound('The file does not exist.', { code: 'file_not_found' });
   }
+  return fileReply(new FileBody(path), options);
+}
+
+export function fileReply(
+  body: FileBody,
+  options: FileOptions,
+): Reply<FileBody> {
+  const { path } = body;
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(options.headers ?? {})) {
     headers[name.toLowerCase()] = value;
@@ -58,7 +66,7 @@ export async function file(
       options.download === true ? basename(path) : options.download,
     );
   }
-  return new Reply(200, new FileBody(path), { headers });
+  return new Reply(200, body, { headers });
 }
 
 export async function statIfPresent(path: string): Promise<Stats | undefined> {

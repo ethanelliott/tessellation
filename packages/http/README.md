@@ -266,24 +266,24 @@ r.get('/export.csv', {
 
 r.get('/orders/events', {
   handler: () =>
-    sse((events) =>
-      inject(OrderEvents).subscribe((order) =>
-        events.send({ event: 'order', id: String(order.version), data: order }),
-      ),
-    ),
+    sse((events) => events.subscribe(inject(OrderEvents), { event: 'order' })),
 });
 ```
 
-A [topic](../core#topics) feeds a stream directly; its subscription ends with
-the stream:
+`events.subscribe()` sends the values of a [topic](../core#topics) until the
+stream ends, with the topic's `key` and `replay` options, an `event` type and a
+`filter`. Each value is encoded once however many streams it goes to. To send
+anything else, such as an `id`, subscribe yourself and return the function that
+unsubscribes:
 
 ```ts
 r.get('/rides/:riderId', {
   handler: ({ params }) =>
     sse((events) =>
-      inject(RideState).subscribe((ride) => events.send({ data: ride }), {
-        key: params.riderId,
-      }),
+      inject(RideState).subscribe(
+        (ride) => events.send({ id: String(ride.version), data: ride }),
+        { key: params.riderId },
+      ),
     ),
 });
 ```
@@ -324,6 +324,8 @@ trailing slash redirects to the path with one. By default, clients revalidate
 every time and get a 304 while a file is unchanged. Hashed assets can set
 `maxAge` and `immutable` instead. `fallback` is sent, uncached, to browsers
 asking for a page that matches no file: `index.html` for a client-routed app.
+Files of up to 256 KB are kept in memory, 16 MB of them unless `memory` says
+otherwise, and read again when they change.
 
 Files are not compressed on the way out, whatever `http.compression` says.
 Compress them once in the build instead, and set `precompressed`: `app.js.br`,
@@ -428,7 +430,9 @@ WebSockets use the same topics as server-sent events and services:
 `defineTopic()` from `@tessellation/core`.
 
 - `socket.subscribe()` sends each value, JSON-encoded unless `encode` says
-  otherwise, until the socket closes.
+  otherwise, until the socket closes. A value is encoded once for all the
+  sockets that pass the same function, so with many of them define `encode`
+  outside `open`.
 - Every subscriber gets every value, the publishing socket included. Pass
   `filter` to leave some out, such as a socket's own messages.
 - Messages fan out from the topic, once per subscribed socket. With

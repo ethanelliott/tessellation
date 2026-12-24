@@ -347,10 +347,10 @@ r.get('/orders/events', {
   middleware: [authenticated()],
   handler: () =>
     sse((events) =>
-      inject(OrderUpdates).subscribe(
-        (order) => events.send({ event: 'order', data: order }),
-        { key: principal().id },
-      ),
+      events.subscribe(inject(OrderUpdates), {
+        event: 'order',
+        key: principal().id,
+      }),
     ),
 });
 ```

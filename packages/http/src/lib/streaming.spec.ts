@@ -36,6 +36,8 @@ const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 
+const Orders = defineTopic<{ id: number }>('orders');
+
 afterEach(async () => {
   await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
 });
@@ -190,6 +192,57 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     expect(produced).toBeLessThan(100);
     controller.abort();
     await Promise.allSettled([response.body?.cancel()]);
+  });
+
+  it('sends a topic as events, encoding each value once', async () => {
+    let encodings = 0;
+    const order = (id: number): { id: number; toJSON: () => unknown } => ({
+      id,
+      toJSON: () => {
+        encodings += 1;
+        return { id };
+      },
+    });
+    const { url, server, app } = await start(
+      routes('/', (r) => [
+        r.get('/orders', {
+          handler: () =>
+            sse((events) =>
+              events.subscribe(inject(Orders), {
+                event: 'order',
+                filter: ({ id }) => id !== 2,
+              }),
+            ),
+        }),
+      ]),
+      config,
+    );
+    const orders = app.injector.get(Orders);
+    const controller = new AbortController();
+    const readers = await Promise.all(
+      [1, 2, 3].map(async () => {
+        const { body } = await fetch(`${url}/orders`, {
+          signal: controller.signal,
+        });
+        return (body as ReadableStream<Uint8Array>).getReader();
+      }),
+    );
+    await expect.poll(() => orders.subscriberCount).toBe(3);
+
+    for (const id of [1, 2, 3]) {
+      orders.publish(order(id));
+    }
+
+    for (const reader of readers) {
+      expect(await readUntil(reader, (text) => text.includes('"id":3'))).toBe(
+        ':\n\nevent: order\ndata: {"id":1}\n\nevent: order\ndata: {"id":3}\n\n',
+      );
+    }
+    expect(encodings).toBe(2);
+
+    controller.abort();
+    await expect.poll(() => orders.subscriberCount).toBe(0);
+    await expect.poll(() => streams(server)).toBe(0);
   });
 
   it('streams server-sent events, and cleans up when the client leaves', async () => {

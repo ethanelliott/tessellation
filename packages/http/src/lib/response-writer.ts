@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs';
 import { open } from 'node:fs/promises';
 
 import { type Logger, runInInjectionContext } from '@tessellation/core';
@@ -5,8 +6,9 @@ import { type Logger, runInInjectionContext } from '@tessellation/core';
 import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
 import { etagMatches, weakEtag } from './etag.js';
+import { LoadedFile } from './files/file-memory.js';
 import { FileBody } from './files/file.js';
-import { planFile, readFile } from './files/send-file.js';
+import { type FilePlan, planFile, readFile } from './files/send-file.js';
 import { INTERRUPTED, Interruptible } from './interruptible.js';
 import { outgoing, type Outgoing, serializePayload } from './payload.js';
 import type { Reply } from './reply.js';
@@ -82,6 +84,10 @@ export class ResponseWriter {
     const { headers, body } = response;
     if (body instanceof StreamBody) {
       return this.sendStream(delivery, response, body);
+    }
+    if (body instanceof LoadedFile) {
+      this.sendLoaded(delivery, response, body);
+      return undefined;
     }
     if (body instanceof FileBody) {
       return this.sendFile(delivery, response, body);
@@ -191,6 +197,30 @@ export class ResponseWriter {
       : undefined;
   }
 
+  private plan(
+    { request }: Delivery,
+    response: Outgoing,
+    stats: Stats,
+  ): FilePlan {
+    const plan = planFile(request, response, stats);
+    this.finishHeaders(plan.headers);
+    if (plan.status !== 304) {
+      plan.headers['content-length'] = String(plan.length);
+    }
+    return plan;
+  }
+
+  private sendLoaded(
+    delivery: Delivery,
+    response: Outgoing,
+    { bytes, stats }: LoadedFile,
+  ): void {
+    const plan = this.plan(delivery, response, stats);
+    const { start, length, withBody } = plan;
+    const part = withBody ? bytes.subarray(start, start + length) : undefined;
+    sendPlan(delivery, { ...plan, body: part }, response.cookies);
+  }
+
   private async sendFile(
     delivery: Delivery,
     response: Outgoing,
@@ -198,20 +228,10 @@ export class ResponseWriter {
   ): Promise<void> {
     const handle = await open(body.path, 'r');
     try {
-      const plan = planFile(delivery.request, response, await handle.stat());
+      const plan = this.plan(delivery, response, await handle.stat());
       const { headers } = plan;
-      this.finishHeaders(headers);
-      if (plan.status !== 304) {
-        headers['content-length'] = String(plan.length);
-      }
       if (!plan.withBody) {
-        delivery.sink.send({
-          status: plan.status,
-          headers,
-          body: undefined,
-          head: true,
-          cookies: response.cookies,
-        });
+        sendPlan(delivery, plan, response.cookies);
         return;
       }
       const stream = new StreamBody((signal) => readFile(handle, plan, signal));
@@ -307,6 +327,14 @@ export class ResponseWriter {
       this.logger.warn('A response body failed to close', { err: error });
     });
   }
+}
+
+function sendPlan(
+  { sink }: Delivery,
+  { status, headers, body }: FilePlan & { readonly body?: Uint8Array },
+  cookies: readonly string[],
+): void {
+  sink.send({ status, headers, body, head: body === undefined, cookies });
 }
 
 async function copy(
