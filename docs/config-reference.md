@@ -69,6 +69,16 @@ Registered by `provideCache()`.
 | `cache.ttl` | duration | `5m` | How long entries live when no `ttl` is given. |
 | `cache.maxEntries` | integer, 1 to 100000000 | `10000` | Entries the memory backend holds before evicting the least recently used. |
 
+## threads
+
+Registered by `provideThreads()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `threads.max` | integer, 1 to 1024 |  | The most threads to run tasks on. Defaults to one less than the machine's cores. |
+| `threads.queue` | integer, 0 to 10000000 | `1000` | How many tasks may wait for a thread before more fail at once. |
+| `threads.idleTimeout` | duration | `30s` | How long a thread without work stays. |
+
 ## jobs
 
 Registered by `provideJob()`.

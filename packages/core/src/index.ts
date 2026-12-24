@@ -235,6 +235,15 @@ export {
   MetricsRegistry,
 } from './lib/metrics/registry.js';
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
+export {
+  defineThreadTask,
+  provideThreads,
+  type ThreadOptions,
+  Threads,
+  ThreadsBusyError,
+  ThreadsConfig,
+  ThreadTask,
+} from './lib/threads/threads.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
 export {
   defineTopic,
