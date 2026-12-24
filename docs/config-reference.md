@@ -202,6 +202,7 @@ Registered by `provideDatabase()` from `@tessellation/postgres`; a database from
 | `postgres.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
 | `postgres.statementTimeout` | duration |  | Cancel statements running longer than this (statement_timeout). Migrations are not limited. |
 | `postgres.slowQuery` | duration | `1s` | Log queries slower than this at warn level. |
+| `postgres.preparedStatements` | integer, 0 to 10000 | `0` | How many different queries each connection keeps prepared, so that PostgreSQL can reuse their plans. Queries run once, or past this many, are not. Behind PgBouncer in transaction mode this needs its `max_prepared_statements`. |
 | `postgres.transactionRetries` | integer, 0 to 10 | `0` | Default for `transaction()`'s `retries`. |
 | `postgres.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
 | `postgres.migrationLockTimeout` | duration | `5m` | How long to wait for another instance's migrations. |
