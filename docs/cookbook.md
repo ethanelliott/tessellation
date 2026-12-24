@@ -14,6 +14,7 @@ same.
 - [Know the tenant of each request](#know-the-tenant-of-each-request)
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
+- [Turn on debug logs without a restart](#turn-on-debug-logs-without-a-restart)
 - [Cache slow lookups](#cache-slow-lookups)
 - [Make retried writes safe](#make-retried-writes-safe)
 - [Accept a file upload](#accept-a-file-upload)
@@ -309,6 +310,21 @@ const all = await api.get('/notes');
 A status other than 2xx throws an `HttpClientError` with the problem details
 as `body`. In tests, `createClient(url, { fetch: testFetch(app) })` sends the
 calls through the application in memory.
+
+## Turn on debug logs without a restart
+
+Add `provideConfigReload()`, and edit the config file or the mounted volume it is
+in. The loggers follow within 10 seconds:
+
+```yaml
+logging:
+  level: info
+  levels:
+    orders: debug
+```
+
+See [changes without a restart](../packages/core#changes-without-a-restart) to make
+your own settings follow too.
 
 ## Cache slow lookups
 

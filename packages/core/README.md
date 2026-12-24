@@ -192,6 +192,37 @@ export const SearchConfig = defineConfig('search', shape, {
 });
 ```
 
+### Changes without a restart
+
+`provideConfigReload()` looks for changes in the config files, and in the files
+that placeholders read, every 10 seconds. That works for mounted volumes too,
+such as a Kubernetes `ConfigMap`:
+
+```ts
+providers: [provideConfigReload({ every: '30s' })];
+```
+
+`logging.level` and `logging.levels` then apply at once, to look into a running
+application. For your own settings, `liveConfig()` reads the newest value, and
+`onConfigChange()` runs when there is one:
+
+```ts
+class Uploads {
+  private readonly config = liveConfig(UploadConfig);
+  accepts = (size: number) => size <= this.config().maxSize;
+}
+
+onStart(() => {
+  onConfigChange(PoolConfig, ({ size }) => inject(Pool).resize(size));
+});
+```
+
+What `inject(UploadConfig)` returns never changes, and most settings of
+Tessellation itself are read once: the log names the sections that need a restart.
+A change is applied only if every section is valid. Otherwise the log says what is
+wrong, once, and the application goes on as it was. To reload at a moment of your
+choosing, call `inject(ConfigService).reload()`.
+
 Core reads the `application`, `logging`, `otel`, `health`, `metrics`, `tracing`,
 `jobs` and `httpClients` sections.
 

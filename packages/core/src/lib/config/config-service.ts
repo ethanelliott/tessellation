@@ -1,15 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { inject } from '../di/inject.js';
-import { isPlainObject } from '../util/objects.js';
-import {
-  ConfigError,
-  type ConfigIssue,
-  type ConfigPath,
-  formatPath,
-  isWithin,
-  pathKey,
-} from './config-error.js';
+import type { ConfigIssue } from './config-error.js';
 import {
   CONFIG_LAYERS,
   CONFIG_OPTIONS,
@@ -17,237 +9,143 @@ import {
   TEST_MODE,
 } from './config-options.js';
 import type { ConfigSection } from './config-section.js';
+import { type ConfigInputs, ConfigState } from './config-state.js';
 import { CONFIG_FORMATS, formatsByExtension } from './formats.js';
-import { type ConfigTree, loadConfig } from './loader.js';
-import type { StandardSchemaIssue } from './standard-schema.js';
-import { type ResolvedTemplates, resolveTemplates } from './template.js';
+
+/** What `reload()` of `ConfigService` found, by the keys of the sections. */
+export interface ConfigReload {
+  /** Sections with new values that something follows, with `liveConfig()` or `onConfigChange()`. */
+  readonly applied: readonly string[];
+  /** Sections with new values that nothing follows: they apply after a restart. */
+  readonly needRestart: readonly string[];
+}
+
+type Listener = (next: ConfigState, previous: ConfigState) => unknown;
 
 /** Loads, resolves and validates configuration. */
 export class ConfigService {
   /** Active profiles, lowest precedence first. */
   readonly profiles: readonly string[];
-  /** Files that were loaded, lowest precedence first. */
-  readonly files: readonly string[];
 
-  private readonly tree: ConfigTree;
-  private readonly origins: Map<string, string>;
-  private readonly templates: ResolvedTemplates;
-  private readonly globalIssues: ConfigIssue[];
-  private readonly cache = new Map<ConfigSection<unknown>, unknown>();
+  private readonly inputs: ConfigInputs;
+  private readonly listeners = new Map<ConfigSection<unknown>, Set<Listener>>();
+  private registered: readonly ConfigSection<unknown>[] = [];
+  private state: ConfigState;
 
   constructor() {
-    const options = inject(CONFIG_OPTIONS);
-    const env = options.env ?? process.env;
-    const globalIssues: ConfigIssue[] = [];
+    this.inputs = configInputs();
+    this.profiles = this.inputs.profiles;
+    this.state = new ConfigState(this.inputs);
+  }
 
-    const profiles =
-      options.profiles ?? parseProfiles(env['TESSELLATION_PROFILES']);
-    for (const profile of profiles) {
-      if (!/^[\w.-]+$/.test(profile)) {
-        globalIssues.push({
-          path: '',
-          message: `Invalid profile name "${profile}". Use letters, digits, ".", "_" and "-".`,
-        });
-      }
-    }
-    this.profiles = profiles;
-
-    const environmentDirectory = env['TESSELLATION_CONFIG_DIR'];
-    const directory =
-      options.directory === null
-        ? null
-        : (options.directory ?? environmentDirectory ?? 'config');
-
-    const loaded = loadConfig({
-      layers: [
-        ...(inject(CONFIG_LAYERS, { optional: true }) ?? []),
-        ...(inject(TEST_MODE)
-          ? (inject(TEST_CONFIG_LAYERS, { optional: true }) ?? [])
-          : []),
-      ],
-      directory,
-      directoryRequired:
-        options.directory !== undefined || environmentDirectory !== undefined,
-      profiles: globalIssues.length === 0 ? profiles : [],
-      values: options.values,
-      formats: formatsByExtension(
-        inject(CONFIG_FORMATS, { optional: true }) ?? [],
-      ),
-    });
-
-    this.files = loaded.files;
-    this.origins = loaded.origins;
-    this.templates = resolveTemplates(loaded.tree, {
-      env,
-      readFile: (file) => readFileSync(file, 'utf8'),
-    });
-    this.tree = this.templates.tree;
-    this.globalIssues = [...globalIssues, ...loaded.issues];
+  /** Files that were loaded, lowest precedence first. */
+  get files(): readonly string[] {
+    return this.state.files;
   }
 
   /** The validated value of a section. Throws a `ConfigError` if invalid. */
   section<T>(section: ConfigSection<T>): T {
-    if (!this.cache.has(section)) {
-      const issues = [...this.globalIssues, ...this.sectionIssues(section)];
-      if (issues.length > 0) {
-        throw new ConfigError(issues, this.profiles);
-      }
-    }
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the cache holds each section's own validated value.
-    return this.cache.get(section) as T;
+    return this.state.section(section);
   }
 
   /** Validates every section and rejects unknown top-level keys, throwing one `ConfigError`. */
   validate(sections: readonly ConfigSection<unknown>[]): void {
-    const issues = [...this.globalIssues];
-    const byKey = new Map<string, ConfigSection<unknown>>();
-
-    for (const section of new Set(sections)) {
-      const existing = byKey.get(section.key);
-      if (existing !== undefined && existing !== section) {
-        issues.push({
-          path: section.key,
-          message: `Two different config sections are registered for "${section.key}".`,
-        });
-        continue;
-      }
-      byKey.set(section.key, section);
-      issues.push(...this.sectionIssues(section));
-    }
-
-    for (const key of Object.keys(this.tree)) {
-      if (!byKey.has(key)) {
-        const suggestion = closest(key, [...byKey.keys()]);
-        issues.push({
-          path: key,
-          message: `Unknown config section.${
-            suggestion === undefined ? '' : ` Did you mean "${suggestion}"?`
-          }`,
-          source: this.describeSource([key]),
-        });
-      }
-    }
-
-    if (issues.length > 0) {
-      throw new ConfigError(issues, this.profiles);
-    }
+    this.registered = sections;
+    this.state.validate(sections);
   }
 
-  private sectionIssues(section: ConfigSection<unknown>): ConfigIssue[] {
-    const sectionPath = [section.key];
-    const issues: ConfigIssue[] = this.templates.issues
-      .filter((issue) => isWithin(issue.path, sectionPath))
-      .map((issue) => ({
-        path: formatPath(issue.path),
-        message: issue.message,
-        source: this.describeSource(issue.path),
-      }));
+  /**
+   * Reads the files and placeholders again. If all sections are valid, their
+   * new values are used by `liveConfig()` and given to `onConfigChange()`;
+   * otherwise throws a `ConfigError` and keeps the old ones. Values that were
+   * injected stay as they are. `provideConfigReload()` calls this regularly.
+   */
+  async reload(): Promise<ConfigReload> {
+    const previous = this.state;
+    const next = new ConfigState(this.inputs);
+    next.validate(this.registered);
+    const changed = next.adoptUnchanged(previous, this.registered);
+    this.state = next;
 
-    const result = section.schema['~standard'].validate(
-      this.tree[section.key] ?? {},
+    const calls = changed.flatMap((section) =>
+      [...(this.listeners.get(section) ?? [])].map(async (listener) => {
+        await listener(next, previous);
+      }),
     );
+    const failures = (await Promise.allSettled(calls))
+      .filter((result) => result.status === 'rejected')
+      .map((result): unknown => result.reason);
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures,
+        'The configuration changed, but not everything that follows it could apply it.',
+      );
+    }
+    const isFollowed = (section: ConfigSection<unknown>): boolean =>
+      (this.listeners.get(section)?.size ?? 0) > 0;
+    return {
+      applied: changed.filter(isFollowed).map(({ key }) => key),
+      needRestart: changed
+        .filter((section) => !isFollowed(section))
+        .map(({ key }) => key),
+    };
+  }
 
-    if (result instanceof Promise) {
-      // eslint-disable-next-line tessellation/require-error-cause -- reported as a config issue below; this only marks the rejection handled.
-      result.catch(() => undefined);
+  /** Calls `listener` when `reload()` finds a new value for `section`. Returns a function that stops it. */
+  follow<T>(
+    section: ConfigSection<T>,
+    listener: (value: T, previous: T) => unknown,
+  ): () => void {
+    const listeners = this.listeners.get(section) ?? new Set();
+    this.listeners.set(section, listeners);
+
+    const added: Listener = (next, previous) =>
+      listener(next.section(section), previous.section(section));
+    listeners.add(added);
+    return () => {
+      listeners.delete(added);
+    };
+  }
+}
+
+function configInputs(): ConfigInputs {
+  const options = inject(CONFIG_OPTIONS);
+  const env = options.env ?? process.env;
+  const issues: ConfigIssue[] = [];
+  const profiles =
+    options.profiles ?? parseProfiles(env['TESSELLATION_PROFILES']);
+  for (const profile of profiles) {
+    if (!/^[\w.-]+$/.test(profile)) {
       issues.push({
-        path: section.key,
-        message:
-          'The schema validates asynchronously; config schemas must be synchronous.',
+        path: '',
+        message: `Invalid profile name "${profile}". Use letters, digits, ".", "_" and "-".`,
       });
-      return issues;
     }
-
-    if (result.issues !== undefined) {
-      for (const schemaIssue of result.issues) {
-        const path: ConfigPath = [section.key, ...normalizePath(schemaIssue)];
-        if (this.isFailedTemplate(path)) {
-          continue;
-        }
-        issues.push({
-          path: formatPath(path),
-          message: schemaIssue.message + this.templateHint(section, path),
-          source: this.describeSource(path),
-        });
-      }
-    } else if (issues.length === 0) {
-      this.cache.set(section, result.value);
-    }
-
-    return issues;
   }
+  const environmentDirectory = env['TESSELLATION_CONFIG_DIR'];
 
-  private isFailedTemplate(path: ConfigPath): boolean {
-    for (let length = path.length; length > 0; length -= 1) {
-      if (this.templates.failed.has(pathKey(path.slice(0, length)))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private templateHint(
-    section: ConfigSection<unknown>,
-    path: ConfigPath,
-  ): string {
-    const sources = this.templates.sources.get(pathKey(path)) ?? [];
-    const fromPlaceholder = sources.some(
-      (source) => source.startsWith('env ') || source.startsWith('file '),
-    );
-    const typed = typedValue(this.valueAt(path));
-
-    return fromPlaceholder &&
-      typed !== undefined &&
-      this.acceptsTyped(section, path, typed)
-      ? ' Placeholder values are strings; convert them in the schema (e.g. z.coerce.number() or z.stringbool()).'
-      : '';
-  }
-
-  private acceptsTyped(
-    section: ConfigSection<unknown>,
-    path: ConfigPath,
-    typed: number | boolean,
-  ): boolean {
-    const tree = structuredClone(this.tree[section.key]);
-    setAt(tree, path.slice(1), typed);
-    const result = section.schema['~standard'].validate(tree);
-    if (result instanceof Promise) {
-      // eslint-disable-next-line tessellation/require-error-cause -- only the synchronous outcome decides the hint; this marks the rejection handled.
-      result.catch(() => undefined);
-      return false;
-    }
-    const failing = formatPath(path);
-    return !(result.issues ?? []).some(
-      (issue) => formatPath([section.key, ...normalizePath(issue)]) === failing,
-    );
-  }
-
-  private valueAt(path: ConfigPath): unknown {
-    let node: unknown = this.tree;
-    for (const segment of path) {
-      if (Array.isArray(node) || isPlainObject(node)) {
-        node = Reflect.get(node, segment);
-      } else {
-        return undefined;
-      }
-    }
-    return node;
-  }
-
-  private describeSource(path: ConfigPath): string | undefined {
-    let origin: string | undefined;
-    for (
-      let length = path.length;
-      length > 0 && origin === undefined;
-      length -= 1
-    ) {
-      origin = this.origins.get(pathKey(path.slice(0, length)));
-    }
-
-    const sources = this.templates.sources.get(pathKey(path)) ?? [];
-    const parts = [...(origin === undefined ? [] : [origin]), ...sources];
-    return parts.length > 0 ? parts.join(', ') : undefined;
-  }
+  return {
+    issues,
+    layers: [
+      ...(inject(CONFIG_LAYERS, { optional: true }) ?? []),
+      ...(inject(TEST_MODE)
+        ? (inject(TEST_CONFIG_LAYERS, { optional: true }) ?? [])
+        : []),
+    ],
+    directory:
+      options.directory === null
+        ? null
+        : (options.directory ?? environmentDirectory ?? 'config'),
+    directoryRequired:
+      options.directory !== undefined || environmentDirectory !== undefined,
+    profiles,
+    values: options.values,
+    formats: formatsByExtension(
+      inject(CONFIG_FORMATS, { optional: true }) ?? [],
+    ),
+    env,
+    readFile: (file) => readFileSync(file, 'utf8'),
+  };
 }
 
 function parseProfiles(value: string | undefined): string[] {
@@ -255,72 +153,4 @@ function parseProfiles(value: string | undefined): string[] {
     .split(',')
     .map((profile) => profile.trim())
     .filter((profile) => profile !== '');
-}
-
-function normalizePath(issue: StandardSchemaIssue): (string | number)[] {
-  return (issue.path ?? []).map((segment) => {
-    const key = typeof segment === 'object' ? segment.key : segment;
-    return typeof key === 'number' ? key : String(key);
-  });
-}
-
-function closest(
-  key: string,
-  candidates: readonly string[],
-): string | undefined {
-  let best: string | undefined;
-  let bestDistance = 3;
-
-  for (const candidate of candidates) {
-    const distance = editDistance(key, candidate);
-    if (distance < bestDistance) {
-      best = candidate;
-      bestDistance = distance;
-    }
-  }
-
-  return best;
-}
-
-function editDistance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
-
-  for (let i = 1; i <= a.length; i += 1) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j += 1) {
-      current[j] = Math.min(
-        previous[j] + 1,
-        current[j - 1] + 1,
-        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    }
-    previous = current;
-  }
-
-  return previous[b.length];
-}
-
-function typedValue(value: unknown): number | boolean | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const text = value.trim();
-  if (text === 'true' || text === 'false') {
-    return text === 'true';
-  }
-  return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : undefined;
-}
-
-function setAt(tree: unknown, path: ConfigPath, value: unknown): void {
-  let node = tree;
-  for (const [index, segment] of path.entries()) {
-    if (!Array.isArray(node) && !isPlainObject(node)) {
-      return;
-    }
-    if (index === path.length - 1) {
-      Reflect.set(node, segment, value);
-      return;
-    }
-    node = Reflect.get(node, segment);
-  }
 }

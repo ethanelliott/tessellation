@@ -15,6 +15,10 @@ export {
   type BootstrapOptions,
 } from './lib/application/bootstrap.js';
 export {
+  type ConfigReloadOptions,
+  provideConfigReload,
+} from './lib/application/config-reload.js';
+export {
   onStart,
   type StartHook,
   type StopHook,
@@ -50,13 +54,17 @@ export {
   defineConfig,
   provideConfig,
 } from './lib/config/config-section.js';
-export { ConfigService } from './lib/config/config-service.js';
+export {
+  type ConfigReload,
+  ConfigService,
+} from './lib/config/config-service.js';
 export {
   type ConfigFormat,
   JSON_FORMAT,
   provideConfigFormat,
   YAML_FORMAT,
 } from './lib/config/formats.js';
+export { liveConfig, onConfigChange } from './lib/config/live-config.js';
 export type {
   InferSchemaOutput,
   StandardSchemaIssue,
