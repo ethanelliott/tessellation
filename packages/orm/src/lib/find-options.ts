@@ -114,6 +114,8 @@ export interface FindOptions<
 > {
   /** Columns to read, leaving the others out of each row. Defaults to every column. */
   select?: readonly S[];
+  /** Leaves out rows whose selected columns repeat an earlier row's. Not with `with` or `forUpdate`. */
+  distinct?: boolean;
   where?: Where<T>;
   /** Columns to sort by, in order: `{ createdAt: 'desc', name: 'asc' }`. */
   orderBy?: OrderBy<T>;
@@ -133,7 +135,10 @@ export interface PageOptions<
   T extends AnyTable,
   W,
   S extends KeyOf<T> = KeyOf<T>,
-> extends Omit<FindOptions<T, W, S>, 'limit' | 'offset' | 'forUpdate'> {
+> extends Omit<
+  FindOptions<T, W, S>,
+  'limit' | 'offset' | 'forUpdate' | 'distinct'
+> {
   /** Rows per page. */
   limit: number;
   /** The `next` cursor of the page before; omit for the first page. */
@@ -151,6 +156,7 @@ export type Values = Readonly<Record<string, unknown>>;
 
 export interface ReadOptions {
   readonly select?: readonly string[] | undefined;
+  readonly distinct?: boolean | undefined;
   readonly where?: Values | undefined;
   readonly orderBy?: Values | undefined;
   readonly limit?: number | undefined;

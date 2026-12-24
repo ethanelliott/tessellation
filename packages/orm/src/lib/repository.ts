@@ -21,7 +21,7 @@ import { insertBatches, type PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowValues } from './row-values.js';
-import { preciseAlias, Statements } from './statements.js';
+import { checkDistinct, preciseAlias, Statements } from './statements.js';
 import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import {
   type AnyTable,
@@ -170,14 +170,13 @@ export class Repository<
   >(options: AggregateOptions<T, G, A>): Promise<AggregateRow<T, G, A>[]> {
     const query = new AggregateQuery(this.table, this.dialect);
 
-    const loose = options as AggregateOptions<
-      AnyTable,
-      string,
-      Aggregates<AnyTable>
-    >;
-    const { rows } = await this.executor.query(query.statement(loose));
+    const { rows } = await this.executor.query(query.statement(options));
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each grouped column and aggregate was read and converted by name.
-    return rows.map((raw) => query.row(raw, loose)) as AggregateRow<T, G, A>[];
+    return rows.map((raw) => query.row(raw, options)) as AggregateRow<
+      T,
+      G,
+      A
+    >[];
   }
 
   /** How many rows match. */
@@ -292,7 +291,9 @@ export class Repository<
       throw new TypeError('update() needs at least one column to set.');
     }
     set.push(...this.values.onUpdate(new Set(set.map(([key]) => key))));
-    return this.rows(this.statements.update(guarded(where, 'update'), set));
+    return this.rows(
+      this.statements.update(this.guarded(where, 'update'), set),
+    );
   }
 
   /**
@@ -316,7 +317,7 @@ export class Repository<
     }
     return this.rows(
       this.statements.update(
-        guarded(where, 'increment'),
+        this.guarded(where, 'increment'),
         this.values.onUpdate(new Set(increments.map(([key]) => key))),
         increments,
       ),
@@ -326,7 +327,7 @@ export class Repository<
   /** Deletes the rows matching `where`, and says how many. */
   async delete(where: Where<T>): Promise<number> {
     const { rowCount } = await this.executor.query(
-      this.statements.delete(guarded(where, 'delete')),
+      this.statements.delete(this.guarded(where, 'delete')),
     );
     return rowCount;
   }
@@ -422,6 +423,7 @@ export class Repository<
     options: ReadOptions,
     precise: readonly string[] = [],
   ): string[] | undefined {
+    checkDistinct(options);
     return options.select === undefined
       ? undefined
       : [
@@ -479,13 +481,13 @@ export class Repository<
       .filter((name) => Object.hasOwn(relations, name))
       .map((name) => relations[name].from);
   }
-}
 
-function guarded(where: Values, action: string): Values {
-  if (!namesRows(where)) {
-    throw new TypeError(
-      `${action}() needs a where that names the rows; to ${action} every row, write the query with sql.`,
-    );
+  private guarded(where: Values, action: string): Values {
+    if (!namesRows(where, this.table)) {
+      throw new TypeError(
+        `${action}() needs a where that names the rows; to ${action} every row, write the query with sql.`,
+      );
+    }
+    return where;
   }
-  return where;
 }

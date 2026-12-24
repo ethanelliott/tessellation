@@ -27,12 +27,24 @@ export interface One<Target extends AnyTable, Null extends boolean> {
   readonly phantom?: Null;
 }
 
-/** A relation to the rows of `Target` that point at this one, made by `r.many()`. */
+/** The table linking two others in a many-to-many relation, and its columns that point at each. */
+export interface Link {
+  readonly table: AnyTable;
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * A relation to rows of `Target`: those that point at this one, made by
+ * `r.many()`, or those linked to it by another table, by `r.manyToMany()`.
+ */
 export interface Many<Target extends AnyTable> {
   readonly kind: 'many';
   readonly target: Target;
   readonly from: string;
   readonly to: string;
+  /** Where the links are, for `r.manyToMany()`. */
+  readonly link?: Link;
 }
 
 export type AnyRelation = One<AnyTable, boolean> | Many<AnyTable>;

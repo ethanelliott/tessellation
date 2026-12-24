@@ -5,6 +5,7 @@ export {
   type Aggregates,
   avg,
   count,
+  countDistinct,
   max,
   min,
   sum,
@@ -53,6 +54,7 @@ export type { StreamOptions } from './lib/stream.js';
 export {
   type AnyTable,
   type Insert,
+  type Link,
   type Many,
   type One,
   type Row,
@@ -76,6 +78,8 @@ export {
   like,
   lt,
   lte,
+  type ManyWhere,
+  type Match,
   ne,
   type Where,
 } from './lib/where.js';

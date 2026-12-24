@@ -132,6 +132,30 @@ loads rows and where the schema's foreign keys come from:
   holds this table's primary key. It adds nothing to the schema, since the
   `r.one()` on the target already does.
 
+- `r.manyToMany(target, link, { from, to })` reaches rows of the target through a
+  third table: `from` is its column holding this table's primary key and `to`
+  its column holding the target's. It adds nothing to the schema either; give
+  the linking table a `r.one()` for each column.
+
+```ts
+export const recipeTags = relations(
+  table(
+    'recipe_tags',
+    { recipeId: uuid(), tagId: integer() },
+    { primaryKey: (c) => [c.recipeId, c.tagId] },
+  ),
+  (r) => ({
+    recipe: r.one(recipeTable, 'recipeId', { onDelete: 'cascade' }),
+    tag: r.one(tags, 'tagId', { onDelete: 'cascade' }),
+  }),
+);
+export const recipes = relations(recipeTable, (r) => ({
+  tags: r.manyToMany(tags, recipeTags, { from: 'recipeId', to: 'tagId' }),
+}));
+
+await db.from(recipeTags).insertOrIgnore([{ recipeId, tagId }]);
+```
+
 Declaring foreign keys here rather than on the column means a table can point
 at one defined later, or at itself, without a callback, and the keys are
 typed by both tables.
@@ -182,6 +206,24 @@ A value in `where` matches by equality, `null` by `is null`. The operators are
 combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
 `insertMany` round it out. `update` and `delete` refuse an empty `where`.
 
+A relation in `where` takes conditions on the related rows. A `one()` relation
+takes them directly, and a `many()` or `manyToMany()` relation takes `some`,
+`none` or `every`:
+
+```ts
+await db.from(recipes).find({
+  where: {
+    author: { role: 'admin' },
+    steps: { some: { photo: ne(null) }, none: { draft: true } },
+  },
+});
+```
+
+They nest, combine with `and`, `or` and `not`, and work in `update`, `delete`,
+`count` and `aggregate` too. `every` also matches a row with no related rows,
+`{ none: {} }` matches only those, and `{ author: {} }` matches rows that have
+an author. Each is an `exists` subquery, so no row comes back twice.
+
 `insertMany` inserts every row or, if one fails, none. `upsert` overwrites the
 columns it is given, or those in `update`, when a row conflicts; `upsertMany`
 does so for many rows, and the later of two rows for one key wins. A column left
@@ -199,12 +241,12 @@ millisecond, so a `createdAt` read from a row may not equal the stored one.
 Compare with `gte` and `lt` rather than by equality. `page()` cursors keep the
 full precision.
 
-`with` loads each relation in one more query, typed in the result: `r.one()`
-is the row, or null when the key is nullable, and `r.many()` an array. Outside
-a transaction the relations of a table load at the same time, each on its own
-connection. Options
+`with` loads each relation in one more query, or two for `r.manyToMany()`,
+typed in the result: `r.one()` is the row, or null when the key is nullable,
+and the others an array. Outside a transaction the relations of a table load
+at the same time, each on its own connection. Options
 in place of `true` choose the related rows' columns and relations of their
-own, and for `r.many()` which rows and in what order:
+own, and for `r.many()` and `r.manyToMany()` which rows and in what order:
 
 ```ts
 const posts = await db.from(postTable).find({
@@ -250,6 +292,9 @@ writer out from the start, unless their mode is `deferred`.
 const titles = await db.from(recipes).find({ select: ['id', 'name'] });
 ```
 
+`distinct: true` leaves out rows whose selected columns repeat:
+`find({ select: ['course'], distinct: true })`.
+
 `page()` pages by keyset rather than offset, so pages stay stable while rows
 are added and deep pages stay fast. Rows are sorted by `orderBy` and then the
 primary key; pass the `next` cursor back as `after` for the next page.
@@ -287,6 +332,17 @@ const totals = await db.from(tasks).aggregate({
   groupBy: ['projectId'],
   select: { open: count(), estimate: sum('estimate') },
   orderBy: { estimate: 'desc' },
+});
+```
+
+`countDistinct()` counts different values, and `having` keeps only the groups
+that match, by their grouped columns or aggregates:
+
+```ts
+const busy = await db.from(tasks).aggregate({
+  groupBy: ['projectId'],
+  select: { open: count(), people: countDistinct('ownerId') },
+  having: { open: gt(10) },
 });
 ```
 
