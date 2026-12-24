@@ -5,13 +5,14 @@ import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
+import { supervisedProcess } from '../processes/supervised-process.js';
 import { randomHex } from '../tracing/ids.js';
 
 /** The `topics` config section. */
 export const TopicsConfig = defineConfig('topics', {
   /**
    * Where published values go: `local` reaches the subscribers in this
-   * process; a backend such as `redis` reaches every instance.
+   * instance, in every one of its `application.processes`; a backend such as `redis` reaches every instance.
    */
   backend: string(/^[\w-]+$/, 'a backend name').default('local'),
 });
@@ -91,7 +92,7 @@ export class TopicBroker implements AsyncDisposable {
 function createBackend(): TopicBackend | undefined {
   const backend = inject(TopicsConfig, { optional: true })?.backend ?? 'local';
   if (backend === 'local') {
-    return undefined;
+    return supervisedProcess()?.topics();
   }
   const providers = inject(TOPIC_BACKENDS, { optional: true }) ?? [];
   const provider = providers.find((candidate) => candidate.name === backend);

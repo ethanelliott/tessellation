@@ -13,8 +13,13 @@ export class LocalJobBackend implements JobBackend {
   private run: JobRunner | undefined;
   private stopped = false;
 
+  constructor(private readonly scheduling: boolean) {}
+
   start(jobs: readonly ScheduledJob[], run: JobRunner): void {
     this.run = run;
+    if (!this.scheduling) {
+      return;
+    }
     const now = new Date();
     for (const job of jobs) {
       const planned: Planned = { job, timer: undefined, nextRun: undefined };

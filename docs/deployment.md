@@ -136,6 +136,41 @@ false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
 - `tessellation-postgres migrate` and `status` run the same migrations from a
   shell or a CI job, if you prefer to migrate before deploying.
 
+## Using every CPU
+
+One Node.js process runs JavaScript on one CPU. To use more in one container
+or on one server, let the application run several processes:
+
+```yaml
+application:
+  processes: 4 # 0 runs one per CPU available
+```
+
+`bootstrapApplication()` then starts that many copies of the process and
+supervises them:
+
+- They share the HTTP port, on either transport. On Linux the kernel spreads
+  connections between them.
+- The first starts alone, so migrations run once and a bad configuration stops
+  the instance as usual. One that exits later is replaced, after a delay that
+  grows while it keeps failing.
+- `SIGTERM` reaches all of them, each drains as described above, and the
+  instance exits when the last has.
+- The health server answers for all: ready while any process is, alive while
+  every one is. `/metrics` has the series of each, labelled `process`.
+- Topics reach subscribers in every process, and scheduled jobs of the `local`
+  backend run in the first only.
+- Code after `await bootstrapApplication()` runs in each process, but never in
+  the supervising one.
+
+Anything else kept in memory is per process, exactly as with several
+instances, so the list below applies: **rate limits, caches and idempotency
+keys** need a shared store. Each process also has its own database pool, so
+divide `postgres.max` by the number of processes.
+
+On Kubernetes, more replicas with one CPU each do the same job and restart
+independently. Prefer them unless memory or connections per pod are the limit.
+
 ## More than one instance
 
 Some things are per process unless you share them:
@@ -143,7 +178,7 @@ Some things are per process unless you share them:
 - **Scheduled jobs** run in every instance. Give a job `exclusive: true` and
   a `JOB_LOCK` (`provideJobLock()` from `@tessellation/postgres`), or use
   `jobs.backend: bullmq`, to run each occurrence once.
-- **Topics** reach subscribers in the same process. `topics.backend: redis`
+- **Topics** reach subscribers in the same instance. `topics.backend: redis`
   (with `@tessellation/bullmq`) reaches every replica, for WebSocket and
   server-sent-event fan-out.
 - **Rate limits** count per instance. Share them with `RedisRateLimitStore`
