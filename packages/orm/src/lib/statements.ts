@@ -1,4 +1,5 @@
 import type { QueryDialect, SqlFragment } from './dialect.js';
+import { compileRows } from './live-rows.js';
 import {
   type AnyTable,
   columnName,
@@ -6,7 +7,6 @@ import {
   metaOf,
   tableName,
 } from './table.js';
-import { compileWhere } from './where.js';
 
 export interface SelectParts {
   readonly distinct?: boolean | undefined;
@@ -18,6 +18,14 @@ export interface SelectParts {
   /** Columns to read again as `preciseAlias()`, where the dialect can. */
   readonly precise?: readonly string[] | undefined;
   readonly forUpdate?: true | 'skip locked' | 'nowait' | undefined;
+  readonly withDeleted?: boolean | undefined;
+}
+
+export interface UpdateParts {
+  readonly where: Readonly<Record<string, unknown>>;
+  readonly set: readonly [string, unknown][];
+  readonly increments: readonly [string, unknown][];
+  readonly withDeleted?: boolean;
 }
 
 export interface UpsertParts {
@@ -26,6 +34,8 @@ export interface UpsertParts {
   readonly update: readonly string[];
   /** Columns to set to other values on a conflict. */
   readonly set: readonly [string, unknown][];
+  /** Columns to add to on a conflict. */
+  readonly increments: readonly [string, unknown][];
 }
 
 export function preciseAlias(key: string): string {
@@ -36,8 +46,9 @@ export class Statements<Q extends SqlFragment> {
   private readonly name: Q;
 
   constructor(
-    private readonly table: AnyTable,
-    private readonly dialect: QueryDialect<Q>,
+    readonly table: AnyTable,
+    readonly dialect: QueryDialect<Q>,
+    readonly withDeleted = false,
   ) {
     this.name = dialect.sql.identifier(tableName(table));
   }
@@ -59,7 +70,7 @@ export class Statements<Q extends SqlFragment> {
     const kind = sql.unsafe(
       parts.distinct === true ? 'select distinct' : 'select',
     );
-    let query = sql`${kind} ${selected} from ${this.name}${this.where(parts.where)}`;
+    let query = sql`${kind} ${selected} from ${this.name}${this.where(parts.where, parts.withDeleted)}`;
     const order = Object.entries(parts.orderBy ?? {}).filter(
       ([, direction]) => direction !== undefined,
     );
@@ -137,7 +148,7 @@ export class Statements<Q extends SqlFragment> {
 
   upsert(
     rows: readonly (readonly [string, unknown][])[],
-    { conflict, update, set }: UpsertParts,
+    { conflict, update, set, increments }: UpsertParts,
   ): Q {
     const { sql } = this.dialect;
     const overwritten = update.length > 0 ? update : conflict.slice(0, 1);
@@ -147,15 +158,15 @@ export class Statements<Q extends SqlFragment> {
         return sql`${name} = excluded.${name}`;
       }),
       ...this.assignments(set),
+      ...increments.map(([key, amount]) => {
+        const name = this.identifier(key);
+        return sql`${name} = ${this.name}.${name} + ${this.value(key, amount)}`;
+      }),
     ];
     return sql`${this.insert(rows)} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}`;
   }
 
-  update(
-    where: Readonly<Record<string, unknown>>,
-    set: readonly [string, unknown][],
-    increments: readonly [string, unknown][] = [],
-  ): Q {
+  update({ where, set, increments, withDeleted }: UpdateParts): Q {
     const { sql } = this.dialect;
     const assignments = [
       ...increments.map(([key, amount]) => {
@@ -164,13 +175,11 @@ export class Statements<Q extends SqlFragment> {
       }),
       ...this.assignments(set),
     ];
-    return this.returning(
-      sql`update ${this.name} set ${sql.join(assignments)}${this.where(where)}`,
-    );
+    return sql`update ${this.name} set ${sql.join(assignments)}${this.where(where, withDeleted)}`;
   }
 
   delete(where: Readonly<Record<string, unknown>>): Q {
-    return this.dialect.sql`delete from ${this.name}${this.where(where)}`;
+    return this.dialect.sql`delete from ${this.name}${this.where(where, true)}`;
   }
 
   private assignments(set: readonly [string, unknown][]): Q[] {
@@ -207,12 +216,13 @@ export class Statements<Q extends SqlFragment> {
     return this.dialect.sql`${this.dialect.toDriver(column.config, value)}`;
   }
 
-  private where(where: Readonly<Record<string, unknown>> | undefined): Q {
-    const { sql } = this.dialect;
-    const condition =
-      where === undefined
-        ? undefined
-        : compileWhere(where, this.table, this.dialect);
+  private where(
+    where: Readonly<Record<string, unknown>> | undefined,
+    withDeleted = this.withDeleted,
+  ): Q {
+    const { table, dialect } = this;
+    const { sql } = dialect;
+    const condition = compileRows(where, { table, dialect, withDeleted });
     return condition === undefined ? sql.unsafe('') : sql` where ${condition}`;
   }
 }

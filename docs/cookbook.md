@@ -168,6 +168,28 @@ provideErrorMappers(
 Errors no mapper knows answer 500, and are logged with their stack. In
 development, `http.errors.stack: true` puts the stack in the response too.
 
+## Keep edits from overwriting each other
+
+Give the table a `version()` column, send it with the row, and have clients
+send it back. An edit of a row that someone else has changed since is refused:
+
+```ts
+provideErrorMappers(
+  mapError(StaleRowError, () =>
+    conflict('Someone else changed this page. Reload it and try again.'),
+  ),
+);
+
+r.patch('/pages/:id', {
+  params: z.object({ id: z.coerce.number() }),
+  body: z.object({ version: z.int(), body: z.string() }),
+  handler: ({ params, body: { version, ...changes } }) =>
+    inject(Database)
+      .from(pages)
+      .updateUnchanged({ id: params.id, version }, changes),
+});
+```
+
 ## Know the tenant of each request
 
 A provider on a route group is created once per request and can read the

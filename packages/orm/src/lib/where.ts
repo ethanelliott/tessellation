@@ -1,5 +1,6 @@
 import type { ColumnConfig } from './columns.js';
 import type { ListOperator, QueryDialect, SqlFragment } from './dialect.js';
+import { asList, asWhere, isRelation } from './names-rows.js';
 import {
   type AnyRelation,
   type AnyTable,
@@ -114,18 +115,21 @@ export type Where<T extends AnyTable> = {
   sql?: SqlFragment;
 };
 
-interface Context<Q extends SqlFragment> {
+export interface Scope<Q extends SqlFragment> {
   readonly table: AnyTable;
   readonly dialect: QueryDialect<Q>;
+  readonly withDeleted: boolean;
+}
+
+interface Context<Q extends SqlFragment> extends Scope<Q> {
   readonly depth: number;
 }
 
 export function compileWhere<Q extends SqlFragment>(
   where: Readonly<Record<string, unknown>>,
-  table: AnyTable,
-  dialect: QueryDialect<Q>,
+  { table, dialect, withDeleted }: Scope<Q>,
 ): Q | undefined {
-  return compile(where, { table, dialect, depth: 0 });
+  return compile(where, { table, dialect, withDeleted, depth: 0 });
 }
 
 function compile<Q extends SqlFragment>(
@@ -208,7 +212,7 @@ function linkedTo<Q extends SqlFragment>(
 ): Q {
   const { sql } = context.dialect;
   const links = { ...context, table: link.table, depth: 0 };
-  return sql`${name} in (select ${identifierOf(links, link.to)} from ${sql.identifier(tableName(link.table))} where ${compare(link.from, anyOf(owners), links)})`;
+  return sql`${name} in (select ${identifierOf(links, link.to)} from ${sql.identifier(tableName(link.table))} where ${compare(link.from, anyOf(owners), links)}${kept(links, sql.identifier(tableName(link.table)))})`;
 }
 
 function identifierOf<Q extends SqlFragment>(
@@ -216,11 +220,6 @@ function identifierOf<Q extends SqlFragment>(
   key: string,
 ): Q {
   return dialect.sql.identifier(columnName(columnOf(table, key)));
-}
-
-function isRelation(key: string, table: AnyTable): boolean {
-  const { columns, relations } = metaOf(table);
-  return !Object.hasOwn(columns, key) && Object.hasOwn(relations, key);
 }
 
 function related<Q extends SqlFragment>(
@@ -272,23 +271,37 @@ function failing<Q extends SqlFragment>(
 }
 
 function existing<Q extends SqlFragment>(
-  { target, from, to, link }: AnyRelation & { readonly link?: Link },
+  relation: AnyRelation & { readonly link?: Link },
   condition: (target: Context<Q>) => Q | undefined,
   context: Context<Q>,
 ): Q {
+  const { target, from, to, link } = relation;
   const { sql } = context.dialect;
   const inner = { ...context, table: target, depth: context.depth + 1 };
   const owner = qualified(context, identifierOf(context, from));
   const related = qualified(inner, identifierOf(inner, to));
   const rows = sql`${sql.identifier(tableName(target))} as ${sql.identifier(aliasOf(inner))}`;
   const matches = condition(inner);
-  const wanted = matches === undefined ? sql.unsafe('') : sql` and ${matches}`;
+  const matching =
+    matches === undefined ? sql.unsafe('') : sql` and ${matches}`;
+  const wanted =
+    relation.kind === 'one'
+      ? matching
+      : sql`${matching}${kept(inner, sql.identifier(aliasOf(inner)))}`;
   if (link === undefined) {
     return sql`exists (select 1 from ${rows} where ${related} = ${owner}${wanted})`;
   }
   const alias = sql.identifier(`link_${inner.depth}`);
   const links = { ...context, table: link.table };
-  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} as ${alias} inner join ${rows} on ${related} = ${alias}.${identifierOf(links, link.to)} where ${alias}.${identifierOf(links, link.from)} = ${owner}${wanted})`;
+  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} as ${alias} inner join ${rows} on ${related} = ${alias}.${identifierOf(links, link.to)} where ${alias}.${identifierOf(links, link.from)} = ${owner}${wanted}${kept(links, alias)})`;
+}
+
+function kept<Q extends SqlFragment>(context: Context<Q>, rows: Q): Q {
+  const { sql } = context.dialect;
+  const { deletedAt } = metaOf(context.table);
+  return deletedAt === undefined || context.withDeleted
+    ? sql.unsafe('')
+    : sql` and ${rows}.${identifierOf(context, deletedAt)} is null`;
 }
 
 function qualified<Q extends SqlFragment>(context: Context<Q>, name: Q): Q {
@@ -349,43 +362,6 @@ export function comparison<Q extends SqlFragment>(
   }
 }
 
-export function namesRows(
-  where: Readonly<Record<string, unknown>>,
-  table: AnyTable,
-): boolean {
-  const named = (item: unknown, of = table): boolean =>
-    namesRows(asWhere(item), of);
-  return Object.entries(where).some(([key, value]) => {
-    if (value === undefined) {
-      return false;
-    }
-    if (key === 'and') {
-      return asList(value, key).some((item) => named(item));
-    }
-    if (key === 'or') {
-      return asList(value, key).every((item) => named(item));
-    }
-    if (isRelation(key, table)) {
-      const { kind, target } = metaOf(table).relations[key];
-      return kind === 'one'
-        ? named(value, target)
-        : Object.entries(asWhere(value)).some(
-            ([quantifier, related]) =>
-              related !== undefined &&
-              (quantifier !== 'every' || named(related, target)),
-          );
-    }
-    return true;
-  });
-}
-
-function asList(value: unknown, joiner: string): readonly unknown[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`where.${joiner} takes a list of conditions.`);
-  }
-  return value;
-}
-
 function asFragment(value: unknown): SqlFragment {
   if (
     typeof value !== 'object' ||
@@ -397,12 +373,4 @@ function asFragment(value: unknown): SqlFragment {
   }
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- checked to have a query's text and values above.
   return value as SqlFragment;
-}
-
-function asWhere(value: unknown): Readonly<Record<string, unknown>> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError('A where is an object of conditions.');
-  }
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- checked to be a plain object above.
-  return value as Readonly<Record<string, unknown>>;
 }

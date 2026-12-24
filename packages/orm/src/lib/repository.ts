@@ -20,19 +20,19 @@ import type {
 import { insertBatches, type PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
-import { RowValues } from './row-values.js';
+import { RowWrites } from './row-writes.js';
+import { StaleRowError } from './stale-row-error.js';
 import { checkDistinct, preciseAlias, Statements } from './statements.js';
 import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import {
   type AnyTable,
-  columnOf,
   type Insert,
   metaOf,
   type Row,
   tableName,
   type Update,
 } from './table.js';
-import { namesRows, type Where } from './where.js';
+import type { Where } from './where.js';
 import type {
   Increments,
   InsertOrIgnoreOptions,
@@ -47,8 +47,7 @@ export class Repository<
   T extends AnyTable,
   Q extends SqlFragment = SqlFragment,
 > {
-  private readonly statements: Statements<Q>;
-  private readonly values: RowValues;
+  private statements: Statements<Q>;
 
   constructor(
     readonly table: T,
@@ -56,7 +55,19 @@ export class Repository<
     private readonly executor: Executor<Q>,
   ) {
     this.statements = new Statements(table, dialect);
-    this.values = new RowValues(table);
+  }
+
+  /**
+   * The same queries, but on every row, those that `delete()` marked in a
+   * `deletedAt()` column included. The same goes for the related rows in
+   * `where` and `with`.
+   *
+   * ```ts
+   * const bin = await db.from(notes).withDeleted().find({ where: { deletedAt: ne(null) } });
+   * ```
+   */
+  withDeleted(): Repository<T, Q> {
+    return this.related(this.table, true);
   }
 
   /** Rows matching `where`, sorted, limited, with the columns and relations asked for. */
@@ -168,7 +179,7 @@ export class Repository<
     const G extends KeyOf<T> = never,
     const A extends Aggregates<T> = Aggregates<T>,
   >(options: AggregateOptions<T, G, A>): Promise<AggregateRow<T, G, A>[]> {
-    const query = new AggregateQuery(this.table, this.dialect);
+    const query = new AggregateQuery(this.statements);
 
     const { rows } = await this.executor.query(query.statement(options));
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each grouped column and aggregate was read and converted by name.
@@ -207,9 +218,8 @@ export class Repository<
    * allow, and returns them in order. Inserts every row or, if one fails, none.
    */
   async insertMany(values: readonly Insert<T>[]): Promise<Row<T>[]> {
-    return this.write(
-      values.map((value) => ({ values: this.values.insert(value) })),
-      ({ rows }) => this.statements.insert(rows),
+    return this.write(this.writes.insert(values), ({ rows }) =>
+      this.statements.insert(rows),
     );
   }
 
@@ -225,15 +235,15 @@ export class Repository<
     values: readonly Insert<T>[],
     { conflict }: InsertOrIgnoreOptions<T> = {},
   ): Promise<Row<T>[]> {
-    return this.write(
-      values.map((value) => ({ values: this.values.insert(value) })),
-      ({ rows }) => this.statements.insertOrIgnore(rows, conflict),
+    return this.write(this.writes.insert(values), ({ rows }) =>
+      this.statements.insertOrIgnore(rows, conflict),
     );
   }
 
   /**
    * Inserts a row, or updates the one it conflicts with, and returns it.
-   * Columns with `onUpdate()` are set on an update too.
+   * Columns with `onUpdate()` are set on an update too, and a row marked as
+   * deleted is restored.
    */
   async upsert(values: Insert<T>, options: UpsertOptions<T>): Promise<Row<T>> {
     const stored = (await this.upsertMany([values], options)).at(0);
@@ -258,42 +268,39 @@ export class Repository<
     values: readonly Insert<T>[],
     options: UpsertOptions<T>,
   ): Promise<Row<T>[]> {
-    const conflict = new Set<string>(options.conflict);
-    const rows = values.map((value) => {
-      const row = this.values.insert(value);
-      return {
-        values: row,
-        key: this.conflictKey(row, options.conflict),
-        update:
-          options.update ??
-          this.values
-            .given(value)
-            .map(([key]) => key)
-            .filter((key) => !conflict.has(key)),
-      };
-    });
-    return this.write(rows, ({ rows: batch, update }) =>
-      this.statements.upsert(batch, {
-        conflict: options.conflict,
-        update,
-        set:
-          update.length === 0
-            ? []
-            : this.values.onUpdate(new Set([...update, ...conflict])),
-      }),
+    const { writes } = this;
+    return this.write(writes.upserts(values, options), ({ rows, update }) =>
+      writes.upsert(rows, update, options.conflict),
     );
   }
 
   /** Updates the rows matching `where` and returns them as stored. */
   async update(where: Where<T>, values: Update<T>): Promise<Row<T>[]> {
-    const set = this.values.given(values);
-    if (set.length === 0) {
-      throw new TypeError('update() needs at least one column to set.');
-    }
-    set.push(...this.values.onUpdate(new Set(set.map(([key]) => key))));
-    return this.rows(
-      this.statements.update(this.guarded(where, 'update'), set),
+    return this.rows(this.writes.update(where, values));
+  }
+
+  /**
+   * Updates a row by its primary key if its `version()` is still that of
+   * `row`, and returns it as stored. Throws `StaleRowError` if the row was
+   * changed or deleted since, so that no one's changes are lost.
+   *
+   * ```ts
+   * await db.from(pages).updateUnchanged({ id, version }, { body });
+   * ```
+   */
+  async updateUnchanged(
+    row: Partial<Row<T>>,
+    values: Update<T>,
+  ): Promise<Row<T>> {
+    const { writes } = this;
+    const updated = await this.rows(
+      writes.update(writes.unchanged(row), values),
     );
+    const stored = updated.at(0);
+    if (stored === undefined) {
+      throw new StaleRowError(tableName(this.table));
+    }
+    return stored;
   }
 
   /**
@@ -301,37 +308,35 @@ export class Repository<
    * that concurrent increments are not lost, and returns the rows as stored.
    */
   async increment(where: Where<T>, amounts: Increments<T>): Promise<Row<T>[]> {
-    const increments = Object.entries(amounts).filter(
-      ([, amount]) => amount !== undefined,
-    );
-    if (increments.length === 0) {
-      throw new TypeError('increment() needs at least one column to add to.');
-    }
-    for (const [key, amount] of increments) {
-      const decimal = columnOf(this.table, key).config.kind === 'decimal';
-      if (
-        !decimal &&
-        typeof amount !== 'bigint' &&
-        (typeof amount !== 'number' || !Number.isFinite(amount))
-      ) {
-        throw new TypeError(`increment() needs a number for ${key}.`);
-      }
-    }
-    return this.rows(
-      this.statements.update(
-        this.guarded(where, 'increment'),
-        this.values.onUpdate(new Set(increments.map(([key]) => key))),
-        increments,
-      ),
-    );
+    return this.rows(this.writes.increment(where, amounts));
   }
 
-  /** Deletes the rows matching `where`, and says how many. */
+  /**
+   * Deletes the rows matching `where`, and says how many. On a table with a
+   * `deletedAt()` column it marks them as deleted instead.
+   */
   async delete(where: Where<T>): Promise<number> {
-    const { rowCount } = await this.executor.query(
-      this.statements.delete(this.guarded(where, 'delete')),
-    );
-    return rowCount;
+    return this.countOf(this.writes.delete(where));
+  }
+
+  /**
+   * Brings back the rows matching `where` that `delete()` marked in a
+   * `deletedAt()` column, and returns them as stored.
+   */
+  async restore(where: Where<T>): Promise<Row<T>[]> {
+    return this.rows(this.writes.restore(where));
+  }
+
+  /**
+   * Deletes the rows matching `where` for good, whether or not they were
+   * marked as deleted, and says how many.
+   *
+   * ```ts
+   * await db.from(notes).purge({ deletedAt: lt(monthAgo) });
+   * ```
+   */
+  async purge(where: Where<T>): Promise<number> {
+    return this.countOf(this.writes.purge(where));
   }
 
   /** A repository for another table, on the same database. */
@@ -339,14 +344,25 @@ export class Repository<
     return new Repository(table, this.dialect, this.executor);
   }
 
-  private related(table: AnyTable): {
-    load: (options: ReadOptions) => Promise<Record<string, unknown>[]>;
-  } {
+  private get writes(): RowWrites<Q> {
+    return new RowWrites(this.statements);
+  }
+
+  private related<U extends AnyTable>(
+    table: U,
+    withDeleted = this.statements.withDeleted,
+  ): Repository<U, Q> {
     const repository = this.sibling(table);
-    return {
-      load: async (options) =>
-        repository.trimmed((await repository.read(options)).rows, options),
-    };
+    repository.statements = new Statements(table, this.dialect, withDeleted);
+    return repository;
+  }
+
+  private async load(options: ReadOptions): Promise<Record<string, unknown>[]> {
+    return this.trimmed((await this.read(options)).rows, options);
+  }
+
+  private async countOf(query: Q): Promise<number> {
+    return (await this.executor.query(query)).rowCount;
   }
 
   private async write(
@@ -375,25 +391,6 @@ export class Repository<
     return batches.length > 1 && this.executor.transaction !== undefined
       ? this.executor.transaction(run)
       : run();
-  }
-
-  private conflictKey(
-    row: PlannedRow['values'],
-    conflict: readonly string[],
-  ): string | undefined {
-    const values = new Map(row);
-    return conflict.every((key) => values.has(key))
-      ? JSON.stringify(
-          conflict.map((key) =>
-            this.dialect.toDriver(
-              columnOf(this.table, key).config,
-              values.get(key),
-            ),
-          ),
-          (_, value: unknown) =>
-            typeof value === 'bigint' ? value.toString() : value,
-        )
-      : undefined;
   }
 
   async rows(query: Q): Promise<Row<T>[]> {
@@ -452,7 +449,10 @@ export class Repository<
         {
           table: this.table,
           concurrent: this.executor.inTransaction === false,
-          related: (table) => this.related(table),
+          related: (table) => {
+            const repository = this.related(table);
+            return { load: async (wanted) => repository.load(wanted) };
+          },
         },
         rows,
         options.with,
@@ -482,14 +482,5 @@ export class Repository<
     return Object.keys(wanted ?? {})
       .filter((name) => Object.hasOwn(relations, name))
       .map((name) => relations[name].from);
-  }
-
-  private guarded(where: Values, action: string): Values {
-    if (!namesRows(where, this.table)) {
-      throw new TypeError(
-        `${action}() needs a where that names the rows; to ${action} every row, write the query with sql.`,
-      );
-    }
-    return where;
   }
 }

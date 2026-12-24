@@ -163,4 +163,5 @@ export interface ReadOptions {
   readonly offset?: number | undefined;
   readonly with?: Values | undefined;
   readonly forUpdate?: FindOptions<AnyTable, NoRelations>['forUpdate'];
+  readonly withDeleted?: boolean | undefined;
 }

@@ -60,18 +60,25 @@ describe('contains()', () => {
   it('is only for array columns', () => {
     const notes = table('notes', { body: text() });
     expect(() =>
-      compileWhere({ body: contains(['x']) }, notes, {
-        name: 'none',
-        sql: Object.assign(() => ({ text: '', values: [] }), {
-          identifier: () => ({ text: '', values: [] }),
-          join: () => ({ text: '', values: [] }),
-          unsafe: () => ({ text: '', values: [] }),
-        }),
-        noLimit: '',
-        toDriver: (_, value) => value,
-        fromDriver: (_, value) => value,
-        compareLists: () => ({ text: '', values: [] }),
-      }),
+      compileWhere(
+        { body: contains(['x']) },
+        {
+          table: notes,
+          withDeleted: false,
+          dialect: {
+            name: 'none',
+            sql: Object.assign(() => ({ text: '', values: [] }), {
+              identifier: () => ({ text: '', values: [] }),
+              join: () => ({ text: '', values: [] }),
+              unsafe: () => ({ text: '', values: [] }),
+            }),
+            noLimit: '',
+            toDriver: (_, value) => value,
+            fromDriver: (_, value) => value,
+            compareLists: () => ({ text: '', values: [] }),
+          },
+        },
+      ),
     ).toThrow('contains() is for array columns, not body.');
   });
 });
