@@ -609,6 +609,9 @@ reply.
 
 ### Sessions and passwords
 
+[`@tessellation/accounts`](../accounts) builds sign-up, sign-in, password reset
+and two-factor codes on what follows. Use it, or write your own.
+
 `sessionAuth()` signs people in with a cookie. `signIn()` starts a session,
 and `signOut()` ends it:
 
