@@ -69,6 +69,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideHttpClient()`',
   },
   {
+    key: 'encryption',
+    file: 'packages/core/src/lib/encryption/encryption.ts',
+    shape: 'encryption',
+    provider: '`provideEncryption()`',
+  },
+  {
     key: 'http',
     file: 'packages/http/src/lib/config.ts',
     shape: 'httpShape',

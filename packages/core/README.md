@@ -524,6 +524,50 @@ flags:
 
 In a test, set them with `config: { flags: { newCheckout: true } }`.
 
+## Encryption and tokens
+
+`Encryption` keeps text secret in a database or a message, and signs text that
+stays readable. Add `provideEncryption()` and at least one key:
+
+```yaml
+encryption:
+  keys: # from: openssl rand -base64 32
+    - ${env:ENCRYPTION_KEY}
+```
+
+```ts
+const encryption = inject(Encryption);
+const stored = encryption.encrypt(taxNumber, 'customers.taxNumber');
+encryption.decrypt(stored, 'customers.taxNumber');
+```
+
+- The second argument is the purpose. Text encrypted for one can't be read for
+  another, so a value copied into a different column is refused.
+- Anything altered throws a `DecryptionError`.
+- To change the key, put the new one first and keep the old one after it. New
+  text uses the first key, and all of them read. `isCurrent()` tells which
+  texts still need the old one: encrypt those again before you remove it.
+- `createTestApplication()` supplies a key.
+
+`defineToken()` makes tokens for links that confirm an address, reset a
+password or accept an invitation. A token holds its data, encrypted, so there
+is nothing to store:
+
+```ts
+export const PasswordReset = defineToken<{ userId: string }>('password-reset', {
+  expiresIn: '1h',
+  boundTo: async ({ userId }) =>
+    (await inject(Users).find(userId))?.passwordHash,
+});
+
+const token = await PasswordReset.create({ userId: user.id });
+const data = await PasswordReset.read(token); // undefined when not valid
+```
+
+A token works any number of times until it expires, unless `boundTo` names
+something that using it changes. Here the new password has another hash, so the
+link works once, and a password changed elsewhere ends it too.
+
 ## Metrics
 
 Record metrics on `inject(MetricsRegistry)` from anywhere. `provideMetrics()`
