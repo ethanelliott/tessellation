@@ -57,7 +57,7 @@ Registered by every application.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this instance, in every one of its `application.processes`; a backend such as `redis` reaches every instance. |
+| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this instance, in every one of its `application.processes`; a backend such as `redis` or `postgres` reaches every instance. |
 
 ## cache
 
@@ -261,6 +261,23 @@ Registered by `provideRedis()` from `@tessellation/redis`.
 | `redis.prefix` | string: a key prefix without spaces | `tessellation` | Prefix of every key written. |
 | `redis.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
 | `redis.connectTimeout` | duration | `5s` | Timeout of a connection attempt or readiness ping. |
+
+## mail
+
+Registered by `provideMail()` from `@tessellation/mail`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `mail.transport` | one of `smtp`, `log` | `smtp` | Where messages go: `smtp`, or `log` to write them to the log instead, in development. |
+| `mail.from` | string: an email address |  | Sender of messages that name none, such as `Shop <hello@shop.example>`. |
+| `mail.url` | secret: an smtp:// or smtps:// URL |  | SMTP server, such as `smtp://user:pass@smtp.example.com:587`; `smtps://` means `tls: implicit`. |
+| `mail.host` | string: a host name |  | Server host, when not given in `url`. |
+| `mail.port` | integer, 1 to 65535 |  | Server port, when not given in `url`. Defaults to 587, or 465 with `tls: implicit`. |
+| `mail.username` | string: a user name |  | User name, when not given in `url`. |
+| `mail.password` | secret string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
+| `mail.tls` | one of `starttls`, `implicit`, `off` |  | `starttls` encrypts before anything is sent, or fails; `implicit` encrypts from the start; `off` sends in the clear, for a server on the same machine. |
+| `mail.maxConnections` | integer, 1 to 100 | `5` | Connections to keep open to the server. |
+| `mail.timeout` | duration | `30s` | Give up connecting, or waiting for the server, after this long. |
 
 ## storage
 

@@ -116,6 +116,12 @@ const SECTIONS: readonly SectionSource[] = [
     provider: '`provideRedis()` from `@tessellation/redis`',
   },
   {
+    key: 'mail',
+    file: 'packages/mail/src/lib/config.ts',
+    shape: 'shape',
+    provider: '`provideMail()` from `@tessellation/mail`',
+  },
+  {
     key: 'storage',
     file: 'packages/storage/src/lib/config.ts',
     shape: 'storageShape',

@@ -82,6 +82,41 @@ await db.transaction(() => transfer(from, to, amount), {
 });
 ```
 
+`afterCommit()` runs a function once the transaction it is called in has
+committed, and never if it rolls back:
+
+```ts
+await db.transaction(async () => {
+  const order = await db.from(orders).insert(values);
+  await db.afterCommit(() => topics.publish('orders', order.id));
+});
+```
+
+`transaction()` waits for these functions, which run in order outside the
+transaction. In a nested `transaction()` they wait for the outermost one, and
+are dropped if either rolls back. Outside a transaction the function runs at
+once. One that throws is logged and does not fail `transaction()`, which has
+already committed. The process may also stop between the two, so use this for
+what may be missed, not for work that must happen.
+
+## Large results
+
+`stream()` reads a result in batches of 1000 rows, or `batch`, rather than
+holding all of it in memory. Tables take the same options as `find()`, and
+relations in `with` load for each batch:
+
+```ts
+for await (const order of db.from(orders).stream({ with: { lines: true } })) {
+  file.write(toCsv(order));
+}
+for await (const row of db.stream<Total>(sql`select ...`, { batch: 200 })) {
+}
+```
+
+It uses a cursor. Outside a transaction it holds one connection from the pool,
+and a transaction of its own, until the loop ends, so every row comes from the
+same moment.
+
 ## Migrations
 
 Files in `postgres.migrations` are applied on start, in name order, each once
@@ -177,6 +212,33 @@ providers: [
   }),
 ];
 ```
+
+## Topics
+
+`provideTopics()` provides the `postgres` topic backend. With
+`topics.backend: postgres`, the values published to a core `defineTopic()`
+topic reach its subscribers on every instance, through `LISTEN` and `NOTIFY`,
+without Redis:
+
+```ts
+providers: [provideDatabase(), provideTopics()];
+```
+
+```yaml
+topics:
+  backend: postgres
+```
+
+- It takes one connection more than the pool's `max`, and a direct one:
+  PgBouncer cannot `LISTEN` in transaction mode.
+- A value reaches the instances connected when it is published. An instance
+  that lost its connection connects again but misses what was published
+  meanwhile.
+- `publish()` does not wait for the transaction it is called in.
+- Applications that share a database each need their own
+  `provideTopics({ prefix })`, unless they share topics.
+- `NOTIFY` makes commits that notify wait for each other, so prefer Redis for
+  thousands of values a second.
 
 ## Testing
 

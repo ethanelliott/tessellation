@@ -57,6 +57,7 @@
       "bullmq",
       "cli",
       "redis",
+      "mail",
       "storage"
     ],
     "projectsRelationship": "fixed",
@@ -65,7 +66,7 @@
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis storage"
+      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail storage"
     },
     "changelog": {
       "workspaceChangelog": {

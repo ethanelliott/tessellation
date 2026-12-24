@@ -44,11 +44,22 @@ jobs:
         image: redis:8-alpine
         ports:
           - 6379:6379
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1"
+          --health-interval 2s
+          --health-retries 15
     env:
       DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
       BUMP: ${{ inputs.bump }}
       PREID: ${{ inputs.preid }}
       REDIS_URL: redis://localhost:6379
+      POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v5
         with:

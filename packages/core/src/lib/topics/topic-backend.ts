@@ -12,7 +12,7 @@ import { randomHex } from '../tracing/ids.js';
 export const TopicsConfig = defineConfig('topics', {
   /**
    * Where published values go: `local` reaches the subscribers in this
-   * instance, in every one of its `application.processes`; a backend such as `redis` reaches every instance.
+   * instance, in every one of its `application.processes`; a backend such as `redis` or `postgres` reaches every instance.
    */
   backend: string(/^[\w-]+$/, 'a backend name').default('local'),
 });
@@ -99,7 +99,7 @@ function createBackend(): TopicBackend | undefined {
   if (provider === undefined) {
     const known = ['local', ...providers.map((candidate) => candidate.name)];
     throw new Error(
-      `topics.backend is "${backend}", which is not provided. Provided: ${known.join(', ')}. The redis backend comes with provideBullMQ() from @tessellation/bullmq.`,
+      `topics.backend is "${backend}", which is not provided. Provided: ${known.join(', ')}. The redis backend comes with provideBullMQ() from @tessellation/bullmq, and the postgres backend with provideTopics() from @tessellation/postgres.`,
     );
   }
   return provider.create();

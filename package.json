@@ -117,6 +117,7 @@
               "bullmq",
               "cli",
               "redis",
+              "mail",
               "storage"
             ],
             "target": "build"
