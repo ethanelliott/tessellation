@@ -191,6 +191,7 @@ Registered by `provideDatabase()` from `@tessellation/postgres`; a database from
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `postgres.url` | secret: a postgres:// URL |  | Connection URL, such as `postgres://user:pass@host:5432/db`. |
+| `postgres.replicas` | list of secret: a postgres:// URL | `[]` | URLs of read replicas, for `onReplica()`. Settings such as `password`, `ssl` and `max` apply to each. |
 | `postgres.host` | string: a host name |  | Server host, when not given in `url`. |
 | `postgres.port` | integer, 1 to 65535 |  | Server port, when not given in `url`. |
 | `postgres.database` | string: a database name |  | Database name, when not given in `url`. |

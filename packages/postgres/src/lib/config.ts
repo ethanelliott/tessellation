@@ -4,6 +4,10 @@ import type pg from 'pg';
 export const postgresShape = {
   /** Connection URL, such as `postgres://user:pass@host:5432/db`. */
   url: settings.secret(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'),
+  /** URLs of read replicas, for `onReplica()`. Settings such as `password`, `ssl` and `max` apply to each. */
+  replicas: settings
+    .list(settings.secret(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'))
+    .default([]),
   /** Server host, when not given in `url`. */
   host: settings.string(/\S/, 'a host name'),
   /** Server port, when not given in `url`. */
@@ -43,9 +47,9 @@ export const postgresShape = {
 /** Settings of a PostgreSQL database, under its config section. */
 export type PostgresSettings = settings.Settings<typeof postgresShape>;
 
-export function poolOptions(s: PostgresSettings): pg.PoolConfig {
+export function poolOptions(s: PostgresSettings, url = s.url): pg.PoolConfig {
   return {
-    ...(s.url === undefined ? {} : { connectionString: s.url.reveal() }),
+    ...(url === undefined ? {} : { connectionString: url.reveal() }),
     ...(s.host === undefined ? {} : { host: s.host }),
     ...(s.port === undefined ? {} : { port: s.port }),
     ...(s.database === undefined ? {} : { database: s.database }),
