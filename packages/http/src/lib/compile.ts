@@ -4,6 +4,7 @@ import { SECURED } from './auth/provide-auth.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { checkCached } from './response-cache.js';
 import { parsePattern } from './router.js';
 import type {
   BodyType,
@@ -142,6 +143,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const middleware = scope.middleware.filter((entry) =>
     appliesTo(entry, node.method),
   );
+  checkCached(`${node.method} ${path}`, middleware);
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {
