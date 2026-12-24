@@ -19,6 +19,18 @@ export {
   type StartHook,
   type StopHook,
 } from './lib/application/hooks.js';
+export {
+  type Actor,
+  audit,
+  AUDIT_STORE,
+  type AuditEvent,
+  type AuditOptions,
+  type AuditStore,
+  type AuditTarget,
+  currentActor,
+  provideAudit,
+  withActor,
+} from './lib/audit/audit.js';
 export { CacheConfig, provideCache } from './lib/cache/cache-backend.js';
 export {
   Cache,

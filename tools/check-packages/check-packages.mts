@@ -23,6 +23,7 @@ const PACKAGES = [
   'bullmq',
   'cli',
   'redis',
+  'mail',
 ];
 const REQUIRED_FILES = [
   'package.json',

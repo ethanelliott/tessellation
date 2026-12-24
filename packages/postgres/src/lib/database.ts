@@ -14,6 +14,7 @@ import type {
   SqlQuery,
 } from '@tessellation/orm';
 import {
+  type BatchOptions,
   isSqlQuery,
   type Migrator,
   type SavepointStep,
@@ -24,6 +25,7 @@ import {
 import pg from 'pg';
 
 import { poolOptions, type PostgresSettings } from './config.js';
+import { cursorBatches, type CursorConnection } from './cursor-batches.js';
 import { postgresMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { postgresQueries } from './orm/query-dialect.js';
@@ -31,6 +33,13 @@ import { postgresSchema } from './orm/schema-dialect.js';
 import { POOLS } from './pools.js';
 import { isStalePlan, PreparedStatements } from './prepared-statements.js';
 import { sql } from './sql.js';
+import {
+  ABORTED,
+  RETRYABLE,
+  sqlState,
+  type Transaction,
+  transactionOn,
+} from './transaction.js';
 
 export interface QueryResult<Row> {
   readonly rows: Row[];
@@ -51,31 +60,6 @@ export interface TransactionOptions {
   retries?: number;
 }
 
-const ABORTED = '25P02';
-const RETRYABLE = new Set(['40001', '40P01']);
-
-function sqlState(error: unknown): string | undefined {
-  for (let current = error, depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== 'object' || current === null) {
-      return undefined;
-    }
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) {
-      return code;
-    }
-    current = (current as { cause?: unknown }).cause;
-  }
-  return undefined;
-}
-
-interface Transaction {
-  readonly client: pg.PoolClient;
-  readonly savepoints: { count: number };
-  lock: Promise<void>;
-  done: boolean;
-  failure?: unknown;
-}
-
 /**
  * A PostgreSQL connection pool, queried with `sql` templates.
  *
@@ -92,6 +76,7 @@ export class PostgresDatabase
   private readonly tracer = inject(Tracer);
   private readonly durations: Histogram;
   private readonly retriesCounter: Counter;
+  private cursors = 0;
   private readonly prepared: PreparedStatements;
 
   constructor(
@@ -179,6 +164,42 @@ export class PostgresDatabase
     );
   }
 
+  /**
+   * The query's rows as `read` makes them, `size` at a time, through a
+   * cursor. Outside a transaction, it holds a connection and a transaction of
+   * its own until the last batch, and every batch sees the same snapshot.
+   */
+  override async *batches<R>(
+    query: SqlQuery,
+    options: BatchOptions<R>,
+  ): AsyncGenerator<R[], void, undefined> {
+    const ambient = this.ambient();
+    if (ambient !== undefined) {
+      yield* cursorBatches(this.cursorOn(ambient), query, options);
+      return;
+    }
+    const own = await this.beginTest();
+    try {
+      yield* cursorBatches(this.cursorOn(own), query, options);
+    } finally {
+      own.done = true;
+      await this.rollbackTest(own);
+    }
+  }
+
+  private cursorOn(transaction: Transaction): CursorConnection {
+    return {
+      cursor: sql.identifier(`stream_${(this.cursors += 1)}`),
+      inside: (fn) => this.transactions.run(transaction, fn),
+      query: (query) => this.query(query),
+      usable: () => !transaction.done && transaction.failure === undefined,
+    };
+  }
+
+  protected afterCommitFailed(error: unknown): void {
+    this.log.error('A function given to afterCommit() failed', { err: error });
+  }
+
   private async send(
     { text, values }: Pick<SqlQuery, 'text' | 'values'>,
     client: pg.PoolClient | undefined,
@@ -221,9 +242,15 @@ export class PostgresDatabase
     fn: () => Promise<R>,
     options: TransactionOptions = {},
   ): Promise<R> {
-    const outer = this.ambient();
+    const outer = this.transactions.get();
     if (outer !== undefined) {
       return this.savepoint(outer, fn);
+    }
+    const { pinned } = this;
+    if (pinned !== undefined) {
+      const result = await this.savepoint(pinned, fn);
+      await this.runAfterCommit(pinned.afterCommit.splice(0));
+      return result;
     }
 
     const retries = options.retries ?? this.settings.transactionRetries;
@@ -268,12 +295,7 @@ export class PostgresDatabase
       client.release(true);
       throw error;
     }
-    return {
-      client,
-      savepoints: { count: 0 },
-      lock: Promise.resolve(),
-      done: false,
-    };
+    return transactionOn(client);
   }
 
   protected async rollbackTest(transaction: Transaction): Promise<void> {
@@ -288,13 +310,17 @@ export class PostgresDatabase
     fn: () => Promise<R>,
     options: TransactionOptions,
   ): Promise<R> {
-    const client = await this.pool.connect();
-    const transaction: Transaction = {
-      client,
-      savepoints: { count: 0 },
-      lock: Promise.resolve(),
-      done: false,
-    };
+    const transaction = transactionOn(await this.pool.connect());
+    const result = await this.committed(transaction, fn, options);
+    await this.runAfterCommit(transaction.afterCommit);
+    return result;
+  }
+
+  private async committed<R>(
+    transaction: Transaction,
+    fn: () => Promise<R>,
+    options: TransactionOptions,
+  ): Promise<R> {
     let broken = false;
     try {
       return await this.transactions.run(transaction, async () => {
@@ -325,7 +351,7 @@ export class PostgresDatabase
       });
     } finally {
       transaction.done = true;
-      client.release(broken);
+      transaction.client.release(broken);
     }
   }
 
@@ -340,12 +366,7 @@ export class PostgresDatabase
   }
 
   protected nested(outer: Transaction): Transaction {
-    return {
-      client: outer.client,
-      savepoints: outer.savepoints,
-      lock: Promise.resolve(),
-      done: false,
-    };
+    return transactionOn(outer.client, outer.savepoints);
   }
 
   protected async savepointStep(

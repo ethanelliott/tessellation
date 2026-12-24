@@ -5,16 +5,22 @@ import { join } from 'node:path';
 
 import {
   type Application,
+  audit,
   createApplication,
   LOG_SINK,
   type LogRecord,
   provide,
+  provideAudit,
   provideConfigValues,
+  runInInjectionContext,
+  withActor,
 } from '@tessellation/core';
 import {
   anyOf,
   type AnyTable,
   array,
+  auditStore,
+  auditTable,
   avg,
   bigint,
   boolean,
@@ -660,6 +666,56 @@ describe('sqlite repository', () => {
     ).rejects.toThrow();
   });
 
+  it('streams rows with their relations', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, {
+      path: ':memory:',
+      migrations,
+    });
+    const ada = await db.from(users).insert({ email: 'ada', name: 'Ada' });
+    await db.from(recipes).insertMany(
+      Array.from({ length: 5 }, (_, index) => ({
+        title: `Soup ${index}`,
+        course: 'main' as const,
+        authorId: ada.id,
+      })),
+    );
+
+    const seen: unknown[] = [];
+    const rows = db.from(recipes).stream({
+      select: ['title'],
+      where: { title: ne('Soup 3') },
+      orderBy: { title: 'asc' },
+      with: { author: { select: ['name'] } },
+      batch: 2,
+    });
+    for await (const row of rows) {
+      seen.push(row);
+    }
+
+    expect(seen).toEqual(
+      [0, 1, 2, 4].map((index) => ({
+        title: `Soup ${index}`,
+        author: { name: 'Ada' },
+      })),
+    );
+
+    const courses: unknown[] = [];
+    for await (const row of db
+      .from(recipes)
+      .stream({ select: ['course'], distinct: true })) {
+      courses.push(row);
+    }
+    expect(courses).toEqual([{ course: 'main' }]);
+    await expect(
+      db
+        .from(recipes)
+        .stream({ distinct: true, with: { author: true } })
+        .next(),
+    ).rejects.toThrow('distinct cannot be combined with with');
+  });
+
   it('keeps decimals exact and filters lists', async () => {
     const accounts = table('accounts', {
       id: id(),
@@ -1136,5 +1192,54 @@ describe('sqlite repository', () => {
       orderBy: { title: 'asc' },
     });
     expect(long).toEqual([{ title: 'Recipe 0' }, { title: 'Recipe 6' }]);
+  });
+
+  it('keeps the audit log with the change it records', async () => {
+    const audited = [...tables, auditTable];
+    const migrations = scratch();
+    await generate(audited, migrations, 'create audit log');
+    const { db, logs } = await start(audited, {
+      path: ':memory:',
+      migrations,
+    });
+    expect(differences(logs)).toEqual([]);
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ logging: { level: 'silent' } }),
+        provideAudit(() => auditStore(db)),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const create = async (name: string, id: string): Promise<void> =>
+      runInInjectionContext(app.injector, () =>
+        db.transaction(async () => {
+          await db.from(users).insert({ email: name, name });
+          await audit('user.created', {
+            target: { type: 'user', id },
+            details: { name },
+          });
+          if (name === 'Bo') {
+            throw new Error('undone');
+          }
+        }),
+      );
+
+    await withActor({ id: 'root', kind: 'job' }, () => create('Ada', '1'));
+    await expect(create('Bo', '2')).rejects.toThrow('undone');
+
+    expect(await db.from(auditTable).find()).toEqual([
+      {
+        id: expect.any(String),
+        at: expect.any(Date),
+        action: 'user.created',
+        actorId: 'root',
+        actorKind: 'job',
+        targetType: 'user',
+        targetId: '1',
+        details: { name: 'Ada' },
+        requestId: null,
+      },
+    ]);
   });
 });
