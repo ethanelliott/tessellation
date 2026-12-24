@@ -16,6 +16,7 @@ import {
   type VerificationKey,
   verifySignature,
 } from './jwt-keys.js';
+import { secureUrl } from './secure-url.js';
 import type { AuthStrategy, Principal } from './strategy.js';
 
 export type JwtClaims = Readonly<Record<string, unknown>>;
@@ -150,7 +151,7 @@ function keySource(options: JwtAuthOptions): KeySource {
   }
   return {
     kind: 'jwks',
-    jwks: new Jwks(checkedJwksUrl(jwksUrl ?? ''), {
+    jwks: new Jwks(secureUrl(jwksUrl ?? '', 'jwtAuth() fetches signing keys'), {
       cooldown: settings.toMilliseconds(
         options.jwksCooldown ?? '30s',
         'jwtAuth() jwksCooldown',
@@ -161,17 +162,6 @@ function keySource(options: JwtAuthOptions): KeySource {
       ),
     }),
   };
-}
-
-function checkedJwksUrl(url: string): string {
-  const { protocol, hostname } = new URL(url);
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
-  if (protocol !== 'https:' && !(protocol === 'http:' && loopback)) {
-    throw new Error(
-      `jwtAuth() fetches signing keys over HTTPS only, not from ${url}.`,
-    );
-  }
-  return url;
 }
 
 function acceptedAlgorithms(

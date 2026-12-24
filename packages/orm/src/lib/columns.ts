@@ -23,6 +23,8 @@ type DefaultValue =
   | { readonly kind: 'value'; readonly value: unknown }
   | { readonly kind: 'now' };
 
+type ColumnRole = 'deletedAt' | 'version';
+
 export interface ColumnConfig {
   readonly kind: ColumnKind;
   readonly name: string | undefined;
@@ -36,6 +38,7 @@ export interface ColumnConfig {
   readonly values: readonly string[] | undefined;
   readonly decimal: DecimalSize | undefined;
   readonly element: ColumnConfig | undefined;
+  readonly role?: ColumnRole;
 }
 
 export interface ColumnBinding {
@@ -266,4 +269,22 @@ export function updatedAt(): Column<Date, false, true, false> {
   return timestamp()
     .defaultNow()
     .onUpdate(() => new Date());
+}
+
+/**
+ * When the row was deleted, or null. On a table with this column, `delete()`
+ * sets it and keeps the row, which queries then leave out: see
+ * `Repository.withDeleted()`, `restore()` and `purge()`.
+ */
+export function deletedAt(): Column<Date, true, true, false> {
+  return column<Date>('timestamp', { role: 'deletedAt' }).nullable();
+}
+
+/**
+ * How many times the row was written, from 1. Every update through the ORM
+ * adds one, whatever value it is given for this column, so that
+ * `Repository.updateUnchanged()` can tell whether a row is as it was read.
+ */
+export function version(): Column<number, false, true, false> {
+  return column<number>('integer', { role: 'version' }).default(1);
 }
