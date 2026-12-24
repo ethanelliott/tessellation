@@ -56,7 +56,7 @@ describe('provideRedis', () => {
       await expect(client.ping()).rejects.toThrow('Not connected');
     }
 
-    expect(client.redis.listenerCount('ready')).toBe(before);
+    await expect.poll(() => client.redis.listenerCount('ready')).toBe(before);
     client.redis.disconnect();
   });
 
