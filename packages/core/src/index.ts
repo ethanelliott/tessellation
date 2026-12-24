@@ -149,6 +149,25 @@ export {
   JobsConfig,
   type JobsSettings,
 } from './lib/jobs/jobs.js';
+export {
+  currentLocale,
+  type LocaleSettings,
+  withLocale,
+} from './lib/locales/locale.js';
+export { matchLocales } from './lib/locales/match-locale.js';
+export type {
+  Message,
+  MessageCatalog,
+  MessageParams,
+  MessageValue,
+  PluralMessage,
+  Translation,
+} from './lib/locales/message-types.js';
+export {
+  defineMessages,
+  type Messages,
+  type MessagesOptions,
+} from './lib/locales/messages.js';
 export { type LogFields, type LogRecord } from './lib/logging/format.js';
 export {
   addLogFields,

@@ -178,6 +178,28 @@ Middleware runs outermost first: the global rate limit, then
 the errors a middleware returns in OpenAPI; it returns a documented copy and
 leaves the middleware you pass unchanged.
 
+## Languages
+
+`localized()` chooses the language of each request, for
+[`t()`](../core#translations) and `currentLocale()`:
+
+```ts
+provideHttpMiddleware(
+  localized({
+    locales: shop.locales, // the first is for clients that suit none
+    detect: ({ request }) => request.cookies['locale'],
+  }),
+);
+
+r.get('/', { handler: () => ({ title: shop.t('welcome', { name }) }) });
+```
+
+What `detect` returns wins: a locale, or `{ locale, timeZone }`, such as from the
+profile of the signed-in user (list `provideAuth()` first, to have one). Otherwise
+the `accept-language` header decides. Responses have `content-language`, and
+`cached()` keeps the languages apart. To write dates and numbers the British way,
+list `en-GB` too; it needs no messages of its own.
+
 ## Request-scoped providers
 
 Providers on a route or group are created once per request and can inject

@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import {
   Cache,
   type CacheLoadOptions,
+  currentLocale,
   inject,
   type settings,
 } from '@tessellation/core';
@@ -182,6 +183,7 @@ function keyOf({ request, route }: MiddlewareContext, policy: Policy): string {
   const caller =
     policy.shared === true ? undefined : principal({ optional: true });
   const parts = [
+    currentLocale() ?? null,
     request.path,
     queryOf(request.queryString, policy.query),
     caller === undefined ? null : [caller.strategy, caller.id],

@@ -122,6 +122,7 @@ export {
   type IdempotentResponse,
   MemoryIdempotencyStore,
 } from './lib/idempotency.js';
+export { localized, type LocalizedOptions } from './lib/localized.js';
 export { type MultipartOptions, MultipartPart } from './lib/multipart.js';
 export type { ProblemCause, ProblemDetails } from './lib/problem-details.js';
 export {
