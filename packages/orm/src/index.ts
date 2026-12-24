@@ -32,6 +32,7 @@ export {
   timestamp,
   updatedAt,
   uuid,
+  vector,
   version,
 } from './lib/columns.js';
 export { CursorError } from './lib/cursor.js';
@@ -39,6 +40,8 @@ export type {
   FindOptions,
   Loaded,
   ManyRelationOptions,
+  NearestOptions,
+  Neighbor,
   OneRelationOptions,
   OrderBy,
   Page,
@@ -77,6 +80,7 @@ export {
   type FactoryTarget,
   type TestTransaction,
 } from './lib/testing.js';
+export type { VectorDistance } from './lib/vector.js';
 export {
   anyOf,
   between,

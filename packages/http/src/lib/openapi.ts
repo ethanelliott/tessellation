@@ -215,7 +215,12 @@ function successResponses(
       },
     };
   }
-  if (route.responses.size === 0) {
+  if (route.events !== undefined) {
+    responses['200'] = {
+      description: `A stream of server-sent events: ${route.events.join(', ')}.`,
+      content: { 'text/event-stream': { schema: { type: 'string' } } },
+    };
+  } else if (route.responses.size === 0) {
     responses['200'] = { description: statusText(200) };
   }
   return responses;

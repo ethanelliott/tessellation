@@ -47,6 +47,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
   /** Compares text columns, the most telling first, with what someone searched for. */
   search: (columns: readonly Q[], search: TextSearch) => SearchTerms<Q>;
+  /** How far a vector column's values are from `to`, already converted by `toDriver`. */
+  distance: (column: ColumnConfig, name: Q, to: unknown) => Q;
   /** How many of the units a column is stored in make one, where averages are of those units. */
   averageUnits?: (column: ColumnConfig) => number;
   /**

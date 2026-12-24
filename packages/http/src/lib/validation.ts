@@ -120,6 +120,14 @@ function issuePath(issue: StandardSchemaIssue): string {
     .join('.');
 }
 
+export function invalidMessageDetail(
+  issues: readonly StandardSchemaIssue[],
+): string {
+  const [first] = issues;
+  const path = issuePath(first);
+  return `The message is invalid: ${path === '' ? '' : `${path}: `}${first.message}`;
+}
+
 export function invalidRequestDetail(
   issues: readonly ValidationIssue[],
 ): string {

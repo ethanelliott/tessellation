@@ -121,6 +121,11 @@ export interface EventSubscribeOptions<T, K> extends SubscribeOptions<K> {
   event?: string;
   /** Sends only the values it accepts. */
   filter?: (value: T) => boolean;
+  /**
+   * Turns a value into the event's data. Defaults to JSON. Streams that pass
+   * the same function share its result for each value.
+   */
+  encode?: (value: T) => string;
 }
 
 export interface SseOptions {
@@ -140,9 +145,8 @@ export interface SseOptions {
 }
 
 type Cleanup = () => void;
-type PushSource = (
-  events: EventSink,
-) => Cleanup | Promise<Cleanup | undefined> | undefined;
+export type StreamCleanup = Cleanup | Promise<Cleanup | undefined> | undefined;
+type PushSource = (events: EventSink) => StreamCleanup;
 
 /**
  * A stream of server-sent events, from an async iterable of events or a
@@ -327,6 +331,7 @@ function raceHeartbeat<T>(
 }
 
 const encodings = new PerDelivery<string | undefined, string>();
+const encodedData = new PerDelivery<unknown, string>();
 
 class PushedEvents implements AsyncIterable<string> {
   private readonly queue: string[] = [];
@@ -415,10 +420,17 @@ class PushedEvents implements AsyncIterable<string> {
     if (this.ended()) {
       return () => undefined;
     }
-    const { event, filter, ...subscribeOptions } = options;
+    const { event, filter, encode, ...subscribeOptions } = options;
+    const encoded = (data: T): string =>
+      encode === undefined
+        ? encodings.get(event, () => encodeEvent({ event, data }))
+        : encodeEvent({
+            event,
+            data: encodedData.get(encode, () => encode(data)),
+          });
     const stop = topic.subscribe((data) => {
       if (!this.ended() && (filter === undefined || filter(data))) {
-        this.push(encodings.get(event, () => encodeEvent({ event, data })));
+        this.push(encoded(data));
       }
     }, subscribeOptions);
     if (this.ended()) {

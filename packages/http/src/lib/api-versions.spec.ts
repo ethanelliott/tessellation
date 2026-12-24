@@ -6,9 +6,11 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { createClient } from '../client.js';
 import {
   type ApiVersionsOptions,
   cached,
+  HttpServer,
   provideApiVersions,
   provideHttp,
   provideRoutes,
@@ -69,6 +71,47 @@ const orders = routes('/orders', (r) => [
 ]);
 
 describe('provideApiVersions()', () => {
+  it('follows the events of the version the typed client asks for', async () => {
+    const feed = routes('/feed', (r) => [
+      r.events('/', {
+        versions: { before: SECOND },
+        events: { note: z.string() },
+        open: (events) => {
+          events.send({ event: 'note', data: 'old' });
+        },
+      }),
+      r.events('/', {
+        versions: { from: SECOND },
+        events: { note: z.string() },
+        open: (events) => {
+          events.send({ event: 'note', data: 'new' });
+        },
+      }),
+    ]);
+    const app = await createTestApplication({
+      config: { http: { transport: 'node', port: 0, host: '127.0.0.1' } },
+      providers: [
+        provideApiVersions({ versions: VERSIONS }),
+        provideRoutes(feed),
+        provideHttp(),
+      ],
+    });
+    apps.push(app);
+    const { port } = app.injector.get(HttpServer);
+    const first = async (version: string): Promise<string | undefined> => {
+      const client = createClient<typeof feed>(`http://127.0.0.1:${port}`, {
+        headers: { 'api-version': version },
+      });
+      for await (const { data } of client.events('/feed')) {
+        return data;
+      }
+      return undefined;
+    };
+
+    expect(await first(VERSIONS[0] ?? '')).toBe('old');
+    expect(await first(VERSIONS[2] ?? '')).toBe('new');
+  });
+
   it('answers with the route of the version that is asked for', async () => {
     const client = await serving(orders);
     const get = async (path: string, version?: string): Promise<unknown> => {

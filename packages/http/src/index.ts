@@ -107,6 +107,11 @@ export {
   unauthorized,
   unprocessable,
 } from './lib/errors.js';
+export type {
+  EventSchemas,
+  TypedEvent,
+  TypedEventSink,
+} from './lib/event-routes.js';
 export { file, FileBody, type FileOptions } from './lib/files/file.js';
 export {
   staticFiles,
@@ -163,6 +168,7 @@ export {
 } from './lib/response-cache.js';
 export {
   type BodyType,
+  type EventRouteOptions,
   type GroupDefinition,
   type GroupOptions,
   type HandlerResult,

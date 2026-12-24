@@ -169,6 +169,7 @@ function sameIndex(a: IndexSchema, b: IndexSchema): boolean {
   return (
     a.unique === b.unique &&
     a.method === b.method &&
+    a.operators === b.operators &&
     sameList(a.columns, b.columns) &&
     sameList(a.descending, b.descending) &&
     samePredicate(a, b)

@@ -6,11 +6,13 @@ import {
   decimalUnits,
   type ListOperator,
   type QueryDialect,
+  vectorValue,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 import { listJson } from './columns.js';
 import { search } from './search.js';
+import { distance, vectorBytes, vectorOf } from './vectors.js';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (value === null) {
@@ -21,6 +23,8 @@ function toDriver(column: ColumnConfig, value: unknown): unknown {
       return JSON.stringify(value);
     case 'array':
       return Array.isArray(value) ? listJson(value) : value;
+    case 'vector':
+      return vectorBytes(vectorValue(column, value));
     case 'decimal':
       return decimalUnits(column, value);
     default:
@@ -44,6 +48,9 @@ function decoder(
     case 'array':
       return (value) =>
         typeof value === 'string' ? listOf(column, value) : value;
+    case 'vector':
+      return (value) =>
+        value instanceof Uint8Array ? [...vectorOf(value)] : value;
     case 'decimal':
       return (value) =>
         typeof value === 'number' || typeof value === 'bigint'
@@ -88,6 +95,7 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   fromDriver,
   compareLists,
   search,
+  distance,
   averageUnits: (column) =>
     column.kind === 'decimal' ? 10 ** decimalSize(column).scale : 1,
   decoder,
