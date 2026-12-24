@@ -1,10 +1,20 @@
 import { HttpError } from '../errors.js';
 import type { HttpRequest, ResponseSink } from '../request.js';
+import type { Certificate, CertificateFiles } from './certificate.js';
 
 export type RequestHandler = (request: HttpRequest, sink: ResponseSink) => void;
 
+export interface TransportTls {
+  readonly certificate: Certificate;
+  readonly files: CertificateFiles;
+  /** Offer HTTP/2 (node only). */
+  readonly http2: boolean;
+}
+
 export interface TransportOptions {
   port: number;
+  /** Serves HTTPS instead of HTTP. */
+  tls?: TransportTls | undefined;
   /** Interface to bind; all interfaces when undefined. */
   host: string | undefined;
   /** How long idle keep-alive connections stay open, in milliseconds (node only). */
@@ -25,6 +35,8 @@ export interface TransportOptions {
 export interface ListeningServer {
   /** The bound port (useful when listening on port 0). */
   readonly port: number;
+  /** Uses another certificate for new connections, where the transport can. */
+  readonly replaceCertificate?: (certificate: Certificate) => void;
   /** Stops accepting connections and closes idle keep-alive connections. */
   stopAccepting: () => void;
   /** Closes every remaining connection. */

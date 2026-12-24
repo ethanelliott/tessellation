@@ -38,6 +38,9 @@ check before an application faces the internet. The
 
 ### Proxies and HTTPS
 
+Serve production traffic over HTTPS, from a proxy or from the application itself
+with [`http.tls`](../packages/http/README.md#https-and-http2).
+
 Behind a load balancer or reverse proxy, set `http.trustProxy` to the number
 of proxies in front of the app. The client IP, which rate limits and logs
 use, then comes from `x-forwarded-for`. Leave it at `0` when clients connect

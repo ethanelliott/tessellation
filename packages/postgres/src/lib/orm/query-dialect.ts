@@ -3,10 +3,12 @@ import {
   type ColumnConfig,
   decimalUnits,
   type QueryDialect,
+  vectorValue,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 import { search } from './search.js';
+import { distance } from './vectors.js';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (value === null) {
@@ -14,6 +16,9 @@ function toDriver(column: ColumnConfig, value: unknown): unknown {
   }
   if (column.kind === 'json') {
     return JSON.stringify(value);
+  }
+  if (column.kind === 'vector') {
+    return JSON.stringify(vectorValue(column, value));
   }
   if (column.kind === 'decimal') {
     decimalUnits(column, value);
@@ -35,6 +40,9 @@ function decoder(
           : value;
     case 'date':
       return (value) => (value instanceof Date ? localDate(value) : value);
+    case 'vector':
+      return (value): unknown =>
+        typeof value === 'string' ? JSON.parse(value) : value;
     case 'array':
       return column.element === undefined
         ? undefined
@@ -89,6 +97,7 @@ export const postgresQueries: QueryDialect<SqlQuery> = {
       ? sql`${column} @> ${list}`
       : sql`${column} && ${list}`,
   search,
+  distance,
   decoder,
   preciseColumn,
 };

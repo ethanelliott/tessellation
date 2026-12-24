@@ -14,11 +14,16 @@ import {
   type RenderedMigration,
   type SchemaDialect,
   type TableSchema,
+  vectorSize,
 } from '@tessellation/orm/dialect';
 
 import { searchIndex } from './search.js';
+import { addsVectors, vectorIndex } from './vectors.js';
 
-const TYPES: Record<Exclude<ColumnKind, 'array' | 'decimal'>, string> = {
+const TYPES: Record<
+  Exclude<ColumnKind, 'array' | 'decimal' | 'vector'>,
+  string
+> = {
   id: 'integer',
   integer: 'integer',
   bigint: 'bigint',
@@ -43,6 +48,9 @@ function typeOf(config: ColumnConfig): string {
   if (kind === 'decimal') {
     const { precision, scale } = decimalSize(config);
     return `numeric(${precision},${scale})`;
+  }
+  if (kind === 'vector') {
+    return `vector(${vectorSize(config).dimensions})`;
   }
   return TYPES[kind];
 }
@@ -171,8 +179,12 @@ function createIndex(table: string, index: IndexSchema): string {
   const using = index.method === undefined ? '' : ` using ${index.method}`;
   const where =
     index.predicate === undefined ? '' : ` where ${index.predicate}`;
-  const target = index.expression ?? columns.join(', ');
-  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)}${using} (${index.expression === undefined ? target : `(${target})`})${where}`;
+  const operators = index.operators === undefined ? '' : ` ${index.operators}`;
+  const target =
+    index.expression === undefined
+      ? `${columns.join(', ')}${operators}`
+      : `(${index.expression})`;
+  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)}${using} (${target})${where}`;
 }
 
 function addForeignKey(table: string, foreignKey: ForeignKeySchema): string {
@@ -377,6 +389,9 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
   }
   return {
     statements: [
+      ...(changes.some(addsVectors)
+        ? ['create extension if not exists vector']
+        : []),
       ...output.main,
       ...output.indexes,
       ...output.foreignKeys,
@@ -395,5 +410,6 @@ export const postgresSchema: SchemaDialect = {
   begin: 'begin',
   column,
   searchIndex,
+  vectorIndex,
   render,
 };

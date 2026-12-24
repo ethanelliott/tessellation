@@ -1,4 +1,9 @@
 export type { Encoding } from './lib/accept-encoding.js';
+export {
+  type ApiVersionsOptions,
+  provideApiVersions,
+  type VersionRange,
+} from './lib/api-versions.js';
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
 export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {
@@ -79,6 +84,7 @@ export {
   serializeCookie,
 } from './lib/cookies.js';
 export { csrf, type CsrfOptions } from './lib/csrf.js';
+export type { Deprecation } from './lib/deprecation.js';
 export {
   type DocumentedError,
   type DocumentedErrors,
@@ -101,6 +107,11 @@ export {
   unauthorized,
   unprocessable,
 } from './lib/errors.js';
+export type {
+  EventSchemas,
+  TypedEvent,
+  TypedEventSink,
+} from './lib/event-routes.js';
 export { file, FileBody, type FileOptions } from './lib/files/file.js';
 export {
   staticFiles,
@@ -151,7 +162,13 @@ export {
   type ResponseStream,
 } from './lib/request.js';
 export {
+  cached,
+  type CachedOptions,
+  type CachedRequest,
+} from './lib/response-cache.js';
+export {
   type BodyType,
+  type EventRouteOptions,
   type GroupDefinition,
   type GroupOptions,
   type HandlerResult,

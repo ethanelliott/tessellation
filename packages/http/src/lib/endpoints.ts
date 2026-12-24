@@ -1,8 +1,11 @@
 import type { HttpMethod } from './routes.js';
 
+/** How a route is called: a method, or as a WebSocket or an event stream. */
+export type EndpointMethod = HttpMethod | 'EVENTS' | 'WEBSOCKET';
+
 /** A route's method, full path, and request and response schemas, as types for `createClient()`. */
 export interface Endpoint<
-  Method extends HttpMethod = HttpMethod,
+  Method extends EndpointMethod = EndpointMethod,
   Path extends string = string,
   Query = unknown,
   Body = unknown,
@@ -14,6 +17,13 @@ export interface Endpoint<
   readonly body: Body;
   readonly response: Response;
 }
+
+/** A WebSocket route with schemas: what it receives as `body`, what it sends as `response`. */
+export type SocketEndpoint<Path extends string, Query, Received, Sent> = [
+  Received | Sent,
+] extends [undefined]
+  ? never
+  : Endpoint<'WEBSOCKET', Path, Query, Received, Sent>;
 
 type TrimEnd<Path extends string> = Path extends `${infer Head}/`
   ? TrimEnd<Head>

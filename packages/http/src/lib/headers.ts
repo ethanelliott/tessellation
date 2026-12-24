@@ -8,3 +8,9 @@ export function mergeVary(existing: string | undefined, value: string): string {
   }
   return `${existing}, ${value}`;
 }
+
+export function mergeLink(existing: string | undefined, link: string): string {
+  return existing === undefined || existing === ''
+    ? link
+    : `${existing}, ${link}`;
+}

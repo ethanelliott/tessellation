@@ -5,7 +5,11 @@ import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { HttpClientsConfig, type HttpClientSettings } from './config.js';
 import { HttpClient } from './http-client.js';
-import type { HttpClientHeaders, HttpClientOptions } from './options.js';
+import type {
+  ConcurrencyOptions,
+  HttpClientHeaders,
+  HttpClientOptions,
+} from './options.js';
 
 /** A client token: `inject(Weather)` returns its `HttpClient`. */
 export interface HttpClientDefinition extends InjectionToken<HttpClient> {
@@ -67,7 +71,7 @@ export function provideHttpClient(
 function withSettings(
   name: string,
   options: Omit<HttpClientOptions, 'name'>,
-  { headers, circuitBreaker, ...settings }: HttpClientSettings,
+  { headers, circuitBreaker, concurrency, ...settings }: HttpClientSettings,
 ): HttpClientOptions {
   return {
     ...options,
@@ -76,10 +80,28 @@ function withSettings(
     ...(circuitBreaker === undefined
       ? {}
       : { circuitBreaker: { ...options.circuitBreaker, ...circuitBreaker } }),
+    ...concurrencyFor(name, options.concurrency, concurrency),
     ...(headers === undefined
       ? {}
       : { headers: mergeHeaders(options.headers, headers) }),
   };
+}
+
+function concurrencyFor(
+  name: string,
+  code: ConcurrencyOptions | undefined,
+  configured: HttpClientSettings['concurrency'],
+): Pick<HttpClientOptions, 'concurrency'> {
+  const max = configured?.max ?? code?.max;
+  if (max !== undefined) {
+    return { concurrency: { ...code, ...configured, max } };
+  }
+  if (configured !== undefined) {
+    throw new Error(
+      `httpClients.${name}.concurrency needs max: how many requests may be out at once.`,
+    );
+  }
+  return {};
 }
 
 function mergeHeaders(

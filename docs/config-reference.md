@@ -125,6 +125,9 @@ Registered by `provideHttpClient()`.
 | `httpClients.<name>.circuitBreaker.enabled` | boolean |  | Set false to turn the breaker off. The breaker is on once it is configured here or in code. |
 | `httpClients.<name>.circuitBreaker.failures` | integer, 1 to 1000 |  | Failed attempts in a row that open the circuit. Defaults to 5. |
 | `httpClients.<name>.circuitBreaker.resetAfter` | duration |  | How long the circuit stays open before a request probes the service. Defaults to 30s. |
+| `httpClients.<name>.concurrency.max` | integer, 1 to 100000 |  | Requests out at once, in each process. No limit unless set here or in code. |
+| `httpClients.<name>.concurrency.queue` | integer, 0 to 10000000 |  | Requests that may wait before more fail at once. Defaults to 1000. |
+| `httpClients.<name>.concurrency.queueTimeout` | duration |  | How long a request waits before it fails. Defaults to 30s. |
 
 ## http
 
@@ -134,7 +137,12 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | --- | --- | --- | --- |
 | `http.port` | integer, 0 to 65535 | `8080` | Port to listen on; 0 picks a free port. |
 | `http.host` | string: a host name or address |  | Interface to bind. Defaults to all interfaces. |
-| `http.transport` | one of `auto`, `uws`, `node`, `none` | `auto` | `auto` (`uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). |
+| `http.transport` | one of `auto`, `uws`, `node`, `none` | `auto` | `auto` (`node` with `tls`, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). |
+| `http.tls.certFile` | string: a file path |  | PEM file with the certificate, followed by any intermediate ones. |
+| `http.tls.keyFile` | string: a file path |  | PEM file with the certificate's private key. |
+| `http.tls.passphrase` | secret string |  | Decrypts the private key, if it is encrypted. |
+| `http.tls.http2` | boolean | `true` | Offer HTTP/2 as well as HTTP/1.1 (node transport). |
+| `http.tls.reloadInterval` | duration | `1m` | How often to look for a renewed certificate in the files (node transport); 0 disables. |
 | `http.etag` | boolean | `false` | Generate weak ETags and answer If-None-Match with 304. |
 | `http.bodyLimit` | size | `1mb` | Maximum request body size. |
 | `http.accessLog` | boolean | `false` | Log every request at info level. |

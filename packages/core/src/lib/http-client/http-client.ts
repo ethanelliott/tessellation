@@ -6,6 +6,7 @@ import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
 import { errorMessage } from '../util/errors.js';
 import { timerDelay } from '../util/timeout.js';
 import { CircuitBreaker } from './circuit-breaker.js';
+import { type ConcurrencyLimit, concurrencyLimit } from './concurrency.js';
 import { failure, parseJson, statusError, validateBody } from './failures.js';
 import { HttpClientError } from './http-client-error.js';
 import {
@@ -49,6 +50,7 @@ export class HttpClient {
   private readonly log = inject(Logger).child('http-client');
   private readonly durations: Histogram;
   private readonly breaker: CircuitBreaker | undefined;
+  private readonly concurrency: ConcurrencyLimit | undefined;
 
   constructor(options: HttpClientOptions = {}) {
     this.baseUrl = options.baseUrl;
@@ -73,6 +75,7 @@ export class HttpClient {
       { labels: ['client', 'method', 'status'] },
     );
     this.breaker = this.circuitBreaker(options.circuitBreaker);
+    this.concurrency = concurrencyLimit(this.name, options.concurrency);
   }
 
   /**
@@ -152,7 +155,9 @@ export class HttpClient {
     const retries = this.retriesFor(request);
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.guarded(request, attempt, read);
+        return await this.inTurn(request, async () =>
+          this.guarded(request, attempt, read),
+        );
       } catch (error) {
         const delay =
           error instanceof HttpClientError &&
@@ -268,6 +273,17 @@ export class HttpClient {
         { labels: ['client'] },
       ),
     });
+  }
+
+  private async inTurn<T>(
+    request: PreparedRequest,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    if (this.concurrency === undefined) {
+      return work();
+    }
+    this.breaker?.refuseWhileOpen(request);
+    return this.concurrency.run(request, work);
   }
 
   private async guarded<T>(

@@ -51,6 +51,49 @@ describe('compileSerializer', () => {
     });
   });
 
+  it.each([
+    ['a date', z.date(), new Date(0)],
+    ['a nullable date', z.date().nullable(), null],
+    ['a coerced date', z.coerce.date(), new Date(0)],
+    ['a transform', z.string().transform(Number), 4],
+    ['a custom check', z.custom<string>(), 'x'],
+    ['an absent bigint', z.bigint().optional(), undefined],
+  ])('writes only declared properties beside %s', (_name, schema, value) => {
+    const serialize = serializerFor(
+      z.object({
+        value: schema,
+        owner: z.object({ name: z.string(), value: schema }),
+      }),
+    );
+    expect(
+      serialize({
+        value,
+        passwordHash: 'secret',
+        owner: { name: 'Ada', value, token: 'secret' },
+      }),
+    ).toBe(JSON.stringify({ value, owner: { name: 'Ada', value } }));
+  });
+
+  it('tells the options of a union apart by their dates', () => {
+    const serialize = serializerFor(
+      z.array(
+        z.union([
+          z.object({ sentAt: z.date() }),
+          z.object({ readAt: z.date() }),
+        ]),
+      ),
+    );
+    const at = new Date(0);
+    expect(
+      JSON.parse(
+        serialize([
+          { readAt: at, secret: 1 },
+          { sentAt: at, secret: 1 },
+        ]),
+      ),
+    ).toEqual([{ readAt: at.toISOString() }, { sentAt: at.toISOString() }]);
+  });
+
   it('follows references to named schemas', () => {
     const User = z.object({ id: z.string() }).meta({ id: 'User' });
     const serialize = serializerFor(
@@ -331,6 +374,10 @@ describe('compileSerializer', () => {
     });
     expect(
       jsonSchemaOf(z.string().transform(Number), 'output'),
-    ).toBeUndefined();
+    ).not.toHaveProperty('type');
+    expect(jsonSchemaOf(z.date(), 'output')).toMatchObject({
+      type: 'string',
+      format: 'date-time',
+    });
   });
 });
