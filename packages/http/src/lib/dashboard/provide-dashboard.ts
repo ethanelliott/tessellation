@@ -1,0 +1,148 @@
+import {
+  type ConfigValues,
+  inject,
+  Jobs,
+  Logger,
+  onStart,
+  provide,
+  provideConfig,
+  type Provider,
+} from '@tessellation/core';
+import { provideRecorder } from '@tessellation/core/integration';
+
+import { notFound } from '../errors.js';
+import { redirect } from '../reply.js';
+import { type Middleware, routes, type RouteTree } from '../routes.js';
+import { SEPARATE_ROUTES } from '../separate-routes.js';
+import { type EventSink, sse, type StreamCleanup } from '../streaming.js';
+import { activityPage, tracePage } from './activity-pages.js';
+import { DashboardConfig } from './config.js';
+import { guard } from './guard.js';
+import { DashboardHistory } from './history.js';
+import { link } from './layout.js';
+import { logPage } from './log-page.js';
+import {
+  configPage,
+  healthPage,
+  jobsPage,
+  routesPage,
+  scheduledJobs,
+} from './system-pages.js';
+
+const REFRESH_INTERVAL = 250;
+
+/** Options of `provideDashboard()`: defaults for the `dashboard` config section, and middleware. */
+export interface DashboardOptions extends ConfigValues<typeof DashboardConfig> {
+  /** Runs around every page, such as `requires('admin')`. The server's own middleware does not run. */
+  middleware?: readonly Middleware[];
+}
+
+/**
+ * A dashboard for development, at `/dashboard`: what each request, job and
+ * message did, with its queries, spans and logs, and the application's
+ * routes, jobs, health and configuration. Off until `dashboard.enabled` is
+ * set, and then answers only the machine it runs on. Needs `provideHttp()`.
+ *
+ * @example
+ * ```ts
+ * providers: [provideDashboard(), provideHttp()];
+ * ```
+ *
+ * ```yaml
+ * # config/application-dev.yaml
+ * dashboard:
+ *   enabled: true
+ * ```
+ */
+export function provideDashboard(options: DashboardOptions = {}): Provider[] {
+  const { middleware = [], ...settings } = options;
+  return [
+    provideConfig(DashboardConfig, settings),
+    DashboardHistory,
+    provideRecorder(() =>
+      inject(DashboardConfig).enabled ? inject(DashboardHistory) : undefined,
+    ),
+    provide(SEPARATE_ROUTES, {
+      multi: true,
+      useFactory: () => {
+        const { enabled, path } = inject(DashboardConfig);
+        return enabled
+          ? { name: 'dashboard', path, tree: pages(path, middleware) }
+          : undefined;
+      },
+    }),
+    onStart(() => {
+      const { enabled, localOnly } = inject(DashboardConfig);
+      if (enabled && !localOnly && middleware.length === 0) {
+        inject(Logger)
+          .child('dashboard')
+          .warn(
+            'The dashboard is open to anyone who can reach this server, and shows queries, logs and configuration. Set dashboard.localOnly, or give provideDashboard() middleware that signs people in.',
+          );
+      }
+    }),
+  ];
+}
+
+function pages(path: string, middleware: readonly Middleware[]): RouteTree {
+  return routes(
+    path,
+    { hidden: true, middleware: [guard, ...middleware] },
+    (r) => [
+      r.get('/', {
+        handler: ({ query }) =>
+          activityPage({
+            search: text(query['search']),
+            failed: query['failed'] === 'true',
+          }),
+      }),
+      r.get('/traces/:id', { handler: ({ params }) => tracePage(params.id) }),
+      r.get('/logs', {
+        handler: ({ query }) =>
+          logPage({
+            search: text(query['search']),
+            level: text(query['level']),
+          }),
+      }),
+      r.get('/jobs', { handler: () => jobsPage() }),
+      r.post('/jobs/:name/run', {
+        handler: ({ params }) => runJob(params.name),
+      }),
+      r.get('/routes', { handler: () => routesPage() }),
+      r.get('/config', { handler: () => configPage() }),
+      r.get('/health', { handler: () => healthPage() }),
+      r.get('/changes', { handler: () => sse(sendChanges) }),
+    ],
+  );
+}
+
+function runJob(name: string): ReturnType<typeof redirect<303>> {
+  if (!scheduledJobs().some((job) => job.name === name)) {
+    throw notFound(`No job named "${name}" is scheduled here.`);
+  }
+  const log = inject(Logger).child('dashboard');
+  inject(Jobs)
+    .trigger(name)
+    .catch((error: unknown) => {
+      log.error('Could not run the job', { job: name, err: error });
+    });
+  return redirect(link('/jobs'), 303);
+}
+
+function sendChanges(events: EventSink): StreamCleanup {
+  let timer: NodeJS.Timeout | undefined;
+  const stop = inject(DashboardHistory).onChange(() => {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      events.send({ event: 'change', data: '' });
+    }, REFRESH_INTERVAL);
+  });
+  return () => {
+    stop();
+    clearTimeout(timer);
+  };
+}
+
+function text(value: string | string[] | undefined): string {
+  return typeof value === 'string' ? value : '';
+}

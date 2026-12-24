@@ -296,6 +296,17 @@ Registered by `provideMail()` from `@tessellation/mail`.
 | `mail.maxConnections` | integer, 1 to 100 | `5` | Connections to keep open to the server. |
 | `mail.timeout` | duration | `30s` | Give up connecting, or waiting for the server, after this long. |
 
+## dashboard
+
+Registered by `provideDashboard()` from `@tessellation/http/dashboard`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dashboard.enabled` | boolean | `false` | Serve the dashboard. It shows queries, logs and configuration, so turn it on in development only. |
+| `dashboard.path` | string: a path such as /dashboard | `/dashboard` | Where it is served, outside the server's prefix. |
+| `dashboard.localOnly` | boolean | `true` | Answer only requests from this machine, sent to it as `localhost`. |
+| `dashboard.history` | integer, 1 to 10000 | `200` | How many requests, job runs and other traces to keep, in memory. |
+
 ## storage
 
 Registered by `provideStorage()` from `@tessellation/storage`.

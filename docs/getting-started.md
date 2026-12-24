@@ -433,6 +433,8 @@ export function appProviders(): Provider[] {
   [job queues](../packages/postgres#job-queues) for background work.
 - [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
 - [`@tessellation/mail`](../packages/mail) for email.
+- A [development dashboard](../packages/http#development-dashboard) of requests,
+  queries, logs and jobs.
 - [`@tessellation/storage`](../packages/storage) for files, locally or in S3.
 - [`apps/example`](../apps/example): a larger app with auth, PostgreSQL,
   WebSockets, a scheduled job, Docker and Kubernetes.

@@ -31,6 +31,7 @@ import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import { securitySummary } from './security-summary.js';
+import { SEPARATE_ROUTES } from './separate-routes.js';
 import {
   dispatch,
   type TestRequestInit,
@@ -112,6 +113,9 @@ export class HttpServer implements AsyncDisposable {
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
   private readonly routes = inject(HTTP_ROUTES, { optional: true }) ?? [];
+  private readonly separate = (
+    inject(SEPARATE_ROUTES, { optional: true }) ?? []
+  ).filter((routes) => routes !== undefined);
   private readonly urls = inject(RouteUrls);
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
@@ -182,6 +186,9 @@ export class HttpServer implements AsyncDisposable {
       transport: transport.name,
       routes: routes.length,
       docs: docs.enabled ? docs.path : false,
+      ...Object.fromEntries(
+        this.separate.map(({ name, path }) => [name, path]),
+      ),
     });
   }
 
@@ -208,6 +215,7 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
+    routes.push(...compileRoutes(this.separate.map(({ tree }) => tree)));
     return routes;
   }
 

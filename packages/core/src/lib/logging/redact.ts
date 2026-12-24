@@ -44,7 +44,7 @@ const MAX_DEPTH = 8;
 const MAX_CACHED_KEYS = 1024;
 const normalizedKeys = new Map<string, string>();
 
-export function normalizeKey(key: string): string {
+function normalizeKey(key: string): string {
   const cached = normalizedKeys.get(key);
   if (cached !== undefined) {
     return cached;
@@ -62,6 +62,18 @@ export function redactFields(
   keys: ReadonlySet<string>,
 ): LogFields {
   return redactObject(fields, keys, 0);
+}
+
+/** Masks what the default redacted keys and `keys` name, however deep, and passwords in URLs. */
+export function redactSecrets(
+  fields: LogFields,
+  keys: readonly string[] = [],
+): LogFields {
+  return redactFields(fields, redactedKeys(keys));
+}
+
+export function redactedKeys(keys: readonly string[]): ReadonlySet<string> {
+  return new Set([...DEFAULT_REDACTED_KEYS, ...keys].map(normalizeKey));
 }
 
 function redactValue(
