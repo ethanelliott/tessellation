@@ -331,6 +331,10 @@ r.put('/files/:name', {
 
 Validate file names as above before using them in a path.
 
+With more than one server, keep files in
+[`@tessellation/storage`](../packages/storage) instead, which takes the same
+body: `await inject(Storage).put(params.name, body)`.
+
 ## Push live updates
 
 Publish changes to a topic, and stream them to browsers with server-sent

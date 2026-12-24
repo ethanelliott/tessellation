@@ -261,3 +261,21 @@ Registered by `provideRedis()` from `@tessellation/redis`.
 | `redis.prefix` | string: a key prefix without spaces | `tessellation` | Prefix of every key written. |
 | `redis.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
 | `redis.connectTimeout` | duration | `5s` | Timeout of a connection attempt or readiness ping. |
+
+## storage
+
+Registered by `provideStorage()` from `@tessellation/storage`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `storage.backend` | one of `s3`, `local`, `memory` | `local` | Where files go: `s3` for S3 and compatible services, `local` for a directory, or `memory` for tests. |
+| `storage.directory` | string: a directory | `storage` | The directory of the `local` backend. |
+| `storage.bucket` | string: a bucket name |  | The bucket of the `s3` backend. |
+| `storage.region` | string: a region | `us-east-1` | The bucket's region. |
+| `storage.endpoint` | string: an http:// or https:// URL |  | URL of a compatible service, such as `https://<account>.r2.cloudflarestorage.com`. Defaults to Amazon S3. |
+| `storage.pathStyle` | boolean |  | Put the bucket in the path instead of the host name. Defaults to true with an `endpoint`. |
+| `storage.prefix` | string | `` | Starts the name of every object, such as `production/`. |
+| `storage.accessKeyId` | string: an access key id |  | Access key id. |
+| `storage.secretAccessKey` | secret string |  | Secret access key; read it from a file with `${file:...}`. |
+| `storage.sessionToken` | secret string |  | Session token of temporary credentials. |
+| `storage.timeout` | duration | `30s` | Give up waiting for the service to answer after this long. |

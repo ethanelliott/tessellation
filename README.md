@@ -20,6 +20,7 @@ A framework for building Node.js applications in TypeScript.
 | [`@tessellation/bullmq`](packages/bullmq)     | Background jobs on BullMQ and Redis or Dragonfly: injected queues, traced workers, scheduled jobs that run once across instances |
 | [`@tessellation/cli`](packages/cli)           | `tessellation new` scaffolds an application; `tessellation dev` runs it and restarts it on change                                |
 | [`@tessellation/redis`](packages/redis)       | One shared Redis connection, and stores for rate limits, caches, sessions and idempotency keys across instances                  |
+| [`@tessellation/storage`](packages/storage)   | Files in S3 and compatible services, a local directory or memory, with signed URLs, metrics and tracing                          |
 
 [`apps/example`](apps/example) is a small API using all of it.
 

@@ -115,6 +115,12 @@ const SECTIONS: readonly SectionSource[] = [
     shape: 'shape',
     provider: '`provideRedis()` from `@tessellation/redis`',
   },
+  {
+    key: 'storage',
+    file: 'packages/storage/src/lib/config.ts',
+    shape: 'storageShape',
+    provider: '`provideStorage()` from `@tessellation/storage`',
+  },
 ];
 
 const HEADER = `# Configuration reference
