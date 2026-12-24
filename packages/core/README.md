@@ -242,6 +242,43 @@ application:
 default for `application.name`; `OTEL_SERVICE_NAME` and config files override
 it.
 
+## Commands
+
+`provideCommand()` adds a task that runs with the application's providers, such
+as seeding a database or a one-off backfill:
+
+```ts
+provideCommand({
+  name: 'seed',
+  description: 'Adds sample projects',
+  options: { count: { type: 'string', default: '10' } },
+  run: ({ values }) => inject(Projects).seed(Number(values.count)),
+});
+```
+
+```sh
+node src/main.ts run seed --count 3   # anywhere the application runs
+tessellation run seed --count 3       # in development, with .env and the dev profile
+node src/main.ts run                  # lists the commands
+```
+
+- **What starts:** the configuration, the database and other connections, and your
+  start hooks. The application doesn't listen, answer probes, run scheduled jobs or
+  take work from queues. Pass `{ commands: false }` to `onStart()` for a hook of
+  yours that should not run either.
+- **`start: false`** runs a command without starting anything, for one that needs
+  no connection.
+- **`options`** are those of Node's
+  [`parseArgs`](https://nodejs.org/api/util.html#utilparseargsconfig), and type
+  `values`. `usage: '<file>'` lets the command take other arguments, in `args`.
+  `--help` shows both.
+- **Exit codes:** 0 when the command ends, 1 when it throws, 2 for wrong arguments.
+- **Stopping:** SIGINT and SIGTERM abort `signal`. The application stops when the
+  command has finished, or exits after `application.shutdownTimeout`.
+
+In a test, `runCommand(app, ['seed', '--count', '3'])` runs one and resolves to
+its exit code.
+
 ## Health probes
 
 `provideHealthServer()` serves `/livez` and `/readyz` on port 8081. List it

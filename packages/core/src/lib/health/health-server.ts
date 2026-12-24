@@ -140,9 +140,12 @@ export function provideHealthServer(
     provideConfig(HealthConfig, settings),
     provideTestConfig(HealthConfig, { port: 0, host: '127.0.0.1' }),
     HealthServer,
-    onStart(async () => {
-      await inject(HealthServer).listen();
-    }),
+    onStart(
+      async () => {
+        await inject(HealthServer).listen();
+      },
+      { commands: false },
+    ),
   ];
 }
 

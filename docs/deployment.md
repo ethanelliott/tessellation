@@ -136,6 +136,18 @@ false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
 - `tessellation-postgres migrate` and `status` run the same migrations from a
   shell or a CI job, if you prefer to migrate before deploying.
 
+## One-off commands
+
+The image that serves also runs the application's
+[commands](../packages/core/README.md#commands), such as a backfill, with the
+same configuration:
+
+```sh
+docker run --env-file prod.env my-app node src/main.ts run backfill
+```
+
+In Kubernetes, use a `Job` with `args: ['src/main.ts', 'run', 'backfill']`.
+
 ## Using every CPU
 
 One Node.js process runs JavaScript on one CPU. To use more in one container

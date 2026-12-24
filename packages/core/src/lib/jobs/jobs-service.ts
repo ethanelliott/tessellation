@@ -45,11 +45,14 @@ export function provideJob(job: JobDefinition): Provider[] {
   return [
     provide(JOBS, { useValue: job, multi: true }),
     provideConfig(JobsConfig),
-    onStart(async () => {
-      const jobs = inject(Jobs);
-      await jobs.start();
-      return () => jobs.stop();
-    }),
+    onStart(
+      async () => {
+        const jobs = inject(Jobs);
+        await jobs.start();
+        return () => jobs.stop();
+      },
+      { commands: false },
+    ),
   ];
 }
 

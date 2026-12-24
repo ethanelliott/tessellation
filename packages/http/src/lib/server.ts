@@ -12,7 +12,10 @@ import {
   readinessCheck,
   Tracer,
 } from '@tessellation/core';
-import { provideTestConfig } from '@tessellation/core/integration';
+import {
+  COMMAND_MODE,
+  provideTestConfig,
+} from '@tessellation/core/integration';
 
 import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
@@ -27,6 +30,8 @@ import {
   type LoadShedding,
   loadShedding,
 } from './load-shedding.js';
+import { openApiCommand } from './openapi-command.js';
+import { buildOpenApi, type OpenApiInfo } from './openapi.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
@@ -127,6 +132,7 @@ export class HttpServer implements AsyncDisposable {
   private shedding: LoadShedding | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
+  private readonly commandMode = inject(COMMAND_MODE);
 
   /** The bound port, once listening. */
   get port(): number | undefined {
@@ -144,10 +150,11 @@ export class HttpServer implements AsyncDisposable {
     }
 
     const { settings } = this;
-    this.shedding = loadShedding(settings.loadShedding, {
-      logger: this.log,
-      metrics: this.metrics,
-    });
+    if (this.commandMode) {
+      this.urls.register(this.compile());
+      return;
+    }
+    this.shedding = this.createShedding();
     const routes = this.compile();
     this.urls.register(routes);
     const engine = this.createEngine(routes);
@@ -195,20 +202,48 @@ export class HttpServer implements AsyncDisposable {
       routes.push(
         ...docsRoutes(routes, {
           path: docs.path,
-          securitySchemes: Object.fromEntries(
-            this.authStrategies
-              .filter((strategy) => strategy.scheme !== undefined)
-              .map((strategy) => [strategy.name, strategy.scheme]),
-          ),
-          title: docs.title,
-          version: docs.version,
-          ...(docs.description === undefined
-            ? {}
-            : { description: docs.description }),
+          securitySchemes: this.securitySchemes(),
+          ...this.openApiInfo(),
         }),
       );
     }
     return routes;
+  }
+
+  /** The OpenAPI document of the routes. The server need not be listening. */
+  openApi(): Readonly<Record<string, unknown>> {
+    this.shedding ??= this.createShedding();
+    const routes = compileRoutes(this.routes, {
+      prefix: this.app.prefix,
+      middleware: this.globalMiddleware(),
+    });
+    return {
+      ...buildOpenApi(routes, this.openApiInfo(), this.securitySchemes()),
+    };
+  }
+
+  private createShedding(): LoadShedding | undefined {
+    return loadShedding(this.settings.loadShedding, {
+      logger: this.log,
+      metrics: this.metrics,
+    });
+  }
+
+  private openApiInfo(): OpenApiInfo {
+    const { title, version, description } = this.settings.docs;
+    return {
+      title,
+      version,
+      ...(description === undefined ? {} : { description }),
+    };
+  }
+
+  private securitySchemes(): Record<string, unknown> {
+    return Object.fromEntries(
+      this.authStrategies
+        .filter((strategy) => strategy.scheme !== undefined)
+        .map((strategy) => [strategy.name, strategy.scheme]),
+    );
   }
 
   private createEngine(routes: readonly CompiledRoute[]): HttpEngine {
@@ -410,6 +445,7 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
     provideConfig(HttpConfig, settings),
     provideTestConfig(HttpConfig, { transport: 'none' }),
     HttpServer,
+    openApiCommand(() => inject(HttpServer).openApi()),
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();
     }),

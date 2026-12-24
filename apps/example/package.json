@@ -28,7 +28,7 @@
         "cache": false
       },
       "openapi": {
-        "command": "node scripts/openapi.ts dist/openapi.json",
+        "command": "node src/main.ts run openapi dist/openapi.json",
         "options": {
           "cwd": "{projectRoot}"
         },
