@@ -377,6 +377,58 @@ const resolveTenant: Middleware = (context, next) =>
 const tenantId = Tenant.require().id;
 ```
 
+## Translations
+
+`defineMessages()` holds an application's text in each language. Placeholders
+become parameters that the compiler checks:
+
+```ts
+const shop = defineMessages({
+  locale: 'en',
+  messages: {
+    welcome: 'Welcome, {name}!',
+    cart: {
+      '=0': 'Your cart is empty',
+      one: '{count} item, {total, number, ::currency/EUR}',
+      other: '{count} items, {total, number, ::currency/EUR}',
+    },
+  },
+  translations: {
+    fr: {
+      welcome: 'Bienvenue, {name} !',
+      cart: {
+        one: '{count} article, {total, number, ::currency/EUR}',
+        other: '{count} articles, {total, number, ::currency/EUR}',
+      },
+    },
+  },
+});
+
+shop.t('welcome', { name: 'Ada' });
+await withLocale(
+  { locale: 'fr', timeZone: 'Europe/Paris' },
+  () => send(shop.t('cart', { count: 3, total: 24.5 })), // 3 articles, 24,50 €
+);
+```
+
+- **The locale** is the one of the enclosing `withLocale()`. In HTTP,
+  [`localized()`](../http#languages) sets it for each request; in a job or a mail,
+  use the reader's own.
+- **Formats** are those of ICU: `{n, number}` with the style `integer`, `percent` or
+  `::currency/EUR`, and `{day, date}` or `{at, time}` with `short`, `medium`,
+  `long` or `full`. Times are in UTC unless the locale has a `timeZone`.
+- **Plural forms** follow the rules of each language, by the parameter `count`. A
+  form that the language does not use is an error, as is an unknown parameter,
+  when the messages are defined.
+- **What isn't translated** is shown in the language without its region, then in the
+  source language. `shop.missing()` lists it:
+
+```ts
+it('is translated', () => expect(shop.missing()).toEqual({}));
+```
+
+Messages from a JSON file work too, without the types of their parameters.
+
 ## Audit log
 
 `audit()` records who did what, and to what:
