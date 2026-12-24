@@ -21,6 +21,7 @@ const TYPES: Record<ColumnKind, string> = {
   bytes: 'blob',
   decimal: 'integer',
   array: 'text',
+  vector: 'blob',
 };
 
 const MOST_DIGITS = 18;
