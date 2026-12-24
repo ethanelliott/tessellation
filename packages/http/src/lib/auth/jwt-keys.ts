@@ -58,6 +58,12 @@ const PUBLIC_KEY_ALGORITHMS: Readonly<
   EdDSA: { kind: 'ed', hash: null },
 };
 
+const CURVE_ALGORITHMS: Readonly<Record<string, PublicKeyAlgorithm>> = {
+  prime256v1: 'ES256',
+  secp384r1: 'ES384',
+  secp521r1: 'ES512',
+};
+
 const MIN_RSA_BITS = 2048;
 
 export interface VerificationKey {
@@ -74,6 +80,63 @@ export function isAlgorithm(value: string): value is Algorithm {
 
 export function isHmac(algorithm: Algorithm): algorithm is HmacAlgorithm {
   return Object.hasOwn(HMAC_ALGORITHMS, algorithm);
+}
+
+export function checkSecretLength(
+  secret: Buffer,
+  algorithm: HmacAlgorithm,
+  caller: string,
+): void {
+  const bytes = HMAC_ALGORITHMS[algorithm].keyBytes;
+  if (secret.byteLength < bytes) {
+    throw new Error(
+      `${caller} needs a secret of at least ${bytes} bytes for ${algorithm}; this one has ${secret.byteLength}.`,
+    );
+  }
+}
+
+export function algorithmFor(
+  key: KeyObject,
+  requested: Algorithm | undefined,
+): PublicKeyAlgorithm {
+  const algorithm = requested ?? suitedTo(key);
+  if (
+    algorithm === undefined ||
+    isHmac(algorithm) ||
+    !keyMatches(key, PUBLIC_KEY_ALGORITHMS[algorithm])
+  ) {
+    throw new Error(
+      `JWT algorithm ${algorithm ?? 'unknown'} does not match the private key.`,
+    );
+  }
+  return algorithm;
+}
+
+function suitedTo(key: KeyObject): PublicKeyAlgorithm | undefined {
+  switch (key.asymmetricKeyType) {
+    case 'rsa':
+      return 'RS256';
+    case 'rsa-pss':
+      return 'PS256';
+    case 'ed25519':
+    case 'ed448':
+      return 'EdDSA';
+    case 'ec':
+      return CURVE_ALGORITHMS[key.asymmetricKeyDetails?.namedCurve ?? ''];
+    default:
+      return undefined;
+  }
+}
+
+export function signatureHash(algorithm: PublicKeyAlgorithm): string | null {
+  return PUBLIC_KEY_ALGORITHMS[algorithm].hash;
+}
+
+export function signatureKey(
+  algorithm: PublicKeyAlgorithm,
+  key: KeyObject,
+): KeyObject | VerifyKeyObjectInput {
+  return verifyKey(key, PUBLIC_KEY_ALGORITHMS[algorithm].kind);
 }
 
 export function toKey(key: string | JsonWebKey | KeyObject): VerificationKey {

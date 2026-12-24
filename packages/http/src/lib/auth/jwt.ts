@@ -7,6 +7,7 @@ import { invalidToken } from './invalid-token.js';
 import { Jwks } from './jwks.js';
 import {
   type Algorithm,
+  checkSecretLength,
   HMAC_ALGORITHMS,
   isAlgorithm,
   isHmac,
@@ -89,6 +90,23 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
       return { ...toPrincipal(claims), strategy: name };
     },
   };
+}
+
+/**
+ * Checks tokens that do not arrive as a bearer token, such as one in a link
+ * or a WebSocket message, by the same rules as `jwtAuth()`. The function
+ * resolves with the claims, and throws 401 when the token is not valid.
+ *
+ * ```ts
+ * const verify = jwtVerifier({ secret, audience: 'invites' });
+ * const { email } = await verify(query.token);
+ * ```
+ */
+export function jwtVerifier(
+  options: Omit<JwtAuthOptions, 'name' | 'principal'>,
+): (token: string) => Promise<JwtClaims> {
+  const verifier = createVerifier(options);
+  return (token) => verifyToken(token, verifier);
 }
 
 function createVerifier(options: JwtAuthOptions): Verifier {
@@ -174,24 +192,12 @@ function acceptedAlgorithms(
         `JWT algorithm ${algorithm} ${isHmac(algorithm) ? 'needs a secret' : 'needs a public key'}.`,
       );
     }
-    if (keys.kind === 'secret') {
-      checkSecretLength(keys.secret, algorithm);
+    if (keys.kind === 'secret' && isHmac(algorithm)) {
+      checkSecretLength(keys.secret, algorithm, 'jwtAuth()');
     }
     algorithms.add(algorithm);
   }
   return algorithms;
-}
-
-function checkSecretLength(secret: Buffer, algorithm: Algorithm): void {
-  if (!isHmac(algorithm)) {
-    return;
-  }
-  const bytes = HMAC_ALGORITHMS[algorithm].keyBytes;
-  if (secret.byteLength < bytes) {
-    throw new Error(
-      `jwtAuth() needs a secret of at least ${bytes} bytes for ${algorithm}; this one has ${secret.byteLength}.`,
-    );
-  }
 }
 
 function bearerToken(authorization: string | undefined): string | undefined {
