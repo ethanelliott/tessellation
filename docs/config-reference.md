@@ -236,12 +236,12 @@ Registered by `provideDatabase()` from `@tessellation/sqlite`; a database from `
 
 ## queues
 
-Registered by `provideQueues()` from `@tessellation/postgres`.
+Registered by `provideQueues()` from `@tessellation/postgres` or `@tessellation/sqlite`.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `queues.workers` | boolean | `true` | Run workers in this instance. |
-| `queues.notify` | boolean | `true` | Learn of new jobs at once, through `LISTEN` and `NOTIFY`, instead of at the next poll. Takes a connection besides the pool's. |
+| `queues.notify` | boolean | `true` | With PostgreSQL, learn of new jobs at once, through `LISTEN` and `NOTIFY`, instead of at the next poll. Takes a connection besides the pool's. |
 | `queues.pollInterval` | duration | `5s` | How often an idle worker looks for jobs that no notification announced. |
 | `queues.lockDuration` | duration | `30s` | How long a job stays with a worker that no longer responds, before another runs it. |
 | `queues.keepDone` | duration | `1d` | How long to keep jobs that succeeded. |

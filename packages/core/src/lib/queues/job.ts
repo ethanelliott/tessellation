@@ -1,4 +1,4 @@
-import { settings } from '@tessellation/core';
+import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 
 /** Where a job is: waiting for other jobs, ready to run now or later, running, or finished. */
 export type JobState =
@@ -8,12 +8,12 @@ export interface RetryOptions {
   /** Times to run the job before it fails for good. Defaults to 5. */
   attempts?: number;
   /** Pause before the second attempt, which doubles before each later one, up to an hour. Defaults to 5s. */
-  backoff?: settings.Duration;
+  backoff?: Duration;
 }
 
 export interface JobOptions extends RetryOptions {
   /** Run it this long from now. */
-  delay?: settings.Duration;
+  delay?: Duration;
   /** Run it at this time. */
   runAt?: Date;
   /** Jobs with a higher priority run first. Defaults to 0. */
@@ -49,6 +49,7 @@ export class UnrecoverableError extends Error {
   override readonly name: string = 'UnrecoverableError';
 }
 
+/** A job to add, with every option filled in. */
 export interface NewJob {
   readonly data: unknown;
   readonly key: string | undefined;
@@ -101,8 +102,8 @@ function ids(after: string | readonly string[]): string[] {
   return unique;
 }
 
-function finite(value: settings.Duration, name: string): number {
-  const ms = settings.toMilliseconds(value, name);
+function finite(value: Duration, name: string): number {
+  const ms = toMilliseconds(value, name);
   if (!Number.isFinite(ms)) {
     throw new TypeError(`Invalid ${name}: it has to end.`);
   }

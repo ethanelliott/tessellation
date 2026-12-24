@@ -428,13 +428,13 @@ export function appProviders(): Provider[] {
 - [Configuration reference](config-reference.md): every setting of every
   package, with its type and default.
 - [`@tessellation/core`](../packages/core): dependency injection, config,
-  lifecycle, logging, health, metrics, tracing, HTTP clients, topics and
-  scheduled jobs.
+  lifecycle, logging, health, metrics, tracing, HTTP clients, topics,
+  scheduled jobs and queues.
 - [`@tessellation/http`](../packages/http): nested routes, middleware, auth,
   WebSockets, uploads, streaming and OpenAPI.
 - [`@tessellation/orm`](../packages/orm): relations, queries and migrations.
 - [`@tessellation/postgres`](../packages/postgres) in place of SQLite, with
-  [job queues](../packages/postgres#job-queues) for background work.
+  several instances. [Job queues](../packages/core#job-queues) work with both.
 - [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
 - [`@tessellation/mail`](../packages/mail) for email.
 - A [development dashboard](../packages/http#development-dashboard) of requests,

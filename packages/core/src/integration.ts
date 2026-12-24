@@ -38,6 +38,17 @@ export {
 } from './lib/logging/redact.js';
 export { DEFAULT_BUCKETS } from './lib/metrics/metrics.js';
 export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
+export type { NewJob } from './lib/queues/job.js';
+export type {
+  ClaimedJob,
+  FailedAttempt,
+  Finished,
+  FinishedJob,
+  JobCount,
+  QueueBackend,
+  RescuedJob,
+} from './lib/queues/queue-backend.js';
+export { provideQueueBackend } from './lib/queues/queues.js';
 export { provideRecorder, type Recorder } from './lib/recording/recorder.js';
 export { PerDelivery } from './lib/topics/per-delivery.js';
 export {
@@ -51,3 +62,4 @@ export {
   type OtlpExporterOptions,
 } from './lib/tracing/otlp-exporter.js';
 export { formatTraceparent, parseTraceparent } from './lib/tracing/tracing.js';
+export { Batcher } from './lib/util/batcher.js';
