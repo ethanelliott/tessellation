@@ -14,6 +14,7 @@ import {
 } from '@tessellation/core';
 import { provideTestConfig } from '@tessellation/core/integration';
 
+import { API_VERSIONS } from './api-versions.js';
 import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
@@ -36,11 +37,17 @@ import {
   type TestRequestInit,
   type TestResponse,
 } from './testing.js';
+import {
+  certificateFiles,
+  readCertificate,
+  watchCertificate,
+} from './transports/certificate.js';
 import { nodeTransport } from './transports/node.js';
 import type {
   ListeningServer,
   Transport,
   TransportOptions,
+  TransportTls,
 } from './transports/transport.js';
 import { RouteUrls } from './urls.js';
 import { WebSocketOrigins } from './websocket-origins.js';
@@ -123,10 +130,13 @@ export class HttpServer implements AsyncDisposable {
     inject(HTTP_ERROR_MAPPERS, { optional: true }) ?? [];
   private readonly authStrategies =
     inject(AUTH_STRATEGIES, { optional: true }) ?? [];
+  private readonly versions =
+    inject(API_VERSIONS, { optional: true }) ?? undefined;
   private engine: HttpEngine | undefined;
   private shedding: LoadShedding | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
+  private stopWatching: (() => void) | undefined;
 
   /** The bound port, once listening. */
   get port(): number | undefined {
@@ -171,15 +181,18 @@ export class HttpServer implements AsyncDisposable {
 
     const transport = await this.selectTransport();
     this.transportName = transport.name;
+    const tls = await this.loadTls();
     this.server = await transport.listen(
-      this.transportOptions(),
+      this.transportOptions(tls),
       engine.handle,
     );
+    this.watchCertificate(tls, this.server);
 
     const { docs } = settings;
     this.log.info('HTTP server listening', {
       port: this.server.port,
       transport: transport.name,
+      tls: tls !== undefined,
       routes: routes.length,
       docs: docs.enabled ? docs.path : false,
     });
@@ -202,6 +215,7 @@ export class HttpServer implements AsyncDisposable {
           ),
           title: docs.title,
           version: docs.version,
+          versions: this.versions,
           ...(docs.description === undefined
             ? {}
             : { description: docs.description }),
@@ -256,14 +270,42 @@ export class HttpServer implements AsyncDisposable {
         settings.trustProxy,
       ),
       errorStacks: settings.errors.stack,
+      versions: this.versions,
     });
   }
 
-  private transportOptions(): TransportOptions {
+  private async loadTls(): Promise<TransportTls | undefined> {
+    const { tls } = this.settings;
+    const files = certificateFiles(tls);
+    return files === undefined
+      ? undefined
+      : {
+          files,
+          certificate: await readCertificate(files),
+          http2: tls?.http2 === true,
+        };
+  }
+
+  private watchCertificate(
+    tls: TransportTls | undefined,
+    { replaceCertificate }: ListeningServer,
+  ): void {
+    if (tls !== undefined && replaceCertificate !== undefined) {
+      this.stopWatching = watchCertificate({
+        files: tls.files,
+        current: tls.certificate,
+        log: this.log,
+        replace: replaceCertificate,
+      });
+    }
+  }
+
+  private transportOptions(tls: TransportTls | undefined): TransportOptions {
     const { settings } = this;
     return {
       port: settings.port,
       host: settings.host,
+      tls,
       keepAliveTimeout: settings.keepAliveTimeout,
       headersTimeout: settings.headersTimeout,
       receiveTimeout: settings.receiveTimeout,
@@ -361,6 +403,7 @@ export class HttpServer implements AsyncDisposable {
 
   private async forceClose(): Promise<void> {
     this.shedding?.monitor.stop();
+    this.stopWatching?.();
     const { server } = this;
     if (server === undefined) {
       return;
@@ -371,7 +414,10 @@ export class HttpServer implements AsyncDisposable {
 
   private async selectTransport(): Promise<Transport> {
     const choice = this.settings.transport;
-    if (choice === 'node') {
+    if (
+      choice === 'node' ||
+      (choice === 'auto' && this.settings.tls !== undefined)
+    ) {
       return nodeTransport;
     }
 

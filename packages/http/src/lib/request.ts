@@ -4,6 +4,7 @@ import type { WebSocketSession } from './websocket.js';
 
 interface RequestState {
   id: string | undefined;
+  apiVersion: string | undefined;
   trustedProxies: number;
   responded: boolean;
   bodyLimit: number;
@@ -49,6 +50,7 @@ export abstract class HttpRequest {
 
   readonly #state: RequestState = {
     id: undefined,
+    apiVersion: undefined,
     trustedProxies: 0,
     responded: false,
     bodyLimit: DEFAULT_BODY_LIMIT,
@@ -71,6 +73,11 @@ export abstract class HttpRequest {
   /** The request id, from `x-request-id` or generated. Undefined when disabled. */
   get id(): string | undefined {
     return requestState(this).id;
+  }
+
+  /** The API version the request is for, with `provideApiVersions()`. */
+  get apiVersion(): string | undefined {
+    return requestState(this).apiVersion;
   }
 
   /** The client's address, from `x-forwarded-for` when `http.trustProxy` is set. */

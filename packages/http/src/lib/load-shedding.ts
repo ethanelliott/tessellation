@@ -92,6 +92,7 @@ class LoadMonitor {
   private timer: NodeJS.Timeout | undefined;
   private overload: Overload | undefined;
   private since = 0;
+  private sampledAt = 0;
   private shed = 0;
 
   constructor(
@@ -108,6 +109,7 @@ class LoadMonitor {
       return;
     }
     this.histogram.enable();
+    this.sampledAt = performance.now();
     this.timer = setInterval(() => {
       this.record(this.read());
     }, this.options.interval).unref();
@@ -140,15 +142,23 @@ class LoadMonitor {
   }
 
   private read(): LoadSample {
-    const { histogram } = this;
-    const delay = histogram.count > 0 ? histogram.mean / 1e6 - RESOLUTION : 0;
-    histogram.reset();
     const memory = process.memoryUsage();
     return {
-      eventLoopDelay: Math.max(0, delay),
+      eventLoopDelay: Math.max(0, this.readDelay()),
       heapUsed: memory.heapUsed,
       rss: memory.rss,
     };
+  }
+
+  private readDelay(): number {
+    const { histogram, sampledAt } = this;
+    this.sampledAt = performance.now();
+    const blockedThroughout = histogram.count === 0;
+    const interval = blockedThroughout
+      ? this.sampledAt - sampledAt
+      : histogram.mean / 1e6;
+    histogram.reset();
+    return interval - RESOLUTION;
   }
 }
 

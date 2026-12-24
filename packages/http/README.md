@@ -969,6 +969,57 @@ http:
 
 `provideHealthServer()` answers probes on its own port, so they are never shed.
 
+## API versions
+
+`provideApiVersions()` serves several versions of an API at the same paths.
+Clients choose one with the `api-version` header, and a new version only
+repeats the routes it changes:
+
+```ts
+provideApiVersions({
+  versions: ['2026-01-01', '2026-10-01'], // oldest first
+  deprecated: {
+    '2026-01-01': { since: '2026-10-01', sunset: '2027-10-01' },
+  },
+});
+
+routes('/orders', (r) => [
+  r.get('/', { versions: { before: '2026-10-01' }, handler: listOrders }),
+  r.get('/', { versions: { from: '2026-10-01' }, handler: pageOrders }),
+  r.post('/', { handler: createOrder }), // in every version
+]);
+```
+
+- **`versions`** goes on a route or a group: `from` is the first version with it,
+  and `before` the first one without it. A route outside the version asked for
+  answers 404. Overlaps and unknown versions stop the application from starting.
+- **Names** can be dates, numbers or anything else: the order of the list counts.
+- **Requests without the header** get the oldest version, so that existing clients
+  keep working, or the one in `default`. An unknown version answers 400.
+- **Responses** carry the version in `api-version`, and vary by it for caches.
+  Handlers read it from `request.apiVersion`.
+- **OpenAPI** has a document for each version, which Swagger UI offers in a list:
+  `/docs/versions/<version>/openapi.json`. `/docs/openapi.json` is the newest.
+- **The typed client** sends the header from its `headers`. Put the routes that
+  differ in a `routes()` tree for each version, so that each has a type of its own.
+- **WebSockets** in browsers can't send the header, so they get the default.
+
+To put versions in the path instead, use a group: `routes('/v2', ...)`.
+
+`deprecated` works on one route too, with or without versions. Its responses
+then have the `deprecation`, `sunset` and `link` headers, and OpenAPI marks it:
+
+```ts
+r.get('/report', {
+  deprecated: {
+    since: '2026-10-01',
+    sunset: '2027-01-01',
+    link: 'https://docs.example.com/reports',
+  },
+  handler: oldReport,
+});
+```
+
 ## OpenAPI and Swagger UI
 
 With `http.docs.enabled: true`, Swagger UI is served at `/docs` and the
@@ -1122,7 +1173,31 @@ http:
 ```
 
 `transport: auto` uses uWebSockets.js when it loads and falls back to
-`node:http`.
+`node:http`. With `tls` it uses Node's server.
+
+### HTTPS and HTTP/2
+
+Most deployments leave TLS to a proxy or load balancer. To serve HTTPS from the
+application itself, name the certificate:
+
+```yaml
+http:
+  port: 8443
+  tls:
+    certFile: /etc/tls/tls.crt # with any intermediate certificates after it
+    keyFile: /etc/tls/tls.key
+```
+
+- **HTTP/2** is offered next to HTTP/1.1, so a browser sends many requests, and
+  keeps many event streams open, over one connection. `http2: false` turns it
+  off. WebSockets connect over HTTP/1.1 on the same port.
+- **Renewed certificates** are picked up without a restart: the server looks at
+  the files every `reloadInterval` (1m) and uses new ones for new connections. If
+  they can't be read, it logs a warning and keeps the last ones.
+- **`transport: uws`** serves HTTPS over HTTP/1.1 only, and needs a restart for a
+  renewed certificate.
+- `port` serves HTTPS only; nothing redirects from HTTP. Turn on `hsts` once
+  every visitor uses HTTPS.
 
 On start, the server logs the settings that decide how exposed it is in one
 `HTTP security settings` line, so a deploy with the wrong profile shows up in
@@ -1135,6 +1210,7 @@ its first log lines:
   "corsCredentials": true,
   "docs": false,
   "auth": ["apiKey"],
+  "tls": false,
   "trustProxy": 1,
   "securityHeaders": true,
   "hsts": "180d",
