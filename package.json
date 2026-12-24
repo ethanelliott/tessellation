@@ -118,7 +118,8 @@
               "cli",
               "redis",
               "mail",
-              "storage"
+              "storage",
+              "mcp"
             ],
             "target": "build"
           }
