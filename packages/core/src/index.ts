@@ -142,6 +142,7 @@ export {
 export { HttpClient } from './lib/http-client/http-client.js';
 export {
   type CircuitBreakerOptions,
+  type ConcurrencyOptions,
   FETCH,
   type HttpClientHeaders,
   type HttpClientJsonOptions,

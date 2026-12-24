@@ -34,6 +34,14 @@ const clientShape = {
     /** How long the circuit stays open before a request probes the service. Defaults to 30s. */
     resetAfter: duration(),
   }),
+  concurrency: nested({
+    /** Requests out at once, in each process. No limit unless set here or in code. */
+    max: integer(1, 100_000),
+    /** Requests that may wait before more fail at once. Defaults to 1000. */
+    queue: integer(0, 10_000_000),
+    /** How long a request waits before it fails. Defaults to 30s. */
+    queueTimeout: duration(),
+  }),
 };
 
 /** Settings for one client, under `httpClients.<name>`. */

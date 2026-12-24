@@ -83,7 +83,7 @@ function readColumn(row: Record<string, unknown>): ColumnSchema {
 
 function readIndex(row: Record<string, unknown>): IndexSchema {
   const method = text(row['method']);
-  const { predicate, expression } = row;
+  const { predicate, expression, operators } = row;
   return {
     name: text(row['name']),
     columns: strings(row['columns']),
@@ -92,6 +92,7 @@ function readIndex(row: Record<string, unknown>): IndexSchema {
     method: method === 'btree' ? undefined : method,
     predicate: typeof predicate === 'string' ? predicate : undefined,
     ...(typeof expression === 'string' ? { expression } : {}),
+    ...(typeof operators === 'string' ? { operators } : {}),
   };
 }
 
@@ -140,6 +141,7 @@ function constraintsQuery(schema: string | undefined): SqlQuery {
 function indexesQuery(schema: string | undefined): SqlQuery {
   return sql`select t.relname as "table", i.relname as name, x.indisunique as "unique", m.amname as method,
       pg_get_expr(x.indpred, x.indrelid) as predicate, pg_get_expr(x.indexprs, x.indrelid) as expression,
+      case when m.amname = 'hnsw' then (select o.opcname::text from pg_opclass o where o.oid = x.indclass[0]) end as operators,
       array(select a.attname::text from unnest(x.indkey::int2[]) with ordinality k(attnum, position)
         join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum order by k.position) as columns,
       array(select a.attname::text from unnest(x.indkey::int2[], x.indoption::int2[]) with ordinality k(attnum, option, position)

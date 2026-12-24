@@ -30,6 +30,7 @@ import { sqliteMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { sqliteQueries } from './orm/query-dialect.js';
 import { sqliteSchema } from './orm/schema-dialect.js';
+import { defineDistances } from './orm/vectors.js';
 import { toParameter } from './parameters.js';
 import { sql } from './sql.js';
 
@@ -351,6 +352,7 @@ export class SqliteDatabase
       db.exec(`pragma journal_mode = ${this.settings.journalMode}`);
       db.exec(`pragma synchronous = ${this.settings.synchronous}`);
     }
+    defineDistances(db);
     this.db = db;
     this.log.info('Opened', { path, readOnly });
     return db;

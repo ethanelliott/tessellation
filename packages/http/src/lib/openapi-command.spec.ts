@@ -18,6 +18,7 @@ import {
   apiKeyAuth,
   authenticated,
   HttpServer,
+  provideApiVersions,
   provideAuth,
   provideHttp,
   provideRoutes,
@@ -68,6 +69,37 @@ describe('the openapi command', () => {
     await runCommand(app, ['openapi']);
     expect(out).toHaveBeenCalledWith(text);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('describes the newest API version, or the one asked for', async () => {
+    const app = createApplication({
+      providers: [
+        provideApiVersions({ versions: ['1', '2'] }),
+        provideRoutes(
+          routes('/', (r) => [
+            r.get('/old', { versions: { before: '2' }, handler: () => null }),
+            r.get('/new', { versions: { from: '2' }, handler: () => null }),
+          ]),
+        ),
+        ...providers,
+      ],
+    });
+    const out = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const paths = (): string[] => {
+      const document = z
+        .object({ paths: z.record(z.string(), z.unknown()) })
+        .parse(JSON.parse(String(out.mock.lastCall?.[0])));
+      return Object.keys(document.paths);
+    };
+
+    await runCommand(app, ['openapi']);
+    expect(paths()).toEqual(['/api/new', '/api/users/{id}']);
+    await runCommand(app, ['openapi', '--api-version', '1']);
+    expect(paths()).toEqual(['/api/old', '/api/users/{id}']);
+
+    await expect(
+      runCommand(app, ['openapi', '--api-version', '3']),
+    ).rejects.toThrow('The OpenAPI document names the API version "3"');
   });
 });
 

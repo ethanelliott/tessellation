@@ -83,6 +83,7 @@ const dialect: QueryDialect<Fragment> = {
     matches: sql`(${sql.join(columns)}) matches ${text}`,
     rank: sql`rank(${text})`,
   }),
+  distance: (_, name, to) => sql`distance(${name}, ${to})`,
   compareLists: (operator, column, list) =>
     sql`${column} ${sql.unsafe(operator)} ${list}`,
 };

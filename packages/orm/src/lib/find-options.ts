@@ -1,3 +1,4 @@
+import type { Nearest } from './statements.js';
 import type {
   AnyTable,
   ColumnsOf,
@@ -138,6 +139,30 @@ export type RankedOptions<
   S extends KeyOf<T> = KeyOf<T>,
 > = Omit<FindOptions<T, W, S>, 'orderBy' | 'distinct' | 'forUpdate'>;
 
+/** How `nearest()` reads rows. The nearest come first. */
+export type NearestOptions<
+  T extends AnyTable,
+  W,
+  S extends KeyOf<T> = KeyOf<T>,
+> = Omit<RankedOptions<T, W, S>, 'limit'> & {
+  /** How many rows to read at most. */
+  limit: number;
+  /** Leaves out rows further away than this. */
+  within?: number;
+};
+
+/** A row `nearest()` found, and how far its vector is from the one given. */
+export interface Neighbor<R> {
+  readonly row: R;
+  /** Lower is nearer, on the scale of the column's `distance`. */
+  readonly distance: number;
+}
+
+/** The columns of a table that hold vectors. */
+export type VectorKeyOf<T extends AnyTable> = {
+  [K in KeyOf<T>]: Row<T>[K] extends number[] | null ? K : never;
+}[KeyOf<T>];
+
 export interface PageOptions<
   T extends AnyTable,
   W,
@@ -172,4 +197,5 @@ export interface ReadOptions {
   readonly forUpdate?: FindOptions<AnyTable, NoRelations>['forUpdate'];
   readonly withDeleted?: boolean | undefined;
   readonly rankBy?: string | undefined;
+  readonly nearest?: Nearest | undefined;
 }

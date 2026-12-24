@@ -2,11 +2,16 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
+import type { ApiVersions } from './api-versions.js';
 import { type CompiledRoute, compileRoutes, joinPaths } from './compile.js';
 import { notFound } from './errors.js';
 import { weakEtag } from './etag.js';
-import { buildOpenApi, type OpenApiInfo } from './openapi.js';
-import { reply } from './reply.js';
+import {
+  buildOpenApi,
+  type OpenApiDocument,
+  type OpenApiInfo,
+} from './openapi.js';
+import { type Reply, reply } from './reply.js';
 import { routes } from './routes.js';
 
 const ASSETS: Record<string, string> = {
@@ -17,20 +22,32 @@ const ASSETS: Record<string, string> = {
   'favicon-16x16.png': 'image/png',
 };
 
-export interface DocsOptions extends OpenApiInfo {
-  path: string;
+export interface ApiOptions extends OpenApiInfo {
   securitySchemes?: Readonly<Record<string, unknown>>;
+  versions?: ApiVersions | undefined;
+}
+
+export interface DocsOptions extends ApiOptions {
+  path: string;
+}
+
+interface Spec {
+  readonly url: string;
+  readonly name: string;
+  readonly text: string;
+  readonly etag: string;
 }
 
 export function docsRoutes(
   apiRoutes: readonly CompiledRoute[],
   options: DocsOptions,
 ): CompiledRoute[] {
-  const { path, securitySchemes, ...info } = options;
-  const spec = JSON.stringify(buildOpenApi(apiRoutes, info, securitySchemes));
-  const specTag = weakEtag(spec);
-  const specUrl = joinPaths(path, '/openapi.json');
-  const page = indexPage(info.title, joinPaths(path, '/'), specUrl);
+  const { path, title } = options;
+  const specs = createSpecs(apiRoutes, options);
+  const newest = specs[0];
+  const page = indexPage(title, joinPaths(path, '/'), specs);
+  const sendSpec = ({ text, etag }: Spec): Reply =>
+    reply(200, text, { 'content-type': 'application/json', etag });
   const assets = loadAssets();
   const cache = { 'cache-control': 'public, max-age=86400' };
 
@@ -40,8 +57,16 @@ export function docsRoutes(
         reply(200, page, { 'content-type': 'text/html; charset=utf-8' }),
     }),
     r.get('/openapi.json', {
-      handler: () =>
-        reply(200, spec, { 'content-type': 'application/json', etag: specTag }),
+      handler: () => sendSpec(newest),
+    }),
+    r.get('/versions/:version/openapi.json', {
+      handler: ({ params }) => {
+        const spec = specs.find(({ name }) => name === params.version);
+        if (spec === undefined) {
+          throw notFound(`The API has no version ${params.version}.`);
+        }
+        return sendSpec(spec);
+      },
     }),
     r.get('/:asset', {
       handler: ({ params }) => {
@@ -61,6 +86,52 @@ export function docsRoutes(
   return compileRoutes([tree]);
 }
 
+export function describeApi(
+  routes: readonly CompiledRoute[],
+  { securitySchemes, versions, ...info }: ApiOptions,
+  asked?: string,
+): OpenApiDocument {
+  if (versions === undefined) {
+    if (asked !== undefined) {
+      throw new Error(
+        `There is no version "${asked}" of this API: it has no provideApiVersions().`,
+      );
+    }
+    return buildOpenApi(routes, info, { securitySchemes });
+  }
+  const version = asked ?? versions.newest;
+  return buildOpenApi(
+    versions.routesIn(version, routes),
+    { ...info, version },
+    {
+      securitySchemes,
+      versionHeader: {
+        name: versions.header,
+        version,
+        required: version !== versions.default,
+        deprecated: versions.isDeprecated(version),
+      },
+    },
+  );
+}
+
+function createSpecs(
+  routes: readonly CompiledRoute[],
+  { path, ...api }: DocsOptions,
+): Spec[] {
+  const spec = (name: string, url: string, version?: string): Spec => {
+    const text = JSON.stringify(describeApi(routes, api, version));
+    return { name, url: joinPaths(path, url), text, etag: weakEtag(text) };
+  };
+  return (
+    api.versions?.list
+      .toReversed()
+      .map((version) =>
+        spec(version, `/versions/${version}/openapi.json`, version),
+      ) ?? [spec(api.version, '/openapi.json')]
+  );
+}
+
 function loadAssets(): Map<string, { body: Uint8Array; type: string }> {
   const require = createRequire(import.meta.url);
   const directory = dirname(require.resolve('swagger-ui-dist/package.json'));
@@ -72,7 +143,11 @@ function loadAssets(): Map<string, { body: Uint8Array; type: string }> {
   );
 }
 
-function indexPage(title: string, base: string, specUrl: string): string {
+function indexPage(
+  title: string,
+  base: string,
+  specs: readonly Spec[],
+): string {
   const prefix = base === '/' ? '' : base;
   return `<!doctype html>
 <html lang="en">
@@ -89,7 +164,7 @@ function indexPage(title: string, base: string, specUrl: string): string {
   <script src="${prefix}/swagger-ui-standalone-preset.js"></script>
   <script>
     window.ui = SwaggerUIBundle({
-      url: ${JSON.stringify(specUrl).replaceAll('<', '\\u003c')},
+      ${sources(specs)},
       dom_id: '#swagger-ui',
       deepLinking: true,
       presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
@@ -99,6 +174,15 @@ function indexPage(title: string, base: string, specUrl: string): string {
 </body>
 </html>
 `;
+}
+
+function sources(specs: readonly Spec[]): string {
+  const [{ url }] = specs;
+  const [name, value] =
+    specs.length === 1
+      ? ['url', url]
+      : ['urls', specs.map((spec) => ({ url: spec.url, name: spec.name }))];
+  return `${name}: ${JSON.stringify(value).replaceAll('<', '\\u003c')}`;
 }
 
 function escapeHtml(text: string): string {
