@@ -607,6 +607,67 @@ A `secret` signs with HS256, and a private key with what suits it. Other
 services verify with the public key in `jwks`. `jwtVerifier()` checks a token
 that didn't arrive as a bearer token, such as one in an invitation link.
 
+### One-time codes
+
+For a second step at sign-in, `createTotpSecret()` makes a secret for the
+user's authenticator app, and `totpUri()` the link to show as a QR code.
+`verifyTotp()` checks a code and returns its time step. Store the step and
+pass it as `after`, so that nobody can use the code again:
+
+```ts
+const step = verifyTotp(body.code, user.totpSecret, { after: user.totpStep });
+if (step === undefined) {
+  throw unauthorized('The code is wrong.');
+}
+await users.update({ id: user.id }, { totpStep: step });
+await signIn({ id: user.id, roles: user.roles });
+```
+
+Ask for one code before turning the second step on, to know the app has the
+secret. `createRecoveryCodes()` returns codes for a lost phone, with the
+`hashes` to store; delete the hash that `matchRecoveryCode()` returns. Call
+`signIn()` only after both steps. Between them, prove the first with a token
+from `jwtSigner()` that lasts a few minutes and has an `audience` of its own.
+Six digits can be guessed, so limit attempts per user with `rateLimit()`.
+
+## Webhooks
+
+`verifyWebhook()` lets through only webhooks signed by their sender, and
+answers 401 to others and to ones signed more than 5 minutes ago:
+
+```ts
+r.post('/webhooks/stripe', {
+  middleware: [verifyWebhook({ scheme: 'stripe', secret: config.stripeSecret })],
+  body: StripeEvent,
+  handler: async ({ body }) => { ... },
+});
+```
+
+`scheme` is `github`, `slack`, `stripe` or `standard`, the default, for
+[Standard Webhooks](https://www.standardwebhooks.com). Senders deliver some
+events twice. To handle each once, add
+`idempotent({ header: 'webhook-id', required: true })` after it, or
+`x-github-delivery` for GitHub. Stripe and Slack put the event's id in the
+body, so remember the ids you have handled.
+
+To send your own, give each receiver a secret from `createWebhookSecret()` and
+sign the exact text you send:
+
+```ts
+const body = JSON.stringify({ type: 'order.paid', data: order });
+await fetch(endpoint.url, {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    ...signWebhook(body, { secret: endpoint.secret, id: event.id }),
+  },
+  body,
+});
+```
+
+Both take several secrets, to change one without losing deliveries. Send
+webhooks from a job, so that failed deliveries are tried again.
+
 ## Rate limiting
 
 ```ts
