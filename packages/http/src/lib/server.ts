@@ -12,14 +12,18 @@ import {
   readinessCheck,
   Tracer,
 } from '@tessellation/core';
-import { provideTestConfig } from '@tessellation/core/integration';
+import {
+  COMMAND_MODE,
+  provideTestConfig,
+} from '@tessellation/core/integration';
 
+import { API_VERSIONS } from './api-versions.js';
 import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { CorsPolicy } from './cors.js';
-import { docsRoutes } from './docs.js';
+import { type ApiOptions, describeApi, docsRoutes } from './docs.js';
 import { type EngineOptions, HttpEngine } from './engine.js';
 import { HTTP_ERROR_MAPPERS } from './error-mappers.js';
 import {
@@ -27,6 +31,7 @@ import {
   type LoadShedding,
   loadShedding,
 } from './load-shedding.js';
+import { openApiCommand } from './openapi-command.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
@@ -36,12 +41,13 @@ import {
   type TestRequestInit,
   type TestResponse,
 } from './testing.js';
-import { nodeTransport } from './transports/node.js';
-import type {
-  ListeningServer,
-  Transport,
-  TransportOptions,
-} from './transports/transport.js';
+import { watchCertificate } from './transports/certificate.js';
+import {
+  loadTls,
+  selectTransport,
+  transportOptions,
+} from './transports/select-transport.js';
+import type { ListeningServer, TransportTls } from './transports/transport.js';
 import { RouteUrls } from './urls.js';
 import { WebSocketOrigins } from './websocket-origins.js';
 
@@ -123,10 +129,14 @@ export class HttpServer implements AsyncDisposable {
     inject(HTTP_ERROR_MAPPERS, { optional: true }) ?? [];
   private readonly authStrategies =
     inject(AUTH_STRATEGIES, { optional: true }) ?? [];
+  private readonly versions =
+    inject(API_VERSIONS, { optional: true }) ?? undefined;
   private engine: HttpEngine | undefined;
   private shedding: LoadShedding | undefined;
   private server: ListeningServer | undefined;
   private transportName: string | undefined;
+  private readonly commandMode = inject(COMMAND_MODE);
+  private stopWatching: (() => void) | undefined;
 
   /** The bound port, once listening. */
   get port(): number | undefined {
@@ -144,10 +154,11 @@ export class HttpServer implements AsyncDisposable {
     }
 
     const { settings } = this;
-    this.shedding = loadShedding(settings.loadShedding, {
-      logger: this.log,
-      metrics: this.metrics,
-    });
+    if (this.commandMode) {
+      this.urls.register(this.compile());
+      return;
+    }
+    this.shedding = this.createShedding();
     const routes = this.compile();
     this.urls.register(routes);
     const engine = this.createEngine(routes);
@@ -169,17 +180,20 @@ export class HttpServer implements AsyncDisposable {
       return;
     }
 
-    const transport = await this.selectTransport();
+    const transport = await selectTransport(settings, this.log);
     this.transportName = transport.name;
+    const tls = await loadTls(settings.tls);
     this.server = await transport.listen(
-      this.transportOptions(),
+      transportOptions(settings, tls),
       engine.handle,
     );
+    this.watchCertificate(tls, this.server);
 
     const { docs } = settings;
     this.log.info('HTTP server listening', {
       port: this.server.port,
       transport: transport.name,
+      tls: tls !== undefined,
       routes: routes.length,
       docs: docs.enabled ? docs.path : false,
     });
@@ -195,20 +209,50 @@ export class HttpServer implements AsyncDisposable {
       routes.push(
         ...docsRoutes(routes, {
           path: docs.path,
-          securitySchemes: Object.fromEntries(
-            this.authStrategies
-              .filter((strategy) => strategy.scheme !== undefined)
-              .map((strategy) => [strategy.name, strategy.scheme]),
-          ),
-          title: docs.title,
-          version: docs.version,
-          ...(docs.description === undefined
-            ? {}
-            : { description: docs.description }),
+          ...this.apiOptions(),
         }),
       );
     }
     return routes;
+  }
+
+  /**
+   * The OpenAPI document of the routes. With `provideApiVersions()` it is the
+   * one of `version`, or else of the newest. The server need not be listening.
+   */
+  openApi(version?: string): Readonly<Record<string, unknown>> {
+    this.shedding ??= this.createShedding();
+    const routes = compileRoutes(this.routes, {
+      prefix: this.app.prefix,
+      middleware: this.globalMiddleware(),
+    });
+    return { ...describeApi(routes, this.apiOptions(), version) };
+  }
+
+  private createShedding(): LoadShedding | undefined {
+    return loadShedding(this.settings.loadShedding, {
+      logger: this.log,
+      metrics: this.metrics,
+    });
+  }
+
+  private apiOptions(): ApiOptions {
+    const { title, version, description } = this.settings.docs;
+    return {
+      title,
+      version,
+      versions: this.versions,
+      securitySchemes: this.securitySchemes(),
+      ...(description === undefined ? {} : { description }),
+    };
+  }
+
+  private securitySchemes(): Record<string, unknown> {
+    return Object.fromEntries(
+      this.authStrategies
+        .filter((strategy) => strategy.scheme !== undefined)
+        .map((strategy) => [strategy.name, strategy.scheme]),
+    );
   }
 
   private createEngine(routes: readonly CompiledRoute[]): HttpEngine {
@@ -256,19 +300,22 @@ export class HttpServer implements AsyncDisposable {
         settings.trustProxy,
       ),
       errorStacks: settings.errors.stack,
+      versions: this.versions,
     });
   }
 
-  private transportOptions(): TransportOptions {
-    const { settings } = this;
-    return {
-      port: settings.port,
-      host: settings.host,
-      keepAliveTimeout: settings.keepAliveTimeout,
-      headersTimeout: settings.headersTimeout,
-      receiveTimeout: settings.receiveTimeout,
-      websocket: settings.websocket,
-    };
+  private watchCertificate(
+    tls: TransportTls | undefined,
+    { replaceCertificate }: ListeningServer,
+  ): void {
+    if (tls !== undefined && replaceCertificate !== undefined) {
+      this.stopWatching = watchCertificate({
+        files: tls.files,
+        current: tls.certificate,
+        log: this.log,
+        replace: replaceCertificate,
+      });
+    }
   }
 
   private requestMetrics(): EngineOptions['observe'] {
@@ -361,34 +408,13 @@ export class HttpServer implements AsyncDisposable {
 
   private async forceClose(): Promise<void> {
     this.shedding?.monitor.stop();
+    this.stopWatching?.();
     const { server } = this;
     if (server === undefined) {
       return;
     }
     this.server = undefined;
     await server.close();
-  }
-
-  private async selectTransport(): Promise<Transport> {
-    const choice = this.settings.transport;
-    if (choice === 'node') {
-      return nodeTransport;
-    }
-
-    try {
-      const { uwsTransport } = await import('./transports/uws.js');
-      return await uwsTransport();
-    } catch (error) {
-      if (choice === 'uws') {
-        throw new Error('The uws transport could not be loaded.', {
-          cause: error,
-        });
-      }
-      this.log.warn('uWebSockets.js is unavailable; using node:http', {
-        err: error,
-      });
-      return nodeTransport;
-    }
   }
 }
 
@@ -410,6 +436,7 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
     provideConfig(HttpConfig, settings),
     provideTestConfig(HttpConfig, { transport: 'none' }),
     HttpServer,
+    openApiCommand((version) => inject(HttpServer).openApi(version)),
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();
     }),

@@ -1,4 +1,9 @@
 export type { Encoding } from './lib/accept-encoding.js';
+export {
+  type ApiVersionsOptions,
+  provideApiVersions,
+  type VersionRange,
+} from './lib/api-versions.js';
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
 export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {
@@ -79,6 +84,7 @@ export {
   serializeCookie,
 } from './lib/cookies.js';
 export { csrf, type CsrfOptions } from './lib/csrf.js';
+export type { Deprecation } from './lib/deprecation.js';
 export {
   type DocumentedError,
   type DocumentedErrors,
@@ -122,6 +128,7 @@ export {
   type IdempotentResponse,
   MemoryIdempotencyStore,
 } from './lib/idempotency.js';
+export { localized, type LocalizedOptions } from './lib/localized.js';
 export { type MultipartOptions, MultipartPart } from './lib/multipart.js';
 export type { ProblemCause, ProblemDetails } from './lib/problem-details.js';
 export {

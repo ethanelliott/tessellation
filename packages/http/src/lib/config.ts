@@ -7,8 +7,21 @@ const httpShape = {
   port: settings.integer(0, 65_535).default(8080),
   /** Interface to bind. Defaults to all interfaces. */
   host: settings.string(/\S/, 'a host name or address'),
-  /** `auto` (`uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
+  /** `auto` (`node` with `tls`, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
   transport: settings.oneOf(['auto', 'uws', 'node', 'none']).default('auto'),
+  /** Serves HTTPS on `port` instead of HTTP. */
+  tls: settings.nested({
+    /** PEM file with the certificate, followed by any intermediate ones. */
+    certFile: settings.string(/\S/, 'a file path'),
+    /** PEM file with the certificate's private key. */
+    keyFile: settings.string(/\S/, 'a file path'),
+    /** Decrypts the private key, if it is encrypted. */
+    passphrase: settings.secret(),
+    /** Offer HTTP/2 as well as HTTP/1.1 (node transport). */
+    http2: settings.boolean().default(true),
+    /** How often to look for a renewed certificate in the files (node transport); 0 disables. */
+    reloadInterval: settings.duration().default('1m'),
+  }),
   /** Generate weak ETags and answer If-None-Match with 304. */
   etag: settings.boolean().default(false),
   /** Maximum request body size. */

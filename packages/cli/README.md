@@ -1,7 +1,8 @@
 # @tessellation/cli
 
-The `tessellation` command: `new` scaffolds an application, and `dev` runs it
-and restarts it when its files change. Needs Node.js 26 or later.
+The `tessellation` command: `new` scaffolds an application, `dev` runs it and
+restarts it when its files change, `run` runs one of its commands, and
+`generate` adds tables and routes to it. Needs Node.js 26 or later.
 
 ```sh
 pnpm dlx @tessellation/cli new notes
@@ -53,9 +54,51 @@ stopping it gracefully, so connections close and the port is released.
   using the project's TypeScript.
 - Options after `--` go to `node`, such as `-- --inspect`.
 
+## `tessellation run`
+
+```sh
+tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
+```
+
+Runs a command that the application adds with
+[`provideCommand()`](../core#commands), as `node src/main.ts run <command>` does.
+It loads `.env` and selects the config profile like `dev`. Without a command it
+lists them. `tessellation run openapi openapi.json` comes with
+`@tessellation/http`.
+
+## `tessellation generate`
+
+```sh
+tessellation generate resource projects title:text 'due:date?' status:open,done
+tessellation generate table tags name:text
+tessellation generate routes reports
+```
+
+Adds code to an application with the layout `new` creates:
+
+- `resource` adds a table, its migration, routes to list, add, get, change and
+  delete rows, and a test of them.
+- `table` adds only the table, to `src/schema.ts`, and its migration.
+- `routes` adds a group of routes with a test, and no table.
+
+It registers them in `src/app.ts`, and says what is left where it can't, such
+as when nothing calls `provideRoutes()`. It never overwrites a file. The code
+is yours to change: running the command again doesn't update it.
+
+- **Fields** are `name:type`, and `name` alone is text. The types are `text`,
+  `integer`, `number`, `decimal` (two decimal places), `boolean`, `date`,
+  `timestamp` and `uuid`, or a list of values such as `open,done`. A field that
+  ends with `?` may be null.
+- **Names** are plural, as in `order-items`. `--singular person` sets the
+  singular where dropping the ending gives the wrong one.
+- **`--no-migration`** leaves the migration to you.
+
+The new routes are public. Add [`authenticated()`](../http#authentication) to
+those that shouldn't be.
+
 ## From code
 
-`scaffold()`, `dev()` and `runCli()` are exported for tools that build on
+`scaffold()`, `generate()`, `dev()`, `runInApplication()` and `runCli()` are exported for tools that build on
 them:
 
 ```ts

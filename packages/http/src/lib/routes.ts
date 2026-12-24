@@ -4,6 +4,8 @@ import type {
   StandardSchemaV1,
 } from '@tessellation/core';
 
+import type { VersionRange } from './api-versions.js';
+import type { Deprecation } from './deprecation.js';
 import type { Endpoint, EndpointsUnder, SocketEndpoint } from './endpoints.js';
 import {
   eventRoute,
@@ -105,7 +107,8 @@ export interface RouteDocs {
   tags?: readonly string[];
   /** Defaults to the route's `name`. */
   operationId?: string;
-  deprecated?: boolean;
+  /** Marks the route as deprecated in OpenAPI. With a date, responses tell clients too. */
+  deprecated?: boolean | Deprecation;
   /** Leave the route out of the OpenAPI document. */
   hidden?: boolean;
 }
@@ -130,6 +133,8 @@ export interface RouteOptions<
   accepts?: readonly BodyType[];
   /** Response schemas. Only declared properties are serialized. */
   response?: Response;
+  /** The API versions the route is in, with `provideApiVersions()`. Defaults to all of them. */
+  versions?: VersionRange;
   middleware?: readonly Middleware[];
   /** Providers created once per request, in a child of the app injector. */
   providers?: readonly Provider[];
@@ -149,6 +154,8 @@ export interface RouteOptions<
 export interface GroupOptions<ParamsSchema> {
   /** Validates the group's own path parameters, for every route inside. */
   params?: ParamsSchema;
+  /** The API versions the routes inside are in, narrowed by their own. */
+  versions?: VersionRange;
   middleware?: readonly Middleware[];
   /** Request-scoped providers for every route inside. */
   providers?: readonly Provider[];
@@ -187,6 +194,8 @@ export interface EventRouteOptions<
   query?: QuerySchema;
   /** The types of event it sends, each with a schema for its data. Only declared properties are sent. */
   events: Events;
+  /** The API versions the route is in, with `provideApiVersions()`. Defaults to all of them. */
+  versions?: VersionRange;
   middleware?: readonly Middleware[];
   /** Providers created once per stream, in a child of the app injector. */
   providers?: readonly Provider[];
@@ -212,6 +221,8 @@ export interface WebSocketRouteOptions<
 > extends WebSocketHandlers<Data, MessageOf<Received>, MessageOf<Sent>> {
   params?: ParamsSchema;
   query?: QuerySchema;
+  /** The API versions the route is in. Browsers can't set a header here, so ask for the default. */
+  versions?: VersionRange;
   /**
    * Validates each message a client sends, which it sends as JSON. The
    * `message` handler gets the result.
@@ -248,6 +259,7 @@ interface ErasedRouteOptions extends RouteDocs {
   readonly body?: Schema | UploadBody;
   readonly accepts?: readonly BodyType[];
   readonly response?: ResponseSchemas;
+  readonly versions?: VersionRange;
   readonly middleware?: readonly Middleware[];
   readonly providers?: readonly Provider[];
   readonly handler: (
