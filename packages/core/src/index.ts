@@ -25,6 +25,16 @@ export {
   type StopHook,
 } from './lib/application/hooks.js';
 export {
+  concurrently,
+  type ConcurrentlyOptions,
+} from './lib/async/concurrently.js';
+export { Loader, type LoaderOptions } from './lib/async/loader.js';
+export {
+  retry,
+  type RetryAttempt,
+  type RetryPolicy,
+} from './lib/async/retry.js';
+export {
   type Actor,
   audit,
   AUDIT_STORE,
