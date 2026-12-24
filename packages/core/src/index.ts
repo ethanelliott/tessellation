@@ -194,6 +194,14 @@ export {
   type Messages,
   type MessagesOptions,
 } from './lib/locales/messages.js';
+export { type LeaderTask, provideLeaderTask } from './lib/locks/leader-task.js';
+export { LocksConfig, provideLocks } from './lib/locks/lock-backend.js';
+export {
+  type LockedWork,
+  type LockOptions,
+  Locks,
+  LockTimeoutError,
+} from './lib/locks/locks.js';
 export { type LogFields, type LogRecord } from './lib/logging/format.js';
 export {
   addLogFields,

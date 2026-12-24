@@ -38,6 +38,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideCache()`',
   },
   {
+    key: 'locks',
+    file: 'packages/core/src/lib/locks/lock-backend.ts',
+    shape: 'locks',
+    provider: '`provideLocks()`',
+  },
+  {
     key: 'jobs',
     file: 'packages/core/src/lib/jobs/jobs.ts',
     shape: 'jobsShape',

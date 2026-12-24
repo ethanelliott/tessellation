@@ -69,6 +69,16 @@ Registered by `provideCache()`.
 | `cache.ttl` | duration | `5m` | How long entries live when no `ttl` is given. |
 | `cache.maxEntries` | integer, 1 to 100000000 | `10000` | Entries the memory backend holds before evicting the least recently used. |
 
+## locks
+
+Registered by `provideLocks()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `locks.backend` | string: a backend name | `memory` | Where locks are kept: `memory` covers this process only; a backend such as `redis` or `postgres` covers every instance. |
+| `locks.ttl` | duration | `30s` | How long others wait for the lock of an instance that died. A running one renews its locks three times in that time. At least 1s. |
+| `locks.wait` | duration | `10s` | How long `run()` waits for a lock when no `wait` is given. |
+
 ## jobs
 
 Registered by `provideJob()`.
