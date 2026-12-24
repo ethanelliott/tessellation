@@ -10,6 +10,7 @@ interface RelatedOptions {
   readonly where?: Readonly<Record<string, unknown>>;
   readonly orderBy?: Readonly<Record<string, unknown>>;
   readonly with?: Readonly<Record<string, unknown>>;
+  readonly withDeleted?: boolean;
 }
 
 interface RelationSource {
@@ -121,6 +122,7 @@ async function fetch(
     const { condition, ownersOf } = await linksOf(repository, relation, chunk);
     const found = await target.load({
       ...options,
+      ...(relation.kind === 'one' ? { withDeleted: true } : {}),
       ...(hidden ? { select: [...select, relation.to] } : {}),
       where: {
         and: [{ [relation.to]: condition }, options.where ?? {}],

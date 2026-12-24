@@ -74,7 +74,8 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
 `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`.
 `updatedAt()` is a timestamp set on insert and on every update through the
-ORM.
+ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
+[version checks](#version-checks).
 
 `decimal()` is exact, for money and the like, and read as text such as
 `'12.50'`, since a `number` would round it. A value with more decimal places
@@ -381,6 +382,61 @@ const busy = await db.from(tasks).aggregate({
 
 `increment()` adds to numeric columns in the database, so concurrent updates
 are not lost: `await db.from(posts).increment({ id }, { views: 1 })`.
+
+### Soft delete
+
+On a table with a `deletedAt()` column, `delete` sets it and keeps the row.
+Queries, updates and `r.many()` relations then leave the row out:
+
+```ts
+const notes = table('notes', {
+  id: id(),
+  body: text(),
+  deletedAt: deletedAt(),
+});
+
+await db.from(notes).delete({ id });
+await db
+  .from(notes)
+  .withDeleted()
+  .find({ where: { deletedAt: ne(null) } });
+await db.from(notes).restore({ id });
+await db.from(notes).purge({ deletedAt: lt(monthAgo) });
+```
+
+- `withDeleted()` includes deleted rows, and those of the relations it loads or
+  filters by.
+- `purge` deletes rows for good, whether or not they were marked first.
+- An `r.one()` relation still leads to a deleted row, so that a post keeps its
+  author. Check the related row's `deletedAt`, or filter with
+  `{ author: { deletedAt: null } }`.
+- `upsert` restores the deleted row it conflicts with.
+- Marking a row deletes nothing else: `onDelete` applies only to `purge`.
+- Unique indexes still count deleted rows. To free their values, use
+  ``unique(c.slug).where(`${c.deletedAt.sql} is null`)`` in place of
+  `.unique()`. `upsert` can't use such an index for its `conflict`.
+- Queries written with `sql` see every row.
+
+### Version checks
+
+A `version()` column counts a row's writes. `updateUnchanged` updates a row
+only if it is still as it was read, so that when two people edit the same
+thing, the second doesn't silently undo the first one's work:
+
+```ts
+const pages = table('pages', { id: id(), body: text(), version: version() });
+
+const page = await db.from(pages).findOne({ where: { id } });
+if (page === undefined) {
+  throw notFound();
+}
+await db.from(pages).updateUnchanged(page, { body });
+```
+
+It throws `StaleRowError` if the row was changed or deleted since. The row can
+come from a client too, as `{ id: params.id, version: body.version }`. Every
+update through the ORM adds one to the version, but one written with `sql` has
+to do so itself.
 
 For conditions the operators do not cover, `sql` takes a condition written
 with the database's `sql` tag, using the database's column names:

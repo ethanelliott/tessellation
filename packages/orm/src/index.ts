@@ -20,6 +20,7 @@ export {
   createdAt,
   date,
   decimal,
+  deletedAt,
   id,
   integer,
   json,
@@ -30,6 +31,7 @@ export {
   timestamp,
   updatedAt,
   uuid,
+  version,
 } from './lib/columns.js';
 export { CursorError } from './lib/cursor.js';
 export type {
@@ -53,6 +55,7 @@ export { relations } from './lib/relations.js';
 export { Repository } from './lib/repository.js';
 export type { SchemaChange } from './lib/schema/diff.js';
 export type { SqlQuery } from './lib/sql.js';
+export { StaleRowError } from './lib/stale-row-error.js';
 export type { StreamOptions } from './lib/stream.js';
 export {
   type AnyTable,
