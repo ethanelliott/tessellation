@@ -431,5 +431,6 @@ export function appProviders(): Provider[] {
 - [`@tessellation/orm`](../packages/orm): relations, queries and migrations.
 - [`@tessellation/postgres`](../packages/postgres) in place of SQLite, and
   [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
+- [`@tessellation/mail`](../packages/mail) for email.
 - [`apps/example`](../apps/example): a larger app with auth, PostgreSQL,
   WebSockets, a scheduled job, Docker and Kubernetes.

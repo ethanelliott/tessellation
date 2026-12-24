@@ -56,7 +56,8 @@
       "sqlite",
       "bullmq",
       "cli",
-      "redis"
+      "redis",
+      "mail"
     ],
     "projectsRelationship": "fixed",
     "releaseTag": {
@@ -64,7 +65,7 @@
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis"
+      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail"
     },
     "changelog": {
       "workspaceChangelog": {
