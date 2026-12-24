@@ -7,7 +7,7 @@ const CREATE = `
     queue text not null,
     key text,
     data json,
-    state text not null check (state in ('ready', 'delayed', 'active', 'done', 'failed')),
+    state text not null check (state in ('waiting', 'ready', 'delayed', 'active', 'done', 'failed')),
     priority integer not null,
     attempt integer not null default 0,
     max_attempts integer not null,
@@ -30,7 +30,17 @@ const CREATE = `
   create index if not exists tessellation_jobs_finished
     on tessellation_jobs (state, finished_at) where state in ('done', 'failed');
   create unique index if not exists tessellation_jobs_key
-    on tessellation_jobs (queue, key) where state in ('ready', 'delayed', 'active');
+    on tessellation_jobs (queue, key) where state in ('waiting', 'ready', 'delayed', 'active');
+  create index if not exists tessellation_jobs_waiting
+    on tessellation_jobs (id) where state = 'waiting';
+  create table if not exists tessellation_job_waits (
+    job_id bigint not null references tessellation_jobs on delete cascade,
+    on_id bigint not null references tessellation_jobs on delete cascade,
+    position integer not null,
+    primary key (job_id, on_id)
+  );
+  create index if not exists tessellation_job_waits_on
+    on tessellation_job_waits (on_id);
 `;
 
 export async function createJobsTable(pool: pg.Pool): Promise<void> {

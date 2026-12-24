@@ -1,7 +1,8 @@
 import { settings } from '@tessellation/core';
 
-/** Where a job is: waiting to run now or later, running, or finished. */
-export type JobState = 'ready' | 'delayed' | 'active' | 'done' | 'failed';
+/** Where a job is: waiting for other jobs, ready to run now or later, running, or finished. */
+export type JobState =
+  'waiting' | 'ready' | 'delayed' | 'active' | 'done' | 'failed';
 
 export interface RetryOptions {
   /** Times to run the job before it fails for good. Defaults to 5. */
@@ -17,6 +18,8 @@ export interface JobOptions extends RetryOptions {
   runAt?: Date;
   /** Jobs with a higher priority run first. Defaults to 0. */
   priority?: number;
+  /** Run it once these jobs are done, in this queue or others: their ids. While one of them has failed it waits for that job to be retried. */
+  after?: string | readonly string[];
   /** Add it only when the queue has no unfinished job with this key. */
   key?: string;
 }
@@ -54,9 +57,11 @@ export interface NewJob {
   readonly backoff: number;
   readonly delay: number;
   readonly runAt: Date | undefined;
+  readonly after: readonly string[];
   readonly trace: string | undefined;
 }
 
+export const JOB_ID = /^\d{1,18}$/;
 const LARGEST = 2_147_483_647;
 
 export function newJob(
@@ -82,8 +87,18 @@ export function newJob(
     backoff: finite(options.backoff ?? '5s', 'job backoff'),
     delay: finite(options.delay ?? 0, 'job delay'),
     runAt,
+    after: ids(options.after ?? []),
     trace,
   };
+}
+
+function ids(after: string | readonly string[]): string[] {
+  const unique = [...new Set(typeof after === 'string' ? [after] : after)];
+  const wrong = unique.find((id) => !JOB_ID.test(id));
+  if (wrong !== undefined) {
+    throw new TypeError(`"${wrong}" is not the id of a job.`);
+  }
+  return unique;
 }
 
 function finite(value: settings.Duration, name: string): number {
