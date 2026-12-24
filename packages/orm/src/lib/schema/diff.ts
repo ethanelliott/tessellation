@@ -163,6 +163,9 @@ function sameColumn(a: ColumnSchema, b: ColumnSchema): boolean {
 }
 
 function sameIndex(a: IndexSchema, b: IndexSchema): boolean {
+  if (a.expression !== undefined || b.expression !== undefined) {
+    return a.name === b.name;
+  }
   return (
     a.unique === b.unique &&
     a.method === b.method &&

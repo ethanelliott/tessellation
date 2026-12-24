@@ -8,6 +8,7 @@ import {
   type KeyColumn,
   type KeyColumns,
 } from './indexes.js';
+import { type SearchOptions, type SearchSpec, searchSpec } from './search.js';
 
 export const TABLE = Symbol.for('tessellation.table');
 
@@ -60,6 +61,7 @@ export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly checks: readonly CheckDefinition[];
   readonly deletedAt: string | undefined;
   readonly version: string | undefined;
+  readonly search: SearchSpec | undefined;
   readonly relations: Relations;
   readonly phantom?: R;
 }
@@ -120,6 +122,8 @@ export interface TableOptions<C extends Columns> {
   indexes?: (columns: IndexColumns<C>) => readonly IndexDefinition<C>[];
   /** Rules every row must pass: `` (c) => [check('positive', `${c.servings.sql} > 0`)] ``. */
   checks?: (columns: KeyColumns<C>) => readonly CheckDefinition[];
+  /** What `search()` and `matches` look in: `{ columns: ['title', 'body'] }`. */
+  search?: SearchOptions<keyof C & string>;
   /** A primary key over several columns. */
   primaryKey?: (columns: KeyColumns<C>) => readonly KeyColumn<C>[];
 }
@@ -176,6 +180,7 @@ export function table<const C extends Columns>(
       checks: options.checks?.(references) ?? [],
       deletedAt: soleRole(name, typed, 'deletedAt'),
       version: soleRole(name, typed, 'version'),
+      search: searchSpec(name, typed, options.search),
       relations: {},
     },
   };

@@ -12,6 +12,7 @@ import type {
   NoRelations,
   Page,
   PageOptions,
+  RankedOptions,
   ReadOptions,
   Selected,
   Values,
@@ -88,6 +89,35 @@ export class Repository<
     options: Omit<FindOptions<T, W, S>, 'limit'> = {},
   ): Promise<Selected<T, W, S> | undefined> {
     return (await this.find({ ...options, limit: 1 })).at(0);
+  }
+
+  /**
+   * Rows that match what someone searched for, the best first, on a table
+   * with the `search` option. `text` is written as for a search engine:
+   * `tomato soup`, `"tomato soup"`, `soup or stew`, `soup -tomato`.
+   *
+   * ```ts
+   * await db.from(recipes).search('tomato soup', { where: { draft: false }, limit: 20 });
+   * ```
+   */
+  async search<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(
+    text: string,
+    options: RankedOptions<T, W, S> = {},
+  ): Promise<Selected<T, W, S>[]> {
+    const { where = {} } = options;
+    const rows = await this.load({
+      ...options,
+      where: { and: [{ matches: text }, where] },
+      rankBy: text,
+      orderBy: Object.fromEntries(
+        metaOf(this.table).primaryKey.map((key) => [key, 'asc']),
+      ),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
+    return rows as Selected<T, W, S>[];
   }
 
   /**

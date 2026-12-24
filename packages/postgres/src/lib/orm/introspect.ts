@@ -83,7 +83,7 @@ function readColumn(row: Record<string, unknown>): ColumnSchema {
 
 function readIndex(row: Record<string, unknown>): IndexSchema {
   const method = text(row['method']);
-  const predicate = row['predicate'];
+  const { predicate, expression } = row;
   return {
     name: text(row['name']),
     columns: strings(row['columns']),
@@ -91,6 +91,7 @@ function readIndex(row: Record<string, unknown>): IndexSchema {
     descending: strings(row['descending']),
     method: method === 'btree' ? undefined : method,
     predicate: typeof predicate === 'string' ? predicate : undefined,
+    ...(typeof expression === 'string' ? { expression } : {}),
   };
 }
 
@@ -138,7 +139,7 @@ function constraintsQuery(schema: string | undefined): SqlQuery {
 
 function indexesQuery(schema: string | undefined): SqlQuery {
   return sql`select t.relname as "table", i.relname as name, x.indisunique as "unique", m.amname as method,
-      pg_get_expr(x.indpred, x.indrelid) as predicate,
+      pg_get_expr(x.indpred, x.indrelid) as predicate, pg_get_expr(x.indexprs, x.indrelid) as expression,
       array(select a.attname::text from unnest(x.indkey::int2[]) with ordinality k(attnum, position)
         join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum order by k.position) as columns,
       array(select a.attname::text from unnest(x.indkey::int2[], x.indoption::int2[]) with ordinality k(attnum, option, position)
@@ -150,7 +151,7 @@ function indexesQuery(schema: string | undefined): SqlQuery {
     join pg_am m on m.oid = i.relam
     join pg_namespace n on n.oid = t.relnamespace
     where n.nspname = coalesce(${schema ?? null}::text, current_schema())
-      and not x.indisprimary and x.indexprs is null
+      and not x.indisprimary and (x.indexprs is null or i.relname ~ '_[0-9a-f]{8}_search$')
     order by t.relname, i.relname`;
 }
 

@@ -131,6 +131,13 @@ export interface FindOptions<
   forUpdate?: true | 'skip locked' | 'nowait';
 }
 
+/** How `search()` reads rows. The best matches come first. */
+export type RankedOptions<
+  T extends AnyTable,
+  W,
+  S extends KeyOf<T> = KeyOf<T>,
+> = Omit<FindOptions<T, W, S>, 'orderBy' | 'distinct' | 'forUpdate'>;
+
 export interface PageOptions<
   T extends AnyTable,
   W,
@@ -164,4 +171,5 @@ export interface ReadOptions {
   readonly with?: Values | undefined;
   readonly forUpdate?: FindOptions<AnyTable, NoRelations>['forUpdate'];
   readonly withDeleted?: boolean | undefined;
+  readonly rankBy?: string | undefined;
 }

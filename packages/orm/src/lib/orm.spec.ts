@@ -79,6 +79,10 @@ const dialect: QueryDialect<Fragment> = {
   noLimit: '-1',
   toDriver: (_, value) => value,
   fromDriver: (_, value) => value,
+  search: (columns, { text }) => ({
+    matches: sql`(${sql.join(columns)}) matches ${text}`,
+    rank: sql`rank(${text})`,
+  }),
   compareLists: (operator, column, list) =>
     sql`${column} ${sql.unsafe(operator)} ${list}`,
 };

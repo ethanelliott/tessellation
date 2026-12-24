@@ -7,6 +7,7 @@ import {
   metaOf,
   tableName,
 } from './table.js';
+import { searchRank } from './where.js';
 
 export interface SelectParts {
   readonly distinct?: boolean | undefined;
@@ -19,6 +20,8 @@ export interface SelectParts {
   readonly precise?: readonly string[] | undefined;
   readonly forUpdate?: true | 'skip locked' | 'nowait' | undefined;
   readonly withDeleted?: boolean | undefined;
+  /** Sorts by how well rows match this search, before `orderBy`. */
+  readonly rankBy?: string | undefined;
 }
 
 export interface UpdateParts {
@@ -71,17 +74,8 @@ export class Statements<Q extends SqlFragment> {
       parts.distinct === true ? 'select distinct' : 'select',
     );
     let query = sql`${kind} ${selected} from ${this.name}${this.where(parts.where, parts.withDeleted)}`;
-    const order = Object.entries(parts.orderBy ?? {}).filter(
-      ([, direction]) => direction !== undefined,
-    );
-    if (order.length > 0) {
-      const terms = order.map(([key, direction]) => {
-        if (direction !== 'asc' && direction !== 'desc') {
-          throw new TypeError(`orderBy.${key} must be asc or desc.`);
-        }
-        const name = sql.identifier(columnName(columnOf(this.table, key)));
-        return sql`${name} ${sql.unsafe(direction)}`;
-      });
+    const terms = this.orderTerms(parts);
+    if (terms.length > 0) {
       query = sql`${query} order by ${sql.join(terms)}`;
     }
     if (parts.limit !== undefined || parts.offset !== undefined) {
@@ -180,6 +174,21 @@ export class Statements<Q extends SqlFragment> {
 
   delete(where: Readonly<Record<string, unknown>>): Q {
     return this.dialect.sql`delete from ${this.name}${this.where(where, true)}`;
+  }
+
+  private orderTerms({ orderBy = {}, rankBy }: SelectParts): Q[] {
+    const { sql } = this.dialect;
+    const terms = Object.entries(orderBy)
+      .filter(([, direction]) => direction !== undefined)
+      .map(([key, direction]) => {
+        if (direction !== 'asc' && direction !== 'desc') {
+          throw new TypeError(`orderBy.${key} must be asc or desc.`);
+        }
+        return sql`${this.identifier(key)} ${sql.unsafe(direction)}`;
+      });
+    return rankBy === undefined
+      ? terms
+      : [sql`${searchRank(rankBy, this)} desc`, ...terms];
   }
 
   private assignments(set: readonly [string, unknown][]): Q[] {

@@ -43,6 +43,7 @@ export type {
   OrderBy,
   Page,
   PageOptions,
+  RankedOptions,
   Selected,
   WithOption,
 } from './lib/find-options.js';
@@ -55,6 +56,7 @@ export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
 export { Repository } from './lib/repository.js';
 export type { SchemaChange } from './lib/schema/diff.js';
+export type { SearchOptions } from './lib/search.js';
 export type { SqlQuery } from './lib/sql.js';
 export { StaleRowError } from './lib/stale-row-error.js';
 export type { StreamOptions } from './lib/stream.js';

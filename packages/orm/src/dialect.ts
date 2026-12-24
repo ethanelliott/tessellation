@@ -5,7 +5,9 @@ export type {
   Executor,
   ListOperator,
   QueryDialect,
+  SearchTerms,
   SqlTag,
+  TextSearch,
 } from './lib/dialect.js';
 export { checkSchema, type SchemaCheck } from './lib/migrations/check.js';
 export {

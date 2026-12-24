@@ -16,6 +16,8 @@ import {
   type TableSchema,
 } from '@tessellation/orm/dialect';
 
+import { searchIndex } from './search.js';
+
 const TYPES: Record<Exclude<ColumnKind, 'array' | 'decimal'>, string> = {
   id: 'integer',
   integer: 'integer',
@@ -169,7 +171,8 @@ function createIndex(table: string, index: IndexSchema): string {
   const using = index.method === undefined ? '' : ` using ${index.method}`;
   const where =
     index.predicate === undefined ? '' : ` where ${index.predicate}`;
-  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)}${using} (${columns.join(', ')})${where}`;
+  const target = index.expression ?? columns.join(', ');
+  return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)}${using} (${index.expression === undefined ? target : `(${target})`})${where}`;
 }
 
 function addForeignKey(table: string, foreignKey: ForeignKeySchema): string {
@@ -391,5 +394,6 @@ export const postgresSchema: SchemaDialect = {
   importFrom: '@tessellation/postgres',
   begin: 'begin',
   column,
+  searchIndex,
   render,
 };
