@@ -31,8 +31,11 @@ export function namesRows(
 }
 
 export function isRelation(key: string, table: AnyTable): boolean {
-  const { columns, relations } = metaOf(table);
-  return !Object.hasOwn(columns, key) && Object.hasOwn(relations, key);
+  return !hasColumn(table, key) && Object.hasOwn(metaOf(table).relations, key);
+}
+
+export function hasColumn(table: AnyTable, key: string): boolean {
+  return Object.hasOwn(metaOf(table).columns, key);
 }
 
 export function asList(value: unknown, joiner: string): readonly unknown[] {

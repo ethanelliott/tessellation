@@ -344,6 +344,34 @@ const page = await db.from(recipes).page({
 return { items: page.items, next: page.next };
 ```
 
+### Search
+
+A table with the `search` option can be searched the way people type into a
+search box:
+
+```ts
+const recipes = table(
+  'recipes',
+  { id: id(), title: text(), body: text() },
+  { search: { columns: ['title', 'body'] } },
+);
+
+await db.from(recipes).search('tomato soup -cream', { limit: 20 });
+await db.from(recipes).count({ matches: '"tomato soup" or stew' });
+```
+
+`search()` returns the best matches first, where a match in an earlier column
+counts for more, and takes `where`, `select`, `with`, `limit` and `offset`.
+`matches` in a `where` only filters, so it works in `page()`, `count()` and
+the rest. Every word has to match, `or` allows either side, `"quotes"` keep
+words together and `-` leaves out rows with a word.
+
+- **PostgreSQL** finds other forms of a word, such as `tomatoes`, by the rules of
+  `language`: `english` by default, or `simple` for none. `generate` adds an
+  index. It holds up to 1 MB of words per row, and longer text fails to insert.
+- **SQLite** looks for the text itself, also inside words, and reads every row.
+  That suits development and small tables.
+
 `stream()` takes the options of `find()` and yields one row at a time, read
 from the database in batches, for results too large to hold in memory:
 

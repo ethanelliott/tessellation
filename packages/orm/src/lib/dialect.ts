@@ -17,6 +17,18 @@ export interface SqlTag<Q extends SqlFragment> {
   unsafe: (text: string) => Q;
 }
 
+/** What someone searched for, and in which language. */
+export interface TextSearch {
+  readonly text: string;
+  readonly language: string;
+}
+
+/** Whether a row matches a search, and a number that is higher the better it does. */
+export interface SearchTerms<Q extends SqlFragment> {
+  readonly matches: Q;
+  readonly rank: Q;
+}
+
 /** How a database writes queries and converts values. */
 export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly name: string;
@@ -33,6 +45,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
+  /** Compares text columns, the most telling first, with what someone searched for. */
+  search: (columns: readonly Q[], search: TextSearch) => SearchTerms<Q>;
   /** How many of the units a column is stored in make one, where averages are of those units. */
   averageUnits?: (column: ColumnConfig) => number;
   /**

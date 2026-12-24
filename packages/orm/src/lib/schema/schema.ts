@@ -35,6 +35,8 @@ export interface IndexSchema {
   readonly method: string | undefined;
   /** The condition of a partial index, as written or as the database reports it. */
   readonly predicate: string | undefined;
+  /** What a search index is built on in place of columns. Its name carries a hash of it. */
+  readonly expression?: string | undefined;
 }
 
 export interface ForeignKeySchema {
@@ -74,6 +76,11 @@ export interface ColumnContext {
 /** How a database describes columns, for comparing definitions with what it has. */
 export interface ColumnDialect {
   column: (config: ColumnConfig, context: ColumnContext) => ColumnSchema;
+  /** What to index for searches of columns, by name; left out where the database keeps no such index. */
+  searchIndex?: (
+    columns: readonly string[],
+    language: string,
+  ) => Pick<IndexSchema, 'method' | 'expression'>;
 }
 
 const MAX_NAME = 63;
@@ -153,7 +160,10 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
     indexes: withRelationIndexes(
       table,
       [...primaryKey],
-      indexesOf(name, columns, meta.indexes),
+      [
+        ...indexesOf(name, columns, meta.indexes),
+        ...searchIndexes(table, dialect),
+      ],
     ),
     foreignKeys: uniqueForeignKeys(
       Object.values(meta.relations).flatMap((relation) =>
@@ -165,6 +175,29 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
       condition,
     })),
   };
+}
+
+function searchIndexes(table: AnyTable, dialect: ColumnDialect): IndexSchema[] {
+  const { name, search } = metaOf(table);
+  if (search === undefined) {
+    return [];
+  }
+  const index = dialect.searchIndex?.(
+    search.columns.map((key) => columnName(columnOf(table, key))),
+    search.language,
+  );
+  return index?.expression === undefined
+    ? []
+    : [
+        {
+          name: constraintName([name, digestOf(index.expression)], 'search'),
+          columns: [],
+          unique: false,
+          descending: [],
+          predicate: undefined,
+          ...index,
+        },
+      ];
 }
 
 function indexesOf(

@@ -76,6 +76,10 @@ describe('contains()', () => {
             toDriver: (_, value) => value,
             fromDriver: (_, value) => value,
             compareLists: () => ({ text: '', values: [] }),
+            search: () => ({
+              matches: { text: '', values: [] },
+              rank: { text: '', values: [] },
+            }),
           },
         },
       ),

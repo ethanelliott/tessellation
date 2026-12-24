@@ -6,6 +6,7 @@ import {
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
+import { search } from './search.js';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (value === null) {
@@ -87,6 +88,7 @@ export const postgresQueries: QueryDialect<SqlQuery> = {
     operator === 'contains'
       ? sql`${column} @> ${list}`
       : sql`${column} && ${list}`,
+  search,
   decoder,
   preciseColumn,
 };

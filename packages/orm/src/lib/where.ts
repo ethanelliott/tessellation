@@ -1,6 +1,11 @@
 import type { ColumnConfig } from './columns.js';
-import type { ListOperator, QueryDialect, SqlFragment } from './dialect.js';
-import { asList, asWhere, isRelation } from './names-rows.js';
+import type {
+  ListOperator,
+  QueryDialect,
+  SearchTerms,
+  SqlFragment,
+} from './dialect.js';
+import { asList, asWhere, hasColumn, isRelation } from './names-rows.js';
 import {
   type AnyRelation,
   type AnyTable,
@@ -100,7 +105,8 @@ type RelatedMatch<R> =
  * `and`, `or` and `not`. A relation takes conditions on its related rows:
  * `{ author: { role: 'admin' }, steps: { some: { done: false } } }`. `sql`
  * adds a condition written with the database's `sql` tag, with column names
- * as the database has them: `{ sql: sql\`length(title) > ${10}\` }`.
+ * as the database has them: `{ sql: sql\`length(title) > ${10}\` }`. `matches`
+ * takes what someone searched for, on a table with the `search` option.
  */
 export type Where<T extends AnyTable> = {
   [K in keyof ColumnsOf<T>]?: Match<Row<T>[K]>;
@@ -113,6 +119,8 @@ export type Where<T extends AnyTable> = {
   or?: readonly Where<T>[];
   not?: Where<T>;
   sql?: SqlFragment;
+} & {
+  [K in Exclude<'matches', keyof ColumnsOf<T> | keyof RelationsOf<T>>]?: string;
 };
 
 export interface Scope<Q extends SqlFragment> {
@@ -161,8 +169,11 @@ function clause<Q extends SqlFragment>(
       return inner === undefined ? sql`1 = 0` : sql`not (${inner})`;
     }
     default:
-      return isRelation(key, context.table)
-        ? related(key, value, context)
+      if (isRelation(key, context.table)) {
+        return related(key, value, context);
+      }
+      return key === 'matches' && !hasColumn(context.table, key)
+        ? searchTerms(value, context).matches
         : compare(key, value, context);
   }
 }
@@ -190,10 +201,7 @@ function compare<Q extends SqlFragment>(
   context: Context<Q>,
 ): Q {
   const column = columnOf(context.table, key);
-  const name =
-    context.depth === 0
-      ? identifierOf(context, key)
-      : qualified(context, identifierOf(context, key));
+  const name = nameOf(context, key);
   if (value instanceof LinkedTo) {
     return linkedTo(name, value, context);
   }
@@ -203,6 +211,37 @@ function compare<Q extends SqlFragment>(
     kind: column.config.kind,
     driver: (operand) => context.dialect.toDriver(column.config, operand),
   });
+}
+
+function nameOf<Q extends SqlFragment>(context: Context<Q>, key: string): Q {
+  const name = identifierOf(context, key);
+  return context.depth === 0 ? name : qualified(context, name);
+}
+
+function searchTerms<Q extends SqlFragment>(
+  text: unknown,
+  context: Context<Q>,
+): SearchTerms<Q> {
+  const { search } = metaOf(context.table);
+  if (search === undefined) {
+    throw new TypeError(
+      `${tableName(context.table)} needs the search option to say which columns to search.`,
+    );
+  }
+  if (typeof text !== 'string') {
+    throw new TypeError('A search takes text.');
+  }
+  return context.dialect.search(
+    search.columns.map((key) => nameOf(context, key)),
+    { text, language: search.language },
+  );
+}
+
+export function searchRank<Q extends SqlFragment>(
+  text: string,
+  scope: Scope<Q>,
+): Q {
+  return searchTerms(text, { ...scope, depth: 0 }).rank;
 }
 
 function linkedTo<Q extends SqlFragment>(

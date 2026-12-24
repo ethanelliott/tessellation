@@ -10,6 +10,7 @@ import {
 
 import { sql } from '../sql.js';
 import { listJson } from './columns.js';
+import { search } from './search.js';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (value === null) {
@@ -86,6 +87,7 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   toDriver,
   fromDriver,
   compareLists,
+  search,
   averageUnits: (column) =>
     column.kind === 'decimal' ? 10 ** decimalSize(column).scale : 1,
   decoder,
