@@ -15,6 +15,7 @@ same.
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
 - [Answer in the user's language](#answer-in-the-users-language)
+- [Let a language model use your API](#let-a-language-model-use-your-api)
 - [Cache slow lookups](#cache-slow-lookups)
 - [Make retried writes safe](#make-retried-writes-safe)
 - [Accept a file upload](#accept-a-file-upload)
@@ -332,6 +333,21 @@ r.get('/:id/status', { handler: () => ({ text: shop.t('shipped', { day }) }) });
 Outside a request, such as in a queue handler, use
 `withLocale(user.locale, () => ...)`. See
 [translations](../packages/core#translations).
+
+## Let a language model use your API
+
+Mark the routes to offer with `tool: true`, and serve them over the Model
+Context Protocol:
+
+```ts
+r.get('/', { tool: true, summary: 'Search the notes', query: Search, handler });
+
+providers: [provideMcp({ middleware: [authenticated()] })];
+```
+
+A call goes through the route's own auth, validation and rate limits, with the
+credentials the client sent. See
+[`@tessellation/mcp`](../packages/mcp).
 
 ## Cache slow lookups
 

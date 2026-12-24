@@ -149,10 +149,21 @@ function validated(
 export function dispatch(
   engine: HttpEngine,
   init: TestRequestInit,
+  signal?: AbortSignal,
 ): Promise<TestResponse> {
-  return new Promise((resolve) => {
-    engine.handle(new TestRequest(init), testSink(resolve));
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', () => {
+      reject(abortReason(signal));
+    });
+    engine.handle(new TestRequest(init), testSink(resolve, signal));
   });
+}
+
+function abortReason({ reason }: AbortSignal): Error {
+  return reason instanceof Error
+    ? reason
+    : new DOMException('The request was aborted.', 'AbortError');
 }
 
 interface Received {
@@ -163,13 +174,20 @@ interface Received {
   readonly incomplete: boolean;
 }
 
-function testSink(resolve: (response: TestResponse) => void): ResponseSink {
+function testSink(
+  resolve: (response: TestResponse) => void,
+  signal: AbortSignal | undefined,
+): ResponseSink {
   const finish = (received: Received): void => {
     resolve(testResponse(received));
   };
   return {
-    aborted: false,
-    onAbort: () => undefined,
+    get aborted() {
+      return signal?.aborted ?? false;
+    },
+    onAbort: (handler) => {
+      signal?.addEventListener('abort', handler, { once: true });
+    },
     send({ status, headers, body, head, cookies = [] }) {
       const bytes = toBuffer(head ? undefined : body);
       finish({ status, headers, bytes, cookies, incomplete: false });

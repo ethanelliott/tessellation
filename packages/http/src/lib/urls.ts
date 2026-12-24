@@ -50,7 +50,11 @@ export class RouteUrls {
   }
 }
 
-function fillPattern(pattern: string, params: UrlParams, name: string): string {
+export function fillPattern(
+  pattern: string,
+  params: UrlParams,
+  name: string,
+): string {
   const segments = parsePattern(pattern).map((segment) => {
     if (segment.kind === 'static') {
       return segment.value;

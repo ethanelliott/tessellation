@@ -1065,6 +1065,11 @@ configuration, `settings.secret()` values are hidden, as are settings named like
 a secret, but it can't tell for other names. Everything is kept in memory: the
 last 200 traces (`history`) and 1000 log records.
 
+## Tools for language models
+
+`tool: true` on a route or group offers it to language models, through
+[`@tessellation/mcp`](../mcp).
+
 ## Typed client
 
 `createClient()` from `@tessellation/http/client` calls the API with the

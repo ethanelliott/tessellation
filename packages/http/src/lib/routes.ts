@@ -16,6 +16,7 @@ import { messageCodec } from './message-codec.js';
 import type { RedirectStatus, Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 import type { SseOptions, StreamCleanup } from './streaming.js';
+import type { ToolOptions } from './tool-options.js';
 import type { Upload, UploadBody } from './upload.js';
 import {
   captureContext,
@@ -111,6 +112,11 @@ export interface RouteDocs {
   deprecated?: boolean | Deprecation;
   /** Leave the route out of the OpenAPI document. */
   hidden?: boolean;
+  /**
+   * Offer the route as a tool for language models, with `provideMcp()` from
+   * `@tessellation/mcp`. Defaults to what the enclosing group says.
+   */
+  tool?: boolean | ToolOptions;
 }
 
 export interface RouteOptions<
@@ -163,6 +169,8 @@ export interface GroupOptions<ParamsSchema> {
   tags?: readonly string[];
   /** Leave every route inside out of the OpenAPI document. */
   hidden?: boolean;
+  /** Offer every route inside as a tool, except those with `tool: false`. */
+  tool?: boolean;
 }
 
 /** Options for a tree defined with `routes()`. */

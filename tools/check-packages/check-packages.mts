@@ -25,6 +25,7 @@ const PACKAGES = [
   'redis',
   'mail',
   'storage',
+  'mcp',
 ];
 const REQUIRED_FILES = [
   'package.json',

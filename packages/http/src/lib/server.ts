@@ -33,6 +33,7 @@ import {
 } from './load-shedding.js';
 import { openApiCommand } from './openapi-command.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
+import { RouteTools } from './route-tools.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import { securitySummary } from './security-summary.js';
@@ -124,6 +125,7 @@ export class HttpServer implements AsyncDisposable {
     inject(SEPARATE_ROUTES, { optional: true }) ?? []
   ).filter((routes) => routes !== undefined);
   private readonly urls = inject(RouteUrls);
+  private readonly tools = inject(RouteTools);
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
   private readonly middleware =
@@ -168,6 +170,11 @@ export class HttpServer implements AsyncDisposable {
     this.urls.register(routes);
     const engine = this.createEngine(routes);
     this.engine = engine;
+    this.tools.register(
+      routes,
+      (init, options) => this.request(init, options),
+      this.versions,
+    );
     this.shedding?.monitor.start();
     this.log.info(
       'HTTP security settings',
@@ -184,7 +191,11 @@ export class HttpServer implements AsyncDisposable {
       });
       return;
     }
+    await this.bind(engine, routes.length);
+  }
 
+  private async bind(engine: HttpEngine, routes: number): Promise<void> {
+    const { settings } = this;
     const transport = await selectTransport(settings, this.log);
     this.transportName = transport.name;
     const tls = await loadTls(settings.tls);
@@ -199,7 +210,7 @@ export class HttpServer implements AsyncDisposable {
       port: this.server.port,
       transport: transport.name,
       tls: tls !== undefined,
-      routes: routes.length,
+      routes,
       docs: docs.enabled ? docs.path : false,
       ...Object.fromEntries(
         this.separate.map(({ name, path }) => [name, path]),
@@ -357,12 +368,18 @@ export class HttpServer implements AsyncDisposable {
     }
   }
 
-  /** Sends a request through the full pipeline in memory, without a socket. */
-  request(init: TestRequestInit): Promise<TestResponse> {
+  /**
+   * Sends a request through the full pipeline in memory, without a socket.
+   * Aborting `signal` is like the client disconnecting, and rejects.
+   */
+  request(
+    init: TestRequestInit,
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<TestResponse> {
     if (this.engine === undefined) {
       throw new Error('The HTTP server has not started.');
     }
-    return dispatch(this.engine, init);
+    return dispatch(this.engine, init, signal);
   }
 
   /** Stops accepting, drains in-flight requests, then closes connections. */
