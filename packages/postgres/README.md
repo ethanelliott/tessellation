@@ -195,6 +195,33 @@ reporting:
 
 `provideJobLock({ database: Reporting })` keeps job locks there.
 
+## Read replicas
+
+List the replicas, and choose what reads from them with `onReplica()`:
+
+```yaml
+postgres:
+  url: ${env:DATABASE_URL}
+  replicas: ${env:REPLICA_URLS} # comma-separated, or a list
+```
+
+```ts
+const totals = await db.onReplica(() => inject(Reports).totals(month));
+```
+
+Every query inside, from any service, goes to a replica, each taking its turn.
+So do `stream()` and transactions with `readOnly`. Any other `transaction()` runs
+on the primary, with all of its queries.
+
+- A replica may be a moment behind. Don't read there what must show a write
+  that just happened, such as the page after a form is saved.
+- A write inside `onReplica()` throws, also without replicas, so that it fails
+  in development rather than in production.
+- A replica that can't be reached is left alone for 10 seconds, and the others,
+  or the primary, take its reads. Replicas don't affect readiness.
+- Each has a pool of its own, of up to `max` connections. Metrics name them
+  `postgres-replica-1` and so on.
+
 ## Exclusive jobs
 
 `provideJobLock()` provides the `JOB_LOCK` that jobs with `exclusive: true`

@@ -1,4 +1,4 @@
-import type pg from 'pg';
+import type { Connection } from './replicas.js';
 
 export const ABORTED = '25P02';
 export const RETRYABLE = new Set(['40001', '40P01']);
@@ -17,8 +17,7 @@ export function sqlState(error: unknown): string | undefined {
   return undefined;
 }
 
-export interface Transaction {
-  readonly client: pg.PoolClient;
+export interface Transaction extends Connection {
   readonly savepoints: { count: number };
   lock: Promise<void>;
   done: boolean;
@@ -27,10 +26,11 @@ export interface Transaction {
 }
 
 export function transactionOn(
-  client: pg.PoolClient,
+  { name, client }: Connection,
   savepoints = { count: 0 },
 ): Transaction {
   return {
+    name,
     client,
     savepoints,
     lock: Promise.resolve(),
