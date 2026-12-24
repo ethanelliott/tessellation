@@ -213,6 +213,95 @@ providers: [
 ];
 ```
 
+## Job queues
+
+Background jobs without Redis. They are rows in the table `tessellation_jobs`,
+which `provideQueues()` creates on start:
+
+```ts
+export const Receipts = defineQueue<{ orderId: string }>('receipts');
+
+providers: [
+  provideDatabase(),
+  provideQueues(),
+  provideWorker({
+    queue: Receipts,
+    run: ({ data, signal }) =>
+      inject(Mailer).sendReceipt(data.orderId, { signal }),
+    concurrency: 5,
+  }),
+];
+```
+
+A job added in a transaction is added when it commits, and not at all when it
+rolls back. This makes the queue a transactional outbox: an order and its
+receipt cannot come apart.
+
+```ts
+await db.transaction(async () => {
+  await db.from(orders).insert(order);
+  await inject(Receipts).add({ orderId: order.id });
+});
+```
+
+`add(data, options)` returns the job's id. `addMany()` adds many in one query.
+
+| Option          | Default | Meaning                                                                         |
+| --------------- | ------- | ------------------------------------------------------------------------------- |
+| `attempts`      | `5`     | Times to run the job before it fails for good                                   |
+| `backoff`       | `5s`    | Pause before the second attempt; doubles before each later one, up to an hour   |
+| `delay`/`runAt` |         | Run it later                                                                    |
+| `priority`      | `0`     | Higher runs first; jobs with the same priority run in order                     |
+| `key`           |         | Add it only when no unfinished job has this key; `add()` then returns undefined |
+
+`defineQueue(name, { attempts, backoff })` sets both for the whole queue.
+
+### Workers
+
+- `run` runs in the injection context, with the job's `data`, `id`, `attempt`
+  (1 first) and a `signal`. Its logs and spans continue those of the code that
+  added the job.
+- Throw to fail the attempt; throw `UnrecoverableError` to skip retries.
+- On shutdown the `signal` aborts and running jobs are awaited. A job that
+  passes it on and stops goes back to the queue without using up an attempt.
+- When an instance dies, others take its jobs back after `lockDuration`. A job
+  can therefore run twice: make `run` safe to repeat, or, when all it does is
+  write to the same database, set `transaction: true`. The job then runs in a
+  transaction that also marks it done, so its writes happen exactly once.
+
+### Looking after a queue
+
+```ts
+const queue = inject(Receipts);
+await queue.counts(); // { ready, delayed, active, done, failed }
+await queue.failed(); // the latest failures, with their errors
+await queue.retry(id); // or retryFailed()
+await queue.remove(id);
+await queue.get(id); // state, attempt, result, error
+```
+
+With `provideMetrics()`: `queue_job_duration_seconds` and
+`postgres_queue_jobs`, by queue and state.
+
+### Queue settings
+
+| Setting        | Default | Meaning                                                         |
+| -------------- | ------- | --------------------------------------------------------------- |
+| `workers`      | `true`  | Run workers in this instance                                    |
+| `notify`       | `true`  | Learn of new jobs at once, through `NOTIFY`, instead of polling |
+| `pollInterval` | `5s`    | How often an idle worker looks for jobs nothing announced       |
+| `lockDuration` | `30s`   | How long before others take back the jobs of a dead instance    |
+| `keepDone`     | `1d`    | How long to keep jobs that succeeded                            |
+| `keepFailed`   | `30d`   | How long to keep jobs that failed for good                      |
+
+They go under `queues`. Instances with workers use one connection more than the
+pool's for `LISTEN`; set `notify: false` behind PgBouncer in transaction mode.
+A database user that may not create tables needs the table made for it once, by
+starting the application with one that may.
+
+For jobs on a schedule, use core's `provideJob()` with
+[`provideJobLock()`](#exclusive-jobs).
+
 ## Topics
 
 `provideTopics()` provides the `postgres` topic backend. With

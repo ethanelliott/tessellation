@@ -225,6 +225,19 @@ Registered by `provideDatabase()` from `@tessellation/sqlite`; a database from `
 | `sqlite.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
 | `sqlite.checkSchema` | one of `off`, `warn`, `fail` | `warn` | What to do on start when the database differs from `tables`: `warn`, `fail` or `off`. |
 
+## queues
+
+Registered by `provideQueues()` from `@tessellation/postgres`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `queues.workers` | boolean | `true` | Run workers in this instance. |
+| `queues.notify` | boolean | `true` | Learn of new jobs at once, through `LISTEN` and `NOTIFY`, instead of at the next poll. Takes a connection besides the pool's. |
+| `queues.pollInterval` | duration | `5s` | How often an idle worker looks for jobs that no notification announced. |
+| `queues.lockDuration` | duration | `30s` | How long a job stays with a worker that no longer responds, before another runs it. |
+| `queues.keepDone` | duration | `1d` | How long to keep jobs that succeeded. |
+| `queues.keepFailed` | duration | `30d` | How long to keep jobs that failed for good. |
+
 ## bullmq
 
 Registered by `provideBullMQ()` from `@tessellation/bullmq`.

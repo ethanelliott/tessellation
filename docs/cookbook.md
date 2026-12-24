@@ -9,6 +9,7 @@ same.
 - [Filter and search](#filter-and-search)
 - [Report totals](#report-totals)
 - [Change several tables at once](#change-several-tables-at-once)
+- [Do slow work after the reply](#do-slow-work-after-the-reply)
 - [Turn domain errors into HTTP errors](#turn-domain-errors-into-http-errors)
 - [Know the tenant of each request](#know-the-tenant-of-each-request)
 - [Call another service](#call-another-service)
@@ -133,6 +134,34 @@ class Orders {
 
 If anything throws, both changes are rolled back. A nested `transaction()`
 is a savepoint.
+
+## Do slow work after the reply
+
+Add a job in the transaction that makes it necessary. A worker, here or on
+another instance, runs it, and tries again when it fails:
+
+```ts
+export const Receipts = defineQueue<{ orderId: string }>('receipts');
+
+r.post('/orders', {
+  body: NewOrder,
+  handler: ({ body }) =>
+    inject(Database).transaction(async () => {
+      const order = await inject(Orders).create(body);
+      await inject(Receipts).add({ orderId: order.id });
+      return created(order);
+    }),
+});
+
+provideWorker({
+  queue: Receipts,
+  run: ({ data }) => inject(Mailer).sendReceipt(data.orderId),
+});
+```
+
+`defineQueue()`, `provideWorker()` and the `provideQueues()` they need come from
+`@tessellation/postgres`. `@tessellation/bullmq` has the first two for Redis,
+without the transaction.
 
 ## Turn domain errors into HTTP errors
 

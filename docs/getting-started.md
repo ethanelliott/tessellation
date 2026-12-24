@@ -429,8 +429,9 @@ export function appProviders(): Provider[] {
 - [`@tessellation/http`](../packages/http): nested routes, middleware, auth,
   WebSockets, uploads, streaming and OpenAPI.
 - [`@tessellation/orm`](../packages/orm): relations, queries and migrations.
-- [`@tessellation/postgres`](../packages/postgres) in place of SQLite, and
-  [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
+- [`@tessellation/postgres`](../packages/postgres) in place of SQLite, with
+  [job queues](../packages/postgres#job-queues) for background work.
+- [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
 - [`@tessellation/mail`](../packages/mail) for email.
 - [`apps/example`](../apps/example): a larger app with auth, PostgreSQL,
   WebSockets, a scheduled job, Docker and Kubernetes.
