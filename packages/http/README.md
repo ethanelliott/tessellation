@@ -73,6 +73,9 @@ await bootstrapApplication({
 - Handlers run in the injection context. Return a value (200), `undefined`
   (204), a string, bytes, or a `Reply` from `created()`, `noContent()`,
   `redirect()`, `reply()`, `stream()` or `sse()`.
+- A handler that returns a value rather than a promise is answered at once,
+  the fastest path. To read the request after that, in a timer or work left
+  running, take `request` from the handler's context before it returns.
 - `name` names a route; `urlFor(name, params, query?)` builds its path with
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is

@@ -14,7 +14,7 @@ export type RequestObserver = (sample: RequestSample) => void;
 export interface RecorderOptions {
   readonly logger: Logger;
   readonly accessLog: boolean;
-  readonly observe: RequestObserver | undefined;
+  readonly observe?: RequestObserver | undefined;
 }
 
 export interface Finished {
