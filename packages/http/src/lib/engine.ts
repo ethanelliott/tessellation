@@ -7,6 +7,7 @@ import {
 } from '@tessellation/core';
 import { parseTraceparent } from '@tessellation/core/integration';
 
+import type { ApiVersions } from './api-versions.js';
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
 import type { CorsPolicy } from './cors.js';
@@ -16,7 +17,6 @@ import {
   noRoute,
   websocketRequired,
 } from './error-responder.js';
-import { methodNotAllowed } from './errors.js';
 import { InFlight } from './in-flight.js';
 import { identifyProblem } from './problem-details.js';
 import { Reply } from './reply.js';
@@ -38,7 +38,8 @@ import {
 import { Responder } from './responder.js';
 import { ResponseWriter } from './response-writer.js';
 import { RouteRunner } from './route-runner.js';
-import { type RouteMatch, Router } from './router.js';
+import { RouteTable } from './route-table.js';
+import type { RouteMatch } from './router.js';
 import type { WebSocketOrigins } from './websocket-origins.js';
 import { checkUpgrade } from './websocket-protocol.js';
 import { UpgradeReply, WebSocketSession } from './websocket.js';
@@ -61,6 +62,7 @@ export interface EngineOptions {
   exposeInternalErrors?: boolean;
   webSocketOrigins?: WebSocketOrigins | undefined;
   errorStacks?: boolean;
+  versions?: ApiVersions | undefined;
 }
 
 interface Exchange {
@@ -78,7 +80,7 @@ interface Exchange {
 type FoundRoute = Extract<RouteMatch<CompiledRoute>, { kind: 'found' }>;
 
 export class HttpEngine {
-  private readonly router = new Router<CompiledRoute>();
+  private readonly table: RouteTable;
   private readonly injector: Injector;
   private readonly logger: Logger;
   private readonly cors: CorsPolicy | undefined;
@@ -133,9 +135,7 @@ export class HttpEngine {
       requestTimeout: options.requestTimeout ?? 0,
       bodyLimit: this.bodyLimit,
     });
-    for (const route of routes) {
-      this.router.add(route.method, route.path, route);
-    }
+    this.table = new RouteTable(routes, options.versions);
   }
 
   get closing(): boolean {
@@ -275,6 +275,7 @@ export class HttpEngine {
       );
     }
 
+    response = this.table.describe(request, response);
     response = this.responder.annotate(request, response, span);
     const delivered = this.responder.deliver(this.delivery(exchange), response);
     if (delivered instanceof Reply) {
@@ -296,10 +297,10 @@ export class HttpEngine {
 
   private async preflight(exchange: Exchange, cors: CorsPolicy): Promise<void> {
     const { request } = exchange;
-    const methods = this.router.find('\0', request.path);
+    const methods = this.table.methodsAt(request.path);
     const response =
-      methods.kind === 'method-not-allowed'
-        ? cors.preflight(request, methods.allowed)
+      methods.length > 0
+        ? cors.preflight(request, methods)
         : this.errors.reply(noRoute(request), request, undefined);
     identifyProblem(response, request, exchange.span?.traceId);
     const delivered = this.responder.deliver(this.delivery(exchange), response);
@@ -313,19 +314,10 @@ export class HttpEngine {
 
   private respond(exchange: Exchange): Reply | Promise<Reply> {
     const { request } = exchange;
-    const match = this.router.find(request.method, request.path);
-    if (match.kind === 'found') {
-      return this.dispatch(exchange, match);
-    }
-    if (match.kind === 'method-not-allowed') {
-      const allowed = match.allowed.join(', ');
-      const error = methodNotAllowed(
-        `${request.method} is not allowed on ${request.path}; use ${allowed}.`,
-        { headers: { allow: allowed } },
-      );
-      return this.errors.reply(error, request, undefined);
-    }
-    return this.errors.reply(noRoute(request), request, undefined);
+    const match = this.table.find(request);
+    return match.kind === 'found'
+      ? this.dispatch(exchange, match)
+      : this.errors.reply(match.error, request, undefined);
   }
 
   private dispatch(
