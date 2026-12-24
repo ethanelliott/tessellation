@@ -14,6 +14,7 @@ same.
 - [Know the tenant of each request](#know-the-tenant-of-each-request)
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
+- [Let a language model use your API](#let-a-language-model-use-your-api)
 - [Cache slow lookups](#cache-slow-lookups)
 - [Make retried writes safe](#make-retried-writes-safe)
 - [Accept a file upload](#accept-a-file-upload)
@@ -309,6 +310,21 @@ const all = await api.get('/notes');
 A status other than 2xx throws an `HttpClientError` with the problem details
 as `body`. In tests, `createClient(url, { fetch: testFetch(app) })` sends the
 calls through the application in memory.
+
+## Let a language model use your API
+
+Mark the routes to offer with `tool: true`, and serve them over the Model
+Context Protocol:
+
+```ts
+r.get('/', { tool: true, summary: 'Search the notes', query: Search, handler });
+
+providers: [provideMcp({ middleware: [authenticated()] })];
+```
+
+A call goes through the route's own auth, validation and rate limits, with the
+credentials the client sent. See
+[`@tessellation/mcp`](../packages/mcp).
 
 ## Cache slow lookups
 

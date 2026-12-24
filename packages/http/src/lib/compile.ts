@@ -14,6 +14,7 @@ import type {
   RouteDefinition,
   RouteDocs,
   RouteNode,
+  ToolOptions,
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
 import { UploadBody } from './upload.js';
@@ -41,7 +42,8 @@ export interface CompiledRoute {
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
-  readonly docs: RouteDocs & {
+  readonly docs: Omit<RouteDocs, 'tool'> & {
+    readonly tool: ToolOptions | undefined;
     readonly tags: readonly string[];
     readonly secured: boolean;
     readonly errors: ReadonlyMap<number, DocumentedError>;
@@ -58,6 +60,7 @@ interface Scope {
   providers: Provider[];
   tags: string[];
   hidden: boolean;
+  tool: ToolOptions | undefined;
 }
 
 export function compileRoutes(
@@ -72,6 +75,7 @@ export function compileRoutes(
     providers: [],
     tags: [],
     hidden: false,
+    tool: undefined,
   };
 
   for (const tree of trees) {
@@ -115,7 +119,21 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     providers: [...scope.providers, ...(node.options.providers ?? [])],
     tags: [...scope.tags, ...(node.options.tags ?? [])],
     hidden: scope.hidden || node.options.hidden === true,
+    tool: toolOptions(node.options.tool, scope.tool),
   };
+}
+
+function toolOptions(
+  own: boolean | ToolOptions | undefined,
+  inherited: ToolOptions | undefined,
+): ToolOptions | undefined {
+  if (own === undefined) {
+    return inherited;
+  }
+  if (own === false) {
+    return undefined;
+  }
+  return own === true ? {} : own;
 }
 
 function checkParentParams(node: GroupDefinition, parent: Scope): void {
@@ -171,6 +189,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
       operationId: options.operationId ?? options.name,
       deprecated: options.deprecated,
       hidden: scope.hidden,
+      tool: scope.tool,
       tags: [...new Set(scope.tags)],
       secured: middleware.some((entry) => SECURED in entry),
       errors: documentedErrors(middleware),

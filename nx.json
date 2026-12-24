@@ -58,7 +58,8 @@
       "cli",
       "redis",
       "mail",
-      "storage"
+      "storage",
+      "mcp"
     ],
     "projectsRelationship": "fixed",
     "releaseTag": {
@@ -66,7 +67,7 @@
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail storage"
+      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail storage mcp"
     },
     "changelog": {
       "workspaceChangelog": {

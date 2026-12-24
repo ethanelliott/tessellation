@@ -90,6 +90,14 @@ export default defineConfig(
               onlyDependOnLibsWithTags: ['scope:core', 'scope:orm'],
             },
             { sourceTag: 'scope:orm', onlyDependOnLibsWithTags: [] },
+            {
+              sourceTag: 'scope:http',
+              onlyDependOnLibsWithTags: ['scope:core'],
+            },
+            {
+              sourceTag: 'scope:http-extension',
+              onlyDependOnLibsWithTags: ['scope:core', 'scope:http'],
+            },
           ],
         },
       ],

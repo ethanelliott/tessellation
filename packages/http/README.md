@@ -879,6 +879,11 @@ document at `/docs/openapi.json`, generated from route schemas and their
 options. Both are off by default, so a production API does not publish its
 whole surface; turn them on in development config.
 
+## Tools for language models
+
+`tool: true` on a route or group offers it to language models, through
+[`@tessellation/mcp`](../mcp).
+
 ## Typed client
 
 `createClient()` from `@tessellation/http/client` calls the API with the

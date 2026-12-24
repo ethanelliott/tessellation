@@ -22,6 +22,7 @@ A framework for building Node.js applications in TypeScript.
 | [`@tessellation/redis`](packages/redis)       | One shared Redis connection, and stores for rate limits, caches, sessions and idempotency keys across instances                  |
 | [`@tessellation/mail`](packages/mail)         | Email over SMTP or any other service, with logs, metrics, tracing and a mailbox for tests                                        |
 | [`@tessellation/storage`](packages/storage)   | Files in S3 and compatible services, a local directory or memory, with signed URLs, metrics and tracing                          |
+| [`@tessellation/mcp`](packages/mcp)           | HTTP routes as tools for language models, over the Model Context Protocol, with their auth, validation and limits                |
 
 [`apps/example`](apps/example) is a small API using all of it.
 
