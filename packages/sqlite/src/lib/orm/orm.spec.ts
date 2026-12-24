@@ -14,14 +14,18 @@ import {
 import {
   anyOf,
   type AnyTable,
+  array,
   avg,
   bigint,
   boolean,
   bytes,
+  check,
+  contains,
   count,
   countDistinct,
   createdAt,
   date,
+  decimal,
   factory,
   gt,
   gte,
@@ -29,10 +33,12 @@ import {
   index,
   integer,
   json,
+  lt,
   max,
   min,
   ne,
   oneOf,
+  overlaps,
   real,
   relations,
   sum,
@@ -652,6 +658,146 @@ describe('sqlite repository', () => {
         conflict: ['slug'],
       }),
     ).rejects.toThrow();
+  });
+
+  it('keeps decimals exact and filters lists', async () => {
+    const accounts = table('accounts', {
+      id: id(),
+      balance: decimal(12, 2).default('-5.5'),
+      value: array(text()).default(['a b', "it's", '', 'null', '{"x",\\}']),
+      big: array(bigint()).default([]),
+      flags: array(boolean()).default([true, false]),
+      rates: array(real()).default([0.5]),
+    });
+    const migrations = scratch();
+    await generate([accounts], migrations, 'create accounts');
+    const { db, logs } = await start([accounts], {
+      path: ':memory:',
+      migrations,
+    });
+    expect(differences(logs)).toEqual([]);
+
+    const repository = db.from(accounts);
+    const first = await repository.insert({});
+    expect(first).toEqual({
+      id: 1,
+      balance: '-5.50',
+      value: ['a b', "it's", '', 'null', '{"x",\\}'],
+      big: [],
+      flags: [true, false],
+      rates: [0.5],
+    });
+    await repository.insertMany([
+      { balance: '9999999999.99', value: ['a', 'b'], big: [2n ** 60n] },
+      { balance: '0.1', value: ['b', 'c'], big: [1n, 2n] },
+      { balance: '10', value: [] },
+    ]);
+    const ids = async (where: Where<typeof accounts>): Promise<number[]> =>
+      (await repository.find({ where, orderBy: { balance: 'asc' } })).map(
+        (row) => row.id,
+      );
+
+    expect(await ids({})).toEqual([1, 3, 4, 2]);
+    expect(await ids({ balance: gt('9.99') })).toEqual([4, 2]);
+    expect(await ids({ balance: '10.00' })).toEqual([4]);
+    expect(await ids({ value: contains(['b']) })).toEqual([3, 2]);
+    expect(await ids({ value: contains(['b', 'c']) })).toEqual([3]);
+    expect(await ids({ value: overlaps(['a', 'c']) })).toEqual([3, 2]);
+    expect(await ids({ big: contains([2n ** 60n]) })).toEqual([2]);
+    expect(await ids({ value: ['a', 'b'] })).toEqual([2]);
+
+    expect(
+      await repository.increment({ id: anyOf([1, 3]) }, { balance: '0.25' }),
+    ).toMatchObject([{ balance: '-5.25' }, { balance: '0.35' }]);
+    expect(
+      await repository.aggregate({
+        where: { balance: lt('11') },
+        select: {
+          total: sum('balance'),
+          mean: avg('balance'),
+          most: max('balance'),
+        },
+      }),
+    ).toEqual([{ total: '5.10', mean: 1.7, most: '10.00' }]);
+    const grouped = async (
+      having:
+        | { total: ReturnType<typeof gt<string>> }
+        | { mean: ReturnType<typeof lt<number>> },
+    ): Promise<unknown> =>
+      repository.aggregate({
+        groupBy: ['id'],
+        select: { total: sum('balance'), mean: avg('balance') },
+        having,
+        orderBy: { id: 'asc' },
+      });
+    expect(await grouped({ total: gt('0.35') })).toMatchObject([
+      { id: 2 },
+      { id: 4 },
+    ]);
+    expect(await grouped({ total: gt('123456789012.00') })).toEqual([]);
+    expect(await grouped({ mean: lt(5) })).toMatchObject([
+      { id: 1 },
+      { id: 3 },
+    ]);
+    expect(
+      await repository.aggregate({
+        groupBy: ['value'],
+        select: { rows: count() },
+        having: { value: contains(['c']) },
+      }),
+    ).toEqual([{ value: ['b', 'c'], rows: 1 }]);
+    const page = await repository.page({
+      orderBy: { balance: 'desc' },
+      limit: 2,
+    });
+    const rest = await repository.page({
+      orderBy: { balance: 'desc' },
+      limit: 2,
+      after: page.next,
+    });
+    expect([...page.items, ...rest.items].map((row) => row.id)).toEqual([
+      2, 4, 3, 1,
+    ]);
+    await expect(repository.insert({ balance: '1.005' })).rejects.toThrow(
+      '1.005 has more than 2 decimal places',
+    );
+  });
+
+  it('holds rows to checks, and changes them with migrations', async () => {
+    // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the table's type follows from its columns.
+    const stock = (least: number) =>
+      table(
+        'stock',
+        { count: integer(), note: text().default('') },
+        {
+          checks: (c) => [
+            check(
+              'enough',
+              `${c.count.sql} >= ${least} and ${c.note.sql} <> ')('`,
+            ),
+          ],
+        },
+      );
+    const migrations = scratch();
+    await generate([stock(1)], migrations, 'create stock');
+    const changed = await generate([stock(0)], migrations, 'allow empty stock');
+    expect(changed).toMatch(/WARNING: check stock_enough_\w{8}_check is added/);
+    const { db, logs } = await start([stock(0)], {
+      path: ':memory:',
+      migrations,
+    });
+    expect(differences(logs)).toEqual([]);
+
+    await db.from(stock(0)).insert({ count: 0 });
+    await expect(db.from(stock(0)).insert({ count: -1 })).rejects.toThrow(
+      /check constraint/i,
+    );
+    await db.from(stock(0)).delete({ count: 0 });
+    await db.rollback();
+    await expect(db.schemaChanges([stock(1)])).resolves.toEqual([]);
+    await expect(db.from(stock(1)).insert({ count: 0 })).rejects.toThrow(
+      /check constraint/i,
+    );
   });
 
   it('filters by related rows, reads distinct rows and filters groups', async () => {

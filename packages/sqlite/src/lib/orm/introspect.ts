@@ -1,11 +1,13 @@
 import type { ReferentialAction, SqlQuery } from '@tessellation/orm';
 import {
+  type CheckSchema,
   type ColumnSchema,
   constraintName,
   type DatabaseSchema,
   type Executor,
   type ForeignKeySchema,
   type IndexSchema,
+  isManagedCheck,
   type TableSchema,
 } from '@tessellation/orm/dialect';
 
@@ -120,9 +122,36 @@ async function foreignKeysOf(
   });
 }
 
+function checksIn(definition: string): CheckSchema[] {
+  const constraints = definition.matchAll(
+    /constraint\s+"((?:[^"]|"")+)"\s+check\s*\(/gi,
+  );
+  return [...constraints]
+    .map((match) => ({
+      name: match[1].replaceAll('""', '"'),
+      condition: enclosed(definition.slice(match.index + match[0].length)),
+    }))
+    .filter(({ name }) => isManagedCheck(name));
+}
+
+function enclosed(text: string): string {
+  let depth = 1;
+  for (const token of text.matchAll(/'(?:[^']|'')*'|"(?:[^"]|"")*"|[()]/g)) {
+    if (token[0] === '(') {
+      depth += 1;
+    } else if (token[0] === ')') {
+      depth -= 1;
+    }
+    if (depth === 0) {
+      return text.slice(0, token.index);
+    }
+  }
+  return text;
+}
+
 async function describeTable(
   executor: Executor<SqlQuery>,
-  name: string,
+  { name, definition }: { name: string; definition: string },
 ): Promise<TableSchema> {
   const { columns, primaryKey } = await columnsOf(executor, name);
   return {
@@ -131,6 +160,7 @@ async function describeTable(
     primaryKey,
     indexes: await indexesOf(executor, name),
     foreignKeys: await foreignKeysOf(executor, name),
+    checks: checksIn(definition),
   };
 }
 
@@ -140,11 +170,16 @@ export async function introspect(
 ): Promise<DatabaseSchema> {
   const names = await rows(
     executor,
-    sql`select name from sqlite_schema where type = 'table' and substr(name, 1, 7) <> 'sqlite_' order by name`,
+    sql`select name, sql from sqlite_schema where type = 'table' and substr(name, 1, 7) <> 'sqlite_' order by name`,
   );
   const tables: TableSchema[] = [];
   for (const row of names) {
-    tables.push(await describeTable(executor, text(row['name'])));
+    tables.push(
+      await describeTable(executor, {
+        name: text(row['name']),
+        definition: text(row['sql']),
+      }),
+    );
   }
   return { tables };
 }

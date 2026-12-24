@@ -1,3 +1,5 @@
+import type { DecimalSize } from './decimal.js';
+
 export type ColumnKind =
   | 'id'
   | 'integer'
@@ -9,7 +11,9 @@ export type ColumnKind =
   | 'timestamp'
   | 'date'
   | 'json'
-  | 'bytes';
+  | 'bytes'
+  | 'decimal'
+  | 'array';
 
 /** What happens to rows that reference a deleted row. */
 export type ReferentialAction =
@@ -30,6 +34,8 @@ export interface ColumnConfig {
   readonly defaultFn: (() => unknown) | undefined;
   readonly onUpdate: (() => unknown) | undefined;
   readonly values: readonly string[] | undefined;
+  readonly decimal: DecimalSize | undefined;
+  readonly element: ColumnConfig | undefined;
 }
 
 export interface ColumnBinding {
@@ -70,7 +76,7 @@ export class Column<
   default(value: T): Column<T, Null, true, Key> {
     if (!isLiteral(value)) {
       throw new TypeError(
-        'default() takes a string, number, boolean or bigint, or JSON for a json column; use defaultFn() for anything else.',
+        'default() takes a string, number, boolean or bigint, or JSON for a json or array column; use defaultFn() for anything else.',
       );
     }
     return this.with({ default: { kind: 'value', value } });
@@ -146,6 +152,8 @@ function column<T, Optional extends boolean = false>(
     defaultFn: undefined,
     onUpdate: undefined,
     values: undefined,
+    decimal: undefined,
+    element: undefined,
     ...change,
   });
 }
@@ -167,6 +175,47 @@ export function bigint(): Column<bigint, false, false, false> {
 /** A double-precision number. */
 export function real(): Column<number, false, false, false> {
   return column('real');
+}
+
+/**
+ * An exact number of up to `precision` digits, `scale` of them after the
+ * point, for money and the like. Read and written as text, such as `'12.50'`,
+ * since a `number` would round it. SQLite holds at most 18 digits.
+ */
+export function decimal(
+  precision: number,
+  scale = 0,
+): Column<string, false, false, false> {
+  const whole = Number.isInteger(precision) && Number.isInteger(scale);
+  if (!whole || scale < 0 || precision < 1 || scale > precision) {
+    throw new RangeError(
+      `decimal() takes a number of digits and how many follow the point, not ${precision} and ${scale}.`,
+    );
+  }
+  return column('decimal', { decimal: { precision, scale } });
+}
+
+const ELEMENTS: ReadonlySet<ColumnKind> = new Set([
+  'integer',
+  'bigint',
+  'real',
+  'text',
+  'uuid',
+  'boolean',
+]);
+
+/**
+ * A list of values of one kind: `array(text())`. Filter with `contains()` and
+ * `overlaps()`, and on PostgreSQL index it with `.using('gin')`. SQLite
+ * stores it as JSON.
+ */
+export function array<T extends string | number | bigint | boolean>(
+  of: Column<T, false, false, false>,
+): Column<T[], false, false, false> {
+  if (!ELEMENTS.has(of.config.kind)) {
+    throw new TypeError(`array() cannot hold ${of.config.kind} values.`);
+  }
+  return column('array', { element: of.config });
 }
 
 export function text(): Column<string, false, false, false> {

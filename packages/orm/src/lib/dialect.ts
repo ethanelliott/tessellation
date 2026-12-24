@@ -1,5 +1,8 @@
 import type { ColumnConfig } from './columns.js';
 
+/** How two lists compare: the first holds all of the second, or any of it. */
+export type ListOperator = 'contains' | 'overlaps';
+
 /** A parameterized query, as a database package's `sql` builds it. */
 export interface SqlFragment {
   readonly text: string;
@@ -28,6 +31,10 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   toDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** A value as the driver returned it, as the row type has it. */
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
+  /** Compares an array column with a list already converted by `toDriver`. */
+  compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
+  /** How many of the units a column is stored in make one, where averages are of those units. */
+  averageUnits?: (column: ColumnConfig) => number;
   /**
    * What converts a column's values that are not null, or undefined where the
    * driver's values are already right: `fromDriver`, decided once per column

@@ -1,5 +1,9 @@
 import type { SqlQuery } from '@tessellation/orm';
-import type { ColumnConfig, QueryDialect } from '@tessellation/orm/dialect';
+import {
+  type ColumnConfig,
+  decimalUnits,
+  type QueryDialect,
+} from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 
@@ -9,6 +13,9 @@ function toDriver(column: ColumnConfig, value: unknown): unknown {
   }
   if (column.kind === 'json') {
     return JSON.stringify(value);
+  }
+  if (column.kind === 'decimal') {
+    decimalUnits(column, value);
   }
   if (typeof value === 'bigint') {
     return value.toString();
@@ -27,9 +34,25 @@ function decoder(
           : value;
     case 'date':
       return (value) => (value instanceof Date ? localDate(value) : value);
+    case 'array':
+      return column.element === undefined
+        ? undefined
+        : listDecoder(column.element);
     default:
       return undefined;
   }
+}
+
+function listDecoder(
+  element: ColumnConfig,
+): ((value: unknown) => unknown) | undefined {
+  const decode = decoder(element);
+  return decode === undefined
+    ? undefined
+    : (value) =>
+        Array.isArray(value)
+          ? value.map((item) => (item === null ? null : decode(item)))
+          : value;
 }
 
 function fromDriver(column: ColumnConfig, value: unknown): unknown {
@@ -60,6 +83,10 @@ export const postgresQueries: QueryDialect<SqlQuery> = {
   maxParameters: 65_535,
   toDriver,
   fromDriver,
+  compareLists: (operator, column, list) =>
+    operator === 'contains'
+      ? sql`${column} @> ${list}`
+      : sql`${column} && ${list}`,
   decoder,
   preciseColumn,
 };
