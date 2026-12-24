@@ -340,6 +340,31 @@ const resolveTenant: Middleware = (context, next) =>
 const tenantId = Tenant.require().id;
 ```
 
+## Audit log
+
+`audit()` records who did what, and to what:
+
+```ts
+await db.transaction(async () => {
+  await db.from(orders).update({ id }, { status: 'refunded' });
+  await audit('order.refunded', {
+    target: { type: 'order', id },
+    details: { amount },
+  });
+});
+```
+
+The actor is the request's principal, with `provideAuth()` from
+`@tessellation/http`. Elsewhere, name one with
+`withActor({ id: 'nightly-cleanup', kind: 'job' }, () => ...)`, or pass `actor`
+to `audit()`, as at sign-in, when nobody is signed in yet. Entries also carry
+the request's id.
+
+Entries go to the application's log at info until `provideAudit()` gives them a
+store. `auditStore()` from `@tessellation/orm` keeps them in a table, in the
+same transaction as the change, so that neither is kept without the other.
+`audit()` throws when an entry cannot be written.
+
 ## Metrics
 
 Record metrics on `inject(MetricsRegistry)` from anywhere. `provideMetrics()`
@@ -530,7 +555,8 @@ for await (const ride of inject(RideState).watch({ key: riderId, signal })) {
 - With `provideMetrics()`: `topic_subscribers` and `topic_messages_total`.
 
 By default a topic reaches the subscribers in its own process. Set
-`topics.backend: redis` (from `provideBullMQ()` in `@tessellation/bullmq`) to
+`topics.backend: redis` (from `provideBullMQ()` in `@tessellation/bullmq`) or
+`postgres` (from `provideTopics()` in `@tessellation/postgres`) to
 reach every replica too:
 
 ```yaml

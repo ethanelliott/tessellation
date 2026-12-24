@@ -48,12 +48,28 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   preciseColumn?: (column: ColumnConfig, name: Q) => Q | undefined;
 }
 
+/** How `batches()` reads a query's rows. */
+export interface BatchOptions<R> {
+  readonly size: number;
+  readonly read: (
+    rows: readonly Record<string, unknown>[],
+  ) => R[] | Promise<R[]>;
+}
+
 /** Runs queries: a database package's `Database`. */
 export interface Executor<Q extends SqlFragment = SqlFragment> {
   query: (query: Q) => Promise<{
     readonly rows: readonly Record<string, unknown>[];
     readonly rowCount: number;
   }>;
+  /**
+   * Runs a query and yields what `read` makes of its rows, `size` rows at a
+   * time. Queries `read` makes see the same transaction.
+   */
+  batches?: <R>(
+    query: Q,
+    options: BatchOptions<R>,
+  ) => AsyncGenerator<R[], void, undefined>;
   /** Whether the running code is in a transaction, where the database can tell. */
   readonly inTransaction?: boolean;
   /** Runs `fn` in a transaction, joining the one already open if any. */

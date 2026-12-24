@@ -14,6 +14,7 @@ export {
 } from './lib/definition.js';
 export { type JobLockOptions, provideJobLock } from './lib/job-lock.js';
 export { sql } from './lib/sql.js';
+export { provideTopics, type TopicsOptions } from './lib/topics.js';
 export type {
   MigrationContext,
   MigrationModule,

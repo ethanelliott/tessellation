@@ -3,6 +3,7 @@ import {
   inject,
   provide,
   type Provider,
+  withActor,
 } from '@tessellation/core';
 
 import { annotate } from '../annotate.js';
@@ -54,7 +55,9 @@ const authenticate: Middleware = (context, next) => {
       return next();
     }
     addLogFields({ principal: found.id });
-    return CurrentPrincipal.run(found, next);
+    return withActor({ id: found.id, kind: found.strategy }, () =>
+      CurrentPrincipal.run(found, next),
+    );
   };
   const wrapped = strategies.reduceRight<() => Promise<Reply>>(
     (inner, { middleware }) =>
