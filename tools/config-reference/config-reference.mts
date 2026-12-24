@@ -104,6 +104,12 @@ const SECTIONS: readonly SectionSource[] = [
       '`provideDatabase()` from `@tessellation/sqlite`; a database from `defineDatabase(name)` reads the same settings under `name`',
   },
   {
+    key: 'queues',
+    file: 'packages/postgres/src/lib/queues/config.ts',
+    shape: 'shape',
+    provider: '`provideQueues()` from `@tessellation/postgres`',
+  },
+  {
     key: 'bullmq',
     file: 'packages/bullmq/src/lib/config.ts',
     shape: 'shape',
@@ -120,6 +126,12 @@ const SECTIONS: readonly SectionSource[] = [
     file: 'packages/mail/src/lib/config.ts',
     shape: 'shape',
     provider: '`provideMail()` from `@tessellation/mail`',
+  },
+  {
+    key: 'storage',
+    file: 'packages/storage/src/lib/config.ts',
+    shape: 'storageShape',
+    provider: '`provideStorage()` from `@tessellation/storage`',
   },
 ];
 

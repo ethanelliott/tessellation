@@ -58,6 +58,8 @@ export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly primaryKey: readonly string[];
   readonly indexes: readonly IndexSpec[];
   readonly checks: readonly CheckDefinition[];
+  readonly deletedAt: string | undefined;
+  readonly version: string | undefined;
   readonly relations: Relations;
   readonly phantom?: R;
 }
@@ -172,9 +174,25 @@ export function table<const C extends Columns>(
       primaryKey,
       indexes: options.indexes?.(references) ?? [],
       checks: options.checks?.(references) ?? [],
+      deletedAt: soleRole(name, typed, 'deletedAt'),
+      version: soleRole(name, typed, 'version'),
       relations: {},
     },
   };
+}
+
+function soleRole(
+  name: string,
+  columns: Columns,
+  role: 'deletedAt' | 'version',
+): string | undefined {
+  const keys = Object.keys(columns).filter(
+    (key) => columns[key].config.role === role,
+  );
+  if (keys.length > 1) {
+    throw new Error(`Table ${name} can have one ${role}() column, not two.`);
+  }
+  return keys.at(0);
 }
 
 function indexColumns<C extends Columns>(columns: C): IndexColumns<C> {

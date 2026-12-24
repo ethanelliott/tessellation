@@ -5,7 +5,7 @@ type Entries = [string, unknown][];
 export class RowValues {
   constructor(private readonly table: AnyTable) {}
 
-  given(values: Readonly<Record<string, unknown>>): Entries {
+  private given(values: Readonly<Record<string, unknown>>): Entries {
     const entries: Entries = [];
     for (const [key, value] of Object.entries(values)) {
       columnOf(this.table, key);
@@ -14,6 +14,19 @@ export class RowValues {
       }
     }
     return entries;
+  }
+
+  changes(values: Readonly<Record<string, unknown>>): Entries {
+    return this.given(values).filter(([key]) => !this.isVersion(key));
+  }
+
+  isVersion(key: string): boolean {
+    return key === metaOf(this.table).version;
+  }
+
+  nextVersion(): Entries {
+    const { version } = metaOf(this.table);
+    return version === undefined ? [] : [[version, 1]];
   }
 
   insert(values: Readonly<Record<string, unknown>>): Entries {

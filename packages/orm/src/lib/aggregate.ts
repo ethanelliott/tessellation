@@ -1,5 +1,6 @@
 import type { ColumnConfig } from './columns.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
+import { compileRows } from './live-rows.js';
 import {
   type AnyTable,
   columnName,
@@ -8,7 +9,7 @@ import {
   type Row,
   tableName,
 } from './table.js';
-import { comparison, compileWhere, type Match, type Where } from './where.js';
+import { comparison, type Match, type Scope, type Where } from './where.js';
 
 type AggregateFunction = 'count' | 'sum' | 'avg' | 'min' | 'max';
 
@@ -106,10 +107,13 @@ interface AnyAggregateOptions {
 }
 
 export class AggregateQuery<Q extends SqlFragment> {
-  constructor(
-    private readonly table: AnyTable,
-    private readonly dialect: QueryDialect<Q>,
-  ) {}
+  private readonly table: AnyTable;
+  private readonly dialect: QueryDialect<Q>;
+
+  constructor(private readonly scope: Scope<Q>) {
+    this.table = scope.table;
+    this.dialect = scope.dialect;
+  }
 
   statement(options: AnyAggregateOptions): Q {
     const { sql } = this.dialect;
@@ -130,10 +134,7 @@ export class AggregateQuery<Q extends SqlFragment> {
     if (selected.length === 0) {
       throw new TypeError('aggregate() needs something to select.');
     }
-    const condition =
-      options.where === undefined
-        ? undefined
-        : compileWhere(options.where, this.table, this.dialect);
+    const condition = compileRows(options.where, this.scope);
     let query = sql`select ${sql.join(selected)} from ${sql.identifier(tableName(this.table))}`;
     if (condition !== undefined) {
       query = sql`${query} where ${condition}`;

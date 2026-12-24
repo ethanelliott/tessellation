@@ -226,6 +226,19 @@ Registered by `provideDatabase()` from `@tessellation/sqlite`; a database from `
 | `sqlite.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
 | `sqlite.checkSchema` | one of `off`, `warn`, `fail` | `warn` | What to do on start when the database differs from `tables`: `warn`, `fail` or `off`. |
 
+## queues
+
+Registered by `provideQueues()` from `@tessellation/postgres`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `queues.workers` | boolean | `true` | Run workers in this instance. |
+| `queues.notify` | boolean | `true` | Learn of new jobs at once, through `LISTEN` and `NOTIFY`, instead of at the next poll. Takes a connection besides the pool's. |
+| `queues.pollInterval` | duration | `5s` | How often an idle worker looks for jobs that no notification announced. |
+| `queues.lockDuration` | duration | `30s` | How long a job stays with a worker that no longer responds, before another runs it. |
+| `queues.keepDone` | duration | `1d` | How long to keep jobs that succeeded. |
+| `queues.keepFailed` | duration | `30d` | How long to keep jobs that failed for good. |
+
 ## bullmq
 
 Registered by `provideBullMQ()` from `@tessellation/bullmq`.
@@ -279,3 +292,21 @@ Registered by `provideMail()` from `@tessellation/mail`.
 | `mail.tls` | one of `starttls`, `implicit`, `off` |  | `starttls` encrypts before anything is sent, or fails; `implicit` encrypts from the start; `off` sends in the clear, for a server on the same machine. |
 | `mail.maxConnections` | integer, 1 to 100 | `5` | Connections to keep open to the server. |
 | `mail.timeout` | duration | `30s` | Give up connecting, or waiting for the server, after this long. |
+
+## storage
+
+Registered by `provideStorage()` from `@tessellation/storage`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `storage.backend` | one of `s3`, `local`, `memory` | `local` | Where files go: `s3` for S3 and compatible services, `local` for a directory, or `memory` for tests. |
+| `storage.directory` | string: a directory | `storage` | The directory of the `local` backend. |
+| `storage.bucket` | string: a bucket name |  | The bucket of the `s3` backend. |
+| `storage.region` | string: a region | `us-east-1` | The bucket's region. |
+| `storage.endpoint` | string: an http:// or https:// URL |  | URL of a compatible service, such as `https://<account>.r2.cloudflarestorage.com`. Defaults to Amazon S3. |
+| `storage.pathStyle` | boolean |  | Put the bucket in the path instead of the host name. Defaults to true with an `endpoint`. |
+| `storage.prefix` | string | `` | Starts the name of every object, such as `production/`. |
+| `storage.accessKeyId` | string: an access key id |  | Access key id. |
+| `storage.secretAccessKey` | secret string |  | Secret access key; read it from a file with `${file:...}`. |
+| `storage.sessionToken` | secret string |  | Session token of temporary credentials. |
+| `storage.timeout` | duration | `30s` | Give up waiting for the service to answer after this long. |
