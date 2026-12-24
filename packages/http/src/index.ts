@@ -210,6 +210,7 @@ export {
   type StreamChunk,
   type StreamOptions,
 } from './lib/streaming.js';
+export type { ToolOptions } from './lib/tool-options.js';
 export { nodeTransport } from './lib/transports/node.js';
 export type {
   ListeningServer,

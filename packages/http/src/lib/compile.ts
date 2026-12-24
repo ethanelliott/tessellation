@@ -20,6 +20,7 @@ import type {
 } from './routes.js';
 import { UNLOGGED } from './separate-routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
+import type { ToolOptions } from './tool-options.js';
 import { UploadBody } from './upload.js';
 import { checkProtocols } from './websocket-protocol.js';
 import type { ErasedHandlers } from './websocket.js';
@@ -46,8 +47,9 @@ export interface CompiledRoute {
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
   readonly versions: readonly VersionRange[];
-  readonly docs: Omit<RouteDocs, 'deprecated'> & {
+  readonly docs: Omit<RouteDocs, 'deprecated' | 'tool'> & {
     readonly deprecated: boolean;
+    readonly tool: ToolOptions | undefined;
     readonly tags: readonly string[];
     readonly secured: boolean;
     readonly errors: ReadonlyMap<number, DocumentedError>;
@@ -67,6 +69,7 @@ interface Scope {
   versions: VersionRange[];
   tags: string[];
   hidden: boolean;
+  tool: ToolOptions | undefined;
 }
 
 export function compileRoutes(
@@ -82,6 +85,7 @@ export function compileRoutes(
     versions: [],
     tags: [],
     hidden: false,
+    tool: undefined,
   };
 
   for (const tree of trees) {
@@ -129,7 +133,21 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     ],
     tags: [...scope.tags, ...(node.options.tags ?? [])],
     hidden: scope.hidden || node.options.hidden === true,
+    tool: toolOptions(node.options.tool, scope.tool),
   };
+}
+
+function toolOptions(
+  own: boolean | ToolOptions | undefined,
+  inherited: ToolOptions | undefined,
+): ToolOptions | undefined {
+  if (own === undefined) {
+    return inherited;
+  }
+  if (own === false) {
+    return undefined;
+  }
+  return own === true ? {} : own;
 }
 
 function checkParentParams(node: GroupDefinition, parent: Scope): void {
@@ -203,6 +221,7 @@ function docsOf(
     deprecated:
       options.deprecated !== undefined && options.deprecated !== false,
     hidden: scope.hidden,
+    tool: scope.tool,
     tags: [...new Set(scope.tags)],
     secured: middleware.some((entry) => SECURED in entry),
     errors: documentedErrors(middleware),

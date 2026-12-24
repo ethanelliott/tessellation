@@ -440,5 +440,7 @@ export function appProviders(): Provider[] {
 - A [development dashboard](../packages/http#development-dashboard) of requests,
   queries, logs and jobs.
 - [`@tessellation/storage`](../packages/storage) for files, locally or in S3.
+- [`@tessellation/mcp`](../packages/mcp) to offer routes to language models as
+  tools.
 - [`apps/example`](../apps/example): a larger app with auth, PostgreSQL,
   WebSockets, a scheduled job, Docker and Kubernetes.

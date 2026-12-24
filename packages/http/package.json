@@ -43,6 +43,12 @@
       "import": "./dist/client.js",
       "default": "./dist/client.js"
     },
+    "./integration": {
+      "@tessellation/source": "./src/integration.ts",
+      "types": "./dist/integration.d.ts",
+      "import": "./dist/integration.js",
+      "default": "./dist/integration.js"
+    },
     "./dashboard": {
       "@tessellation/source": "./src/dashboard.ts",
       "types": "./dist/dashboard.d.ts",
@@ -67,7 +73,7 @@
   "nx": {
     "name": "http",
     "tags": [
-      "scope:extension",
+      "scope:http",
       "type:lib"
     ]
   },
