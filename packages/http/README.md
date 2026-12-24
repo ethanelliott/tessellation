@@ -178,6 +178,17 @@ Middleware runs outermost first: the global rate limit, then
 the errors a middleware returns in OpenAPI; it returns a documented copy and
 leaves the middleware you pass unchanged.
 
+## Feature flags
+
+`requireFlag()` answers 404 while a [flag](../core#feature-flags) is off for the
+signed-in user:
+
+```ts
+routes('/assistant', { middleware: [requireFlag(flags, 'assistant')] }, (r) => [
+  r.post('/', { handler: ask }),
+]);
+```
+
 ## Request-scoped providers
 
 Providers on a route or group are created once per request and can inject

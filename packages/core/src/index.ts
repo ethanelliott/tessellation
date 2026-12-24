@@ -103,6 +103,12 @@ export {
   type ProviderToken,
   type Type,
 } from './lib/di/token.js';
+export type {
+  FlagAudience,
+  FlagRule,
+  FlagShare,
+} from './lib/flags/flag-rule.js';
+export { defineFlags, Flags, provideFlags } from './lib/flags/flags.js';
 export {
   HealthConfig,
   HealthServer,

@@ -396,6 +396,45 @@ store. `auditStore()` from `@tessellation/orm` keeps them in a table, in the
 same transaction as the change, so that neither is kept without the other.
 `audit()` throws when an entry cannot be written.
 
+## Feature flags
+
+`defineFlags()` names the flags of an application and who each is on for:
+
+```ts
+export const flags = defineFlags({
+  newCheckout: false,
+  fastSearch: '20%', // of users
+  assistant: { for: ['ada', 'grace'], share: '5%' }, // these, and 5% of the others
+});
+
+providers: [provideFlags(flags), provideConfigReload()];
+
+if (flags.isOn('fastSearch')) {
+  return searchFast(query);
+}
+```
+
+The `flags` config section replaces these rules one by one, and with
+`provideConfigReload()` it does so without a restart:
+
+```yaml
+flags:
+  newCheckout: true
+  fastSearch: 50%
+```
+
+- **Who is asking** is `currentActor()`: the signed-in user in HTTP, or whoever
+  `withActor()` names. Pass an id to ask for something else, such as a tenant:
+  `flags.isOn('fastSearch', tenant.id)`. With nobody signed in, only a flag that is
+  on for everyone is on.
+- **A share** always has the same users, on every server, and keeps them as it
+  grows. Each flag has its own.
+- **Names are checked** by the compiler in code and on start in the config, so a
+  flag that was removed can't linger in either.
+- `flags.all()` has all of them for one user, for a web page.
+
+In a test, set them with `config: { flags: { newCheckout: true } }`.
+
 ## Metrics
 
 Record metrics on `inject(MetricsRegistry)` from anywhere. `provideMetrics()`

@@ -15,6 +15,7 @@ same.
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
 - [Turn on debug logs without a restart](#turn-on-debug-logs-without-a-restart)
+- [Release a feature step by step](#release-a-feature-step-by-step)
 - [Cache slow lookups](#cache-slow-lookups)
 - [Make retried writes safe](#make-retried-writes-safe)
 - [Accept a file upload](#accept-a-file-upload)
@@ -325,6 +326,29 @@ logging:
 
 See [changes without a restart](../packages/core#changes-without-a-restart) to make
 your own settings follow too.
+
+## Release a feature step by step
+
+Put it behind a flag that is off, and raise its share in the config file:
+
+```ts
+export const flags = defineFlags({ fastSearch: false });
+
+providers: [provideFlags(flags), provideConfigReload()];
+
+r.get('/search', {
+  handler: ({ query }) =>
+    flags.isOn('fastSearch') ? searchFast(query) : search(query),
+});
+```
+
+```yaml
+flags:
+  fastSearch: 10%
+```
+
+Users who have it keep it as the share grows. See
+[feature flags](../packages/core#feature-flags).
 
 ## Cache slow lookups
 
