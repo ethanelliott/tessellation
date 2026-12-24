@@ -1,249 +1,42 @@
 import cluster from 'node:cluster';
+import { createServer, type IncomingMessage } from 'node:http';
 import {
-  createServer,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from 'node:http';
-import type { AddressInfo, ListenOptions, Socket } from 'node:net';
+  createSecureServer,
+  Http2ServerRequest,
+  Http2ServerResponse,
+} from 'node:http2';
+import { createServer as createHttpsServer } from 'node:https';
+import type {
+  AddressInfo,
+  ListenOptions,
+  Server as NetServer,
+  Socket,
+} from 'node:net';
 
-import {
-  HttpRequest,
-  type OutgoingResponse,
-  type ResponseSink,
-  type ResponseStream,
-} from '../request.js';
+import type { Certificate } from './certificate.js';
+import { Http2Sink, limitReceiving } from './http2-exchange.js';
+import { NodeRequest } from './node-request.js';
+import { NodeSink } from './node-sink.js';
 import { NodeWebSockets } from './node-websocket.js';
-import {
-  BodyQueue,
-  bodyTooLarge,
-  clientDisconnected,
-  EMPTY_BODY,
-  type ListeningServer,
-  type RequestHandler,
-  type Transport,
-  type TransportOptions,
+import type {
+  ListeningServer,
+  RequestHandler,
+  Transport,
+  TransportOptions,
 } from './transport.js';
 
-class NodeRequest extends HttpRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly queryString: string;
-  readonly headers: Readonly<Record<string, string | undefined>>;
-  closeConnection = false;
-  private bodyPromise: Promise<Uint8Array> | undefined;
-  private streamed = false;
+const MAX_STREAMS = 256;
+const FLUSH_GRACE = 500;
 
-  constructor(private readonly raw: IncomingMessage) {
-    super();
-    const url = raw.url ?? '/';
-    const queryStart = url.indexOf('?');
-    this.method = raw.method ?? 'GET';
-    this.path = queryStart === -1 ? url : url.slice(0, queryStart);
-    this.queryString = queryStart === -1 ? '' : url.slice(queryStart + 1);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Node joins repeated request headers into one string; only set-cookie, a response header, is an array.
-    this.headers = raw.headers as Record<string, string | undefined>;
-  }
+type AnyServer = NetServer & {
+  keepAliveTimeout?: number;
+  headersTimeout?: number;
+  requestTimeout?: number;
+  closeIdleConnections?: () => void;
+  setSecureContext?: (certificate: Certificate) => void;
+};
 
-  get remoteAddress(): string {
-    return this.raw.socket.remoteAddress ?? '';
-  }
-
-  body(): Promise<Uint8Array> {
-    if (this.streamed) {
-      return Promise.reject(
-        new Error('This request body is streamed: read it from the upload.'),
-      );
-    }
-    this.bodyPromise ??= this.readBody();
-    return this.bodyPromise;
-  }
-
-  override stream(): AsyncIterable<Uint8Array> {
-    if (this.bodyPromise !== undefined) {
-      return super.stream();
-    }
-    this.streamed = true;
-    const { raw, bodyLimit: limit } = this;
-    const queue = new BodyQueue(limit, {
-      pause: () => raw.pause(),
-      resume: () => raw.resume(),
-    });
-    const declared = Number(raw.headers['content-length'] ?? Number.NaN);
-    if (
-      declared === 0 ||
-      (Number.isNaN(declared) && raw.headers['transfer-encoding'] === undefined)
-    ) {
-      queue.end();
-      return queue;
-    }
-    this.closeConnection = true;
-    if (declared > limit) {
-      queue.fail(bodyTooLarge(limit));
-      return queue;
-    }
-    if (raw.destroyed) {
-      queue.fail(clientDisconnected());
-      return queue;
-    }
-
-    raw.on('data', (chunk: Buffer) => {
-      if (!queue.push(chunk)) {
-        raw.pause();
-      }
-    });
-    raw.on('end', () => {
-      if (!queue.failed) {
-        this.closeConnection = false;
-      }
-      queue.end();
-    });
-    raw.on('error', () => queue.fail(clientDisconnected()));
-    raw.on('close', () => queue.fail(clientDisconnected()));
-    return queue;
-  }
-
-  private readBody(): Promise<Uint8Array> {
-    const { raw, bodyLimit } = this;
-    const declared = Number(raw.headers['content-length'] ?? Number.NaN);
-
-    if (declared > bodyLimit) {
-      this.closeConnection = true;
-      return Promise.reject(bodyTooLarge(bodyLimit));
-    }
-    if (
-      declared === 0 ||
-      (Number.isNaN(declared) && raw.headers['transfer-encoding'] === undefined)
-    ) {
-      return Promise.resolve(EMPTY_BODY);
-    }
-    if (raw.destroyed) {
-      return Promise.reject(clientDisconnected());
-    }
-
-    return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      let rejected = false;
-
-      raw.on('data', (chunk: Buffer) => {
-        if (rejected) {
-          return;
-        }
-        size += chunk.byteLength;
-        if (size > bodyLimit) {
-          rejected = true;
-          this.closeConnection = true;
-          chunks.length = 0;
-          reject(bodyTooLarge(bodyLimit));
-          return;
-        }
-        chunks.push(chunk);
-      });
-      raw.on('end', () => {
-        if (!rejected) {
-          resolve(
-            chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size),
-          );
-        }
-      });
-      raw.on('error', () => reject(clientDisconnected()));
-      raw.on('close', () => reject(clientDisconnected()));
-    });
-  }
-}
-
-class NodeSink implements ResponseSink {
-  constructor(
-    private readonly request: NodeRequest,
-    private readonly response: ServerResponse,
-  ) {}
-
-  get aborted(): boolean {
-    return this.response.destroyed && !this.response.writableFinished;
-  }
-
-  onAbort(handler: () => void): void {
-    this.response.once('close', () => {
-      if (!this.response.writableFinished) {
-        handler();
-      }
-    });
-  }
-
-  send({ status, headers, body, head, cookies = [] }: OutgoingResponse): void {
-    const { response } = this;
-    const outgoing: Record<string, string | string[]> = { ...headers };
-    if (cookies.length > 0) {
-      outgoing['set-cookie'] = withCookies(headers['set-cookie'], cookies);
-    }
-
-    if (body !== undefined) {
-      outgoing['content-length'] = String(
-        typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength,
-      );
-    } else if (status !== 204 && status !== 304 && !head) {
-      outgoing['content-length'] = '0';
-    }
-    if (this.request.closeConnection) {
-      outgoing['connection'] = 'close';
-    }
-
-    response.writeHead(status, outgoing);
-    response.end(body);
-  }
-
-  stream(
-    status: number,
-    headers: Readonly<Record<string, string>>,
-    cookies: readonly string[] = [],
-  ): ResponseStream {
-    const { response } = this;
-    const outgoing: Record<string, string | string[]> = { ...headers };
-    if (cookies.length > 0) {
-      outgoing['set-cookie'] = withCookies(headers['set-cookie'], cookies);
-    }
-    if (this.request.closeConnection) {
-      outgoing['connection'] = 'close';
-    }
-    response.writeHead(status, outgoing);
-    response.flushHeaders();
-
-    return {
-      write(chunk) {
-        if (response.destroyed || response.write(chunk)) {
-          return undefined;
-        }
-        return new Promise((resolve) => {
-          const done = (): void => {
-            response.off('drain', done);
-            response.off('close', done);
-            resolve();
-          };
-          response.on('drain', done);
-          response.on('close', done);
-        });
-      },
-      end() {
-        if (!response.destroyed) {
-          response.end();
-        }
-      },
-      destroy() {
-        response.destroy();
-      },
-    };
-  }
-}
-
-function withCookies(
-  header: string | undefined,
-  cookies: readonly string[],
-): string[] {
-  return header === undefined ? [...cookies] : [header, ...cookies];
-}
-
-/** A transport on Node's built-in `node:http` server. No native code. */
+/** A transport on Node's built-in `node:http` server, or `node:http2` over TLS. No native code. */
 export const nodeTransport: Transport = {
   name: 'node',
 
@@ -251,7 +44,8 @@ export const nodeTransport: Transport = {
     options: TransportOptions,
     handler: RequestHandler,
   ): Promise<ListeningServer> {
-    const server = createHttpServer(options, handler);
+    const server = createAnyServer(options, handler);
+    applyTimeouts(server, options);
     const webSockets = new NodeWebSockets(options.websocket);
     server.on(
       'upgrade',
@@ -261,13 +55,14 @@ export const nodeTransport: Transport = {
         handler(request, webSockets.sink({ raw, socket, head }));
       },
     );
+    const sockets = trackSockets(server);
 
     return new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(listenOptions(options), () => {
         server.off('error', reject);
         const port = boundPort(server.address(), options.port);
-        resolve(listening(server, webSockets, port));
+        resolve(listening({ server, webSockets, sockets, port }));
       });
     });
   },
@@ -281,14 +76,57 @@ function listenOptions({ port, host }: TransportOptions): ListenOptions {
     : { port, host };
 }
 
-function createHttpServer(
+function createAnyServer(
   options: TransportOptions,
   handler: RequestHandler,
-): Server {
-  const server = createServer((raw, response) => {
-    const request = new NodeRequest(raw);
-    handler(request, new NodeSink(request, response));
+): AnyServer {
+  const { tls } = options;
+  if (tls === undefined) {
+    return createServer((raw, response) => {
+      const request = new NodeRequest(raw);
+      handler(request, new NodeSink(request, response));
+    });
+  }
+  if (!tls.http2) {
+    return createHttpsServer(tls.certificate, (raw, response) => {
+      const request = new NodeRequest(raw);
+      handler(request, new NodeSink(request, response));
+    });
+  }
+  return createHttp2Server(tls.certificate, options, handler);
+}
+
+function createHttp2Server(
+  certificate: Certificate,
+  { keepAliveTimeout, receiveTimeout }: TransportOptions,
+  handler: RequestHandler,
+): AnyServer {
+  const server = createSecureServer(
+    {
+      ...certificate,
+      allowHTTP1: true,
+      settings: { maxConcurrentStreams: MAX_STREAMS },
+    },
+    (raw, response) => {
+      const request = new NodeRequest(raw);
+      if (
+        raw instanceof Http2ServerRequest &&
+        response instanceof Http2ServerResponse
+      ) {
+        limitReceiving(raw.stream, receiveTimeout);
+        handler(request, new Http2Sink(request, raw.stream));
+      } else {
+        handler(request, new NodeSink(request, response));
+      }
+    },
+  );
+  server.on('session', (session) => {
+    session.setTimeout(keepAliveTimeout, () => session.close());
   });
+  return server;
+}
+
+function applyTimeouts(server: AnyServer, options: TransportOptions): void {
   server.keepAliveTimeout = options.keepAliveTimeout;
   server.headersTimeout = Math.max(
     options.headersTimeout,
@@ -298,25 +136,53 @@ function createHttpServer(
     options.receiveTimeout > 0
       ? Math.max(options.receiveTimeout, server.headersTimeout)
       : 0;
-  return server;
 }
 
-function listening(
-  server: Server,
-  webSockets: NodeWebSockets,
-  port: number,
-): ListeningServer {
+function trackSockets(server: AnyServer): ReadonlySet<Socket> {
+  const sockets = new Set<Socket>();
+  server.on('connection', (socket: Socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  });
+  return sockets;
+}
+
+interface Running {
+  readonly server: AnyServer;
+  readonly webSockets: NodeWebSockets;
+  readonly sockets: ReadonlySet<Socket>;
+  readonly port: number;
+}
+
+function listening({
+  server,
+  webSockets,
+  sockets,
+  port,
+}: Running): ListeningServer {
   return {
     port,
+    replaceCertificate: (certificate) => server.setSecureContext?.(certificate),
     stopAccepting() {
       server.close();
-      server.closeIdleConnections();
+      server.closeIdleConnections?.();
     },
     close() {
       webSockets.close();
+      const destroy = (): void => {
+        for (const socket of sockets) {
+          socket.destroy();
+        }
+      };
       return new Promise<void>((done) => {
-        server.close(() => done());
-        server.closeAllConnections();
+        const timer = setTimeout(destroy, FLUSH_GRACE);
+        server.close(() => {
+          clearTimeout(timer);
+          done();
+        });
+        if (server.setSecureContext === undefined) {
+          destroy();
+        }
       });
     },
   };

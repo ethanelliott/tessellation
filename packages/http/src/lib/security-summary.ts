@@ -65,6 +65,7 @@ export function securitySummary(
     corsCredentials: cors.credentials,
     docs: docs.enabled ? docs.path : false,
     auth: auth.length === 0 ? false : auth,
+    tls: settings.tls !== undefined,
     trustProxy: settings.trustProxy,
     ...headers(settings),
     requestTimeout: duration(settings.requestTimeout),
