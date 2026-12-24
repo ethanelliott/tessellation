@@ -1,10 +1,17 @@
-import type { QueryDialect, SqlFragment } from './dialect.js';
+import type { QueryDialect, SqlFragment, SqlTag } from './dialect.js';
 import {
+  type AnyRelation,
   type AnyTable,
   columnName,
   columnOf,
   type ColumnsOf,
+  type Link,
+  type Many,
+  metaOf,
+  type One,
+  type RelationsOf,
   type Row,
+  tableName,
 } from './table.js';
 
 type Operator =
@@ -17,6 +24,13 @@ export class Condition<T> {
   constructor(
     readonly operator: Operator,
     readonly operands: readonly unknown[],
+  ) {}
+}
+
+export class LinkedTo {
+  constructor(
+    readonly link: Link,
+    readonly owners: readonly unknown[],
   ) {}
 }
 
@@ -42,16 +56,40 @@ export const like = (pattern: string): Condition<string> =>
 export const ilike = (pattern: string): Condition<string> =>
   new Condition('ilike', [pattern]);
 
-type Match<V> = V | Condition<NonNullable<V>> | (null extends V ? null : never);
+/** What a value may be compared with: itself, a condition, or null where it can be null. */
+export type Match<V> =
+  V | Condition<NonNullable<V>> | (null extends V ? null : never);
+
+/** Conditions on the rows a `many()` relation leads to. */
+export interface ManyWhere<T extends AnyTable> {
+  /** At least one related row matches; `{}` for at least one of any kind. */
+  some?: Where<T>;
+  /** No related row matches; `{}` for no related rows at all. */
+  none?: Where<T>;
+  /** Every related row matches, or there are none. */
+  every?: Where<T>;
+}
+
+type RelatedMatch<R> =
+  R extends One<infer Target, boolean>
+    ? Where<Target>
+    : R extends Many<infer Target>
+      ? ManyWhere<Target>
+      : never;
 
 /**
  * Conditions on a table's columns, all of which must hold, combined with
- * `and`, `or` and `not`. `sql` adds a condition written with the database's
- * `sql` tag, with column names as the database has them:
- * `{ sql: sql\`length(title) > ${10}\` }`.
+ * `and`, `or` and `not`. A relation takes conditions on its related rows:
+ * `{ author: { role: 'admin' }, steps: { some: { done: false } } }`. `sql`
+ * adds a condition written with the database's `sql` tag, with column names
+ * as the database has them: `{ sql: sql\`length(title) > ${10}\` }`.
  */
 export type Where<T extends AnyTable> = {
   [K in keyof ColumnsOf<T>]?: Match<Row<T>[K]>;
+} & {
+  [K in Exclude<keyof RelationsOf<T>, keyof ColumnsOf<T>>]?: RelatedMatch<
+    RelationsOf<T>[K]
+  >;
 } & {
   and?: readonly Where<T>[];
   or?: readonly Where<T>[];
@@ -62,6 +100,7 @@ export type Where<T extends AnyTable> = {
 interface Context<Q extends SqlFragment> {
   readonly table: AnyTable;
   readonly dialect: QueryDialect<Q>;
+  readonly depth: number;
 }
 
 export function compileWhere<Q extends SqlFragment>(
@@ -69,7 +108,7 @@ export function compileWhere<Q extends SqlFragment>(
   table: AnyTable,
   dialect: QueryDialect<Q>,
 ): Q | undefined {
-  return compile(where, { table, dialect });
+  return compile(where, { table, dialect, depth: 0 });
 }
 
 function compile<Q extends SqlFragment>(
@@ -77,26 +116,34 @@ function compile<Q extends SqlFragment>(
   context: Context<Q>,
 ): Q | undefined {
   const { sql } = context.dialect;
-  const parts: Q[] = [];
-  for (const [key, value] of Object.entries(where)) {
-    if (value === undefined) {
-      continue;
-    }
-    if (key === 'and' || key === 'or') {
-      const nested = combine(value, key, context);
-      if (nested !== undefined) {
-        parts.push(nested);
-      }
-    } else if (key === 'sql') {
-      parts.push(sql`(${asFragment(value)})`);
-    } else if (key === 'not') {
-      const inner = compile(asWhere(value), context);
-      parts.push(inner === undefined ? sql`1 = 0` : sql`not (${inner})`);
-    } else {
-      parts.push(compare(key, value, context));
-    }
-  }
+  const parts = Object.entries(where)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => clause(key, value, context))
+    .filter((part) => part !== undefined);
   return parts.length === 0 ? undefined : sql.join(parts, sql` and `);
+}
+
+function clause<Q extends SqlFragment>(
+  key: string,
+  value: unknown,
+  context: Context<Q>,
+): Q | undefined {
+  const { sql } = context.dialect;
+  switch (key) {
+    case 'and':
+    case 'or':
+      return combine(value, key, context);
+    case 'sql':
+      return sql`(${asFragment(value)})`;
+    case 'not': {
+      const inner = compile(asWhere(value), context);
+      return inner === undefined ? sql`1 = 0` : sql`not (${inner})`;
+    }
+    default:
+      return isRelation(key, context.table)
+        ? related(key, value, context)
+        : compare(key, value, context);
+  }
 }
 
 function combine<Q extends SqlFragment>(
@@ -119,13 +166,129 @@ function combine<Q extends SqlFragment>(
 function compare<Q extends SqlFragment>(
   key: string,
   value: unknown,
-  { table, dialect }: Context<Q>,
+  context: Context<Q>,
 ): Q {
-  const { sql } = dialect;
-  const column = columnOf(table, key);
-  const name = sql.identifier(columnName(column));
-  const driver = (operand: unknown): unknown =>
-    dialect.toDriver(column.config, operand);
+  const column = columnOf(context.table, key);
+  const name =
+    context.depth === 0
+      ? identifierOf(context, key)
+      : qualified(context, identifierOf(context, key));
+  if (value instanceof LinkedTo) {
+    return linkedTo(name, value, context);
+  }
+  return comparison(name, value, {
+    sql: context.dialect.sql,
+    driver: (operand) => context.dialect.toDriver(column.config, operand),
+  });
+}
+
+function linkedTo<Q extends SqlFragment>(
+  name: Q,
+  { link, owners }: LinkedTo,
+  context: Context<Q>,
+): Q {
+  const { sql } = context.dialect;
+  const links = { ...context, table: link.table, depth: 0 };
+  return sql`${name} in (select ${identifierOf(links, link.to)} from ${sql.identifier(tableName(link.table))} where ${compare(link.from, anyOf(owners), links)})`;
+}
+
+function identifierOf<Q extends SqlFragment>(
+  { table, dialect }: Context<Q>,
+  key: string,
+): Q {
+  return dialect.sql.identifier(columnName(columnOf(table, key)));
+}
+
+function isRelation(key: string, table: AnyTable): boolean {
+  const { columns, relations } = metaOf(table);
+  return !Object.hasOwn(columns, key) && Object.hasOwn(relations, key);
+}
+
+function related<Q extends SqlFragment>(
+  key: string,
+  value: unknown,
+  context: Context<Q>,
+): Q {
+  const { sql } = context.dialect;
+  const relation = metaOf(context.table).relations[key];
+  const matching =
+    (where: unknown) =>
+    (target: Context<Q>): Q | undefined =>
+      compile(asWhere(where), target);
+  if (relation.kind === 'one') {
+    return existing(relation, matching(value), context);
+  }
+  const parts = Object.entries(asWhere(value))
+    .filter(([, where]) => where !== undefined)
+    .map(([quantifier, where]) => {
+      switch (quantifier) {
+        case 'some':
+          return existing(relation, matching(where), context);
+        case 'none':
+          return sql`not ${existing(relation, matching(where), context)}`;
+        case 'every':
+          return sql`not ${existing(relation, failing(matching(where)), context)}`;
+        default:
+          throw new TypeError(
+            `where.${key} takes some, none or every, not ${quantifier}.`,
+          );
+      }
+    });
+  if (parts.length === 0) {
+    throw new TypeError(`where.${key} needs some, none or every.`);
+  }
+  return sql.join(parts, sql` and `);
+}
+
+function failing<Q extends SqlFragment>(
+  matching: (target: Context<Q>) => Q | undefined,
+): (target: Context<Q>) => Q {
+  return (target) => {
+    const { sql } = target.dialect;
+    const condition = matching(target);
+    return condition === undefined
+      ? sql`1 = 0`
+      : sql`(${condition}) is not true`;
+  };
+}
+
+function existing<Q extends SqlFragment>(
+  { target, from, to, link }: AnyRelation & { readonly link?: Link },
+  condition: (target: Context<Q>) => Q | undefined,
+  context: Context<Q>,
+): Q {
+  const { sql } = context.dialect;
+  const inner = { ...context, table: target, depth: context.depth + 1 };
+  const owner = qualified(context, identifierOf(context, from));
+  const related = qualified(inner, identifierOf(inner, to));
+  const rows = sql`${sql.identifier(tableName(target))} as ${sql.identifier(aliasOf(inner))}`;
+  const matches = condition(inner);
+  const wanted = matches === undefined ? sql.unsafe('') : sql` and ${matches}`;
+  if (link === undefined) {
+    return sql`exists (select 1 from ${rows} where ${related} = ${owner}${wanted})`;
+  }
+  const alias = sql.identifier(`link_${inner.depth}`);
+  const links = { ...context, table: link.table };
+  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} as ${alias} inner join ${rows} on ${related} = ${alias}.${identifierOf(links, link.to)} where ${alias}.${identifierOf(links, link.from)} = ${owner}${wanted})`;
+}
+
+function qualified<Q extends SqlFragment>(context: Context<Q>, name: Q): Q {
+  const { sql } = context.dialect;
+  return sql`${sql.identifier(aliasOf(context))}.${name}`;
+}
+
+function aliasOf({
+  depth,
+  table,
+}: Pick<Context<SqlFragment>, 'depth' | 'table'>): string {
+  return depth === 0 ? tableName(table) : `related_${depth}`;
+}
+
+export function comparison<Q extends SqlFragment>(
+  name: Q,
+  value: unknown,
+  { sql, driver }: { sql: SqlTag<Q>; driver: (operand: unknown) => unknown },
+): Q {
   if (!(value instanceof Condition)) {
     return value === null
       ? sql`${name} is null`
@@ -153,16 +316,31 @@ function compare<Q extends SqlFragment>(
   }
 }
 
-export function namesRows(where: Readonly<Record<string, unknown>>): boolean {
+export function namesRows(
+  where: Readonly<Record<string, unknown>>,
+  table: AnyTable,
+): boolean {
+  const named = (item: unknown, of = table): boolean =>
+    namesRows(asWhere(item), of);
   return Object.entries(where).some(([key, value]) => {
     if (value === undefined) {
       return false;
     }
     if (key === 'and') {
-      return asList(value, key).some((item) => namesRows(asWhere(item)));
+      return asList(value, key).some((item) => named(item));
     }
     if (key === 'or') {
-      return asList(value, key).every((item) => namesRows(asWhere(item)));
+      return asList(value, key).every((item) => named(item));
+    }
+    if (isRelation(key, table)) {
+      const { kind, target } = metaOf(table).relations[key];
+      return kind === 'one'
+        ? named(value, target)
+        : Object.entries(asWhere(value)).some(
+            ([quantifier, related]) =>
+              related !== undefined &&
+              (quantifier !== 'every' || named(related, target)),
+          );
     }
     return true;
   });

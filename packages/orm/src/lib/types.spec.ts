@@ -97,6 +97,8 @@ describe('relation keys', () => {
         f: r.many(comments, 'nope'),
         // @ts-expect-error onDelete takes a referential action.
         g: r.one(users, 'authorId', { onDelete: 'drop' }),
+        // @ts-expect-error authorId is an integer, posts' primary key a uuid.
+        h: r.manyToMany(tags, postTable, { from: 'authorId', to: 'tagSlug' }),
       }));
     expectTypeOf(declare).toBeFunction();
   });

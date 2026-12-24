@@ -19,9 +19,11 @@ import {
   boolean,
   bytes,
   count,
+  countDistinct,
   createdAt,
   date,
   factory,
+  gt,
   gte,
   id,
   index,
@@ -29,6 +31,7 @@ import {
   json,
   max,
   min,
+  ne,
   oneOf,
   real,
   relations,
@@ -38,6 +41,7 @@ import {
   unique,
   updatedAt,
   uuid,
+  type Where,
 } from '@tessellation/orm';
 import { generateMigration, runSchemaCommand } from '@tessellation/orm/dialect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -648,6 +652,174 @@ describe('sqlite repository', () => {
         conflict: ['slug'],
       }),
     ).rejects.toThrow();
+  });
+
+  it('filters by related rows, reads distinct rows and filters groups', async () => {
+    const people = table('people', { id: id(), name: text() });
+    const postTable = table('posts', {
+      id: id(),
+      title: text(),
+      authorId: integer().nullable(),
+      parentId: integer().nullable(),
+    });
+    const notes = table('notes', {
+      id: id(),
+      postId: integer(),
+      kind: text().nullable(),
+    });
+    const posts = relations(postTable, (r) => ({
+      author: r.one(people, 'authorId'),
+      parent: r.one(
+        relations(postTable, (inner) => ({
+          author: inner.one(people, 'authorId', { foreignKey: false }),
+        })),
+        'parentId',
+      ),
+      notes: r.many(notes, 'postId'),
+    }));
+    const migrations = scratch();
+    await generate([people, posts, notes], migrations, 'create posts');
+    const { db } = await start([people, posts, notes], {
+      path: ':memory:',
+      migrations,
+    });
+    await db.from(people).insertMany([{ name: 'Ada' }, { name: 'Bo' }]);
+    await db
+      .from(posts)
+      .insertMany([
+        { title: 'One', authorId: 1 },
+        { title: 'Two', authorId: 2, parentId: 1 },
+        { title: 'Three', authorId: 2, parentId: 2 },
+        { title: 'Four' },
+      ]);
+    await db.from(notes).insertMany([
+      { postId: 1, kind: 'good' },
+      { postId: 2, kind: 'good' },
+      { postId: 2, kind: null },
+      { postId: 3, kind: 'bad' },
+    ]);
+    const titles = async (where: Where<typeof posts>): Promise<string[]> =>
+      (await db.from(posts).find({ where, orderBy: { id: 'asc' } })).map(
+        ({ title }) => title,
+      );
+
+    expect(await titles({ author: { name: 'Bo' } })).toEqual(['Two', 'Three']);
+    expect(await titles({ not: { author: {} } })).toEqual(['Four']);
+    expect(await titles({ parent: { author: { name: 'Bo' } } })).toEqual([
+      'Three',
+    ]);
+    expect(await titles({ notes: { some: { kind: 'good' } } })).toEqual([
+      'One',
+      'Two',
+    ]);
+    expect(await titles({ notes: { none: { kind: 'good' } } })).toEqual([
+      'Three',
+      'Four',
+    ]);
+    expect(await titles({ notes: { every: { kind: 'good' } } })).toEqual([
+      'One',
+      'Four',
+    ]);
+
+    expect(
+      await db.from(posts).find({
+        select: ['authorId'],
+        distinct: true,
+        where: { authorId: ne(null) },
+        orderBy: { authorId: 'asc' },
+      }),
+    ).toEqual([{ authorId: 1 }, { authorId: 2 }]);
+    expect(
+      await db.from(notes).aggregate({
+        groupBy: ['kind'],
+        select: { notes: count(), posts: countDistinct('postId') },
+        having: { notes: gt(1), kind: ne(null) },
+      }),
+    ).toEqual([{ kind: 'good', notes: 2, posts: 2 }]);
+
+    await db
+      .from(posts)
+      .update({ notes: { some: { kind: 'bad' } } }, { title: 'Fixed' });
+    expect(await titles({})).toEqual(['One', 'Two', 'Fixed', 'Four']);
+    expect(
+      await db.from(posts).delete({ parent: { author: { name: 'Bo' } } }),
+    ).toBe(1);
+    expect(await titles({})).toEqual(['One', 'Two', 'Four']);
+  });
+
+  it('loads and filters by rows linked through another table', async () => {
+    const courses = table('courses', { id: id(), title: text() });
+    const studentTable = table('students', {
+      id: uuid().primaryKey(),
+      name: text(),
+    });
+    const places = relations(
+      table(
+        'places',
+        { studentId: uuid(), courseId: integer() },
+        { primaryKey: (c) => [c.studentId, c.courseId] },
+      ),
+      (r) => ({
+        student: r.one(studentTable, 'studentId', { onDelete: 'cascade' }),
+        course: r.one(courses, 'courseId', { onDelete: 'cascade' }),
+      }),
+    );
+    const students = relations(studentTable, (r) => ({
+      courses: r.manyToMany(courses, places, {
+        from: 'studentId',
+        to: 'courseId',
+      }),
+    }));
+    const migrations = scratch();
+    await generate([courses, students, places], migrations, 'create courses');
+    const { db } = await start([courses, students, places], {
+      path: ':memory:',
+      migrations,
+    });
+    const [ada, bo, cy] = [randomUUID(), randomUUID(), randomUUID()];
+    await db.from(students).insertMany([
+      { id: ada, name: 'Ada' },
+      { id: bo, name: 'Bo' },
+      { id: cy, name: 'Cy' },
+    ]);
+    await db
+      .from(courses)
+      .insertMany([{ title: 'Art' }, { title: 'Biology' }, { title: 'Chess' }]);
+    await db.from(places).insertMany([
+      { studentId: ada, courseId: 1 },
+      { studentId: ada, courseId: 3 },
+      { studentId: bo, courseId: 1 },
+    ]);
+
+    expect(
+      await db.from(students).find({
+        select: ['name'],
+        orderBy: { name: 'asc' },
+        with: {
+          courses: { select: ['title'], orderBy: { title: 'desc' } },
+        },
+      }),
+    ).toEqual([
+      { name: 'Ada', courses: [{ title: 'Chess' }, { title: 'Art' }] },
+      { name: 'Bo', courses: [{ title: 'Art' }] },
+      { name: 'Cy', courses: [] },
+    ]);
+    const names = async (where: Where<typeof students>): Promise<string[]> =>
+      (await db.from(students).find({ where, orderBy: { name: 'asc' } })).map(
+        ({ name }) => name,
+      );
+    expect(await names({ courses: { some: { title: 'Art' } } })).toEqual([
+      'Ada',
+      'Bo',
+    ]);
+    expect(await names({ courses: { none: { title: 'Chess' } } })).toEqual([
+      'Bo',
+      'Cy',
+    ]);
+    expect(await names({ courses: { every: { title: 'Art' } } })).toEqual([
+      'Bo',
+      'Cy',
+    ]);
   });
 
   it('loads relations of relations, choosing columns, rows and order', async () => {
