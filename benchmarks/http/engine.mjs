@@ -3,6 +3,8 @@ import {
   HttpRequest,
   HttpServer,
   provideHttp,
+  provideHttpMiddleware,
+  provideRoutes,
   routes,
 } from '@tessellation/http';
 import { z } from 'zod';
@@ -10,6 +12,7 @@ import { z } from 'zod';
 import { filler, user } from './servers/common.mjs';
 
 const SECONDS = Number(process.env.ENGINE_SECONDS ?? 3);
+const WARMUP = Number(process.env.ENGINE_WARMUP ?? 1);
 const IN_FLIGHT = 64;
 
 const User = z.object({
@@ -23,6 +26,12 @@ const scenarios = {
   defaults: { validate: false, requestId: true, securityHeaders: true },
   bare: { validate: false, requestId: false, securityHeaders: false },
   validated: { validate: true, requestId: true, securityHeaders: true },
+  async: {
+    validate: false,
+    requestId: true,
+    securityHeaders: true,
+    async: true,
+  },
   middleware: {
     validate: false,
     requestId: true,
@@ -41,7 +50,7 @@ const HEADERS = {
 class BenchRequest extends HttpRequest {
   method = 'GET';
   path = '/users/42';
-  query = '';
+  queryString = '';
   headers = HEADERS;
   remoteAddress = '127.0.0.1';
   body() {
@@ -61,7 +70,7 @@ class BenchSink {
     if (status !== 200) {
       throw new Error(`Unexpected status ${status}`);
     }
-    this.done();
+    queueMicrotask(this.done);
   }
 }
 
@@ -69,7 +78,7 @@ async function run(name, options) {
   const app = await startApp(options);
   const engine = app.injector.get(HttpServer).engine;
 
-  await measure(engine, 1);
+  await measure(engine, WARMUP);
   const started = performance.now();
   const completed = await measure(engine, SECONDS);
   const rate = completed / ((performance.now() - started) / 1000);
@@ -83,13 +92,7 @@ async function run(name, options) {
 async function startApp(options) {
   const tree = routes('/', (r) => [
     ...filler.map((path) => r.get(path, { handler: () => null })),
-    options.validate
-      ? r.get('/users/:id', {
-          params: z.object({ id: z.string() }),
-          response: User,
-          handler: ({ params }) => user(params.id),
-        })
-      : r.get('/users/:id', { handler: ({ params }) => user(params.id) }),
+    userRoute(r, options),
   ]);
   const passThrough = (_context, next) => next();
   const app = createApplication({
@@ -103,14 +106,33 @@ async function startApp(options) {
         },
         logging: { level: 'warn' },
       }),
-      provideHttp({
-        routes: [tree],
-        middleware: options.middleware ? [passThrough, passThrough] : [],
-      }),
+      provideRoutes(tree),
+      provideHttp(),
+      ...(options.middleware
+        ? [provideHttpMiddleware(passThrough, passThrough)]
+        : []),
     ],
   });
   await app.start();
   return app;
+}
+
+function userRoute(r, options) {
+  if (options.validate) {
+    return r.get('/users/:id', {
+      params: z.object({ id: z.string() }),
+      response: User,
+      handler: ({ params }) => user(params.id),
+    });
+  }
+  return r.get('/users/:id', {
+    handler: options.async
+      ? async ({ params }) => {
+          await null;
+          return user(params.id);
+        }
+      : ({ params }) => user(params.id),
+  });
 }
 
 function measure(engine, seconds) {
