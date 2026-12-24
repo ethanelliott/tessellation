@@ -7,7 +7,15 @@ import {
   metaOf,
   tableName,
 } from './table.js';
-import { searchRank } from './where.js';
+import { ne, searchRank } from './where.js';
+
+/** A vector column, and the vector to compare it with. */
+export interface Nearest {
+  readonly key: string;
+  readonly to: readonly number[];
+}
+
+export const DISTANCE = 'nearest:distance';
 
 export interface SelectParts {
   readonly distinct?: boolean | undefined;
@@ -22,6 +30,8 @@ export interface SelectParts {
   readonly withDeleted?: boolean | undefined;
   /** Sorts by how well rows match this search, before `orderBy`. */
   readonly rankBy?: string | undefined;
+  /** Reads and sorts by the distance to a vector, as `DISTANCE`. */
+  readonly nearest?: Nearest | undefined;
 }
 
 export interface UpdateParts {
@@ -69,6 +79,7 @@ export class Statements<Q extends SqlFragment> {
     const selected = sql.join([
       columns,
       ...this.preciseColumns(parts.precise ?? []),
+      ...this.distanceColumn(parts.nearest),
     ]);
     const kind = sql.unsafe(
       parts.distinct === true ? 'select distinct' : 'select',
@@ -176,7 +187,41 @@ export class Statements<Q extends SqlFragment> {
     return this.dialect.sql`delete from ${this.name}${this.where(where, true)}`;
   }
 
-  private orderTerms({ orderBy = {}, rankBy }: SelectParts): Q[] {
+  distance({ key, to }: Nearest): Q {
+    const { config } = columnOf(this.table, key);
+    if (config.kind !== 'vector') {
+      throw new TypeError(
+        `nearest() takes a vector column, and ${key} is ${config.kind}.`,
+      );
+    }
+    return this.dialect.distance(
+      config,
+      this.identifier(key),
+      this.dialect.toDriver(config, to),
+    );
+  }
+
+  near(
+    nearest: Nearest,
+    within: number | undefined,
+  ): Readonly<Record<string, unknown>> {
+    const { sql } = this.dialect;
+    const { key } = nearest;
+    const distance = this.distance(nearest);
+    return {
+      [key]: ne(null),
+      ...(within === undefined ? {} : { sql: sql`${distance} <= ${within}` }),
+    };
+  }
+
+  private distanceColumn(nearest: Nearest | undefined): Q[] {
+    const { sql } = this.dialect;
+    return nearest === undefined
+      ? []
+      : [sql`${this.distance(nearest)} as ${sql.identifier(DISTANCE)}`];
+  }
+
+  private orderTerms({ orderBy = {}, rankBy, nearest }: SelectParts): Q[] {
     const { sql } = this.dialect;
     const terms = Object.entries(orderBy)
       .filter(([, direction]) => direction !== undefined)
@@ -186,6 +231,9 @@ export class Statements<Q extends SqlFragment> {
         }
         return sql`${this.identifier(key)} ${sql.unsafe(direction)}`;
       });
+    if (nearest !== undefined) {
+      return [sql`${sql.identifier(DISTANCE)} asc nulls last`];
+    }
     return rankBy === undefined
       ? terms
       : [sql`${searchRank(rankBy, this)} desc`, ...terms];

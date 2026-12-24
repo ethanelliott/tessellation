@@ -1,6 +1,12 @@
 import type { StandardSchemaV1 } from '@tessellation/core';
 
-import type { Endpoint } from './endpoints.js';
+import type { EventsOptions } from './client-events.js';
+import type {
+  ClientSocket,
+  SocketHandlers,
+  SocketOptions,
+} from './client-socket.js';
+import type { Endpoint, EndpointMethod } from './endpoints.js';
 import type { HttpMethod, PathParams } from './routes.js';
 import type { UploadBody } from './upload.js';
 
@@ -69,7 +75,7 @@ export interface CallOptions {
 }
 
 type Options<E> =
-  E extends Endpoint<HttpMethod, infer Path, infer Query, infer Body>
+  E extends Endpoint<EndpointMethod, infer Path, infer Query, infer Body>
     ? Simplify<
         ParamsOption<Path> & QueryOption<Query> & BodyOption<Body> & CallOptions
       >
@@ -78,7 +84,7 @@ type Options<E> =
 type Arguments<E> =
   object extends Options<E> ? [options?: Options<E>] : [options: Options<E>];
 
-type At<E, Method extends HttpMethod, Path> = Extract<
+type At<E, Method extends EndpointMethod, Path> = Extract<
   E,
   { readonly method: Method; readonly path: Path }
 >;
@@ -92,6 +98,50 @@ type Call<E, Method extends HttpMethod> = <
   ...options: Arguments<At<E, Method, Path>>
 ) => Promise<ResponseBody<ResponseOf<At<E, Method, Path>>>>;
 
+/** An event from `events()` of a client: its type, its data as JSON, and the last `id` the server sent. */
+export type ClientEvent<Events> = {
+  [K in keyof Events & string]: {
+    readonly event: K;
+    readonly data: Json<Output<Events[K]>>;
+    readonly id: string | undefined;
+  };
+}[keyof Events & string];
+
+type StreamOptions<E> =
+  E extends Endpoint<'EVENTS', infer Path, infer Query>
+    ? Simplify<
+        ParamsOption<Path> &
+          QueryOption<Query> &
+          EventsOptions &
+          Pick<CallOptions, 'headers'>
+      >
+    : never;
+
+type StreamArguments<E> =
+  object extends StreamOptions<E>
+    ? [options?: StreamOptions<E>]
+    : [options: StreamOptions<E>];
+
+type Received<E> =
+  ResponseOf<E> extends Schema ? Json<Output<ResponseOf<E>>> : unknown;
+
+type Sent<E> = E extends { readonly body: infer B } ? Input<B> : never;
+
+type ConnectOptions<E> =
+  E extends Endpoint<'WEBSOCKET', infer Path, infer Query>
+    ? Simplify<
+        ParamsOption<Path> &
+          QueryOption<Query> &
+          SocketHandlers<Received<E>, Sent<E>> &
+          SocketOptions
+      >
+    : never;
+
+type ConnectArguments<E> =
+  object extends ConnectOptions<E>
+    ? [options?: ConnectOptions<E>]
+    : [options: ConnectOptions<E>];
+
 /** A typed client for the endpoints `E`. Create one with `createClient()`. */
 export interface Client<E> {
   get: Call<E, 'GET'>;
@@ -99,6 +149,41 @@ export interface Client<E> {
   put: Call<E, 'PUT'>;
   patch: Call<E, 'PATCH'>;
   delete: Call<E, 'DELETE'>;
+  /**
+   * The events of an `r.events()` route, as they come. When the connection
+   * drops or the server ends the stream it connects again, and sends the
+   * last `id` it saw. Leaving the loop closes the connection.
+   *
+   * ```ts
+   * for await (const { event, data } of api.events('/orders/events')) {
+   *   show(event, data);
+   * }
+   * ```
+   */
+  events: <const Path extends At<E, 'EVENTS', string>['path']>(
+    path: Path,
+    ...options: StreamArguments<At<E, 'EVENTS', Path>>
+  ) => AsyncGenerator<
+    ClientEvent<ResponseOf<At<E, 'EVENTS', Path>>>,
+    void,
+    undefined
+  >;
+  /**
+   * Connects to an `r.websocket()` route that has `receives` or `sends`, and
+   * connects again when the connection drops.
+   *
+   * ```ts
+   * const room = api.connect('/rooms/:room', {
+   *   params: { room: 'lobby' },
+   *   message: ({ from, text }) => show(from, text),
+   * });
+   * room.send({ text: 'hi' });
+   * ```
+   */
+  connect: <const Path extends At<E, 'WEBSOCKET', string>['path']>(
+    path: Path,
+    ...options: ConnectArguments<At<E, 'WEBSOCKET', Path>>
+  ) => ClientSocket<Sent<At<E, 'WEBSOCKET', Path>>>;
 }
 
 export type EndpointsOf<Routes> = Routes extends {

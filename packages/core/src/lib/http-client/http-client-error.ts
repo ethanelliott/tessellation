@@ -3,11 +3,17 @@ import type { StandardSchemaIssue } from '../config/standard-schema.js';
 /**
  * Why a request failed: `status` (a response that is not 2xx), `timeout`,
  * `network` (no response), `invalid_response` (a body that is not JSON or
- * does not match the schema), or `circuit_open` (not sent, because the
- * client's circuit breaker is open).
+ * does not match the schema), `circuit_open` (not sent, because the
+ * client's circuit breaker is open), or `overloaded` (not sent, because too
+ * many requests were waiting or it waited too long for its turn).
  */
 export type HttpClientErrorKind =
-  'status' | 'timeout' | 'network' | 'invalid_response' | 'circuit_open';
+  | 'status'
+  | 'timeout'
+  | 'network'
+  | 'invalid_response'
+  | 'circuit_open'
+  | 'overloaded';
 
 interface HttpClientErrorDetails {
   readonly kind: HttpClientErrorKind;

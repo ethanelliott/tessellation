@@ -4,12 +4,23 @@ import type {
   StandardSchemaV1,
 } from '@tessellation/core';
 
-import type { Endpoint, EndpointsUnder } from './endpoints.js';
+import type { VersionRange } from './api-versions.js';
+import type { Deprecation } from './deprecation.js';
+import type { Endpoint, EndpointsUnder, SocketEndpoint } from './endpoints.js';
+import {
+  eventRoute,
+  type EventSchemas,
+  type TypedEventSink,
+} from './event-routes.js';
+import { messageCodec } from './message-codec.js';
 import type { RedirectStatus, Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
+import type { SseOptions, StreamCleanup } from './streaming.js';
+import type { ToolOptions } from './tool-options.js';
 import type { Upload, UploadBody } from './upload.js';
 import {
   captureContext,
+  type ErasedHandlers,
   UpgradeReply,
   type WebSocketHandlers,
 } from './websocket.js';
@@ -87,22 +98,6 @@ export type Middleware = (
   next: () => Promise<Reply>,
 ) => MaybePromise<Reply>;
 
-/** How a route is offered as a tool, where its documentation does not say it. */
-export interface ToolOptions {
-  /** Defaults to the route's `operationId` or `name`, else its method and path. */
-  name?: string;
-  /** For people. Defaults to the route's `summary`. */
-  title?: string;
-  /** Tells a model what the tool does and when to use it. Defaults to the route's `summary` and `description`. */
-  description?: string;
-  /** The tool changes nothing. Defaults to true for GET. */
-  readOnly?: boolean;
-  /** The tool may delete or overwrite something. Defaults to true for PUT, PATCH and DELETE. */
-  destructive?: boolean;
-  /** Calling the tool again with the same arguments changes nothing more. Defaults to true for GET, PUT and DELETE. */
-  idempotent?: boolean;
-}
-
 /** A route's name, and its OpenAPI documentation. */
 export interface RouteDocs {
   /** Names the route, to build its URL with `urlFor()`. */
@@ -113,7 +108,8 @@ export interface RouteDocs {
   tags?: readonly string[];
   /** Defaults to the route's `name`. */
   operationId?: string;
-  deprecated?: boolean;
+  /** Marks the route as deprecated in OpenAPI. With a date, responses tell clients too. */
+  deprecated?: boolean | Deprecation;
   /** Leave the route out of the OpenAPI document. */
   hidden?: boolean;
   /**
@@ -143,6 +139,8 @@ export interface RouteOptions<
   accepts?: readonly BodyType[];
   /** Response schemas. Only declared properties are serialized. */
   response?: Response;
+  /** The API versions the route is in, with `provideApiVersions()`. Defaults to all of them. */
+  versions?: VersionRange;
   middleware?: readonly Middleware[];
   /** Providers created once per request, in a child of the app injector. */
   providers?: readonly Provider[];
@@ -162,6 +160,8 @@ export interface RouteOptions<
 export interface GroupOptions<ParamsSchema> {
   /** Validates the group's own path parameters, for every route inside. */
   params?: ParamsSchema;
+  /** The API versions the routes inside are in, narrowed by their own. */
+  versions?: VersionRange;
   middleware?: readonly Middleware[];
   /** Request-scoped providers for every route inside. */
   providers?: readonly Provider[];
@@ -188,15 +188,59 @@ export interface TreeOptions<
 export type HttpMethod =
   'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
 
+type MessageOf<S> = S extends Schema ? Output<S> : string | Uint8Array;
+
+export interface EventRouteOptions<
+  Parent,
+  Path extends string,
+  ParamsSchema,
+  QuerySchema,
+  Events extends EventSchemas,
+>
+  extends RouteDocs, SseOptions {
+  params?: ParamsSchema;
+  query?: QuerySchema;
+  /** The types of event it sends, each with a schema for its data. Only declared properties are sent. */
+  events: Events;
+  /** The API versions the route is in, with `provideApiVersions()`. Defaults to all of them. */
+  versions?: VersionRange;
+  middleware?: readonly Middleware[];
+  /** Providers created once per stream, in a child of the app injector. */
+  providers?: readonly Provider[];
+  /** Starts sending events. Returns a function to call when the stream ends, if there is something to clean up. */
+  open: (
+    events: TypedEventSink<Events>,
+    context: RequestContext<
+      Simplify<Parent & OwnParams<Path, ParamsSchema>>,
+      QuerySchema extends Schema ? Output<QuerySchema> : RawQuery,
+      undefined
+    >,
+  ) => StreamCleanup;
+}
+
 export interface WebSocketRouteOptions<
   Parent,
   Path extends string,
   ParamsSchema,
   QuerySchema,
   Data,
-> extends WebSocketHandlers<Data> {
+  Received,
+  Sent,
+> extends WebSocketHandlers<Data, MessageOf<Received>, MessageOf<Sent>> {
   params?: ParamsSchema;
   query?: QuerySchema;
+  /** The API versions the route is in. Browsers can't set a header here, so ask for the default. */
+  versions?: VersionRange;
+  /**
+   * Validates each message a client sends, which it sends as JSON. The
+   * `message` handler gets the result.
+   */
+  receives?: Received;
+  /**
+   * What the endpoint sends, as JSON with only the declared properties. With
+   * this or `receives`, `createClient()` can `connect()` to it.
+   */
+  sends?: Sent;
   /** Runs before the upgrade. */
   middleware?: readonly Middleware[];
   providers?: readonly Provider[];
@@ -223,12 +267,14 @@ interface ErasedRouteOptions extends RouteDocs {
   readonly body?: Schema | UploadBody;
   readonly accepts?: readonly BodyType[];
   readonly response?: ResponseSchemas;
+  readonly versions?: VersionRange;
   readonly middleware?: readonly Middleware[];
   readonly providers?: readonly Provider[];
   readonly handler: (
     context: RequestContext<unknown, unknown, unknown>,
   ) => MaybePromise<unknown>;
-  readonly websocket?: WebSocketHandlers<unknown>;
+  readonly websocket?: ErasedHandlers;
+  readonly events?: EventSchemas;
   readonly protocols?: readonly string[];
 }
 
@@ -364,21 +410,55 @@ export class RouteBuilder<Params> {
     P extends Schema | undefined = undefined,
     Q extends Schema | undefined = undefined,
     D = undefined,
+    In extends Schema | undefined = undefined,
+    Out extends Schema | undefined = undefined,
   >(
     path: Path,
-    options: WebSocketRouteOptions<Params, Path, P, Q, D>,
-  ): RouteDefinition<never> {
-    const { upgrade, open, message, close, ...rest } = options;
+    options: WebSocketRouteOptions<Params, Path, P, Q, D, In, Out>,
+  ): RouteDefinition<SocketEndpoint<Path, Q, In, Out>> {
+    const { upgrade, receives, sends, ...others } = options;
+    const { open, message, invalid, close, ...rest } = others;
     return route('GET', path, {
       ...rest,
       hidden: true,
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the engine passes each connection the data its upgrade() returned.
-      websocket: { open, message, close } as WebSocketHandlers<unknown>,
+      websocket: {
+        open,
+        message,
+        invalid,
+        close,
+        codec: messageCodec(receives, sends),
+      } as ErasedHandlers,
       handler: async (context: never) => {
         const data = upgrade === undefined ? undefined : await upgrade(context);
         return new UpgradeReply(data, captureContext());
       },
     });
+  }
+
+  /**
+   * A stream of server-sent events with declared types, which
+   * `createClient()` reads with `events()`. For events without schemas,
+   * return `sse()` from a `get` route.
+   *
+   * ```ts
+   * r.events('/orders/events', {
+   *   events: { order: Order },
+   *   open: (events) =>
+   *     events.subscribe(inject(OrderEvents), { event: 'order' }),
+   * })
+   * ```
+   */
+  events<
+    const Path extends string,
+    const E extends EventSchemas,
+    P extends Schema | undefined = undefined,
+    Q extends Schema | undefined = undefined,
+  >(
+    path: Path,
+    options: EventRouteOptions<Params, Path, P, Q, E>,
+  ): RouteDefinition<Endpoint<'EVENTS', Path, Q, undefined, E>> {
+    return route('GET', path, eventRoute(options));
   }
 
   /** A nested group whose settings apply to its children. */

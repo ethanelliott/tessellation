@@ -13,6 +13,7 @@ import {
   noContent,
   notFound,
   principal,
+  provideApiVersions,
   provideAuth,
   provideHttp,
   provideRoutes,
@@ -203,6 +204,46 @@ describe('provideMcp()', () => {
     ).toMatchObject({ structuredContent: { id: 3, text: 'three' } });
     expect(await call('delete_note', { id: 'a/../b' })).toMatchObject({
       content: [{ text: 'Done, with status 204.' }],
+    });
+  });
+
+  it('has the tools of the API version the client asks for', async () => {
+    const versioned = routes('/items', { tool: true }, (r) => [
+      r.get('/', {
+        tool: { name: 'list_items', description: 'All of them.' },
+        versions: { before: '2' },
+        handler: () => 'first',
+      }),
+      r.get('/', {
+        tool: { name: 'list_items', description: 'A page of them.' },
+        versions: { from: '2' },
+        handler: () => 'second',
+      }),
+      r.get('/count', {
+        name: 'count_items',
+        versions: { from: '2' },
+        handler: () => 2,
+      }),
+    ]);
+    await using running = await start([
+      provideApiVersions({ versions: ['1', '2'] }),
+      provideRoutes(versioned),
+    ]);
+    const older = await connect(running.url);
+    const newer = await connect(running.url, { 'api-version': '2' });
+
+    expect((await older.listTools()).tools).toMatchObject([
+      { name: 'list_items', description: 'All of them.' },
+    ]);
+    expect((await newer.listTools()).tools).toMatchObject([
+      { name: 'list_items', description: 'A page of them.' },
+      { name: 'count_items' },
+    ]);
+    expect(await older.callTool({ name: 'list_items' })).toMatchObject({
+      content: [{ text: 'first' }],
+    });
+    expect(await newer.callTool({ name: 'list_items' })).toMatchObject({
+      content: [{ text: 'second' }],
     });
   });
 

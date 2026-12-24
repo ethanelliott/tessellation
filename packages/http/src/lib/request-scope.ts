@@ -7,6 +7,7 @@ export class RequestScope {
   private controller: AbortController | undefined;
   private reason: unknown;
   upload: AsyncIterable<Uint8Array> | undefined;
+  outlasting: Promise<unknown> | undefined;
 
   constructor(private readonly sink: ResponseSink) {}
 
@@ -92,6 +93,14 @@ export class MiddlewareContextImpl {
 
   get signal(): AbortSignal {
     return this.call.scope.signal;
+  }
+
+  get rawParams(): readonly string[] {
+    return this.call.rawParams;
+  }
+
+  outlast(work: Promise<unknown>): void {
+    this.call.scope.outlasting = work;
   }
 
   get compiledRoute(): CompiledRoute {

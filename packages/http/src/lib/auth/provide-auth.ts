@@ -22,6 +22,7 @@ import {
 } from './strategy.js';
 
 export const SECURED = Symbol('secured');
+export const IDENTIFIES = Symbol('identifies');
 
 /**
  * Authenticates every request with the first strategy that recognizes its
@@ -43,7 +44,7 @@ export function provideAuth(
         ? provide(AUTH_STRATEGIES, { useFactory: strategy, multi: true })
         : provide(AUTH_STRATEGIES, { useValue: strategy, multi: true }),
     ),
-    provideHttpMiddleware(authenticate),
+    provideHttpMiddleware(annotate(authenticate, { [IDENTIFIES]: true })),
   ];
 }
 

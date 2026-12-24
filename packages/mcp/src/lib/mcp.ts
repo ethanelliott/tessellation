@@ -130,7 +130,7 @@ class McpEndpoint implements AsyncDisposable {
       { name: this.name, version: this.version },
       { ...(instructions === undefined ? {} : { instructions }) },
     );
-    for (const tool of this.tools.list()) {
+    for (const tool of this.tools.list(exchange.request)) {
       registerTool(server, tool, (args) =>
         this.tools.call({ ...exchange, name: tool.name, args }),
       );

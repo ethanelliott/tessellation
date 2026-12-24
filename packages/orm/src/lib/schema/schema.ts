@@ -37,6 +37,8 @@ export interface IndexSchema {
   readonly predicate: string | undefined;
   /** What a search index is built on in place of columns. Its name carries a hash of it. */
   readonly expression?: string | undefined;
+  /** The operators a vector index is for, which say how it measures distance. */
+  readonly operators?: string | undefined;
 }
 
 export interface ForeignKeySchema {
@@ -81,6 +83,10 @@ export interface ColumnDialect {
     columns: readonly string[],
     language: string,
   ) => Pick<IndexSchema, 'method' | 'expression'>;
+  /** How to index a vector column; left out where the database cannot. */
+  vectorIndex?: (
+    config: ColumnConfig,
+  ) => Pick<IndexSchema, 'method' | 'operators'>;
 }
 
 const MAX_NAME = 63;
@@ -161,7 +167,9 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
       table,
       [...primaryKey],
       [
-        ...indexesOf(name, columns, meta.indexes),
+        ...indexesOf(name, columns, meta.indexes).flatMap((index) =>
+          asVectorIndex(index, columns, dialect),
+        ),
         ...searchIndexes(table, dialect),
       ],
     ),
@@ -175,6 +183,29 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
       condition,
     })),
   };
+}
+
+function asVectorIndex(
+  index: IndexSchema,
+  columns: readonly AnyColumn[],
+  dialect: ColumnDialect,
+): IndexSchema[] {
+  const column = columns.find(
+    (candidate) =>
+      candidate.config.kind === 'vector' &&
+      index.columns.includes(columnName(candidate)),
+  );
+  if (column === undefined) {
+    return [index];
+  }
+  if (index.unique || index.columns.length > 1) {
+    throw new TypeError(
+      `Index ${index.name} holds vectors, so it can neither be unique nor have other columns.`,
+    );
+  }
+  return dialect.vectorIndex === undefined
+    ? []
+    : [{ ...index, ...dialect.vectorIndex(column.config) }];
 }
 
 function searchIndexes(table: AnyTable, dialect: ColumnDialect): IndexSchema[] {

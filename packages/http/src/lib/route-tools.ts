@@ -1,12 +1,13 @@
 import { type StandardSchemaV1, traceHeaders } from '@tessellation/core';
 
+import type { ApiVersions } from './api-versions.js';
 import type { CompiledRoute } from './compile.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { isJsonObject } from './json.js';
 import type { HttpRequest } from './request.js';
-import type { ToolOptions } from './routes.js';
 import type { JsonSchema } from './serializer.js';
 import type { TestQuery, TestRequestInit, TestResponse } from './testing.js';
+import type { ToolOptions } from './tool-options.js';
 import { fillPattern } from './urls.js';
 
 type ObjectSchema = Exclude<JsonSchema, boolean>;
@@ -65,16 +66,32 @@ const HOP_BY_HOP = new Set([
 
 /** The routes that are tools, and a way to call them through the whole request pipeline. */
 export class RouteTools {
-  private tools: ReadonlyMap<string, CompiledTool> = new Map();
+  private readonly tools = new Map<
+    string | undefined,
+    ReadonlyMap<string, CompiledTool>
+  >();
   private send: Send | undefined;
 
-  register(routes: readonly CompiledRoute[], send: Send): void {
-    this.tools = compileTools(routes);
+  register(
+    routes: readonly CompiledRoute[],
+    send: Send,
+    versions?: ApiVersions,
+  ): void {
     this.send = send;
+    this.tools.clear();
+    if (versions === undefined) {
+      this.tools.set(undefined, compileTools(routes));
+      return;
+    }
+    for (const version of versions.list) {
+      this.tools.set(version, compileTools(versions.routesIn(version, routes)));
+    }
   }
 
-  list(): RouteTool[] {
-    return [...this.tools.values()].map(({ tool }) => tool);
+  /** The tools of the API version that `request` asks for. */
+  list({ apiVersion }: HttpRequest): RouteTool[] {
+    const tools = this.tools.get(apiVersion);
+    return [...(tools?.values() ?? [])].map(({ tool }) => tool);
   }
 
   /**
@@ -83,7 +100,7 @@ export class RouteTools {
    * not a tool.
    */
   async call(call: ToolCall): Promise<TestResponse | undefined> {
-    const found = this.tools.get(call.name);
+    const found = this.tools.get(call.request.apiVersion)?.get(call.name);
     if (found === undefined || this.send === undefined) {
       return undefined;
     }

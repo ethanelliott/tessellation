@@ -47,6 +47,17 @@ export function circuitOpen(
   );
 }
 
+export function overloaded(
+  request: PreparedRequest,
+  reason: string,
+): HttpClientError {
+  return new HttpClientError(`${describe(request)} was not sent: ${reason}.`, {
+    ...details(request),
+    kind: 'overloaded',
+    retryable: false,
+  });
+}
+
 export async function statusError(
   request: PreparedRequest,
   response: Response,

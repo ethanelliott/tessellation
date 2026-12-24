@@ -1,9 +1,12 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
+import type { VersionRange } from './api-versions.js';
 import { SECURED } from './auth/provide-auth.js';
+import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { checkCached } from './response-cache.js';
 import { parsePattern } from './router.js';
 import type {
   BodyType,
@@ -14,12 +17,12 @@ import type {
   RouteDefinition,
   RouteDocs,
   RouteNode,
-  ToolOptions,
 } from './routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
+import type { ToolOptions } from './tool-options.js';
 import { UploadBody } from './upload.js';
 import { checkProtocols } from './websocket-protocol.js';
-import type { WebSocketHandlers } from './websocket.js';
+import type { ErasedHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
 
@@ -42,14 +45,17 @@ export interface CompiledRoute {
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
-  readonly docs: Omit<RouteDocs, 'tool'> & {
+  readonly versions: readonly VersionRange[];
+  readonly docs: Omit<RouteDocs, 'deprecated' | 'tool'> & {
+    readonly deprecated: boolean;
     readonly tool: ToolOptions | undefined;
     readonly tags: readonly string[];
     readonly secured: boolean;
     readonly errors: ReadonlyMap<number, DocumentedError>;
   };
   readonly serializers: Map<number, Serializer>;
-  readonly websocket: WebSocketHandlers<unknown> | undefined;
+  readonly websocket: ErasedHandlers | undefined;
+  readonly events: readonly string[] | undefined;
   readonly protocols: readonly string[] | undefined;
 }
 
@@ -58,6 +64,7 @@ interface Scope {
   paramLevels: ParamLevel[];
   middleware: Middleware[];
   providers: Provider[];
+  versions: VersionRange[];
   tags: string[];
   hidden: boolean;
   tool: ToolOptions | undefined;
@@ -73,6 +80,7 @@ export function compileRoutes(
     paramLevels: [],
     middleware: [...(options.middleware ?? [])],
     providers: [],
+    versions: [],
     tags: [],
     hidden: false,
     tool: undefined,
@@ -117,6 +125,10 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     paramLevels,
     middleware: [...scope.middleware, ...(node.options.middleware ?? [])],
     providers: [...scope.providers, ...(node.options.providers ?? [])],
+    versions: [
+      ...scope.versions,
+      ...(node.options.versions === undefined ? [] : [node.options.versions]),
+    ],
     tags: [...scope.tags, ...(node.options.tags ?? [])],
     hidden: scope.hidden || node.options.hidden === true,
     tool: toolOptions(node.options.tool, scope.tool),
@@ -156,9 +168,11 @@ function parameterNames(pattern: string): string[] {
 function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const { options } = node;
   const { path } = scope;
-  const middleware = scope.middleware.filter((entry) =>
-    appliesTo(entry, node.method),
-  );
+  const middleware = [
+    ...deprecation(`${node.method} ${path}`, options.deprecated),
+    ...scope.middleware.filter((entry) => appliesTo(entry, node.method)),
+  ];
+  checkCached(`${node.method} ${path}`, middleware);
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {
@@ -182,22 +196,44 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     responses,
     middleware,
     providers: scope.providers,
+    versions: scope.versions,
     handler: options.handler,
-    docs: {
-      summary: options.summary,
-      description: options.description,
-      operationId: options.operationId ?? options.name,
-      deprecated: options.deprecated,
-      hidden: scope.hidden,
-      tool: scope.tool,
-      tags: [...new Set(scope.tags)],
-      secured: middleware.some((entry) => SECURED in entry),
-      errors: documentedErrors(middleware),
-    },
+    docs: docsOf(node, scope, middleware),
     serializers: serializersFor(responses),
     websocket: options.websocket,
+    events: options.events && Object.keys(options.events),
     protocols: options.protocols,
   };
+}
+
+function docsOf(
+  { options }: RouteDefinition,
+  scope: Scope,
+  middleware: readonly Middleware[],
+): CompiledRoute['docs'] {
+  return {
+    summary: options.summary,
+    description: options.description,
+    operationId: options.operationId ?? options.name,
+    deprecated:
+      options.deprecated !== undefined && options.deprecated !== false,
+    hidden: scope.hidden,
+    tool: scope.tool,
+    tags: [...new Set(scope.tags)],
+    secured: middleware.some((entry) => SECURED in entry),
+    errors: documentedErrors(middleware),
+  };
+}
+
+function deprecation(
+  route: string,
+  deprecated: RouteDocs['deprecated'],
+): Middleware[] {
+  if (typeof deprecated !== 'object') {
+    return [];
+  }
+  const mark = deprecate(route, deprecated);
+  return [async (_context, next) => mark(await next())];
 }
 
 const BODY_TYPES: ReadonlySet<string> = new Set(['json', 'form', 'multipart']);

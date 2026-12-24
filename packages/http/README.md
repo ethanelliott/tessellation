@@ -85,6 +85,8 @@ await bootstrapApplication({
   200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
   `reply(409, problem)` but not a plain 200 body. `undefined`, `noContent()`
   and `redirect()` are always allowed.
+  What a transform returns is sent whole, since its schema doesn't say what
+  that is: use `transform(…).pipe(Item)` to declare it.
 
 ## Errors
 
@@ -288,6 +290,21 @@ r.get('/rides/:riderId', {
 });
 ```
 
+`r.events()` declares the events of a stream, so that they are typed here and in
+the [typed client](#live-updates), and only declared properties are sent:
+
+```ts
+r.events('/orders/events', {
+  events: { order: Order, cancelled: z.object({ id: z.number() }) },
+  open: (events, { params, request }) =>
+    events.subscribe(inject(OrderEvents), { event: 'order' }),
+});
+```
+
+It takes the options of a `get` route and of `sse()`. To let clients catch up
+after a dropped connection, send events with an `id`, and start from
+`request.headers['last-event-id']` when it is there.
+
 With `http.compression` enabled, streams of text, JSON, XML and the like are
 compressed as they go, and whatever the source has produced is sent whenever it
 pauses. Server-sent events are compressed only with
@@ -440,6 +457,24 @@ WebSockets use the same topics as server-sent events and services:
 
 The upgrade request goes through middleware and validation, and handlers run
 in its async context.
+
+With `receives` and `sends`, messages are JSON checked against a schema, and the
+[typed client](#live-updates) can connect to the route:
+
+```ts
+r.websocket('/rooms/:room', {
+  receives: z.object({ text: z.string().max(500) }),
+  sends: z.object({ from: z.string(), text: z.string() }),
+  open: (socket) =>
+    socket.subscribe(inject(ChatMessages), { key: socket.data.room }),
+  message: (socket, { text }) => inject(Chat).say(socket.data, text),
+  invalid: (socket, problem) => socket.send({ from: 'server', text: problem }),
+});
+```
+
+`message` gets what `receives` accepted. A message it refuses goes to `invalid`
+or, without that handler, closes the socket with 1007. Only the properties
+`sends` declares are sent, by `subscribe()` too unless it is given an `encode`.
 
 `protocols` lists the subprotocols an endpoint speaks. The first one a client
 offers that is listed becomes `socket.protocol`; a client that offers only
@@ -839,6 +874,47 @@ run again. Keys live in memory; to share them
 between instances, provide `IDEMPOTENCY_STORE` with `RedisIdempotencyStore`
 from `@tessellation/redis`.
 
+## Response caching
+
+`cached()` keeps the responses of a `GET` route and answers from there, without
+running the handler. It uses [`Cache`](../core#caching) from core, so add
+`provideCache()`. Responses are in memory, or shared by every instance with
+`cache.backend: redis`:
+
+```ts
+r.get('/products/:id', {
+  middleware: [
+    cached({
+      ttl: '1m',
+      staleFor: '1h',
+      shared: true,
+      tags: ({ params }) => ['products', `product:${params['id']}`],
+    }),
+  ],
+  handler: ({ params }) => inject(Products).get(params.id),
+});
+
+await inject(Cache).deleteByTag(`product:${id}`); // after a change
+```
+
+- **Who sees a response:** by default each signed-in principal has responses of
+  their own, and a request with a `cookie` or `authorization` header but no
+  principal isn't cached. `shared: true` serves the same response to everyone, so
+  use it only where the handler doesn't look at who is asking. List it after
+  `authenticated()` and the like; the application doesn't start otherwise.
+  Without `provideAuth()`, name any other header that says who is asking, such as
+  `x-api-key`, in `vary`.
+- **What makes a response different:** the path and the query. Name the request
+  headers the handler reads in `vary`, such as `['accept-language']`, or `['host']`
+  where hosts show different things. `query: ['page']` ignores other parameters,
+  so that a link with tracking parameters is answered from the cache too.
+- **`staleFor`** keeps answering at once after `ttl`, while one request replaces
+  the response in the background.
+- **Requests for a response that isn't there yet** wait for the first one, per
+  process, instead of all running the handler.
+- **Never kept:** errors, streams, files, responses that set a cookie, and those
+  with `cache-control: no-store`, `no-cache` or `private`.
+
 ## Load shedding
 
 With `http.loadShedding.enabled`, the server answers `503` with `Retry-After`
@@ -870,6 +946,57 @@ http:
   by reason.
 
 `provideHealthServer()` answers probes on its own port, so they are never shed.
+
+## API versions
+
+`provideApiVersions()` serves several versions of an API at the same paths.
+Clients choose one with the `api-version` header, and a new version only
+repeats the routes it changes:
+
+```ts
+provideApiVersions({
+  versions: ['2026-01-01', '2026-10-01'], // oldest first
+  deprecated: {
+    '2026-01-01': { since: '2026-10-01', sunset: '2027-10-01' },
+  },
+});
+
+routes('/orders', (r) => [
+  r.get('/', { versions: { before: '2026-10-01' }, handler: listOrders }),
+  r.get('/', { versions: { from: '2026-10-01' }, handler: pageOrders }),
+  r.post('/', { handler: createOrder }), // in every version
+]);
+```
+
+- **`versions`** goes on a route or a group: `from` is the first version with it,
+  and `before` the first one without it. A route outside the version asked for
+  answers 404. Overlaps and unknown versions stop the application from starting.
+- **Names** can be dates, numbers or anything else: the order of the list counts.
+- **Requests without the header** get the oldest version, so that existing clients
+  keep working, or the one in `default`. An unknown version answers 400.
+- **Responses** carry the version in `api-version`, and vary by it for caches.
+  Handlers read it from `request.apiVersion`.
+- **OpenAPI** has a document for each version, which Swagger UI offers in a list:
+  `/docs/versions/<version>/openapi.json`. `/docs/openapi.json` is the newest.
+- **The typed client** sends the header from its `headers`. Put the routes that
+  differ in a `routes()` tree for each version, so that each has a type of its own.
+- **WebSockets** in browsers can't send the header, so they get the default.
+
+To put versions in the path instead, use a group: `routes('/v2', ...)`.
+
+`deprecated` works on one route too, with or without versions. Its responses
+then have the `deprecation`, `sunset` and `link` headers, and OpenAPI marks it:
+
+```ts
+r.get('/report', {
+  deprecated: {
+    since: '2026-10-01',
+    sunset: '2027-01-01',
+    link: 'https://docs.example.com/reports',
+  },
+  handler: oldReport,
+});
+```
 
 ## OpenAPI and Swagger UI
 
@@ -918,6 +1045,44 @@ const tasks = await api.get('/projects/:projectId/tasks', {
 - `headers` may be a function, called for each request. `fetch` replaces the
   global one; `testFetch(app)` from `@tessellation/http/testing` sends the
   requests through an application in memory.
+
+### Live updates
+
+The same client reads the streams of `r.events()` routes and connects to the
+`r.websocket()` routes that have `receives` or `sends`:
+
+```ts
+for await (const { event, data } of api.events('/orders/events')) {
+  if (event === 'order') {
+    show(data);
+  }
+}
+
+const room = api.connect('/rooms/:room', {
+  params: { room: 'lobby' },
+  open: () => reload(),
+  message: ({ from, text }) => show(from, text),
+  close: ({ reconnecting }) => setOffline(reconnecting),
+});
+room.send({ text: 'hi' }); // false while not connected
+room.close();
+```
+
+- Both connect again when the connection drops, after 1 second at first and up
+  to 30 seconds later on. `reconnect: false` turns that off, and
+  `reconnect: { delay, maxDelay }` changes it, in milliseconds. `signal` ends
+  them.
+- `events()` sends the last `id` it saw in `Last-Event-ID`. It also connects
+  again after the server ends the stream, unless it answers 204. An answer such
+  as 401 throws an `HttpClientError`; 408, 429 and most 5xx are tried again.
+- `connect()` stops when the server closes with 1000, with a code that says the
+  client did something wrong, such as 1008, or with one of your own from 4000.
+  Messages sent while it was away are not repeated: `open` runs after each
+  connect, so load what was missed there.
+- A refused upgrade looks like a dropped connection to a WebSocket, so
+  `connect()` keeps trying. Call `close()` once you know better.
+- Browsers send cookies with a WebSocket but no `headers`. Elsewhere, pass a
+  `webSocket` function to the client that opens one with headers.
 
 ## Testing
 
@@ -991,7 +1156,31 @@ http:
 ```
 
 `transport: auto` uses uWebSockets.js when it loads and falls back to
-`node:http`.
+`node:http`. With `tls` it uses Node's server.
+
+### HTTPS and HTTP/2
+
+Most deployments leave TLS to a proxy or load balancer. To serve HTTPS from the
+application itself, name the certificate:
+
+```yaml
+http:
+  port: 8443
+  tls:
+    certFile: /etc/tls/tls.crt # with any intermediate certificates after it
+    keyFile: /etc/tls/tls.key
+```
+
+- **HTTP/2** is offered next to HTTP/1.1, so a browser sends many requests, and
+  keeps many event streams open, over one connection. `http2: false` turns it
+  off. WebSockets connect over HTTP/1.1 on the same port.
+- **Renewed certificates** are picked up without a restart: the server looks at
+  the files every `reloadInterval` (1m) and uses new ones for new connections. If
+  they can't be read, it logs a warning and keeps the last ones.
+- **`transport: uws`** serves HTTPS over HTTP/1.1 only, and needs a restart for a
+  renewed certificate.
+- `port` serves HTTPS only; nothing redirects from HTTP. Turn on `hsts` once
+  every visitor uses HTTPS.
 
 On start, the server logs the settings that decide how exposed it is in one
 `HTTP security settings` line, so a deploy with the wrong profile shows up in
@@ -1004,6 +1193,7 @@ its first log lines:
   "corsCredentials": true,
   "docs": false,
   "auth": ["apiKey"],
+  "tls": false,
   "trustProxy": 1,
   "securityHeaders": true,
   "hsts": "180d",

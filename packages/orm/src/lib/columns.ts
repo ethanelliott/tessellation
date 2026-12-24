@@ -1,4 +1,5 @@
 import type { DecimalSize } from './decimal.js';
+import type { VectorDistance, VectorSize } from './vector.js';
 
 export type ColumnKind =
   | 'id'
@@ -13,7 +14,8 @@ export type ColumnKind =
   | 'json'
   | 'bytes'
   | 'decimal'
-  | 'array';
+  | 'array'
+  | 'vector';
 
 /** What happens to rows that reference a deleted row. */
 export type ReferentialAction =
@@ -39,6 +41,7 @@ export interface ColumnConfig {
   readonly decimal: DecimalSize | undefined;
   readonly element: ColumnConfig | undefined;
   readonly role?: ColumnRole;
+  readonly vector?: VectorSize;
 }
 
 export interface ColumnBinding {
@@ -77,6 +80,9 @@ export class Column<
 
   /** A default written into the table's definition. */
   default(value: T): Column<T, Null, true, Key> {
+    if (this.config.kind === 'vector') {
+      throw new TypeError('A vector column takes defaultFn(), not default().');
+    }
     if (!isLiteral(value)) {
       throw new TypeError(
         'default() takes a string, number, boolean or bigint, or JSON for a json or array column; use defaultFn() for anything else.',
@@ -257,6 +263,28 @@ export function json<T>(): Column<T, false, false, false> {
 
 export function bytes(): Column<Uint8Array, false, false, false> {
   return column('bytes');
+}
+
+/**
+ * A list of `dimensions` numbers, such as an embedding of a text or an image,
+ * to find the nearest of with `Repository.nearest()`. The numbers are stored
+ * in single precision. `index()` makes the search fast on PostgreSQL, which
+ * needs the pgvector extension.
+ *
+ * ```ts
+ * const notes = table('notes', { id: id(), embedding: vector(1536).index() });
+ * ```
+ */
+export function vector(
+  dimensions: number,
+  { distance = 'cosine' }: { readonly distance?: VectorDistance } = {},
+): Column<number[], false, false, false> {
+  if (!Number.isSafeInteger(dimensions) || dimensions < 1) {
+    throw new RangeError(
+      `vector() takes how many numbers it holds, not ${dimensions}.`,
+    );
+  }
+  return column('vector', { vector: { dimensions, distance } });
 }
 
 /** When the row was inserted. */

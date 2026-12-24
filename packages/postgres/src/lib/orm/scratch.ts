@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { PGlite } from '@electric-sql/pglite';
+import type { Extensions, PGlite } from '@electric-sql/pglite';
 import type { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import type { SqlQuery } from '@tessellation/orm';
 import type {
@@ -31,6 +31,14 @@ function poolExecutor(pool: pg.Pool): Executor<SqlQuery> {
   };
 }
 
+async function extensionSchemas(pool: pg.Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ name: string }>(
+    `select distinct n.nspname as name from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+      where not exists (select from pg_class c where c.relnamespace = n.oid and c.relkind in ('r', 'p'))`,
+  );
+  return rows.map(({ name }) => quote(name));
+}
+
 /** Applies the migrations in a temporary schema at `url` and reads back the tables they make. */
 export async function migratedSchemaAt(
   url: string,
@@ -46,7 +54,9 @@ export async function migratedSchemaAt(
   });
   try {
     await pool.query(`create schema ${schema}`);
-    await pool.query(`set search_path to ${schema}`);
+    await pool.query(
+      `set search_path to ${[schema, ...(await extensionSchemas(pool))].join(', ')}`,
+    );
     try {
       await postgresMigrator({ pool, log: quiet, lockTimeout: 60_000 }).migrate(
         directory,
@@ -59,6 +69,26 @@ export async function migratedSchemaAt(
   } finally {
     await pool.end();
   }
+}
+
+async function pgliteExtensions(): Promise<Extensions> {
+  try {
+    const { vector } = await import('@electric-sql/pglite-pgvector');
+    return { vector };
+  } catch (error) {
+    if (isMissingModule(error)) {
+      return {};
+    }
+    throw error;
+  }
+}
+
+function isMissingModule(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === 'ERR_MODULE_NOT_FOUND'
+  );
 }
 
 interface PgliteModules {
@@ -93,7 +123,7 @@ export async function migratedSchema(
     return migratedSchemaAt(url, directory);
   }
   const { PGlite, PGLiteSocketServer } = await pgliteModules();
-  const db = await PGlite.create();
+  const db = await PGlite.create({ extensions: await pgliteExtensions() });
   const server = new PGLiteSocketServer({
     db,
     port: 0,

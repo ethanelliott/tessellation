@@ -1,6 +1,7 @@
 import type {
   App,
   HttpResponse,
+  SSLApp,
   TemplatedApp,
   us_listen_socket,
   us_listen_socket_close,
@@ -16,11 +17,13 @@ import type {
   RequestHandler,
   Transport,
   TransportOptions,
+  TransportTls,
 } from './transport.js';
 import { exchange, textDecoder } from './uws-http.js';
 
 interface UwsModule {
   readonly App: typeof App;
+  readonly SSLApp: typeof SSLApp;
   readonly us_listen_socket_close: typeof us_listen_socket_close;
   readonly us_socket_local_port: typeof us_socket_local_port;
 }
@@ -45,7 +48,7 @@ export async function uwsTransport(): Promise<Transport> {
       options: TransportOptions,
       handler: RequestHandler,
     ): Promise<ListeningServer> {
-      const app = uws.App();
+      const app = createApp(uws, options.tls);
       app.ws<SocketState>('/*', webSocketBehavior(options, handler));
       app.any('/*', (response, request) => {
         const sink = exchange(request, response);
@@ -55,6 +58,21 @@ export async function uwsTransport(): Promise<Transport> {
       return listen(uws, app, options);
     },
   };
+}
+
+function createApp(
+  uws: UwsModule,
+  tls: TransportTls | undefined,
+): TemplatedApp {
+  if (tls === undefined) {
+    return uws.App();
+  }
+  const { certFile, keyFile, passphrase } = tls.files;
+  return uws.SSLApp({
+    cert_file_name: certFile,
+    key_file_name: keyFile,
+    ...(passphrase === undefined ? {} : { passphrase }),
+  });
 }
 
 function webSocketBehavior(

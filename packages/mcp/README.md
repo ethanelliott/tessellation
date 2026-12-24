@@ -62,6 +62,8 @@ r.delete('/:id', {
 - **Hints:** `readOnly`, `destructive` and `idempotent` follow from the method.
   Set them where that is wrong, such as a `POST` that only searches. Clients use
   them to decide what to ask a person about; they protect nothing.
+- **API versions:** a client that sends the `api-version` header has the tools of
+  that version, and any other client those of the default.
 - **Refused on start:** two tools with one name, WebSockets, and routes that take
   uploads or forms but no JSON.
 
