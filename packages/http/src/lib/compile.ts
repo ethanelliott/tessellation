@@ -18,7 +18,7 @@ import type {
 import { compileSerializer, type Serializer } from './serializer.js';
 import { UploadBody } from './upload.js';
 import { checkProtocols } from './websocket-protocol.js';
-import type { WebSocketHandlers } from './websocket.js';
+import type { ErasedHandlers } from './websocket.js';
 
 type Schema = StandardSchemaV1;
 
@@ -47,7 +47,8 @@ export interface CompiledRoute {
     readonly errors: ReadonlyMap<number, DocumentedError>;
   };
   readonly serializers: Map<number, Serializer>;
-  readonly websocket: WebSocketHandlers<unknown> | undefined;
+  readonly websocket: ErasedHandlers | undefined;
+  readonly events: readonly string[] | undefined;
   readonly protocols: readonly string[] | undefined;
 }
 
@@ -177,6 +178,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     },
     serializers: serializersFor(responses),
     websocket: options.websocket,
+    events: options.events && Object.keys(options.events),
     protocols: options.protocols,
   };
 }

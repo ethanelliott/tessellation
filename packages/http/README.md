@@ -290,6 +290,21 @@ r.get('/rides/:riderId', {
 });
 ```
 
+`r.events()` declares the events of a stream, so that they are typed here and in
+the [typed client](#live-updates), and only declared properties are sent:
+
+```ts
+r.events('/orders/events', {
+  events: { order: Order, cancelled: z.object({ id: z.number() }) },
+  open: (events, { params, request }) =>
+    events.subscribe(inject(OrderEvents), { event: 'order' }),
+});
+```
+
+It takes the options of a `get` route and of `sse()`. To let clients catch up
+after a dropped connection, send events with an `id`, and start from
+`request.headers['last-event-id']` when it is there.
+
 With `http.compression` enabled, streams of text, JSON, XML and the like are
 compressed as they go, and whatever the source has produced is sent whenever it
 pauses. Server-sent events are compressed only with
@@ -442,6 +457,24 @@ WebSockets use the same topics as server-sent events and services:
 
 The upgrade request goes through middleware and validation, and handlers run
 in its async context.
+
+With `receives` and `sends`, messages are JSON checked against a schema, and the
+[typed client](#live-updates) can connect to the route:
+
+```ts
+r.websocket('/rooms/:room', {
+  receives: z.object({ text: z.string().max(500) }),
+  sends: z.object({ from: z.string(), text: z.string() }),
+  open: (socket) =>
+    socket.subscribe(inject(ChatMessages), { key: socket.data.room }),
+  message: (socket, { text }) => inject(Chat).say(socket.data, text),
+  invalid: (socket, problem) => socket.send({ from: 'server', text: problem }),
+});
+```
+
+`message` gets what `receives` accepted. A message it refuses goes to `invalid`
+or, without that handler, closes the socket with 1007. Only the properties
+`sends` declares are sent, by `subscribe()` too unless it is given an `encode`.
 
 `protocols` lists the subprotocols an endpoint speaks. The first one a client
 offers that is listed becomes `socket.protocol`; a client that offers only
@@ -915,6 +948,44 @@ const tasks = await api.get('/projects/:projectId/tasks', {
 - `headers` may be a function, called for each request. `fetch` replaces the
   global one; `testFetch(app)` from `@tessellation/http/testing` sends the
   requests through an application in memory.
+
+### Live updates
+
+The same client reads the streams of `r.events()` routes and connects to the
+`r.websocket()` routes that have `receives` or `sends`:
+
+```ts
+for await (const { event, data } of api.events('/orders/events')) {
+  if (event === 'order') {
+    show(data);
+  }
+}
+
+const room = api.connect('/rooms/:room', {
+  params: { room: 'lobby' },
+  open: () => reload(),
+  message: ({ from, text }) => show(from, text),
+  close: ({ reconnecting }) => setOffline(reconnecting),
+});
+room.send({ text: 'hi' }); // false while not connected
+room.close();
+```
+
+- Both connect again when the connection drops, after 1 second at first and up
+  to 30 seconds later on. `reconnect: false` turns that off, and
+  `reconnect: { delay, maxDelay }` changes it, in milliseconds. `signal` ends
+  them.
+- `events()` sends the last `id` it saw in `Last-Event-ID`. It also connects
+  again after the server ends the stream, unless it answers 204. An answer such
+  as 401 throws an `HttpClientError`; 408, 429 and most 5xx are tried again.
+- `connect()` stops when the server closes with 1000, with a code that says the
+  client did something wrong, such as 1008, or with one of your own from 4000.
+  Messages sent while it was away are not repeated: `open` runs after each
+  connect, so load what was missed there.
+- A refused upgrade looks like a dropped connection to a WebSocket, so
+  `connect()` keeps trying. Call `close()` once you know better.
+- Browsers send cookies with a WebSocket but no `headers`. Elsewhere, pass a
+  `webSocket` function to the client that opens one with headers.
 
 ## Testing
 
