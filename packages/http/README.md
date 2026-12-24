@@ -586,6 +586,51 @@ timing doesn't tell who has an account. `needsRehash(hash)` says when to hash
 again after a sign-in, because the cost has gone up. Limit the rate of sign-in
 attempts with `rateLimit()`.
 
+### Signing in with Google, GitHub and others
+
+`oauthLogin()` makes the two routes that sign users in with another provider:
+`GET /login/google` sends them there, and `GET /login/google/callback` is the
+redirect URI to register with the provider:
+
+```ts
+provideRoutes(
+  oauthLogin('/login/google', () => ({
+    origin: 'https://app.example.com',
+    issuer: 'https://accounts.google.com',
+    clientId: inject(LoginConfig).googleId,
+    clientSecret: inject(LoginConfig).googleSecret.reveal(),
+    onLogin: async ({ claims }) => {
+      const user = await inject(Users).fromGoogle(claims);
+      await signIn({ id: user.id, roles: user.roles });
+    },
+  })),
+);
+```
+
+`issuer` works for any provider with OpenID Connect. For one without, give its
+`endpoints` instead, and `claims` are its user info:
+
+```ts
+oauthLogin('/login/github', () => ({
+  ...,
+  scopes: ['read:user'],
+  endpoints: {
+    authorization: 'https://github.com/login/oauth/authorize',
+    token: 'https://github.com/login/oauth/access_token',
+    userInfo: 'https://api.github.com/user',
+  },
+}));
+```
+
+- Find users by the provider and its id for them: `claims.sub`, or `claims.id`
+  for GitHub. An email address can change hands, so link an existing account by
+  one only when `claims.email_verified` is true and you trust the provider.
+- `/login/google?returnTo=/orders` sends the user to `/orders` afterwards. Only
+  paths on `origin` work. `onLogin` can return a reply to do something else.
+- `tokens` holds the access token, to call the provider's API with.
+- `onFailure: (error) => redirect('/login?failed', 303)` shows failed sign-ins
+  your way. `error.code` is `login_denied`, `login_expired` or `login_failed`.
+
 ### Issuing tokens
 
 `jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes
