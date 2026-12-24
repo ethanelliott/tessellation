@@ -1,6 +1,7 @@
 export type { ColumnConfig, ColumnKind } from './lib/columns.js';
 export { decimalSize, decimalText, decimalUnits } from './lib/decimal.js';
 export type {
+  BatchOptions,
   Executor,
   ListOperator,
   QueryDialect,

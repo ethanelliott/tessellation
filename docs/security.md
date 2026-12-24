@@ -129,6 +129,8 @@ routes(
   your services is accepted here. Prefer `jwksUrl` to a shared `secret`:
   keys then rotate without a deploy. Tokens without `exp` are refused; set
   `maxAge` to also refuse tokens issued too long ago.
+- Record sign-ins, changes of roles and other sensitive actions with
+  [`audit()`](../packages/core/README.md#audit-log).
 - Keep API keys in secret files (see [Secrets](#secrets)), and give each client
   its own key, so one can be revoked.
 

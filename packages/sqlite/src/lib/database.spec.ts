@@ -223,6 +223,102 @@ describe('Database', () => {
     ).rejects.toThrow('needs a mode of deferred, immediate or exclusive');
   });
 
+  it('runs what afterCommit() was given once the transaction commits', async () => {
+    const { db, logs } = await start();
+    await db.query(sql`create table if not exists hooks (name text)`);
+    const ran: string[] = [];
+    const note = (name: string) => async (): Promise<void> => {
+      const count = await db.value(sql`select count(*) from hooks`);
+      ran.push(`${name} ${String(count)} ${String(db.inTransaction)}`);
+    };
+
+    await db.afterCommit(note('outside'));
+    await db.transaction(async () => {
+      await db.afterCommit(note('first'));
+      await db.query(sql`insert into hooks values ('a')`);
+      await db.transaction(async () => db.afterCommit(note('nested')));
+      await expect(
+        db.transaction(async () => {
+          await db.afterCommit(note('undone'));
+          throw new Error('no');
+        }),
+      ).rejects.toThrow('no');
+      await db.afterCommit(() => {
+        throw new Error('mail server down');
+      });
+      await db.afterCommit(() => db.transaction(note('own transaction')));
+      expect(ran).toEqual(['outside 0 false']);
+    });
+    await expect(
+      db.transaction(async () => {
+        await db.afterCommit(note('rolled back'));
+        throw new Error('no');
+      }),
+    ).rejects.toThrow('no');
+
+    expect(ran).toEqual([
+      'outside 0 false',
+      'first 1 false',
+      'nested 1 false',
+      'own transaction 1 true',
+    ]);
+    expect(
+      logs.find((record) => record.message.includes('afterCommit()'))?.fields[
+        'err'
+      ],
+    ).toMatchObject({ message: 'mail server down' });
+  });
+
+  it('runs afterCommit() functions inside a test transaction', async () => {
+    const { db } = await start();
+    await db.query(sql`create table if not exists hooks (name text)`);
+    const test = await db.testTransaction();
+    const ran: string[] = [];
+
+    await db.transaction(async () => {
+      await db.afterCommit(() => db.transaction(async () => ran.push('ran')));
+      expect(ran).toEqual([]);
+    });
+
+    await test.rollback();
+    expect(ran).toEqual(['ran']);
+  });
+
+  it('streams rows in batches, and stops when the loop does', async () => {
+    const { db } = await start();
+    const numbers = sql`with recursive n(i) as (select 1 union all select i + 1 from n where i < ${25}) select i from n`;
+
+    const all: number[] = [];
+    for await (const { i } of db.stream<{ i: number }>(numbers, {
+      batch: 10,
+    })) {
+      all.push(i);
+    }
+    expect(all).toEqual(Array.from({ length: 25 }, (_, index) => index + 1));
+
+    for await (const { i } of db.stream<{ i: number }>(numbers, { batch: 5 })) {
+      if (i === 7) {
+        break;
+      }
+    }
+    await db.transaction(async () => {
+      let last = 0;
+      for await (const { i } of db.stream<{ i: number }>(numbers)) {
+        last = i;
+        await db.query(sql`select 1`);
+      }
+      expect(last).toBe(25);
+    });
+    await expect(db.value(sql`select 2`)).resolves.toBe(2);
+    await expect(db.stream(sql`select * from missing`).next()).rejects.toThrow(
+      /missing/,
+    );
+    await expect(db.stream(numbers, { batch: 0 }).next()).rejects.toThrow(
+      'batch must be a whole number of 1 or more, not 0.',
+    );
+    await expect(db.value(sql`select 3`)).resolves.toBe(3);
+  });
+
   it('refuses queries from work that outlives its transaction', async () => {
     const { db } = await start();
     await db.query(sql`create table items (name text)`);

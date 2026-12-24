@@ -29,6 +29,9 @@
     },
     {
       "path": "./packages/redis"
+    },
+    {
+      "path": "./packages/mail"
     }
   ],
   "compilerOptions": {}

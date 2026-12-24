@@ -179,7 +179,8 @@ Some things are per process unless you share them:
   a `JOB_LOCK` (`provideJobLock()` from `@tessellation/postgres`), or use
   `jobs.backend: bullmq`, to run each occurrence once.
 - **Topics** reach subscribers in the same instance. `topics.backend: redis`
-  (with `@tessellation/bullmq`) reaches every replica, for WebSocket and
+  (with `@tessellation/bullmq`) or `postgres` (with `provideTopics()` from
+  `@tessellation/postgres`) reaches every replica, for WebSocket and
   server-sent-event fan-out.
 - **Rate limits** count per instance. Share them with `RedisRateLimitStore`
   from `@tessellation/redis` as the `RATE_LIMIT_STORE`.

@@ -23,6 +23,15 @@ export type {
   OAuthTokens,
 } from './lib/auth/oauth-provider.js';
 export {
+  createRecoveryCodes,
+  createTotpSecret,
+  matchRecoveryCode,
+  type RecoveryCodes,
+  totpUri,
+  verifyTotp,
+  type VerifyTotpOptions,
+} from './lib/auth/one-time-codes.js';
+export {
   hashPassword,
   needsRehash,
   verifyPassword,
@@ -188,6 +197,14 @@ export {
   type UploadOptions,
 } from './lib/upload.js';
 export { urlFor, type UrlParams } from './lib/urls.js';
+export {
+  createWebhookSecret,
+  signWebhook,
+  type SignWebhookOptions,
+  verifyWebhook,
+  type VerifyWebhookOptions,
+  type WebhookScheme,
+} from './lib/webhooks.js';
 export type {
   TransportSocket,
   WebSocketConnection,
