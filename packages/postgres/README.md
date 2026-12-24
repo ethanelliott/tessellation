@@ -195,6 +195,33 @@ reporting:
 
 `provideJobLock({ database: Reporting })` keeps job locks there.
 
+## Read replicas
+
+List the replicas, and choose what reads from them with `onReplica()`:
+
+```yaml
+postgres:
+  url: ${env:DATABASE_URL}
+  replicas: ${env:REPLICA_URLS} # comma-separated, or a list
+```
+
+```ts
+const totals = await db.onReplica(() => inject(Reports).totals(month));
+```
+
+Every query inside, from any service, goes to a replica, each taking its turn.
+So do `stream()` and transactions with `readOnly`. Any other `transaction()` runs
+on the primary, with all of its queries.
+
+- A replica may be a moment behind. Don't read there what must show a write
+  that just happened, such as the page after a form is saved.
+- A write inside `onReplica()` throws, also without replicas, so that it fails
+  in development rather than in production.
+- A replica that can't be reached is left alone for 10 seconds, and the others,
+  or the primary, take its reads. Replicas don't affect readiness.
+- Each has a pool of its own, of up to `max` connections. Metrics name them
+  `postgres-replica-1` and so on.
+
 ## Exclusive jobs
 
 `provideJobLock()` provides the `JOB_LOCK` that jobs with `exclusive: true`
@@ -216,7 +243,7 @@ providers: [
 ## Job queues
 
 Background jobs without Redis. They are rows in the table `tessellation_jobs`,
-which `provideQueues()` creates on start:
+which `provideQueues()` creates on start with `tessellation_job_waits`:
 
 ```ts
 export const Receipts = defineQueue<{ orderId: string }>('receipts');
@@ -253,6 +280,7 @@ await db.transaction(async () => {
 | `delay`/`runAt` |         | Run it later                                                                    |
 | `priority`      | `0`     | Higher runs first; jobs with the same priority run in order                     |
 | `key`           |         | Add it only when no unfinished job has this key; `add()` then returns undefined |
+| `after`         |         | Run it once these jobs are done: see [below](#jobs-after-other-jobs)            |
 
 `defineQueue(name, { attempts, backoff })` sets both for the whole queue.
 
@@ -269,11 +297,34 @@ await db.transaction(async () => {
   write to the same database, set `transaction: true`. The job then runs in a
   transaction that also marks it done, so its writes happen exactly once.
 
+### Jobs after other jobs
+
+`after` names jobs, of any queue, that have to be done first. `results()` then
+gives what they returned:
+
+```ts
+await db.transaction(async () => {
+  const parts = await inject(Resizes).addMany(
+    sizes.map((size) => ({ data: { image, size } })),
+  );
+  await inject(Publishes).add({ image }, { after: parts });
+});
+
+provideWorker({
+  queue: Publishes,
+  run: async ({ data, results }) => publish(data.image, await results()),
+});
+```
+
+A chain is a job after a job after a job. When one fails for good, those after
+it stay `waiting`: `retry()` it to go on, or `remove()` it, which removes them
+too. Cleaning it up after `keepFailed` does the same.
+
 ### Looking after a queue
 
 ```ts
 const queue = inject(Receipts);
-await queue.counts(); // { ready, delayed, active, done, failed }
+await queue.counts(); // { waiting, ready, delayed, active, done, failed }
 await queue.failed(); // the latest failures, with their errors
 await queue.retry(id); // or retryFailed()
 await queue.remove(id);

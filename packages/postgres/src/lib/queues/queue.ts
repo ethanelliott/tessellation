@@ -4,6 +4,7 @@ import { formatTraceparent } from '@tessellation/core/integration';
 import { sql } from '../sql.js';
 import type { JobStore } from './job-store.js';
 import {
+  JOB_ID,
   type JobOptions,
   type JobState,
   type NewJob,
@@ -12,8 +13,6 @@ import {
   type StoredJob,
 } from './job.js';
 import { Queues } from './queues.js';
-
-const ID = /^\d{1,18}$/;
 
 /** A queue of jobs with `Data` that return `Result`, in PostgreSQL. */
 export class Queue<Data = unknown, Result = unknown> {
@@ -65,7 +64,9 @@ export class Queue<Data = unknown, Result = unknown> {
 
   /** The job with this id, until it is cleaned up. */
   async get(id: string): Promise<StoredJob<Data, Result> | undefined> {
-    const job = ID.test(id) ? await this.store.find(this.name, id) : undefined;
+    const job = JOB_ID.test(id)
+      ? await this.store.find(this.name, id)
+      : undefined;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's own jobs hold the data they were added with and the results of its worker.
     return job as StoredJob<Data, Result> | undefined;
   }
@@ -82,7 +83,8 @@ export class Queue<Data = unknown, Result = unknown> {
   /** Runs a failed job again, with all its attempts. Returns whether it does. */
   async retry(id: string): Promise<boolean> {
     return (
-      ID.test(id) && (await this.store.retry(this.name, sql`id = ${id}`)) === 1
+      JOB_ID.test(id) &&
+      (await this.store.retry(this.name, sql`id = ${id}`)) === 1
     );
   }
 
@@ -98,14 +100,21 @@ export class Queue<Data = unknown, Result = unknown> {
     );
   }
 
-  /** Removes a job, unless it is running. Returns whether it did. */
+  /** Removes a job, unless it is running, and the jobs still waiting for it. Returns whether it did. */
   async remove(id: string): Promise<boolean> {
-    return ID.test(id) && this.store.remove(this.name, id);
+    return JOB_ID.test(id) && this.store.remove(this.name, id);
   }
 
   /** How many jobs the queue has in each state. */
   async counts(): Promise<Record<JobState, number>> {
-    const counts = { ready: 0, delayed: 0, active: 0, done: 0, failed: 0 };
+    const counts = {
+      waiting: 0,
+      ready: 0,
+      delayed: 0,
+      active: 0,
+      done: 0,
+      failed: 0,
+    };
     for (const { state, count } of await this.store.counts(this.name)) {
       counts[state] = count;
     }

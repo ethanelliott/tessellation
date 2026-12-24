@@ -631,6 +631,72 @@ oauthLogin('/login/github', () => ({
 - `onFailure: (error) => redirect('/login?failed', 303)` shows failed sign-ins
   your way. `error.code` is `login_denied`, `login_expired` or `login_failed`.
 
+### Passkeys
+
+`passkeys()` signs people in with a fingerprint, face or PIN on their device in
+place of a password. A signed-in user adds a passkey with the first two routes,
+and the other two sign in with it:
+
+```ts
+const keys = passkeys({
+  origin: 'https://app.example.com',
+  name: 'Example',
+  secret: config.passkeySecret, // at least 32 bytes, the same in every instance
+});
+
+r.post('/passkeys/options', {
+  middleware: [authenticated()],
+  handler: async () => {
+    const user = await inject(Users).byId(principal().id);
+    return keys.registrationOptions({ id: user.id, name: user.email });
+  },
+});
+r.post('/passkeys', {
+  middleware: [authenticated()],
+  body: z.unknown(),
+  handler: async ({ body }) => {
+    await inject(StoredPasskeys).add(await keys.register(body, principal().id));
+    return noContent();
+  },
+});
+r.post('/login/passkey/options', { handler: () => keys.loginOptions() });
+r.post('/login/passkey', {
+  body: z.unknown(),
+  handler: async ({ body }) => {
+    const stored = inject(StoredPasskeys);
+    const { passkey, counter } = await keys.login(body, (id) =>
+      stored.byId(id),
+    );
+    await stored.setCounter(passkey.id, counter);
+    await signIn({ id: passkey.userId });
+    return noContent();
+  },
+});
+```
+
+Browsers need no library:
+
+```ts
+const options = PublicKeyCredential.parseCreationOptionsFromJSON(sent);
+const credential = await navigator.credentials.create({ publicKey: options });
+await post('/passkeys', credential.toJSON());
+
+const options = PublicKeyCredential.parseRequestOptionsFromJSON(sent);
+const credential = await navigator.credentials.get({ publicKey: options });
+await post('/login/passkey', credential.toJSON());
+```
+
+- Store each passkey's `id`, `userId`, `publicKey` and `counter`. A user can
+  have several, and needs another way in after losing all of them.
+- Passkeys belong to a `domain`, by default the origin's host. Changing it
+  later loses them all, so choose the parent domain now if subdomains may need
+  them.
+- Challenges are signed with `secret`, last `timeout` (5 minutes) and work
+  once. `IDEMPOTENCY_STORE` remembers the used ones, so share it between
+  instances with `RedisIdempotencyStore`.
+- Devices must check who is using them, unless `userVerification` is
+  `preferred`. Attestation, which tells the make of the device, is not checked.
+
 ### Issuing tokens
 
 `jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes
