@@ -5,16 +5,22 @@ import { join } from 'node:path';
 
 import {
   type Application,
+  audit,
   createApplication,
   LOG_SINK,
   type LogRecord,
   provide,
+  provideAudit,
   provideConfigValues,
+  runInInjectionContext,
+  withActor,
 } from '@tessellation/core';
 import {
   anyOf,
   type AnyTable,
   array,
+  auditStore,
+  auditTable,
   avg,
   bigint,
   boolean,
@@ -1186,5 +1192,54 @@ describe('sqlite repository', () => {
       orderBy: { title: 'asc' },
     });
     expect(long).toEqual([{ title: 'Recipe 0' }, { title: 'Recipe 6' }]);
+  });
+
+  it('keeps the audit log with the change it records', async () => {
+    const audited = [...tables, auditTable];
+    const migrations = scratch();
+    await generate(audited, migrations, 'create audit log');
+    const { db, logs } = await start(audited, {
+      path: ':memory:',
+      migrations,
+    });
+    expect(differences(logs)).toEqual([]);
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ logging: { level: 'silent' } }),
+        provideAudit(() => auditStore(db)),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const create = async (name: string, id: string): Promise<void> =>
+      runInInjectionContext(app.injector, () =>
+        db.transaction(async () => {
+          await db.from(users).insert({ email: name, name });
+          await audit('user.created', {
+            target: { type: 'user', id },
+            details: { name },
+          });
+          if (name === 'Bo') {
+            throw new Error('undone');
+          }
+        }),
+      );
+
+    await withActor({ id: 'root', kind: 'job' }, () => create('Ada', '1'));
+    await expect(create('Bo', '2')).rejects.toThrow('undone');
+
+    expect(await db.from(auditTable).find()).toEqual([
+      {
+        id: expect.any(String),
+        at: expect.any(Date),
+        action: 'user.created',
+        actorId: 'root',
+        actorKind: 'job',
+        targetType: 'user',
+        targetId: '1',
+        details: { name: 'Ada' },
+        requestId: null,
+      },
+    ]);
   });
 });
