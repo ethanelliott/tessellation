@@ -172,10 +172,10 @@ describe('queues', () => {
       expect(process?.traceId).toBe(added?.traceId);
       expect(process?.traceId).toBeDefined();
       expect(inside?.parentSpanId).toBe(process?.spanId);
+      expect(
+        working.logs.find(({ message }) => message === 'Job finished')?.fields,
+      ).toMatchObject({ queue: 'numbers', jobId: id, attempt: 1 });
     });
-    expect(
-      working.logs.find(({ message }) => message === 'Job finished')?.fields,
-    ).toMatchObject({ queue: 'numbers', jobId: id, attempt: 1 });
     expect(await working.app.injector.get(MetricsRegistry).render()).toContain(
       'queue_job_duration_seconds_count{queue="numbers",outcome="success"} 1',
     );
