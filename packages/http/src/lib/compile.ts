@@ -18,6 +18,7 @@ import type {
   RouteDocs,
   RouteNode,
 } from './routes.js';
+import { UNLOGGED } from './separate-routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
 import type { ToolOptions } from './tool-options.js';
 import { UploadBody } from './upload.js';
@@ -57,6 +58,7 @@ export interface CompiledRoute {
   readonly websocket: ErasedHandlers | undefined;
   readonly events: readonly string[] | undefined;
   readonly protocols: readonly string[] | undefined;
+  readonly logged: boolean;
 }
 
 interface Scope {
@@ -203,6 +205,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     websocket: options.websocket,
     events: options.events && Object.keys(options.events),
     protocols: options.protocols,
+    logged: !middleware.some((entry) => UNLOGGED in entry),
   };
 }
 

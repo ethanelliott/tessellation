@@ -417,6 +417,7 @@ export class HttpEngine {
       route: exchange.route?.path,
       status: response.status,
       started: exchange.started,
+      logged: exchange.route?.logged,
     });
   }
 }

@@ -1033,6 +1033,38 @@ generate clients from or to compare in CI. It needs no database and no docs turn
 on. With [API versions](#api-versions) it describes the newest one, or the one of
 `--api-version`.
 
+## Development dashboard
+
+`provideDashboard()` shows what the application is doing, at `/dashboard`:
+
+```ts
+import { provideDashboard } from '@tessellation/http/dashboard';
+
+providers: [provideDashboard(), provideHttp()];
+```
+
+```yaml
+# config/application-dev.yaml
+dashboard:
+  enabled: true
+```
+
+- **Activity:** each request, job run and queue message, as it finishes. Open one
+  for a timeline of its queries and calls, the logs it wrote, and queries that ran
+  several times and could be one. It works without `provideTracing()`.
+- **Logs**, **Jobs** (with a button to run one now), **Routes**, **Config** and
+  **Health**.
+
+It is off unless `dashboard.enabled` is set, and then answers only requests from
+the same machine, sent to it as `localhost`. Behind a container's port or a proxy,
+set `localOnly: false` and give it `middleware` that signs people in. Like the
+docs, it is outside the server's `prefix` and does not run its global middleware.
+
+Logs are shown redacted, and queries without their parameters. In the
+configuration, `settings.secret()` values are hidden, as are settings named like
+a secret, but it can't tell for other names. Everything is kept in memory: the
+last 200 traces (`history`) and 1000 log records.
+
 ## Tools for language models
 
 `tool: true` on a route or group offers it to language models, through

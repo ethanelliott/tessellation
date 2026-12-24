@@ -37,6 +37,7 @@ import { RouteTools } from './route-tools.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import { securitySummary } from './security-summary.js';
+import { SEPARATE_ROUTES } from './separate-routes.js';
 import { warnAboutSettings } from './settings-warnings.js';
 import {
   dispatch,
@@ -120,6 +121,9 @@ export class HttpServer implements AsyncDisposable {
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
   private readonly routes = inject(HTTP_ROUTES, { optional: true }) ?? [];
+  private readonly separate = (
+    inject(SEPARATE_ROUTES, { optional: true }) ?? []
+  ).filter((routes) => routes !== undefined);
   private readonly urls = inject(RouteUrls);
   private readonly tools = inject(RouteTools);
   private readonly injector = inject(Injector);
@@ -187,7 +191,11 @@ export class HttpServer implements AsyncDisposable {
       });
       return;
     }
+    await this.bind(engine, routes.length);
+  }
 
+  private async bind(engine: HttpEngine, routes: number): Promise<void> {
+    const { settings } = this;
     const transport = await selectTransport(settings, this.log);
     this.transportName = transport.name;
     const tls = await loadTls(settings.tls);
@@ -202,8 +210,11 @@ export class HttpServer implements AsyncDisposable {
       port: this.server.port,
       transport: transport.name,
       tls: tls !== undefined,
-      routes: routes.length,
+      routes,
       docs: docs.enabled ? docs.path : false,
+      ...Object.fromEntries(
+        this.separate.map(({ name, path }) => [name, path]),
+      ),
     });
   }
 
@@ -221,6 +232,7 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
+    routes.push(...compileRoutes(this.separate.map(({ tree }) => tree)));
     return routes;
   }
 
