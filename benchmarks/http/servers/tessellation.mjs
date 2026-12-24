@@ -1,5 +1,5 @@
 import { createApplication, provideConfigValues } from '@tessellation/core';
-import { provideHttp, routes } from '@tessellation/http';
+import { provideHttp, provideRoutes, routes } from '@tessellation/http';
 import { z } from 'zod';
 
 import { filler, PORT, user } from './common.mjs';
@@ -35,6 +35,7 @@ await createApplication({
       },
       logging: { level: 'warn' },
     }),
-    provideHttp({ routes: [tree] }),
+    provideRoutes(tree),
+    provideHttp(),
   ],
 }).start();

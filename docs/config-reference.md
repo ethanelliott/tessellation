@@ -18,6 +18,7 @@ Registered by every application.
 | `application.name` | string: a name without spaces, "$", "{" or "}" | `app` | The service's name: `service.name` in everything exported over OTLP. |
 | `application.shutdownTimeout` | duration | `10s` | How long stop hooks and disposal may take before `stop()` rejects with `ShutdownTimeoutError`; 0 waits forever. |
 | `application.shutdownDelay` | duration | `0` | How long to wait between no longer being ready and running stop hooks, so load balancers stop sending traffic. |
+| `application.processes` | integer, 0 to 1024 | `1` | How many processes `bootstrapApplication()` runs the application in, sharing its ports, to use more than one CPU; 0 runs one per CPU available. |
 
 ## logging
 
@@ -56,7 +57,7 @@ Registered by every application.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this process; a backend such as `redis` reaches every instance. |
+| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this instance, in every one of its `application.processes`; a backend such as `redis` reaches every instance. |
 
 ## cache
 
@@ -202,6 +203,7 @@ Registered by `provideDatabase()` from `@tessellation/postgres`; a database from
 | `postgres.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
 | `postgres.statementTimeout` | duration |  | Cancel statements running longer than this (statement_timeout). Migrations are not limited. |
 | `postgres.slowQuery` | duration | `1s` | Log queries slower than this at warn level. |
+| `postgres.preparedStatements` | integer, 0 to 10000 | `0` | How many different queries each connection keeps prepared, so that PostgreSQL can reuse their plans. Queries run once, or past this many, are not. Behind PgBouncer in transaction mode this needs its `max_prepared_statements`. |
 | `postgres.transactionRetries` | integer, 0 to 10 | `0` | Default for `transaction()`'s `retries`. |
 | `postgres.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
 | `postgres.migrationLockTimeout` | duration | `5m` | How long to wait for another instance's migrations. |

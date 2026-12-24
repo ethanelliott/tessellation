@@ -49,6 +49,15 @@ Values in `sql` templates are always sent as parameters. `sql.identifier()`,
 `one()` and `value()` expect at most one row and throw on more; `first()` takes
 the first of several.
 
+`preparedStatements: 200` keeps up to 200 different queries prepared on each
+connection once they repeat, so PostgreSQL can reuse their plans. It pays off
+for joins and other queries that take longer to plan than to run, and makes no
+difference to a lookup by primary key. It is off by default because prepared
+statements belong to a connection: behind PgBouncer in transaction mode, set
+its `max_prepared_statements` first. After a migration changes what a query
+returns, the query is prepared again; one that hits this inside a transaction
+fails once.
+
 ## Transactions
 
 ```ts

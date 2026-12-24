@@ -2,16 +2,42 @@ export type { Encoding } from './lib/accept-encoding.js';
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
 export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {
+  type JwtSigner,
+  jwtSigner,
+  type JwtSignerOptions,
+} from './lib/auth/jwt-signer.js';
+export {
   jwtAuth,
   type JwtAuthOptions,
   type JwtClaims,
+  jwtVerifier,
 } from './lib/auth/jwt.js';
+export {
+  hashPassword,
+  needsRehash,
+  verifyPassword,
+} from './lib/auth/passwords.js';
 export {
   authenticated,
   authorize,
   provideAuth,
   requireRoles,
 } from './lib/auth/provide-auth.js';
+export {
+  MemorySessionStore,
+  SESSION_STORE,
+  type SessionPrincipal,
+  type SessionStore,
+  type StoredSession,
+} from './lib/auth/session-store.js';
+export {
+  sessionAuth,
+  type SessionAuthOptions,
+  type SessionCookieOptions,
+  signIn,
+  signOut,
+  signOutEverywhere,
+} from './lib/auth/sessions.js';
 export {
   AUTH_STRATEGIES,
   type AuthStrategy,
@@ -128,6 +154,7 @@ export {
 export {
   encodeEvent,
   type EventSink,
+  type EventSubscribeOptions,
   type ServerSentEvent,
   sse,
   type SseOptions,

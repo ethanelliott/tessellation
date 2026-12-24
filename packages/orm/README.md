@@ -200,7 +200,9 @@ Compare with `gte` and `lt` rather than by equality. `page()` cursors keep the
 full precision.
 
 `with` loads each relation in one more query, typed in the result: `r.one()`
-is the row, or null when the key is nullable, and `r.many()` an array. Options
+is the row, or null when the key is nullable, and `r.many()` an array. Outside
+a transaction the relations of a table load at the same time, each on its own
+connection. Options
 in place of `true` choose the related rows' columns and relations of their
 own, and for `r.many()` which rows and in what order:
 

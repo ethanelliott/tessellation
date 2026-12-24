@@ -7,6 +7,7 @@ import type { Provider } from '../di/provider.js';
 import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
 import { MetricsRegistry } from '../metrics/registry.js';
+import { supervisedProcess } from '../processes/supervised-process.js';
 import { randomHex } from '../tracing/ids.js';
 import { type Span, Tracer } from '../tracing/tracing.js';
 import {
@@ -115,6 +116,10 @@ export class Jobs {
     await backend.start(scheduled, (name, scheduledAt, signal) =>
       this.runOnce(name, scheduledAt, signal),
     );
+    if (this.settings.backend === 'local' && !schedulesHere()) {
+      this.log.info('Scheduled jobs run in process 1 of this instance');
+      return;
+    }
     this.log.info('Jobs started', {
       backend: this.settings.backend,
       jobs: scheduled.map((job) => `${job.name} (${describeSchedule(job)})`),
@@ -171,7 +176,7 @@ export class Jobs {
   private createBackend(): JobBackend {
     const name = this.settings.backend;
     if (name === 'local') {
-      return new LocalJobBackend();
+      return new LocalJobBackend(schedulesHere());
     }
     const provider = this.backends.find((backend) => backend.name === name);
     if (provider === undefined) {
@@ -364,4 +369,8 @@ export class Jobs {
         outcome: state.lastOutcome ?? 'success',
       });
   }
+}
+
+function schedulesHere(): boolean {
+  return (supervisedProcess()?.number ?? 1) === 1;
 }

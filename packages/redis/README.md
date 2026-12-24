@@ -84,5 +84,22 @@ providers: [
 A request claims its key with `SET NX`, so only one instance runs it. Keys
 live under `<prefix>:idempotency:` and expire with Redis's own TTL.
 
+## Sessions
+
+`RedisSessionStore` keeps the sessions of `sessionAuth()` from
+`@tessellation/http` in Redis, so every instance knows them and they outlive a
+restart:
+
+```ts
+providers: [
+  provideRedis(),
+  provide(SESSION_STORE, { useClass: RedisSessionStore }),
+];
+```
+
+Sessions live under `<prefix>:session:` and expire with Redis's own TTL. A
+sorted set under `<prefix>:sessions-of:` lists each principal's, for
+`signOutEverywhere()`. When Redis is down, requests with a session cookie fail.
+
 The [configuration reference](../../docs/config-reference.md#redis) lists
 every setting.

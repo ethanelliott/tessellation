@@ -1,9 +1,3 @@
-import {
-  createServer,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { onStart } from '../application/hooks.js';
@@ -18,7 +12,9 @@ import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
+import { supervisedProcess } from '../processes/supervised-process.js';
 import { HealthService } from './health.js';
+import { ProbeListener } from './probe-listener.js';
 
 const probePath = string(/^\/\S*$/, 'a path starting with "/"');
 const healthShape = {
@@ -69,37 +65,28 @@ export class HealthServer implements AsyncDisposable {
     ]),
   );
   private readonly settings = inject(HealthConfig);
-  private server?: Server;
+  private readonly listener = new ProbeListener(
+    (path) => this.answer(path),
+    this.log,
+  );
+  private listening = false;
 
-  /** The bound address, once listening. */
+  /** The bound address, once listening. Null in one of several `application.processes`, which share a server. */
   get address(): AddressInfo | null {
-    const address = this.server?.address();
-    return typeof address === 'object' && address !== null ? address : null;
+    return this.listener.address;
   }
 
   async listen(): Promise<void> {
-    if (this.server !== undefined) {
+    if (this.listening) {
       return;
     }
-
-    const server = createServer((request, response) => {
-      this.handle(request, response).catch((error: unknown) => {
-        this.log.error('Health request failed', { err: error });
-        if (!response.headersSent) {
-          response.writeHead(500);
-        }
-        response.end();
-      });
-    });
-    this.server = server;
-
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(this.settings.port, this.settings.host, () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
+    this.listening = true;
+    const supervised = supervisedProcess();
+    if (supervised !== undefined) {
+      supervised.onAsk((path) => this.answer(path));
+      return;
+    }
+    await this.listener.listen(this.settings);
 
     const { livenessPath, readinessPath } = this.settings;
     this.log.info('Health server listening', {
@@ -111,60 +98,28 @@ export class HealthServer implements AsyncDisposable {
   }
 
   async close(): Promise<void> {
-    const { server } = this;
-    if (server === undefined) {
-      return;
-    }
-    this.server = undefined;
-
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-      server.closeAllConnections();
-    });
+    this.listening = false;
+    await this.listener.close();
   }
 
   [Symbol.asyncDispose](): Promise<void> {
     return this.close();
   }
 
-  private async handle(
-    request: IncomingMessage,
-    response: ServerResponse,
-  ): Promise<void> {
-    const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+  private async answer(
+    path: string,
+  ): Promise<HealthServerResponse | undefined> {
     const { livenessPath, readinessPath } = this.settings;
-    const probe = probeAt(pathname, livenessPath, readinessPath);
-
-    const extra = probe === undefined ? this.routes.get(pathname) : undefined;
-    if (
-      extra !== undefined &&
-      (request.method === 'GET' || request.method === 'HEAD')
-    ) {
-      const result = await extra.handle();
-      response.writeHead(result.status, {
-        'content-type': result.contentType,
-        'cache-control': 'no-store',
-      });
-      response.end(request.method === 'HEAD' ? undefined : result.body);
-      return;
+    const probe = probeAt(path, livenessPath, readinessPath);
+    if (probe === undefined) {
+      return this.routes.get(path)?.handle();
     }
-
-    if (
-      probe === undefined ||
-      (request.method !== 'GET' && request.method !== 'HEAD')
-    ) {
-      response.writeHead(404).end();
-      return;
-    }
-
     const report = await this.health[probe]();
-    response.writeHead(report.status === 'up' ? 200 : 503, {
-      'content-type': 'application/json',
-      'cache-control': 'no-store',
-    });
-    response.end(
-      request.method === 'HEAD' ? undefined : JSON.stringify(report),
-    );
+    return {
+      status: report.status === 'up' ? 200 : 503,
+      contentType: 'application/json',
+      body: JSON.stringify(report),
+    };
   }
 }
 

@@ -29,6 +29,12 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   /** A value as the driver returned it, as the row type has it. */
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
   /**
+   * What converts a column's values that are not null, or undefined where the
+   * driver's values are already right: `fromDriver`, decided once per column
+   * rather than once per value.
+   */
+  decoder?: (column: ColumnConfig) => ((value: unknown) => unknown) | undefined;
+  /**
    * An expression for a column's value as ISO 8601 text, for `page()` cursors,
    * when `fromDriver` loses some of its precision.
    */

@@ -16,20 +16,25 @@ function toDriver(column: ColumnConfig, value: unknown): unknown {
   return value;
 }
 
+function decoder(
+  column: ColumnConfig,
+): ((value: unknown) => unknown) | undefined {
+  switch (column.kind) {
+    case 'bigint':
+      return (value) =>
+        typeof value === 'string' || typeof value === 'number'
+          ? BigInt(value)
+          : value;
+    case 'date':
+      return (value) => (value instanceof Date ? localDate(value) : value);
+    default:
+      return undefined;
+  }
+}
+
 function fromDriver(column: ColumnConfig, value: unknown): unknown {
-  if (value === null) {
-    return null;
-  }
-  if (
-    column.kind === 'bigint' &&
-    (typeof value === 'string' || typeof value === 'number')
-  ) {
-    return BigInt(value);
-  }
-  if (column.kind === 'date' && value instanceof Date) {
-    return localDate(value);
-  }
-  return value;
+  const decode = value === null ? undefined : decoder(column);
+  return decode === undefined ? value : decode(value);
 }
 
 function localDate(value: Date): string {
@@ -55,5 +60,6 @@ export const postgresQueries: QueryDialect<SqlQuery> = {
   maxParameters: 65_535,
   toDriver,
   fromDriver,
+  decoder,
   preciseColumn,
 };

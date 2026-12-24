@@ -1,7 +1,7 @@
-import { Injector, provide } from '@tessellation/core';
+import { Injector, type Logger, provide } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
-import { HttpRequest, type ResponseSink } from './request.js';
+import { HttpRequest, keepRequest, type ResponseSink } from './request.js';
 
 export class RequestScope {
   private controller: AbortController | undefined;
@@ -62,7 +62,6 @@ export class HandlerContext {
   readonly params: unknown;
   readonly query: unknown;
   readonly body: unknown;
-  readonly request: HttpRequest;
 
   constructor(
     inputs: HandlerInputs,
@@ -71,7 +70,10 @@ export class HandlerContext {
     this.params = inputs.params;
     this.query = inputs.query;
     this.body = inputs.body;
-    this.request = call.request;
+  }
+
+  get request(): HttpRequest {
+    return keepRequest(this.call.request);
   }
 
   get signal(): AbortSignal {
@@ -84,7 +86,7 @@ export class MiddlewareContextImpl {
   readonly route: { readonly method: string; readonly path: string };
 
   constructor(private readonly call: RouteCall) {
-    this.request = call.request;
+    this.request = keepRequest(call.request);
     this.route = { method: call.route.method, path: call.route.path };
   }
 
@@ -109,8 +111,20 @@ export function requestInjector(
     name: 'request',
     parent,
     providers: [
-      provide(HttpRequest, { useValue: request }),
+      provide(HttpRequest, { useValue: keepRequest(request) }),
       ...route.providers,
     ],
   });
+}
+
+export function releaseInjector(
+  injector: Injector,
+  logger: Logger,
+  pending?: Promise<unknown>,
+): void {
+  void Promise.allSettled([pending])
+    .then(() => injector.destroy())
+    .catch((error: unknown) => {
+      logger.error('Failed to clean up request providers', { err: error });
+    });
 }

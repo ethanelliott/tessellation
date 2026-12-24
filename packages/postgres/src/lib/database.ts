@@ -31,6 +31,7 @@ import { introspect } from './orm/introspect.js';
 import { postgresQueries } from './orm/query-dialect.js';
 import { postgresSchema } from './orm/schema-dialect.js';
 import { POOLS } from './pools.js';
+import { isStalePlan, PreparedStatements } from './prepared-statements.js';
 import { sql } from './sql.js';
 import {
   ABORTED,
@@ -76,6 +77,8 @@ export class PostgresDatabase
   private readonly durations: Histogram;
   private readonly retriesCounter: Counter;
   private cursors = 0;
+  private readonly prepared: PreparedStatements;
+
   constructor(
     /** The database's config section, such as `postgres`. */
     readonly name: string,
@@ -86,6 +89,7 @@ export class PostgresDatabase
       postgresQueries,
     );
     this.log = inject(Logger).child(name);
+    this.prepared = new PreparedStatements(settings.preparedStatements);
     this.pool = new pg.Pool(poolOptions(settings));
     this.pool.on('error', (error) =>
       this.log.error('Idle connection failed', { err: error }),
@@ -133,12 +137,7 @@ export class PostgresDatabase
           if (transaction?.done === true) {
             throw transactionEnded();
           }
-          const executor = transaction?.client ?? this.pool;
-          return await executor.query({
-            text,
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- pg reads the values without changing them.
-            values: values as unknown[],
-          });
+          return await this.send({ text, values }, transaction?.client);
         } catch (error) {
           outcome = 'error';
           if (transaction !== undefined && sqlState(error) !== ABORTED) {
@@ -199,6 +198,33 @@ export class PostgresDatabase
 
   protected afterCommitFailed(error: unknown): void {
     this.log.error('A function given to afterCommit() failed', { err: error });
+  }
+
+  private async send(
+    { text, values }: Pick<SqlQuery, 'text' | 'values'>,
+    client: pg.PoolClient | undefined,
+  ): Promise<pg.QueryResult> {
+    const name = this.prepared.nameOf(text, values);
+    const statement = {
+      text,
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- pg reads the values without changing them.
+      values: values as unknown[],
+    };
+    if (name === undefined) {
+      return (client ?? this.pool).query(statement);
+    }
+    try {
+      return await (client ?? this.pool).query({ ...statement, name });
+    } catch (error) {
+      if (!isStalePlan(error)) {
+        throw error;
+      }
+      this.prepared.renew(text);
+      if (client !== undefined) {
+        throw error;
+      }
+      return this.pool.query(statement);
+    }
   }
 
   /** How the current schema differs from the tables' definitions; empty when it matches. */

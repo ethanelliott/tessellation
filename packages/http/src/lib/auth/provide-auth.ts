@@ -8,6 +8,8 @@ import {
 import { annotate } from '../annotate.js';
 import { documentErrors } from '../documented-errors.js';
 import { forbidden } from '../errors.js';
+import type { Reply } from '../reply.js';
+import type { HttpRequest } from '../request.js';
 import type { Middleware } from '../routes.js';
 import { provideHttpMiddleware } from '../server.js';
 import {
@@ -44,20 +46,39 @@ export function provideAuth(
   ];
 }
 
-const authenticate: Middleware = async (context, next) => {
+const authenticate: Middleware = (context, next) => {
   const strategies = inject(AUTH_STRATEGIES);
+  const identified = async (): Promise<Reply> => {
+    const found = await identify(strategies, context.request);
+    if (found === undefined) {
+      return next();
+    }
+    addLogFields({ principal: found.id });
+    return CurrentPrincipal.run(found, next);
+  };
+  const wrapped = strategies.reduceRight<() => Promise<Reply>>(
+    (inner, { middleware }) =>
+      middleware === undefined ? inner : async () => middleware(context, inner),
+    identified,
+  );
+  return wrapped();
+};
+
+async function identify(
+  strategies: readonly AuthStrategy[],
+  request: HttpRequest,
+): Promise<Principal | undefined> {
   for (const strategy of strategies) {
-    let found = strategy.authenticate(context.request);
+    let found = strategy.authenticate(request);
     if (found instanceof Promise) {
       found = await found;
     }
     if (found !== undefined) {
-      addLogFields({ principal: found.id });
-      return CurrentPrincipal.run(found, next);
+      return found;
     }
   }
-  return next();
-};
+  return undefined;
+}
 
 function secured(middleware: Middleware): Middleware {
   return annotate(middleware, { [SECURED]: true });

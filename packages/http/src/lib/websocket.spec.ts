@@ -9,7 +9,7 @@ import {
   provide,
   provideConfigValues,
 } from '@tessellation/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket as Client, type ClientOptions } from 'ws';
 import { z } from 'zod';
 
@@ -47,7 +47,14 @@ const Chat = defineTopic<{ room: string; text: string }, string>('chat', {
 
 const Whispers = defineTopic<{ from: string; text: string }>('whispers');
 
+const shout = vi.fn(({ text }: { text: string }) => text.toUpperCase());
+
 const tree = routes('/ws', (r) => [
+  r.websocket('/shouts', {
+    open: (socket) => {
+      socket.subscribe(inject(Whispers), { encode: shout });
+    },
+  }),
   r.websocket('/whispers', {
     open: (socket) => {
       socket.subscribe(inject(Whispers), {
@@ -305,6 +312,21 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     const both = Promise.all([nextMessage(ada), nextMessage(grace)]);
     app.injector.get(Chat).publish({ room: 'lobby', text: 'announcement' });
     expect(await both).toEqual(['announcement', 'announcement']);
+  });
+
+  it('encodes a value once for sockets that share an encoder', async () => {
+    const { app, base } = await start();
+    const whispers = app.injector.get(Whispers);
+    const first = await connect(`ws://${base}/ws/shouts`);
+    const second = await connect(`ws://${base}/ws/shouts`);
+    await expect.poll(() => whispers.subscriberCount).toBe(2);
+    shout.mockClear();
+
+    const heard = Promise.all([nextMessage(first), nextMessage(second)]);
+    whispers.publish({ from: 'server', text: 'hey' });
+
+    expect(await heard).toEqual(['HEY', 'HEY']);
+    expect(shout).toHaveBeenCalledTimes(1);
   });
 
   it("leaves out the values a filter rejects, such as a socket's own", async () => {

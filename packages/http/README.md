@@ -73,6 +73,9 @@ await bootstrapApplication({
 - Handlers run in the injection context. Return a value (200), `undefined`
   (204), a string, bytes, or a `Reply` from `created()`, `noContent()`,
   `redirect()`, `reply()`, `stream()` or `sse()`.
+- A handler that returns a value rather than a promise is answered at once,
+  the fastest path. To read the request after that, in a timer or work left
+  running, take `request` from the handler's context before it returns.
 - `name` names a route; `urlFor(name, params, query?)` builds its path with
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is
@@ -263,24 +266,24 @@ r.get('/export.csv', {
 
 r.get('/orders/events', {
   handler: () =>
-    sse((events) =>
-      inject(OrderEvents).subscribe((order) =>
-        events.send({ event: 'order', id: String(order.version), data: order }),
-      ),
-    ),
+    sse((events) => events.subscribe(inject(OrderEvents), { event: 'order' })),
 });
 ```
 
-A [topic](../core#topics) feeds a stream directly; its subscription ends with
-the stream:
+`events.subscribe()` sends the values of a [topic](../core#topics) until the
+stream ends, with the topic's `key` and `replay` options, an `event` type and a
+`filter`. Each value is encoded once however many streams it goes to. To send
+anything else, such as an `id`, subscribe yourself and return the function that
+unsubscribes:
 
 ```ts
 r.get('/rides/:riderId', {
   handler: ({ params }) =>
     sse((events) =>
-      inject(RideState).subscribe((ride) => events.send({ data: ride }), {
-        key: params.riderId,
-      }),
+      inject(RideState).subscribe(
+        (ride) => events.send({ id: String(ride.version), data: ride }),
+        { key: params.riderId },
+      ),
     ),
 });
 ```
@@ -321,6 +324,8 @@ trailing slash redirects to the path with one. By default, clients revalidate
 every time and get a 304 while a file is unchanged. Hashed assets can set
 `maxAge` and `immutable` instead. `fallback` is sent, uncached, to browsers
 asking for a page that matches no file: `index.html` for a client-routed app.
+Files of up to 256 KB are kept in memory, 16 MB of them unless `memory` says
+otherwise, and read again when they change.
 
 Files are not compressed on the way out, whatever `http.compression` says.
 Compress them once in the build instead, and set `precompressed`: `app.js.br`,
@@ -425,7 +430,9 @@ WebSockets use the same topics as server-sent events and services:
 `defineTopic()` from `@tessellation/core`.
 
 - `socket.subscribe()` sends each value, JSON-encoded unless `encode` says
-  otherwise, until the socket closes.
+  otherwise, until the socket closes. A value is encoded once for all the
+  sockets that pass the same function, so with many of them define `encode`
+  outside `open`.
 - Every subscriber gets every value, the publishing socket included. Pass
   `filter` to leave some out, such as a socket's own messages.
 - Messages fan out from the topic, once per subscribed socket. With
@@ -527,7 +534,78 @@ routes(
 );
 ```
 
-Implement `AuthStrategy` for other schemes.
+Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
+principal, and an optional `middleware` runs around the request, to change the
+reply.
+
+### Sessions and passwords
+
+`sessionAuth()` signs people in with a cookie. `signIn()` starts a session,
+and `signOut()` ends it:
+
+```ts
+provideAuth(sessionAuth({ idleTimeout: '14d', maxAge: '90d' }));
+
+r.post('/login', {
+  body: Credentials,
+  handler: async ({ body }) => {
+    const user = await inject(Users).byEmail(body.email);
+    const valid = await verifyPassword(body.password, user?.passwordHash);
+    if (user === undefined || !valid) {
+      throw unauthorized('The email or password is wrong.');
+    }
+    await signIn({ id: user.id, roles: user.roles });
+    return noContent();
+  },
+});
+```
+
+`principal()` returns who signed in from the next request on. A session ends
+after `idleTimeout` (7 days) without use and after `maxAge` (30 days) whatever
+happens. `signOutEverywhere(userId, { keepCurrent: true })` ends the others,
+for after a password change.
+
+- The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`. Browsers accept that
+  on `http://localhost`, but for Safari; set `cookie: { secure: false }` there.
+- The store holds only a hash of the cookie's token, and each sign-in makes a
+  new one.
+- Writes from another origin that carry the cookie get 403, as with `csrf()`;
+  list the origins to allow in `csrf: { origins }`.
+- `principal: (stored) => inject(Users).principalOf(stored.id)` reads roles
+  afresh on each request rather than when the user signed in. Returning
+  `undefined` ends the session.
+
+Sessions live in memory by default, so they end with the process and only that
+process knows them. Provide `RedisSessionStore` from `@tessellation/redis` as
+`SESSION_STORE` to keep and share them, which more than one instance or
+process needs.
+
+`hashPassword()` uses Argon2id, and its result carries its salt and cost.
+`verifyPassword(password, undefined)` takes as long as a wrong password, so
+timing doesn't tell who has an account. `needsRehash(hash)` says when to hash
+again after a sign-in, because the cost has gone up. Limit the rate of sign-in
+attempts with `rateLimit()`.
+
+### Issuing tokens
+
+`jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes
+unless `expiresIn` says otherwise:
+
+```ts
+const signer = jwtSigner({
+  privateKey: config.privateKey,
+  keyId: '2026-12',
+  issuer: 'https://api.example.com',
+  audience: 'api',
+});
+const token = signer.sign({ sub: user.id, roles: user.roles });
+
+r.get('/.well-known/jwks.json', { handler: () => signer.jwks });
+```
+
+A `secret` signs with HS256, and a private key with what suits it. Other
+services verify with the public key in `jwks`. `jwtVerifier()` checks a token
+that didn't arrive as a bearer token, such as one in an invitation link.
 
 ## Rate limiting
 

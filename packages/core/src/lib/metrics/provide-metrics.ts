@@ -17,6 +17,7 @@ import { InjectionToken } from '../di/token.js';
 import { HEALTH_SERVER_ROUTES, HealthConfig } from '../health/health-server.js';
 import { Logger } from '../logging/logger.js';
 import { OtelConfig, otlpTarget } from '../otlp/otel-config.js';
+import { supervisedProcess } from '../processes/supervised-process.js';
 import { OtlpMetricExporter } from './otlp-metric-exporter.js';
 import { registerProcessMetrics } from './process-metrics.js';
 import { MetricsRegistry } from './registry.js';
@@ -72,7 +73,12 @@ export function provideMetrics(
 function startMetrics(): StopHook {
   const { defaultLabels, processMetrics } = inject(MetricsConfig);
   const registry = inject(MetricsRegistry);
-  registry.setDefaultLabels(defaultLabels);
+  const number = supervisedProcess()?.number;
+  registry.setDefaultLabels(
+    number === undefined
+      ? defaultLabels
+      : { ...defaultLabels, process: String(number) },
+  );
   const stopProcessMetrics = processMetrics
     ? registerProcessMetrics(registry)
     : undefined;

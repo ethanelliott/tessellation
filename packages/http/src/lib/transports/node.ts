@@ -1,10 +1,11 @@
+import cluster from 'node:cluster';
 import {
   createServer,
   type IncomingMessage,
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import type { AddressInfo, ListenOptions, Socket } from 'node:net';
 
 import {
   HttpRequest,
@@ -263,7 +264,7 @@ export const nodeTransport: Transport = {
 
     return new Promise((resolve, reject) => {
       server.once('error', reject);
-      server.listen(options.port, options.host, () => {
+      server.listen(listenOptions(options), () => {
         server.off('error', reject);
         const port = boundPort(server.address(), options.port);
         resolve(listening(server, webSockets, port));
@@ -271,6 +272,14 @@ export const nodeTransport: Transport = {
     });
   },
 };
+
+function listenOptions({ port, host }: TransportOptions): ListenOptions {
+  const ownSocket =
+    cluster.isWorker && process.platform === 'linux' && port !== 0;
+  return ownSocket
+    ? { port, host, exclusive: true, reusePort: true }
+    : { port, host };
+}
 
 function createHttpServer(
   options: TransportOptions,
