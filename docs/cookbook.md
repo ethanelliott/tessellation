@@ -10,7 +10,9 @@ same.
 - [Report totals](#report-totals)
 - [Change several tables at once](#change-several-tables-at-once)
 - [Do slow work after the reply](#do-slow-work-after-the-reply)
+- [Run a process that takes days](#run-a-process-that-takes-days)
 - [Turn domain errors into HTTP errors](#turn-domain-errors-into-http-errors)
+- [Keep edits from overwriting each other](#keep-edits-from-overwriting-each-other)
 - [Know the tenant of each request](#know-the-tenant-of-each-request)
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
@@ -167,6 +169,35 @@ provideWorker({
 `provideQueues()` they need from `@tessellation/postgres` or
 `@tessellation/sqlite`. `@tessellation/bullmq` has the first two for Redis,
 without the transaction.
+
+## Run a process that takes days
+
+A worker's `step()`, `sleep()` and `waitFor()` record how far a job is, so it
+survives restarts and does not hold a worker while it waits:
+
+```ts
+export const Approved = defineJobEvent<{ by: string }>('approved');
+
+provideWorker({
+  queue: Expenses,
+  run: async ({ data, step, waitFor }) => {
+    await step('ask', () => inject(Mailer).send(approvalRequest(data)));
+    const approval = await waitFor(Approved, { timeout: '3d' });
+    await step('finish', () =>
+      approval === undefined
+        ? inject(Reports).expire(data.id)
+        : inject(Reports).pay(data.id, approval.by),
+    );
+  },
+});
+
+r.post('/expenses/:id/approve', {
+  handler: ({ params, user }) =>
+    inject(Expenses).emit({ key: params.id }, Approved, { by: user.id }),
+});
+```
+
+See [jobs that take days](../packages/core#jobs-that-take-days).
 
 ## Turn domain errors into HTTP errors
 
