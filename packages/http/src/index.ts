@@ -162,6 +162,7 @@ export {
   type ResponseSink,
   type ResponseStream,
 } from './lib/request.js';
+export { requireFlag } from './lib/require-flag.js';
 export {
   cached,
   type CachedOptions,

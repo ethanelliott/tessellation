@@ -200,6 +200,17 @@ the `accept-language` header decides. Responses have `content-language`, and
 `cached()` keeps the languages apart. To write dates and numbers the British way,
 list `en-GB` too; it needs no messages of its own.
 
+## Feature flags
+
+`requireFlag()` answers 404 while a [flag](../core#feature-flags) is off for the
+signed-in user:
+
+```ts
+routes('/assistant', { middleware: [requireFlag(flags, 'assistant')] }, (r) => [
+  r.post('/', { handler: ask }),
+]);
+```
+
 ## Request-scoped providers
 
 Providers on a route or group are created once per request and can inject
