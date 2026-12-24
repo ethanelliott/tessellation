@@ -29,6 +29,12 @@ export interface SearchTerms<Q extends SqlFragment> {
   readonly rank: Q;
 }
 
+/** Encrypts the values of `encrypted()` columns: `Encryption` from `@tessellation/core`. */
+export interface TextEncryption {
+  encrypt: (text: string, purpose: string) => string;
+  decrypt: (encrypted: string, purpose: string) => string;
+}
+
 /** How a database writes queries and converts values. */
 export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly name: string;
@@ -43,6 +49,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   toDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** A value as the driver returned it, as the row type has it. */
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
+  /** What `encrypted()` columns use. Without it they can't be read or written. */
+  readonly encryption?: TextEncryption | undefined;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
   /** Compares text columns, the most telling first, with what someone searched for. */
