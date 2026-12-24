@@ -113,6 +113,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideMail()` from `@tessellation/mail`',
   },
   {
+    key: 'dashboard',
+    file: 'packages/http/src/lib/dashboard/config.ts',
+    shape: 'dashboardShape',
+    provider: '`provideDashboard()` from `@tessellation/http/dashboard`',
+  },
+  {
     key: 'storage',
     file: 'packages/storage/src/lib/config.ts',
     shape: 'storageShape',

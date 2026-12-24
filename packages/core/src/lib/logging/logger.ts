@@ -2,6 +2,7 @@ import { inject } from '../di/inject.js';
 import { DestroyRef } from '../di/injector.js';
 import { InjectionToken } from '../di/token.js';
 import { OtelConfig, otlpTarget } from '../otlp/otel-config.js';
+import { RECORDERS } from '../recording/recorder.js';
 import {
   formatJson,
   formatPretty,
@@ -12,12 +13,7 @@ import { currentLogFields } from './log-context.js';
 import { loggingSettings, LogLevels, SEVERITY } from './log-levels.js';
 import type { LogLevel } from './logging-config.js';
 import { otlpLogSink } from './otlp-log-sink.js';
-import {
-  DEFAULT_REDACTED_KEYS,
-  normalizeKey,
-  redactFields,
-  scrubUrlCredentials,
-} from './redact.js';
+import { redactedKeys, redactFields, scrubUrlCredentials } from './redact.js';
 import { stdoutLines } from './stdout-lines.js';
 
 /** Receives every log record that passes the level threshold. */
@@ -182,14 +178,12 @@ function redacted(
 function rootState(): LoggerState {
   const settings = loggingSettings();
   return {
-    sink: withExport(inject(LOG_SINK)),
+    sink: withRecorders(withExport(inject(LOG_SINK))),
     levels: inject(LogLevels),
     name: '',
     bindings: {},
     redact: settings.redact.enabled
-      ? new Set(
-          [...DEFAULT_REDACTED_KEYS, ...settings.redact.keys].map(normalizeKey),
-        )
+      ? redactedKeys(settings.redact.keys)
       : undefined,
   };
 }
@@ -203,4 +197,20 @@ function withExport(sink: LogSink): LogSink {
   const exporting = otlpLogSink(sink, { ...target, level: otel.logs.level });
   inject(DestroyRef).onDestroy(exporting.close);
   return exporting;
+}
+
+function withRecorders(sink: LogSink): LogSink {
+  const recorders = (inject(RECORDERS, { optional: true }) ?? []).filter(
+    (recorder) => recorder !== undefined,
+  );
+  return recorders.length === 0
+    ? sink
+    : {
+        write: (record) => {
+          sink.write(record);
+          for (const recorder of recorders) {
+            recorder.log(record);
+          }
+        },
+      };
 }
