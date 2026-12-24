@@ -213,6 +213,33 @@ providers: [
 ];
 ```
 
+## Topics
+
+`provideTopics()` provides the `postgres` topic backend. With
+`topics.backend: postgres`, the values published to a core `defineTopic()`
+topic reach its subscribers on every instance, through `LISTEN` and `NOTIFY`,
+without Redis:
+
+```ts
+providers: [provideDatabase(), provideTopics()];
+```
+
+```yaml
+topics:
+  backend: postgres
+```
+
+- It takes one connection more than the pool's `max`, and a direct one:
+  PgBouncer cannot `LISTEN` in transaction mode.
+- A value reaches the instances connected when it is published. An instance
+  that lost its connection connects again but misses what was published
+  meanwhile.
+- `publish()` does not wait for the transaction it is called in.
+- Applications that share a database each need their own
+  `provideTopics({ prefix })`, unless they share topics.
+- `NOTIFY` makes commits that notify wait for each other, so prefer Redis for
+  thousands of values a second.
+
 ## Testing
 
 `testTransaction()` opens a transaction that every query joins, so a test
