@@ -11,6 +11,7 @@ import {
   type Application,
   AsyncContext,
   createApplication,
+  currentActor,
   HealthServer,
   LOG_SINK,
   type LogRecord,
@@ -58,6 +59,7 @@ const tree = routes('/', (r) => [
     middleware: [authenticated()],
     handler: () => principal(),
   }),
+  r.get('/actor', { handler: () => ({ actor: currentActor() ?? null }) }),
   r.get('/admin', {
     middleware: [requireRoles('admin')],
     handler: () => ({ ok: true }),
@@ -157,6 +159,18 @@ const bearer = (jwt: string): Record<string, string> => ({
 
 describe('apiKeyAuth', () => {
   const keys = { ada: 'key-for-ada-0001', grace: 'key-for-grace-002' };
+
+  it('makes the principal the actor of the audit log', async () => {
+    const { url } = await start([
+      provideAuth(apiKeyAuth({ keys: { ci: 'k'.repeat(32) } })),
+    ]);
+    const actor = async (headers: Record<string, string>): Promise<unknown> =>
+      (await fetch(`${url}/actor`, { headers })).json();
+    expect(await actor({ 'x-api-key': 'k'.repeat(32) })).toEqual({
+      actor: { id: 'ci', kind: 'apiKey' },
+    });
+    expect(await actor({})).toEqual({ actor: null });
+  });
 
   it('authenticates valid keys and lets anonymous requests through', async () => {
     const { url } = await start([

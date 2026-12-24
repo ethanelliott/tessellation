@@ -380,6 +380,28 @@ await db.from(recipes).find({
 });
 ```
 
+## Audit log
+
+`auditStore()` keeps what `audit()` from `@tessellation/core` records in
+`auditTable`, a table named `audit_log`:
+
+```ts
+providers: [
+  provideDatabase({ tables: [orders, auditTable] }),
+  provideAudit(() => auditStore(inject(Database))),
+];
+
+const history = await db.from(auditTable).find({
+  where: { targetType: 'order', targetId: id },
+  orderBy: { at: 'desc' },
+});
+```
+
+Entries join the transaction `audit()` is called in. To keep the application
+from changing its own history, grant its PostgreSQL user only `insert` and
+`select` on the table. Nothing is deleted on its own: remove old entries with a
+job.
+
 ## Factories and seed data
 
 `factory()` builds rows from defaults that take a sequence number, so unique

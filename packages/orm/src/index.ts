@@ -10,6 +10,7 @@ export {
   min,
   sum,
 } from './lib/aggregate.js';
+export { type AuditEntry, auditStore, auditTable } from './lib/audit.js';
 export { check, type CheckDefinition } from './lib/checks.js';
 export {
   array,
