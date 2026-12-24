@@ -67,15 +67,18 @@ export function provideWorker<Data, Result>(
       `A worker needs a concurrency of at least 1, not ${concurrency}.`,
     );
   }
-  return onStart(() => {
-    if (!inject(Queues).settings.workers) {
-      inject(Logger).child('queues').info('Workers are disabled here', {
-        queue: worker.queue.queueName,
-      });
-      return undefined;
-    }
-    const running = new QueueWorker(worker, inject(Injector));
-    running.start();
-    return () => running.close();
-  });
+  return onStart(
+    () => {
+      if (!inject(Queues).settings.workers) {
+        inject(Logger).child('queues').info('Workers are disabled here', {
+          queue: worker.queue.queueName,
+        });
+        return undefined;
+      }
+      const running = new QueueWorker(worker, inject(Injector));
+      running.start();
+      return () => running.close();
+    },
+    { commands: false },
+  );
 }

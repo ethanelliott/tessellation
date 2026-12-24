@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Readable } from 'node:stream';
 
 import {
@@ -22,7 +23,17 @@ export class StreamBody {
     readonly endOnShutdown = false,
     /** Frees what the body holds when it is never opened, as when answering HEAD. */
     readonly release?: () => unknown,
-  ) {}
+  ) {
+    contexts.set(this, AsyncLocalStorage.snapshot());
+  }
+}
+
+type RunInContext = <R>(fn: () => R) => R;
+
+const contexts = new WeakMap<StreamBody, RunInContext>();
+
+export function contextOf(body: StreamBody): RunInContext {
+  return contexts.get(body) ?? ((fn) => fn());
 }
 
 export class EventStreamBody extends StreamBody {

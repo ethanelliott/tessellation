@@ -1,6 +1,7 @@
 import {
   inject,
   Logger,
+  provideCommand,
   provideConfig,
   provideHealthServer,
   provideJob,
@@ -52,6 +53,23 @@ export function appProviders(): Provider[] {
         const store = inject(ProjectStore);
         const log = inject(Logger).child('report');
         log.info('Project report', await store.totals());
+      },
+    }),
+
+    provideCommand({
+      name: 'seed',
+      description: 'Adds sample projects with tasks',
+      options: {
+        count: { type: 'string', default: '3', description: 'How many' },
+        owner: { type: 'string', default: 'ada', description: 'Whose' },
+      },
+      run: async ({ values, signal }) => {
+        const store = inject(ProjectStore);
+        for (let index = 1; index <= Number(values.count); index += 1) {
+          signal.throwIfAborted();
+          const { id } = await store.create(`Sample ${index}`, values.owner);
+          await store.addTask(id, 'Try the API', values.owner);
+        }
       },
     }),
 

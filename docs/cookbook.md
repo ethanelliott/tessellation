@@ -14,6 +14,7 @@ same.
 - [Know the tenant of each request](#know-the-tenant-of-each-request)
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
+- [Answer in the user's language](#answer-in-the-users-language)
 - [Let a language model use your API](#let-a-language-model-use-your-api)
 - [Cache slow lookups](#cache-slow-lookups)
 - [Make retried writes safe](#make-retried-writes-safe)
@@ -310,6 +311,28 @@ const all = await api.get('/notes');
 A status other than 2xx throws an `HttpClientError` with the problem details
 as `body`. In tests, `createClient(url, { fetch: testFetch(app) })` sends the
 calls through the application in memory.
+
+## Answer in the user's language
+
+Define the text with its translations, and let `localized()` choose per request:
+
+```ts
+export const shop = defineMessages({
+  locale: 'en',
+  messages: { shipped: 'Your order ships on {day, date, long}.' },
+  translations: {
+    fr: { shipped: 'Votre commande part le {day, date, long}.' },
+  },
+});
+
+provideHttpMiddleware(localized({ locales: shop.locales }));
+
+r.get('/:id/status', { handler: () => ({ text: shop.t('shipped', { day }) }) });
+```
+
+Outside a request, such as in a queue handler, use
+`withLocale(user.locale, () => ...)`. See
+[translations](../packages/core#translations).
 
 ## Let a language model use your API
 

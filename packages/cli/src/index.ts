@@ -1,5 +1,15 @@
 export { runCli } from './lib/cli.js';
-export { dev, type DevOptions } from './lib/dev.js';
+export {
+  dev,
+  type DevOptions,
+  runInApplication,
+  type RunOptions,
+} from './lib/dev.js';
+export {
+  generate,
+  type Generated,
+  type GenerateOptions,
+} from './lib/generate/generate.js';
 export {
   type DatabaseChoice,
   scaffold,

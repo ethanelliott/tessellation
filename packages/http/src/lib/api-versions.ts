@@ -82,6 +82,10 @@ export class ApiVersions {
     }
   }
 
+  get newest(): string {
+    return this.list.at(-1) ?? this.default;
+  }
+
   of(request: HttpRequest): string {
     const asked = request.headers[this.header];
     if (asked === undefined) {
@@ -97,7 +101,9 @@ export class ApiVersions {
   }
 
   routesIn(version: string, routes: readonly CompiledRoute[]): CompiledRoute[] {
-    const index = this.list.indexOf(version);
+    const index = this.list.indexOf(
+      this.checked(version, 'The OpenAPI document'),
+    );
     return routes.filter((route) => {
       const { from, before } = this.rangeOf(route);
       return from <= index && index < before;

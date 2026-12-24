@@ -2,12 +2,17 @@ import { spawnSync } from 'node:child_process';
 import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { dev } from './dev.js';
+import { dev, runInApplication } from './dev.js';
+import { runGenerate } from './generate/command.js';
 import { type DatabaseChoice, scaffold } from './scaffold.js';
+import { UsageError } from './usage-error.js';
 import { CLI_VERSION } from './version.js';
 
 const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|none] [--name <name>] [--no-install]
        tessellation dev [<entry>] [--profile <profile>] [--typecheck] [-- <node options>]
+       tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
+       tessellation generate resource|table <plural> <field>[:<type>][?]... [--singular <name>] [--no-migration]
+       tessellation generate routes <plural> [--singular <name>]
 
 new  creates an application: routes, tests, config for dev and prod, and a
      database with its first migration (sqlite by default, needing nothing
@@ -17,9 +22,19 @@ dev  runs the application (src/main.ts by default) with node --watch,
      restarting it when src/ or config/ changes. It loads .env and selects
      the dev config profile unless TESSELLATION_PROFILES is set. --typecheck
      also runs tsc --watch.
+run  runs a command the application adds with provideCommand(). Without one
+     it lists them. It loads .env and selects the profile as dev does.
+generate  adds a table with its migration, a group of routes with a test, or
+     both as a resource, and registers them in src/app.ts. A field is text,
+     integer, number, decimal, boolean, date, timestamp or uuid, or one of
+     several values: status:open,done. A field with ? may be null.
 `;
 
 const DATABASES: readonly DatabaseChoice[] = ['sqlite', 'postgres', 'none'];
+const RUN_OPTIONS = {
+  entry: { type: 'string' },
+  profile: { type: 'string' },
+} as const;
 const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'];
 
 function isDatabase(value: string): value is DatabaseChoice {
@@ -102,7 +117,26 @@ function runDev(args: readonly string[]): Promise<number> {
   });
 }
 
-class UsageError extends Error {}
+function runRun(args: readonly string[]): Promise<number> {
+  const { tokens } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+    options: RUN_OPTIONS,
+  });
+  const command = tokens.find(({ kind }) => kind !== 'option')?.index;
+  const { values } = parseArgs({
+    args: args.slice(0, command),
+    options: RUN_OPTIONS,
+  });
+  const given = command === undefined ? [] : args.slice(command);
+  return runInApplication({
+    args: given[0] === '--' ? given.slice(1) : given,
+    ...(values.entry === undefined ? {} : { entry: values.entry }),
+    ...(values.profile === undefined ? {} : { profile: values.profile }),
+  });
+}
 
 function isParseError(error: Error): boolean {
   return (
@@ -121,6 +155,11 @@ async function dispatch(
       return runNew(args);
     case 'dev':
       return runDev(args);
+    case 'run':
+      return runRun(args);
+    case 'generate':
+    case 'g':
+      return runGenerate(args);
     case '--version':
     case '-v':
       process.stdout.write(`${CLI_VERSION}\n`);
