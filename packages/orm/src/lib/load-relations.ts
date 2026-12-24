@@ -14,10 +14,19 @@ interface RelatedOptions {
 
 interface RelationSource {
   readonly table: AnyTable;
+  readonly concurrent: boolean;
   related: (table: AnyTable) => {
     load: (options: RelatedOptions) => Promise<Loaded[]>;
   };
 }
+
+interface Load {
+  readonly name: string;
+  readonly relation: AnyRelation;
+  readonly options: RelatedOptions;
+}
+
+type Related = ReadonlyMap<unknown, Loaded[]>;
 
 const OPTIONS = {
   one: new Set(['select', 'with']),
@@ -29,25 +38,45 @@ export async function loadRelations(
   rows: Loaded[],
   wanted: Readonly<Record<string, unknown>>,
 ): Promise<void> {
-  const { relations } = metaOf(repository.table);
-  for (const [name, value] of Object.entries(wanted)) {
-    if (value === undefined || value === false) {
-      continue;
-    }
-    if (!Object.hasOwn(relations, name)) {
-      throw new TypeError(
-        `${tableName(repository.table)} has no relation ${name}; add it with relations(). To load a relation of a related table, relate to the table relations() returned.`,
-      );
-    }
-    const relation = relations[name];
-    const options = optionsOf(value, `with.${name}`, relation);
-    const related = await fetch(repository, { relation, options }, rows);
+  const loads = Object.entries(wanted)
+    .filter(([, value]) => value !== undefined && value !== false)
+    .map(([name, value]) => {
+      const relation = relationOf(repository.table, name);
+      return {
+        name,
+        relation,
+        options: optionsOf(value, `with.${name}`, relation),
+      };
+    });
+  const attach = ({ name, relation }: Load, related: Related): void => {
     for (const row of rows) {
       const key = row[relation.from];
       const matches = key === null ? [] : (related.get(identity(key)) ?? []);
       row[name] = relation.kind === 'one' ? (matches[0] ?? null) : matches;
     }
+  };
+  if (repository.concurrent) {
+    const related = await Promise.all(
+      loads.map((load) => fetch(repository, load, rows)),
+    );
+    loads.forEach((load, index) => {
+      attach(load, related[index]);
+    });
+    return;
   }
+  for (const load of loads) {
+    attach(load, await fetch(repository, load, rows));
+  }
+}
+
+function relationOf(table: AnyTable, name: string): AnyRelation {
+  const { relations } = metaOf(table);
+  if (!Object.hasOwn(relations, name)) {
+    throw new TypeError(
+      `${tableName(table)} has no relation ${name}; add it with relations(). To load a relation of a related table, relate to the table relations() returned.`,
+    );
+  }
+  return relations[name];
 }
 
 function optionsOf(
@@ -72,9 +101,9 @@ function optionsOf(
 
 async function fetch(
   repository: RelationSource,
-  { relation, options }: { relation: AnyRelation; options: RelatedOptions },
+  { relation, options }: Load,
   rows: readonly Loaded[],
-): Promise<Map<unknown, Loaded[]>> {
+): Promise<Related> {
   const keys = [
     ...new Map(
       rows

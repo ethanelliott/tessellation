@@ -8,6 +8,7 @@ import type {
 import {
   HttpRequest,
   type OutgoingResponse,
+  requestState,
   type ResponseSink,
   type ResponseStream,
 } from '../request.js';
@@ -20,6 +21,7 @@ import {
 } from './transport.js';
 
 export const textDecoder = new TextDecoder();
+const NO_BODY = Promise.resolve(EMPTY_BODY);
 const statusLines = new Map<number, string>();
 
 function statusLine(status: number): string {
@@ -35,14 +37,15 @@ export class UwsRequest extends HttpRequest {
   readonly method: string;
   readonly path: string;
   readonly queryString: string;
-  readonly headers: Record<string, string | undefined> = {};
-  readonly remoteAddress: string;
   closeConnection = false;
   private bodyPromise: Promise<Uint8Array> | undefined;
   private queue: BodyQueue | undefined;
   private begun = false;
 
   private readonly response: HttpResponse;
+  private native: UwsHttpRequest | undefined;
+  private copiedHeaders: Headers | undefined;
+  private copiedAddress: string | undefined;
 
   constructor(
     request: UwsHttpRequest,
@@ -51,23 +54,81 @@ export class UwsRequest extends HttpRequest {
     super();
     const { response } = sink;
     this.response = response;
+    this.native = request;
     this.method = request.getCaseSensitiveMethod();
     this.path = request.getUrl();
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- typed as a string, but undefined without a query string.
     this.queryString = request.getQuery() ?? '';
-    request.forEach((name, value) => {
-      const existing = this.headers[name];
-      this.headers[name] =
-        existing === undefined ? value : `${existing}, ${value}`;
-    });
-    this.remoteAddress = textDecoder.decode(response.getRemoteAddressAsText());
+  }
+
+  get headers(): Headers {
+    return this.copyHeaders();
+  }
+
+  get remoteAddress(): string {
+    return this.copyAddress();
+  }
+
+  protected override lacksHeader(name: string): boolean {
+    return this.copiedHeaders === undefined
+      ? this.stillNative().getHeader(name) === ''
+      : super.lacksHeader(name);
   }
 
   begin(): void {
+    if (this.begun) {
+      return;
+    }
     this.begun = true;
     if (this.queue === undefined) {
       this.bodyPromise ??= this.collect(this.sink, this.bodyLimit);
     }
+  }
+
+  copy(): void {
+    this.copyHeaders();
+    this.copyAddress();
+  }
+
+  private copyHeaders(): Headers {
+    this.copiedHeaders ??= readHeaders(this.stillNative());
+    return this.copiedHeaders;
+  }
+
+  private copyAddress(): string {
+    if (this.copiedAddress === undefined) {
+      this.stillNative();
+      this.copiedAddress = textDecoder.decode(
+        this.response.getRemoteAddressAsText(),
+      );
+    }
+    return this.copiedAddress;
+  }
+
+  answering(): void {
+    if (this.native !== undefined) {
+      this.begin();
+      if (requestState(this).kept) {
+        this.copy();
+      }
+    }
+  }
+
+  returned(): void {
+    if (this.sink.open) {
+      this.begin();
+      this.copy();
+    }
+    this.native = undefined;
+  }
+
+  private stillNative(): UwsHttpRequest {
+    if (this.native === undefined) {
+      throw new Error(
+        'The request was already answered. Read `request` from the handler context before the handler returns.',
+      );
+    }
+    return this.native;
   }
 
   body(): Promise<Uint8Array> {
@@ -129,9 +190,15 @@ export class UwsRequest extends HttpRequest {
   }
 
   private collect(sink: UwsSink, limit: number): Promise<Uint8Array> {
+    if (
+      this.lacksHeader('content-length') &&
+      this.lacksHeader('transfer-encoding')
+    ) {
+      return NO_BODY;
+    }
     const declared = declaredLength(this.headers);
     if (!expectsBody(this.headers, declared)) {
-      return Promise.resolve(EMPTY_BODY);
+      return NO_BODY;
     }
     if (declared > limit) {
       this.closeConnection = true;
@@ -154,6 +221,15 @@ export class UwsRequest extends HttpRequest {
 }
 
 type Headers = Readonly<Record<string, string | undefined>>;
+
+function readHeaders(request: UwsHttpRequest): Headers {
+  const headers: Record<string, string | undefined> = {};
+  request.forEach((name, value) => {
+    const existing = headers[name];
+    headers[name] = existing === undefined ? value : `${existing}, ${value}`;
+  });
+  return headers;
+}
 
 function declaredLength(headers: Headers): number {
   const length = headers['content-length'];
@@ -204,6 +280,7 @@ export class UwsSink implements ResponseSink {
     }
 
     const { response } = this;
+    this.request.answering();
     this.request.resumeReading();
     let close = this.request.closeConnection;
     this.ended = true;
@@ -263,6 +340,7 @@ export class UwsSink implements ResponseSink {
     headers: Readonly<Record<string, string>>,
     cookies: readonly string[] = [],
   ): ResponseStream {
+    this.request.answering();
     this.request.resumeReading();
     const pressure: Backpressure = { waiting: undefined };
     let close = this.request.closeConnection;

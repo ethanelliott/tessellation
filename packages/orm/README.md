@@ -243,7 +243,8 @@ full precision.
 
 `with` loads each relation in one more query, or two for `r.manyToMany()`,
 typed in the result: `r.one()` is the row, or null when the key is nullable,
-and the others an array. Options
+and the others an array. Outside a transaction the relations of a table load
+at the same time, each on its own connection. Options
 in place of `true` choose the related rows' columns and relations of their
 own, and for `r.many()` and `r.manyToMany()` which rows and in what order:
 

@@ -128,6 +128,7 @@ export {
 export {
   encodeEvent,
   type EventSink,
+  type EventSubscribeOptions,
   type ServerSentEvent,
   sse,
   type SseOptions,

@@ -328,6 +328,72 @@ describe('Repository', () => {
   });
 });
 
+describe('loading several relations', () => {
+  const row = { id: 1, author_id: 'u1', editor_id: 'u2' };
+
+  async function mostAtOnce(inTransaction: boolean): Promise<number> {
+    let running = 0;
+    let most = 0;
+    const executor: Executor<Fragment> = {
+      inTransaction,
+      query: async ({ text: query }) => {
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        running -= 1;
+        const rows = query.includes('from "recipes"') ? [row] : [];
+        return { rows, rowCount: rows.length };
+      },
+    };
+    const [recipe] = await new Repository(recipes, dialect, executor).find({
+      with: { steps: true, author: true, editor: true },
+    });
+    expect(Object.keys(recipe).slice(-3)).toEqual([
+      'steps',
+      'author',
+      'editor',
+    ]);
+    return most;
+  }
+
+  it('loads them at the same time outside a transaction', async () => {
+    expect(await mostAtOnce(false)).toBe(3);
+  });
+
+  it('loads them one by one inside one, which has one connection', async () => {
+    expect(await mostAtOnce(true)).toBe(1);
+  });
+});
+
+describe('converting rows', () => {
+  it('decides how to convert a column once, and skips nulls', async () => {
+    const asked: string[] = [];
+    const { executor } = recording(() => [
+      { id: 1, display_name: 'ada', role: null },
+      { id: 2, display_name: 'bo' },
+    ]);
+    const decoding: QueryDialect<Fragment> = {
+      ...dialect,
+      decoder: ({ kind }) => {
+        asked.push(kind);
+        return kind === 'text'
+          ? (value) => String(value).toUpperCase()
+          : undefined;
+      },
+    };
+    const repository = new Repository(users, decoding, executor);
+
+    await repository.find();
+    const found = await repository.find();
+
+    expect(found).toEqual([
+      { id: 1, displayName: 'ADA', role: null },
+      { id: 2, displayName: 'BO', role: null },
+    ]);
+    expect(asked).toHaveLength(3);
+  });
+});
+
 describe('factory', () => {
   it('builds rows from numbered defaults and overrides, and inserts them', async () => {
     const people = factory(users, (n) => ({

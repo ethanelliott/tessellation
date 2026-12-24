@@ -3,6 +3,7 @@ import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
 import type { Counter, Gauge } from '../metrics/metrics.js';
 import { MetricsRegistry } from '../metrics/registry.js';
+import { duringDelivery } from './per-delivery.js';
 import { TopicBroker } from './topic-backend.js';
 
 /** Receives the values published to a topic. A listener that throws is logged and the others still run. */
@@ -119,9 +120,11 @@ export class Topic<T, K = never> {
       ...(this.listeners.get(ALL) ?? []),
       ...(key === ALL ? [] : (this.listeners.get(key) ?? [])),
     ];
-    for (const listener of listeners) {
-      this.deliver(listener, value);
-    }
+    duringDelivery(() => {
+      for (const listener of listeners) {
+        this.deliver(listener, value);
+      }
+    });
     return listeners.length;
   }
 
@@ -156,7 +159,7 @@ export class Topic<T, K = never> {
 
     if (options.replay ?? this.options.replay === true) {
       for (const value of this.latestFor(key)) {
-        this.deliver(subscription, value);
+        duringDelivery(() => this.deliver(subscription, value));
       }
     }
 

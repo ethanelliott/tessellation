@@ -7,7 +7,7 @@ import {
   type SubscribeOptions,
   type Topic,
 } from '@tessellation/core';
-import { randomHex } from '@tessellation/core/integration';
+import { PerDelivery, randomHex } from '@tessellation/core/integration';
 
 import { Reply } from './reply.js';
 
@@ -39,7 +39,11 @@ export interface WebSocketConnection<Data = unknown> {
 }
 
 export interface WebSocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
-  /** Turns a value into a message. Defaults to `JSON.stringify`. */
+  /**
+   * Turns a value into a message. Defaults to `JSON.stringify`. Sockets that
+   * pass the same function share its result for each value, so define it once
+   * rather than in `open` when a topic has many subscribers.
+   */
   encode?: (value: T) => string | Uint8Array;
   /**
    * Sends only the values it accepts, such as the ones this socket did not
@@ -213,6 +217,8 @@ export class WebSocketSession {
   }
 }
 
+const messages = new PerDelivery<unknown, string | Uint8Array>();
+
 class WebSocketFacade implements WebSocketConnection {
   closed: boolean | 'reported' = false;
   private readonly subscriptions = new Set<() => void>();
@@ -254,7 +260,7 @@ class WebSocketFacade implements WebSocketConnection {
     const { encode = JSON.stringify, filter, ...subscribeOptions } = options;
     const stop = topic.subscribe((value) => {
       if (filter === undefined || filter(value)) {
-        this.send(encode(value));
+        this.send(messages.get(encode, () => encode(value)));
       }
     }, subscribeOptions);
     const unsubscribe = (): void => {

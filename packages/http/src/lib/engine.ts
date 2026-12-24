@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import {
   type Injector,
   type Logger,
@@ -19,11 +17,14 @@ import {
   websocketRequired,
 } from './error-responder.js';
 import { methodNotAllowed } from './errors.js';
+import { InFlight } from './in-flight.js';
 import { identifyProblem } from './problem-details.js';
 import { Reply } from './reply.js';
+import { requestId } from './request-id.js';
 import { type RequestObserver, RequestRecorder } from './request-log.js';
 import {
   type Delivery,
+  releaseInjector,
   requestInjector,
   RequestScope,
   type RouteCall,
@@ -32,6 +33,7 @@ import {
   type HttpRequest,
   requestState,
   type ResponseSink,
+  sentHeader,
 } from './request.js';
 import { Responder } from './responder.js';
 import { ResponseWriter } from './response-writer.js';
@@ -75,8 +77,6 @@ interface Exchange {
 
 type FoundRoute = Extract<RouteMatch<CompiledRoute>, { kind: 'found' }>;
 
-const REQUEST_ID = /^[\w.:-]{1,128}$/;
-
 export class HttpEngine {
   private readonly router = new Router<CompiledRoute>();
   private readonly injector: Injector;
@@ -92,14 +92,13 @@ export class HttpEngine {
   private readonly responder: Responder;
   private readonly runner: RouteRunner;
   private readonly recorder: RequestRecorder;
-  private inFlight = 0;
+  private readonly inFlight = new InFlight();
   private readonly webSockets = new Set<WebSocketSession>();
   private readonly scopes = new Set<RequestScope>();
   private readonly sessionLifecycle = {
     opened: (session: WebSocketSession) => this.webSockets.add(session),
     closed: (session: WebSocketSession) => this.webSockets.delete(session),
   };
-  private idle: PromiseWithResolvers<void> | undefined;
 
   constructor(
     readonly routes: readonly CompiledRoute[],
@@ -108,11 +107,7 @@ export class HttpEngine {
     const { logger } = options;
     this.injector = options.injector;
     this.logger = logger;
-    this.recorder = new RequestRecorder({
-      logger,
-      accessLog: options.accessLog,
-      observe: options.observe,
-    });
+    this.recorder = new RequestRecorder(options);
     this.cors = options.cors?.enabled === true ? options.cors : undefined;
     this.requestIdHeader = options.requestIdHeader;
     this.bodyLimit = options.bodyLimit ?? 1024 * 1024;
@@ -152,7 +147,7 @@ export class HttpEngine {
   }
 
   get pending(): number {
-    return this.inFlight;
+    return this.inFlight.count;
   }
 
   get webSocketCount(): number {
@@ -164,29 +159,38 @@ export class HttpEngine {
   }
 
   readonly handle = (request: HttpRequest, sink: ResponseSink): void => {
-    this.inFlight += 1;
+    this.inFlight.add();
     const state = requestState(request);
     state.trustedProxies = this.trustProxy;
     state.bodyLimit = this.bodyLimit;
 
-    let work: Promise<void>;
-    if (this.requestIdHeader === undefined) {
-      work = this.traced(request, sink);
-    } else {
-      const incoming = request.headers[this.requestIdHeader];
-      const id =
-        incoming !== undefined && REQUEST_ID.test(incoming)
-          ? incoming
-          : randomUUID();
-      state.id = id;
-      work = withLogFields({ requestId: id }, () => this.traced(request, sink));
-    }
-
-    work.then(this.settled, (error: unknown) => {
+    const failed = (error: unknown): void => {
       this.responder.lastResort(error, request, sink);
-      this.settled();
-    });
+      this.inFlight.remove();
+    };
+    try {
+      const work = this.identified(request, sink);
+      if (work instanceof Promise) {
+        work.then(this.inFlight.remove, failed);
+        return;
+      }
+      this.inFlight.remove();
+    } catch (error) {
+      failed(error);
+    }
   };
+
+  private identified(
+    request: HttpRequest,
+    sink: ResponseSink,
+  ): Promise<void> | undefined {
+    if (this.requestIdHeader === undefined) {
+      return this.traced(request, sink);
+    }
+    const id = requestId(sentHeader(request, this.requestIdHeader));
+    requestState(request).id = id;
+    return withLogFields({ requestId: id }, () => this.traced(request, sink));
+  }
 
   closeWebSockets(code: number, reason: string): void {
     for (const session of [...this.webSockets]) {
@@ -206,27 +210,17 @@ export class HttpEngine {
   }
 
   drain(): Promise<void> {
-    if (this.inFlight === 0) {
-      return Promise.resolve();
-    }
-    this.idle ??= Promise.withResolvers();
-    return this.idle.promise;
+    return this.inFlight.drain();
   }
 
-  private readonly settled = (): void => {
-    this.inFlight -= 1;
-    if (this.inFlight === 0) {
-      this.idle?.resolve();
-      this.idle = undefined;
-    }
-  };
-
-  private traced(request: HttpRequest, sink: ResponseSink): Promise<void> {
-    const { tracer } = this;
-    if (tracer === undefined) {
+  private traced(
+    request: HttpRequest,
+    sink: ResponseSink,
+  ): Promise<void> | undefined {
+    if (this.tracer === undefined) {
       return this.process(request, sink, undefined);
     }
-    return tracer.span(
+    return this.tracer.span(
       request.method,
       (span) => this.process(request, sink, span),
       {
@@ -240,11 +234,11 @@ export class HttpEngine {
     );
   }
 
-  private async process(
+  private process(
     request: HttpRequest,
     sink: ResponseSink,
     span: Span | undefined,
-  ): Promise<void> {
+  ): Promise<void> | undefined {
     const exchange: Exchange = {
       request,
       sink,
@@ -256,19 +250,23 @@ export class HttpEngine {
       work: undefined,
     };
     if (this.cors?.isPreflight(request) === true) {
-      await this.preflight(exchange, this.cors);
-      return;
+      return this.preflight(exchange, this.cors);
     }
 
-    let response = await this.respond(exchange);
-    if (exchange.scope !== undefined && !this.runner.times(exchange.route)) {
-      this.scopes.delete(exchange.scope);
-    }
+    const response = this.respond(exchange);
+    return response instanceof Promise
+      ? response.then((reply) => this.finish(exchange, reply))
+      : this.finish(exchange, response);
+  }
+
+  private finish(exchange: Exchange, reply: Reply): Promise<void> | undefined {
+    const { request, span } = exchange;
+    let response = reply;
     if (response instanceof UpgradeReply) {
       if (this.upgrade(exchange, response)) {
         this.responder.annotate(request, response, span);
         this.record(exchange, response);
-        return;
+        return undefined;
       }
       response = this.errors.reply(
         websocketRequired(),
@@ -279,9 +277,18 @@ export class HttpEngine {
 
     response = this.responder.annotate(request, response, span);
     const delivered = this.responder.deliver(this.delivery(exchange), response);
-    const sent = delivered instanceof Reply ? delivered : await delivered;
+    if (delivered instanceof Reply) {
+      this.finished(exchange, delivered);
+      return undefined;
+    }
+    return delivered.then((sent) => {
+      this.finished(exchange, sent);
+    });
+  }
+
+  private finished(exchange: Exchange, sent: Reply): void {
     if (exchange.requestInjector !== undefined) {
-      this.releaseInjector(exchange.requestInjector, exchange.work);
+      releaseInjector(exchange.requestInjector, this.logger, exchange.work);
     }
     this.record(exchange, sent);
   }
@@ -345,8 +352,12 @@ export class HttpEngine {
         rawParams: params,
       };
       const work = this.runner.run(call);
+      if (!(work instanceof Promise)) {
+        this.scopes.delete(scope);
+        return work;
+      }
       exchange.work = work;
-      return this.runner.times(route) ? this.settle(work, call) : work;
+      return this.settle(work, call);
     } catch (error) {
       return this.errors.reply(error, request, route);
     }
@@ -390,7 +401,7 @@ export class HttpEngine {
           requestInjector === undefined
             ? undefined
             : () => {
-                this.releaseInjector(requestInjector, undefined);
+                releaseInjector(requestInjector, this.logger);
               },
       }),
     );
@@ -414,18 +425,5 @@ export class HttpEngine {
       status: response.status,
       started: exchange.started,
     });
-  }
-
-  private releaseInjector(
-    injector: Injector,
-    pending: Promise<unknown> | undefined,
-  ): void {
-    void Promise.allSettled([pending])
-      .then(() => injector.destroy())
-      .catch((error: unknown) => {
-        this.logger.error('Failed to clean up request providers', {
-          err: error,
-        });
-      });
   }
 }

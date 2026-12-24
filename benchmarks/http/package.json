@@ -27,6 +27,16 @@
           "^build"
         ],
         "cache": false
+      },
+      "test": {
+        "command": "node smoke.mjs",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build"
+        ],
+        "cache": true
       }
     }
   }

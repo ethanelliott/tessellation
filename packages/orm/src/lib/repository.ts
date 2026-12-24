@@ -17,11 +17,11 @@ import type {
 } from './find-options.js';
 import { insertBatches, type PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
+import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowValues } from './row-values.js';
 import { checkDistinct, preciseAlias, Statements } from './statements.js';
 import {
   type AnyTable,
-  columnName,
   columnOf,
   type Insert,
   metaOf,
@@ -391,7 +391,8 @@ export class Repository<
 
   async rows(query: Q): Promise<Row<T>[]> {
     const { rows } = await this.executor.query(query);
-    return rows.map((raw) => this.fromDriver(raw));
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reader reads and converts every column.
+    return rows.map(wholeRowReader(this.table, this.dialect)) as Row<T>[];
   }
 
   private async read(
@@ -420,12 +421,18 @@ export class Repository<
     const { rows: raw } = await this.executor.query(
       this.statements.select({ ...options, columns: keys, precise }),
     );
-    const rows: Record<string, unknown>[] = raw.map((row) =>
-      this.fromDriver(row, keys),
+    const rows = raw.map(
+      keys === undefined
+        ? wholeRowReader(this.table, this.dialect)
+        : rowReader(this.table, this.dialect, keys),
     );
     if (options.with !== undefined) {
       await loadRelations(
-        { table: this.table, related: (table) => this.related(table) },
+        {
+          table: this.table,
+          concurrent: this.executor.inTransaction === false,
+          related: (table) => this.related(table),
+        },
         rows,
         options.with,
       );
@@ -454,20 +461,6 @@ export class Repository<
     return Object.keys(wanted ?? {})
       .filter((name) => Object.hasOwn(relations, name))
       .map((name) => relations[name].from);
-  }
-
-  private fromDriver(raw: Values, keys?: readonly string[]): Row<T> {
-    const row: Record<string, unknown> = {};
-    for (const key of keys ?? metaOf(this.table).keys) {
-      const column = columnOf(this.table, key);
-      const value = raw[columnName(column)];
-      row[key] =
-        value === null || value === undefined
-          ? null
-          : this.dialect.fromDriver(column.config, value);
-    }
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- every column was read and converted above.
-    return row as Row<T>;
   }
 
   private guarded(where: Values, action: string): Values {
