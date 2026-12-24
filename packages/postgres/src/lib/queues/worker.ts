@@ -23,6 +23,8 @@ export interface WorkerContext<Data> {
    * back to the queue without using up an attempt.
    */
   readonly signal: AbortSignal;
+  /** What the jobs in this job's `after` returned, in that order. */
+  readonly results: () => Promise<unknown[]>;
 }
 
 export interface WorkerDefinition<Data, Result> {

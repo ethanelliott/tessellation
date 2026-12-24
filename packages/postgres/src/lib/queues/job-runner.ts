@@ -119,13 +119,16 @@ export class JobRunner<Data, Result> {
       await this.finished.add({ id, attempt, result });
       return;
     }
-    await this.queues.transaction(async () => {
+    const { store } = this.queues;
+    const { awaited } = await this.queues.transaction(async () => {
       const result = await this.process(job, lost);
-      const { store } = this.queues;
-      if (!(await store.finishInTransaction({ id, attempt, result }))) {
+      const finished = await store.finishInTransaction({ id, attempt, result });
+      if (!finished.done.has(id)) {
         throw new LostError(LOST);
       }
+      return finished;
     });
+    await this.releaseAfter(awaited);
   }
 
   private async process(
@@ -144,6 +147,7 @@ export class JobRunner<Data, Result> {
         id,
         attempt,
         signal: AbortSignal.any(signals),
+        results: () => this.queues.store.results(id),
       }),
     );
     this.held.delete(id);
@@ -199,11 +203,25 @@ export class JobRunner<Data, Result> {
   }
 
   private async finish(jobs: readonly FinishedJob[]): Promise<void> {
-    const done = await this.queues.store.finish(jobs);
+    const { done, awaited } = await this.queues.store.finish(jobs);
     for (const { id } of jobs) {
       if (!done.has(id)) {
         this.log.warn(LOST, { queue: this.queue, jobId: id });
       }
+    }
+    await this.releaseAfter(awaited);
+  }
+
+  private async releaseAfter(jobs: readonly string[]): Promise<void> {
+    if (jobs.length === 0) {
+      return;
+    }
+    try {
+      await this.queues.store.releaseAfter(jobs);
+    } catch (error) {
+      this.log.warn('Could not start the jobs that waited; they start later', {
+        err: error,
+      });
     }
   }
 

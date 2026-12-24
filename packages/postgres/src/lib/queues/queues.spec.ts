@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
@@ -54,7 +55,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await admin.query(`drop table if exists ${schema}.tessellation_jobs`);
+  await admin.query(
+    `drop table if exists ${schema}.tessellation_job_waits, ${schema}.tessellation_jobs`,
+  );
 });
 
 afterEach(async () => {
@@ -121,6 +124,8 @@ async function finished<D, R>(
     { timeout: 5000 },
   );
 }
+
+const outside = AsyncLocalStorage.snapshot();
 
 const double = provideWorker({ queue: Numbers, run: ({ data }) => data * 2 });
 
@@ -225,6 +230,7 @@ describe('queues', () => {
     await Promise.all([start([two.worker]), start([three.worker])]);
     await vi.waitFor(async () => {
       expect(await adding.numbers.counts()).toEqual({
+        waiting: 0,
         ready: 0,
         delayed: 0,
         active: 0,
@@ -500,6 +506,106 @@ describe('queues', () => {
     expect(await finished(idle.numbers, id)).toMatchObject({ result: 6 });
   });
 
+  it.each([false, true])(
+    'runs a job after others and gives it their results (transaction: %s)',
+    async (transaction) => {
+      const { db, numbers } = await start([
+        provideWorker({
+          queue: Numbers,
+          transaction,
+          concurrency: 5,
+          run: async ({ data, results }) => {
+            const earlier = await results();
+            await sleep(data);
+            return Number(`${data}${earlier.join('')}`);
+          },
+        }),
+      ]);
+      const [total, last] = await db.transaction(async () => {
+        const parts = await numbers.addMany([
+          { data: 40 },
+          { data: 1 },
+          { data: 20 },
+        ]);
+        const joined = await numbers.add(5, { after: parts });
+        return [joined, await numbers.add(3, { after: joined ?? '' })];
+      });
+      expect(await finished(numbers, last)).toMatchObject({ result: 3540120 });
+      const both = await numbers.add(7, { after: [last ?? '', total ?? ''] });
+      expect(await finished(numbers, both)).toMatchObject({
+        result: 73540120540120,
+      });
+    },
+  );
+
+  it('starts a waiting job when the other finished before its transaction', async () => {
+    const { db, numbers } = await start([double]);
+    const later = await db.transaction(async () => {
+      const early = await outside(() => numbers.add(1, { delay: 100 }));
+      const waiting = await numbers.add(2, { after: early ?? '' });
+      await outside(() => finished(numbers, early));
+      return waiting;
+    });
+    expect(await finished(numbers, later)).toMatchObject({ result: 4 });
+  });
+
+  it('holds the jobs after a failed one until it is retried or removed', async () => {
+    let broken = true;
+    const { numbers } = await start([
+      provideWorker({
+        queue: Numbers,
+        run: ({ data }) => {
+          if (broken) {
+            throw new UnrecoverableError('no');
+          }
+          return data;
+        },
+      }),
+    ]);
+    const after = async (id: string): Promise<string> =>
+      (await numbers.add(3, { after: id })) ?? '';
+    const [kept = '', dropped = ''] = await numbers.addMany([
+      { data: 1 },
+      { data: 2 },
+    ]);
+    const afterKept = await after(kept);
+    const afterDropped = await after(dropped);
+    const last = await after(afterDropped);
+    await finished(numbers, kept);
+    await finished(numbers, dropped);
+    expect((await numbers.counts()).waiting).toBe(3);
+
+    broken = false;
+    await numbers.retry(kept);
+    expect(await finished(numbers, afterKept)).toMatchObject({ state: 'done' });
+    expect(await numbers.remove(dropped)).toBe(true);
+    expect(await numbers.get(afterDropped)).toBeUndefined();
+    expect(await numbers.get(last)).toBeUndefined();
+    expect((await numbers.counts()).done).toBe(2);
+  });
+
+  it('starts waiting jobs without notifications, and keeps results until then', async () => {
+    const { db, numbers } = await start([double], {
+      notify: false,
+      pollInterval: 50,
+      lockDuration: '1s',
+      keepDone: 0,
+    });
+    const first = await numbers.add(1);
+    await finished(numbers, first);
+    const held = await numbers.add(2, { delay: '1h' });
+    const last = await numbers.add(3, { after: [first ?? '', held ?? ''] });
+    await sleep(700);
+    expect(await numbers.get(first ?? '')).toBeDefined();
+    await db.query(
+      sql`update tessellation_jobs set state = 'done' where id = ${held}`,
+    );
+    await vi.waitFor(async () => {
+      expect((await numbers.counts()).waiting).toBe(0);
+    });
+    expect(last).toBeDefined();
+  });
+
   it('starts on several instances at once', async () => {
     const started = await Promise.all([start(), start(), start()]);
     expect(await started[2].numbers.add(1)).toBeDefined();
@@ -512,6 +618,7 @@ describe('queues', () => {
       { priority: 0.5 },
       { delay: Number.POSITIVE_INFINITY },
       { delay: 5, runAt: new Date() },
+      { after: 'nonsense' },
     ];
     for (const options of wrong) {
       await expect(numbers.add(1, options)).rejects.toThrow(TypeError);

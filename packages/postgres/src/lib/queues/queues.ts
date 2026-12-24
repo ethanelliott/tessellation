@@ -11,11 +11,12 @@ import {
 } from '@tessellation/core';
 import { randomHex } from '@tessellation/core/integration';
 
+import { Batcher } from '../batcher.js';
 import type { PostgresDatabase } from '../database.js';
 import { Database, type DatabaseDefinition } from '../definition.js';
-import { Listeners } from '../listener.js';
+import { type Listener, Listeners } from '../listener.js';
 import { QueuesConfig } from './config.js';
-import { CHANNEL, JobStore } from './job-store.js';
+import { CHANNEL, JobStore, WAITING_CHANNEL } from './job-store.js';
 import { createJobsTable } from './schema.js';
 
 export class Queues implements AsyncDisposable {
@@ -46,6 +47,7 @@ export class Queues implements AsyncDisposable {
       this.tending = setInterval(() => {
         this.tended = this.tended.then(() => this.tend());
       }, this.settings.lockDuration / 2);
+      this.watchWaiting();
     }
   }
 
@@ -57,7 +59,7 @@ export class Queues implements AsyncDisposable {
     if (!this.settings.notify) {
       return () => undefined;
     }
-    return this.listeners.for(this.database, this.db.pool.options).subscribe({
+    return this.listener().subscribe({
       channel: CHANNEL,
       receive: (added) => {
         if (added === queue) {
@@ -73,6 +75,28 @@ export class Queues implements AsyncDisposable {
     await this.tended;
   }
 
+  private watchWaiting(): void {
+    if (!this.settings.notify) {
+      return;
+    }
+    const added = new Batcher<string>((jobs) => this.store.releaseIfDone(jobs));
+    this.listener().subscribe({
+      channel: WAITING_CHANNEL,
+      receive: (id) => {
+        added.add(id).catch((error: unknown) => {
+          this.log.warn('Could not look at a waiting job', {
+            jobId: id,
+            err: error,
+          });
+        });
+      },
+    });
+  }
+
+  private listener(): Listener {
+    return this.listeners.for(this.database, this.db.pool.options);
+  }
+
   private async tend(): Promise<void> {
     try {
       for (const { id, queue, state } of await this.store.rescue()) {
@@ -82,6 +106,7 @@ export class Queues implements AsyncDisposable {
           willRetry: state === 'ready',
         });
       }
+      await this.store.releaseEvery();
       await this.clean('done', this.settings.keepDone);
       await this.clean('failed', this.settings.keepFailed);
     } catch (error) {

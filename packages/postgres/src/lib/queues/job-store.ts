@@ -6,6 +6,7 @@ import { sql } from '../sql.js';
 import type { JobState, NewJob, StoredJob } from './job.js';
 
 export const CHANNEL = 'tessellation_jobs';
+export const WAITING_CHANNEL = 'tessellation_jobs_waiting';
 const CLEANED = 1000;
 
 export interface ClaimedJob {
@@ -34,9 +35,29 @@ export interface JobCount {
   readonly count: number;
 }
 
+const UNFINISHED = sql`('waiting', 'ready', 'delayed', 'active')`;
+
 const STORED = sql`id::text, key, data, state, priority, attempt,
   max_attempts as attempts, run_at as "runAt", result, error,
   created_at as "createdAt", finished_at as "finishedAt"`;
+
+const WITH_WAITING = sql`gone as (
+  select id from old
+  union
+  select waits.job_id from gone
+    join tessellation_jobs as earlier on earlier.id = gone.id and earlier.state <> 'done'
+    join tessellation_job_waits as waits on waits.on_id = gone.id
+)`;
+
+interface FinishedRow {
+  readonly id: string;
+  readonly awaited: boolean;
+}
+
+export interface Finished {
+  readonly done: ReadonlySet<string>;
+  readonly awaited: readonly string[];
+}
 
 export class JobStore {
   constructor(
@@ -47,24 +68,35 @@ export class JobStore {
 
   async insert(queue: string, jobs: readonly NewJob[]): Promise<string[]> {
     const rows = await this.db.many<{ id: string }>(sql`
-      with given as (
-        select *, coalesce("runAt", clock_timestamp() + delay * interval '1 ms') as due
+      with given as materialized (
+        select nextval('tessellation_jobs_id_seq') as id, given.*,
+          coalesce("runAt", clock_timestamp() + delay * interval '1 ms') as due,
+          exists (
+            select 1 from tessellation_jobs as earlier
+            where earlier.id = any(after) and earlier.state <> 'done'
+          ) as waits
         from json_to_recordset(${JSON.stringify(jobs)}::json) as given (
           key text, data json, priority integer, attempts integer,
           backoff double precision, delay double precision,
-          "runAt" timestamptz, trace text
+          "runAt" timestamptz, after bigint[], trace text
         )
       ), added as (
         insert into tessellation_jobs
-          (queue, key, data, state, priority, max_attempts, backoff, run_at, trace)
-        select ${queue}, key, data,
-          case when due > clock_timestamp() then 'delayed' else 'ready' end,
+          (id, queue, key, data, state, priority, max_attempts, backoff, run_at, trace)
+        overriding system value
+        select id, ${queue}, key, data,
+          case when waits then 'waiting'
+            when due > clock_timestamp() then 'delayed' else 'ready' end,
           priority, attempts, backoff, due, trace
         from given
-        on conflict (queue, key) where state in ('ready', 'delayed', 'active') do nothing
-        returning id
+        on conflict (queue, key) where state in ${UNFINISHED} do nothing
+        returning id, state
+      ), linked as (
+        insert into tessellation_job_waits (job_id, on_id, position)
+        select added.id, on_id, position from added join given using (id)
+          cross join unnest(after) with ordinality as earlier (on_id, position)
       )
-      select id::text, ${this.announce(queue)} from added order by added.id`);
+      select id::text, ${this.announceAdded(queue)} from added order by added.id`);
     return rows.map(({ id }) => id);
   }
 
@@ -74,7 +106,7 @@ export class JobStore {
         select id from tessellation_jobs
         where queue = ${queue} and state = 'ready'
         order by priority desc, run_at, id
-        limit ${limit} for update skip locked
+        limit ${limit} for no key update skip locked
       )
       update tessellation_jobs as job
       set state = 'active', attempt = attempt + 1, worker = ${this.worker},
@@ -88,7 +120,7 @@ export class JobStore {
       with due as materialized (
         select id from tessellation_jobs
         where queue = ${queue} and state = 'delayed' and run_at <= now()
-        order by run_at limit 1000 for update skip locked
+        order by run_at limit 1000 for no key update skip locked
       ), promoted as (
         update tessellation_jobs as job set state = 'ready'
         from due where job.id = due.id
@@ -99,13 +131,50 @@ export class JobStore {
     return found.wait ?? undefined;
   }
 
-  async finish(jobs: readonly FinishedJob[]): Promise<Set<string>> {
-    return ids(await this.rows(this.finishing(jobs)));
+  async finish(jobs: readonly FinishedJob[]): Promise<Finished> {
+    return finishedOf(await this.rows<FinishedRow>(this.finishing(jobs)));
   }
 
-  async finishInTransaction(job: FinishedJob): Promise<boolean> {
-    const { rowCount } = await this.db.query(this.finishing([job]));
-    return rowCount === 1;
+  async finishInTransaction(job: FinishedJob): Promise<Finished> {
+    return finishedOf(await this.db.many<FinishedRow>(this.finishing([job])));
+  }
+
+  async releaseAfter(jobs: readonly string[]): Promise<void> {
+    await this.releaseWaiting(sql`id in (
+      select job_id from tessellation_job_waits
+      where on_id = any(${jobs}::bigint[])
+    )`);
+  }
+
+  async releaseIfDone(jobs: readonly string[]): Promise<void> {
+    await this.releaseWaiting(sql`id = any(${jobs}::bigint[])`);
+  }
+
+  async releaseEvery(): Promise<void> {
+    await this.releaseWaiting(sql`true`);
+  }
+
+  async results(id: string): Promise<unknown[]> {
+    const rows = await this.rows<{ result: unknown }>(sql`
+      select result from tessellation_job_waits as waits
+        join tessellation_jobs as earlier on earlier.id = waits.on_id
+      where waits.job_id = ${id} order by position`);
+    return rows.map(({ result }) => result);
+  }
+
+  private async releaseWaiting(chosen: SqlQuery): Promise<void> {
+    await this.rows(sql`
+      with released as (
+        update tessellation_jobs as job
+        set state = case when run_at > now() then 'delayed' else 'ready' end
+        where state = 'waiting' and ${chosen} and not exists (
+          select 1 from tessellation_job_waits as waits
+            join tessellation_jobs as earlier on earlier.id = waits.on_id
+          where waits.job_id = job.id and earlier.state <> 'done'
+        )
+        returning queue
+      )
+      select ${this.announce(sql`queue`)} from released`);
   }
 
   async fail(
@@ -159,13 +228,20 @@ export class JobStore {
 
   async clean(state: 'done' | 'failed', keep: number): Promise<boolean> {
     const removed = await this.rows(sql`
-      with old as materialized (
-        select id from tessellation_jobs
+      with recursive old as materialized (
+        select id from tessellation_jobs as job
         where state = ${state} and finished_at < now() - ${keep} * interval '1 ms'
+          and not exists (
+            select 1 from tessellation_job_waits as waits
+              join tessellation_jobs as later on later.id = waits.job_id
+            where waits.on_id = job.id and job.state = 'done'
+              and later.state in ${UNFINISHED}
+          )
         limit ${CLEANED} for update skip locked
-      )
-      delete from tessellation_jobs as job using old where job.id = old.id returning 1`);
-    return removed.length === CLEANED;
+      ), ${WITH_WAITING}
+      delete from tessellation_jobs as job using gone where job.id = gone.id
+      returning 1`);
+    return removed.length >= CLEANED;
   }
 
   async retry(queue: string, chosen: SqlQuery): Promise<number> {
@@ -177,7 +253,7 @@ export class JobStore {
           and not exists (
             select 1 from tessellation_jobs as other
             where other.queue = job.queue and other.key = job.key
-              and other.state in ('ready', 'delayed', 'active')
+              and other.state in ${UNFINISHED}
           )
         returning id
       )
@@ -187,9 +263,12 @@ export class JobStore {
 
   async remove(queue: string, id: string): Promise<boolean> {
     const { rowCount } = await this.db.query(sql`
-      delete from tessellation_jobs
-      where queue = ${queue} and id = ${id} and state <> 'active'`);
-    return rowCount === 1;
+      with recursive old as (
+        select id from tessellation_jobs
+        where queue = ${queue} and id = ${id} and state <> 'active'
+      ), ${WITH_WAITING}
+      delete from tessellation_jobs as job using gone where job.id = gone.id`);
+    return rowCount > 0;
   }
 
   async find(queue: string, id: string): Promise<StoredJob | undefined> {
@@ -228,7 +307,9 @@ export class JobStore {
       ) as finished (id, attempt, result)
       where job.id = finished.id and job.attempt = finished.attempt
         and worker = ${this.worker} and state = 'active'
-      returning job.id::text`;
+      returning job.id::text, exists (
+        select 1 from tessellation_job_waits where on_id = job.id
+      ) as awaited`;
   }
 
   private held(id: string, attempt: number): SqlQuery {
@@ -239,6 +320,14 @@ export class JobStore {
   private announce(queue: string | SqlQuery): SqlQuery {
     return this.options.notify
       ? sql`pg_notify(${CHANNEL}, ${queue})`
+      : sql`null as announced`;
+  }
+
+  private announceAdded(queue: string): SqlQuery {
+    return this.options.notify
+      ? sql`case when state = 'waiting'
+          then pg_notify(${WAITING_CHANNEL}, id::text)
+          else pg_notify(${CHANNEL}, ${queue}) end`
       : sql`null as announced`;
   }
 
@@ -253,4 +342,11 @@ export class JobStore {
 
 function ids(rows: { id: string }[]): Set<string> {
   return new Set(rows.map(({ id }) => id));
+}
+
+function finishedOf(rows: readonly FinishedRow[]): Finished {
+  return {
+    done: new Set(rows.map(({ id }) => id)),
+    awaited: rows.filter(({ awaited }) => awaited).map(({ id }) => id),
+  };
 }
