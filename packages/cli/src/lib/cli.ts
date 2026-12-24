@@ -3,12 +3,16 @@ import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { dev, runInApplication } from './dev.js';
+import { runGenerate } from './generate/command.js';
 import { type DatabaseChoice, scaffold } from './scaffold.js';
+import { UsageError } from './usage-error.js';
 import { CLI_VERSION } from './version.js';
 
 const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|none] [--name <name>] [--no-install]
        tessellation dev [<entry>] [--profile <profile>] [--typecheck] [-- <node options>]
        tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
+       tessellation generate resource|table <plural> <field>[:<type>][?]... [--singular <name>] [--no-migration]
+       tessellation generate routes <plural> [--singular <name>]
 
 new  creates an application: routes, tests, config for dev and prod, and a
      database with its first migration (sqlite by default, needing nothing
@@ -20,6 +24,10 @@ dev  runs the application (src/main.ts by default) with node --watch,
      also runs tsc --watch.
 run  runs a command the application adds with provideCommand(). Without one
      it lists them. It loads .env and selects the profile as dev does.
+generate  adds a table with its migration, a group of routes with a test, or
+     both as a resource, and registers them in src/app.ts. A field is text,
+     integer, number, decimal, boolean, date, timestamp or uuid, or one of
+     several values: status:open,done. A field with ? may be null.
 `;
 
 const DATABASES: readonly DatabaseChoice[] = ['sqlite', 'postgres', 'none'];
@@ -130,8 +138,6 @@ function runRun(args: readonly string[]): Promise<number> {
   });
 }
 
-class UsageError extends Error {}
-
 function isParseError(error: Error): boolean {
   return (
     'code' in error &&
@@ -151,6 +157,9 @@ async function dispatch(
       return runDev(args);
     case 'run':
       return runRun(args);
+    case 'generate':
+    case 'g':
+      return runGenerate(args);
     case '--version':
     case '-v':
       process.stdout.write(`${CLI_VERSION}\n`);

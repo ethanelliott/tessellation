@@ -303,6 +303,10 @@ curl localhost:3000/api/notes/7
 # {"type":"about:blank","title":"Not Found","status":404,"code":"not_found","detail":"No note 7.",...}
 ```
 
+For the next table, `pnpm exec tessellation generate resource tags name:text`
+writes the table, its migration, routes and a test in this style. See
+[`tessellation generate`](../packages/cli#tessellation-generate).
+
 ## 6. Test it
 
 `createTestApplication()` starts the application with only the config you
