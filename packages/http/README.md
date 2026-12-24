@@ -85,6 +85,8 @@ await bootstrapApplication({
   200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
   `reply(409, problem)` but not a plain 200 body. `undefined`, `noContent()`
   and `redirect()` are always allowed.
+  What a transform returns is sent whole, since its schema doesn't say what
+  that is: use `transform(…).pipe(Item)` to declare it.
 
 ## Errors
 
