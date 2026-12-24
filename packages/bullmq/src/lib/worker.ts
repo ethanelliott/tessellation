@@ -80,11 +80,14 @@ export function provideWorker<Data, Result>(
   worker: WorkerDefinition<Data, Result>,
 ): Provider[] {
   return [
-    onStart(() => {
-      const workers = inject(QueueWorkers);
-      workers.start(worker);
-      return () => workers.close();
-    }),
+    onStart(
+      () => {
+        const workers = inject(QueueWorkers);
+        workers.start(worker);
+        return () => workers.close();
+      },
+      { commands: false },
+    ),
   ];
 }
 

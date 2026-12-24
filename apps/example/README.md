@@ -9,6 +9,8 @@ docker run -d -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18
 bun nx serve example
 ```
 
+Add some sample data with `node src/main.ts run seed`, in `apps/example`.
+
 It connects to `postgres://postgres:postgres@localhost:5432/postgres` unless
 `DATABASE_URL` is set.
 

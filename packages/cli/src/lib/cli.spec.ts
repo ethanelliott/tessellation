@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -42,6 +42,49 @@ describe('runCli', () => {
 
     expect(output.err()).toContain('Unknown command "deploy"');
     expect(output.err()).toContain('--database must be one of');
+  });
+
+  it('runs a command of the application, with .env and the dev profile', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'tessellation-run-'));
+    writeFileSync(join(cwd, '.env'), 'GREETING=hi');
+    writeFileSync(
+      join(cwd, 'app.mjs'),
+      `import { writeFileSync } from 'node:fs';
+       writeFileSync('ran.json', JSON.stringify([
+         ...process.argv.slice(2),
+         process.env.GREETING,
+         process.env.TESSELLATION_PROFILES,
+       ]));
+       process.exitCode = 3;`,
+    );
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+    vi.stubEnv('TESSELLATION_PROFILES', undefined);
+    const ran = (): unknown =>
+      JSON.parse(readFileSync(join(cwd, 'ran.json'), 'utf8'));
+    const entry = ['--entry', 'app.mjs'];
+
+    expect(
+      await runCli(['run', ...entry, 'seed', '--entry', 'x', '--', 'a']),
+    ).toBe(3);
+    expect(ran()).toEqual([
+      'run',
+      'seed',
+      '--entry',
+      'x',
+      '--',
+      'a',
+      'hi',
+      'dev',
+    ]);
+    await runCli(['run', ...entry, '--profile=test']);
+    expect(ran()).toEqual(['run', 'hi', 'test']);
+    await runCli(['run', ...entry, '--', '--help']);
+    expect(ran()).toEqual(['run', '--help', 'hi', 'dev']);
+
+    const output = captured();
+    expect(await runCli(['run', 'seed'])).toBe(1);
+    expect(output.err()).toContain('src/main.ts does not exist');
+    expect(await runCli(['run', '--entyr', 'x', 'seed'])).toBe(2);
   });
 
   it('creates an application without installing it', async () => {

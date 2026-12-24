@@ -1006,6 +1006,11 @@ document at `/docs/openapi.json`, generated from route schemas and their
 options. Both are off by default, so a production API does not publish its
 whole surface; turn them on in development config.
 
+`node src/main.ts run openapi openapi.json` writes the document to a file, to
+generate clients from or to compare in CI. It needs no database and no docs turned
+on. With [API versions](#api-versions) it describes the newest one, or the one of
+`--api-version`.
+
 ## Development dashboard
 
 `provideDashboard()` shows what the application is doing, at `/dashboard`:
