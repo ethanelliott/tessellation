@@ -83,10 +83,22 @@ const PROBLEM_SCHEMA: ObjectSchema = {
   required: ['type', 'title', 'status', 'code', 'detail'],
 };
 
+interface VersionHeader {
+  readonly name: string;
+  readonly version: string;
+  readonly required: boolean;
+  readonly deprecated: boolean;
+}
+
+export interface OpenApiOptions {
+  readonly securitySchemes?: Readonly<Record<string, unknown>> | undefined;
+  readonly versionHeader?: VersionHeader;
+}
+
 export function buildOpenApi(
   routes: readonly CompiledRoute[],
   info: OpenApiInfo,
-  securitySchemes: Readonly<Record<string, unknown>> = {},
+  { securitySchemes = {}, versionHeader }: OpenApiOptions = {},
 ): OpenApiDocument {
   const security = Object.keys(securitySchemes).map((name) => ({ [name]: [] }));
   const components = new Components();
@@ -98,7 +110,10 @@ export function buildOpenApi(
     }
     const path = openApiPath(route.path);
     paths[path] ??= {};
-    const op = operation(route, components);
+    const op = operation(route, components, versionHeader);
+    if (versionHeader?.deprecated === true) {
+      op['deprecated'] = true;
+    }
     if (route.docs.secured && security.length > 0) {
       op['security'] = security;
     }
@@ -121,11 +136,13 @@ export function buildOpenApi(
 function operation(
   route: CompiledRoute,
   components: Components,
+  versionHeader: VersionHeader | undefined,
 ): Record<string, unknown> {
   const op = metadata(route.docs);
   const parameters = [
     ...pathParameters(route, components),
     ...queryParameters(route, components),
+    ...versionParameter(versionHeader),
   ];
   if (parameters.length > 0) {
     op['parameters'] = parameters;
@@ -154,7 +171,7 @@ function metadata(docs: CompiledRoute['docs']): Record<string, unknown> {
   if (docs.tags.length > 0) {
     op['tags'] = docs.tags;
   }
-  if (docs.deprecated === true) {
+  if (docs.deprecated) {
     op['deprecated'] = true;
   }
   return op;
@@ -286,6 +303,20 @@ function queryParameters(
     }
     return parameter;
   });
+}
+
+function versionParameter(header: VersionHeader | undefined): unknown[] {
+  return header === undefined
+    ? []
+    : [
+        {
+          name: header.name,
+          in: 'header',
+          required: header.required,
+          description: 'The version of the API.',
+          schema: { type: 'string', enum: [header.version] },
+        },
+      ];
 }
 
 function openApiPath(pattern: string): string {

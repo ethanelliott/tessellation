@@ -239,7 +239,7 @@ describe('buildOpenApi', () => {
         { middleware: [rateLimit({ limit: 100, window: 60_000 })] },
       ),
       { title: 't', version: '1' },
-      { bearer: { type: 'http', scheme: 'bearer' } },
+      { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
     );
     const responses = (path: string, method: string): Operation['responses'] =>
       (errors.paths[path] as Record<string, Operation>)[method].responses;

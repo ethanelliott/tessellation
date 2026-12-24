@@ -912,6 +912,57 @@ http:
 
 `provideHealthServer()` answers probes on its own port, so they are never shed.
 
+## API versions
+
+`provideApiVersions()` serves several versions of an API at the same paths.
+Clients choose one with the `api-version` header, and a new version only
+repeats the routes it changes:
+
+```ts
+provideApiVersions({
+  versions: ['2026-01-01', '2026-10-01'], // oldest first
+  deprecated: {
+    '2026-01-01': { since: '2026-10-01', sunset: '2027-10-01' },
+  },
+});
+
+routes('/orders', (r) => [
+  r.get('/', { versions: { before: '2026-10-01' }, handler: listOrders }),
+  r.get('/', { versions: { from: '2026-10-01' }, handler: pageOrders }),
+  r.post('/', { handler: createOrder }), // in every version
+]);
+```
+
+- **`versions`** goes on a route or a group: `from` is the first version with it,
+  and `before` the first one without it. A route outside the version asked for
+  answers 404. Overlaps and unknown versions stop the application from starting.
+- **Names** can be dates, numbers or anything else: the order of the list counts.
+- **Requests without the header** get the oldest version, so that existing clients
+  keep working, or the one in `default`. An unknown version answers 400.
+- **Responses** carry the version in `api-version`, and vary by it for caches.
+  Handlers read it from `request.apiVersion`.
+- **OpenAPI** has a document for each version, which Swagger UI offers in a list:
+  `/docs/versions/<version>/openapi.json`. `/docs/openapi.json` is the newest.
+- **The typed client** sends the header from its `headers`. Put the routes that
+  differ in a `routes()` tree for each version, so that each has a type of its own.
+- **WebSockets** in browsers can't send the header, so they get the default.
+
+To put versions in the path instead, use a group: `routes('/v2', ...)`.
+
+`deprecated` works on one route too, with or without versions. Its responses
+then have the `deprecation`, `sunset` and `link` headers, and OpenAPI marks it:
+
+```ts
+r.get('/report', {
+  deprecated: {
+    since: '2026-10-01',
+    sunset: '2027-01-01',
+    link: 'https://docs.example.com/reports',
+  },
+  handler: oldReport,
+});
+```
+
 ## OpenAPI and Swagger UI
 
 With `http.docs.enabled: true`, Swagger UI is served at `/docs` and the

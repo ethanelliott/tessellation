@@ -1,6 +1,8 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
+import type { VersionRange } from './api-versions.js';
 import { SECURED } from './auth/provide-auth.js';
+import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
 import { jsonSchemaOf } from './json-schema.js';
@@ -42,7 +44,9 @@ export interface CompiledRoute {
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
-  readonly docs: RouteDocs & {
+  readonly versions: readonly VersionRange[];
+  readonly docs: Omit<RouteDocs, 'deprecated'> & {
+    readonly deprecated: boolean;
     readonly tags: readonly string[];
     readonly secured: boolean;
     readonly errors: ReadonlyMap<number, DocumentedError>;
@@ -57,6 +61,7 @@ interface Scope {
   paramLevels: ParamLevel[];
   middleware: Middleware[];
   providers: Provider[];
+  versions: VersionRange[];
   tags: string[];
   hidden: boolean;
 }
@@ -71,6 +76,7 @@ export function compileRoutes(
     paramLevels: [],
     middleware: [...(options.middleware ?? [])],
     providers: [],
+    versions: [],
     tags: [],
     hidden: false,
   };
@@ -114,6 +120,10 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     paramLevels,
     middleware: [...scope.middleware, ...(node.options.middleware ?? [])],
     providers: [...scope.providers, ...(node.options.providers ?? [])],
+    versions: [
+      ...scope.versions,
+      ...(node.options.versions === undefined ? [] : [node.options.versions]),
+    ],
     tags: [...scope.tags, ...(node.options.tags ?? [])],
     hidden: scope.hidden || node.options.hidden === true,
   };
@@ -139,9 +149,10 @@ function parameterNames(pattern: string): string[] {
 function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
   const { options } = node;
   const { path } = scope;
-  const middleware = scope.middleware.filter((entry) =>
-    appliesTo(entry, node.method),
-  );
+  const middleware = [
+    ...deprecation(`${node.method} ${path}`, options.deprecated),
+    ...scope.middleware.filter((entry) => appliesTo(entry, node.method)),
+  ];
   checkCached(`${node.method} ${path}`, middleware);
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
@@ -166,12 +177,14 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     responses,
     middleware,
     providers: scope.providers,
+    versions: scope.versions,
     handler: options.handler,
     docs: {
       summary: options.summary,
       description: options.description,
       operationId: options.operationId ?? options.name,
-      deprecated: options.deprecated,
+      deprecated:
+        options.deprecated !== undefined && options.deprecated !== false,
       hidden: scope.hidden,
       tags: [...new Set(scope.tags)],
       secured: middleware.some((entry) => SECURED in entry),
@@ -181,6 +194,17 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     websocket: options.websocket,
     protocols: options.protocols,
   };
+}
+
+function deprecation(
+  route: string,
+  deprecated: RouteDocs['deprecated'],
+): Middleware[] {
+  if (typeof deprecated !== 'object') {
+    return [];
+  }
+  const mark = deprecate(route, deprecated);
+  return [async (_context, next) => mark(await next())];
 }
 
 const BODY_TYPES: ReadonlySet<string> = new Set(['json', 'form', 'multipart']);

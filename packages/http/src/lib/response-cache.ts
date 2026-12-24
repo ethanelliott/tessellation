@@ -182,6 +182,7 @@ function keyOf({ request, route }: MiddlewareContext, policy: Policy): string {
   const caller =
     policy.shared === true ? undefined : principal({ optional: true });
   const parts = [
+    request.apiVersion ?? null,
     request.path,
     queryOf(request.queryString, policy.query),
     caller === undefined ? null : [caller.strategy, caller.id],

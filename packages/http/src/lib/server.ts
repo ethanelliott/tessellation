@@ -14,6 +14,7 @@ import {
 } from '@tessellation/core';
 import { provideTestConfig } from '@tessellation/core/integration';
 
+import { API_VERSIONS } from './api-versions.js';
 import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
@@ -123,6 +124,8 @@ export class HttpServer implements AsyncDisposable {
     inject(HTTP_ERROR_MAPPERS, { optional: true }) ?? [];
   private readonly authStrategies =
     inject(AUTH_STRATEGIES, { optional: true }) ?? [];
+  private readonly versions =
+    inject(API_VERSIONS, { optional: true }) ?? undefined;
   private engine: HttpEngine | undefined;
   private shedding: LoadShedding | undefined;
   private server: ListeningServer | undefined;
@@ -202,6 +205,7 @@ export class HttpServer implements AsyncDisposable {
           ),
           title: docs.title,
           version: docs.version,
+          versions: this.versions,
           ...(docs.description === undefined
             ? {}
             : { description: docs.description }),
@@ -256,6 +260,7 @@ export class HttpServer implements AsyncDisposable {
         settings.trustProxy,
       ),
       errorStacks: settings.errors.stack,
+      versions: this.versions,
     });
   }
 
