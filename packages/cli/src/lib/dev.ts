@@ -65,11 +65,11 @@ function runArguments(options: RunOptions): string[] {
   ];
 }
 
-function envFile(cwd: string): string[] {
+export function envFile(cwd: string): string[] {
   return existsSync(join(cwd, '.env')) ? ['--env-file=.env'] : [];
 }
 
-function withProfile(
+export function withProfile(
   env: NodeJS.ProcessEnv,
   profile: string | undefined,
 ): NodeJS.ProcessEnv {

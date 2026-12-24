@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { fill } from './templates/fill.js';
 import {
   APPLICATION_YAML,
   DATABASE_README,
@@ -54,16 +55,6 @@ const TOOL_VERSIONS = {
   vitest: '~5.0.1',
   '@types/node': '^26.6.11',
 };
-
-function fill(
-  template: string,
-  values: Readonly<Record<string, string>>,
-): string {
-  return template.replace(
-    /__([A-Z_]+)__/g,
-    (match, key: string) => values[key] ?? match,
-  );
-}
 
 function packageJson(name: string, database: DatabaseChoice): string {
   const tessellation = `^${CLI_VERSION}`;
