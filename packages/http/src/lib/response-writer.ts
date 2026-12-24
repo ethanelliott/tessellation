@@ -1,7 +1,7 @@
 import type { Stats } from 'node:fs';
 import { open } from 'node:fs/promises';
 
-import { type Logger, runInInjectionContext } from '@tessellation/core';
+import type { Logger } from '@tessellation/core';
 
 import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
@@ -10,6 +10,7 @@ import { LoadedFile } from './files/file-memory.js';
 import { FileBody } from './files/file.js';
 import { type FilePlan, planFile, readFile } from './files/send-file.js';
 import { INTERRUPTED, Interruptible } from './interruptible.js';
+import { openStream } from './open-stream.js';
 import { outgoing, type Outgoing, serializePayload } from './payload.js';
 import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
@@ -261,10 +262,7 @@ export class ResponseWriter {
     let iterator: AsyncIterator<StreamChunk> | undefined;
     let failed = false;
     try {
-      const source = runInInjectionContext(delivery.injector, () =>
-        body.open(signal),
-      );
-      iterator = source[Symbol.asyncIterator]();
+      iterator = openStream(body, delivery.injector, signal);
       await copy(iterator, compressor?.wrap(out) ?? out, stopped);
     } catch (error) {
       if (!signal.aborted) {

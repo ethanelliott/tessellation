@@ -8,12 +8,7 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  "include": [
-    "src/**/*.ts",
-    "migrations/**/*.ts",
-    "scripts/**/*.ts",
-    "vitest.config.mts"
-  ],
+  "include": ["src/**/*.ts", "migrations/**/*.ts", "vitest.config.mts"],
   "references": [
     {
       "path": "../../packages/http"

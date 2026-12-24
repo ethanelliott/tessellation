@@ -48,11 +48,11 @@ async function start(
   };
 }
 
-function saturate(ms: number): Promise<void> {
+function saturate(ms: number, block = 50): Promise<void> {
   const until = Date.now() + ms;
   return new Promise((resolve) => {
     const spin = (): void => {
-      const end = Date.now() + 50;
+      const end = Date.now() + block;
       while (Date.now() < end) {
         // Holds the event loop, as a CPU-bound handler would.
       }
@@ -121,6 +121,21 @@ describe('load shedding', () => {
       .filter((record) => record.message === 'Load is back under its limits')
       .map((record) => Number(record.fields['shed']));
     expect(Math.max(0, ...shedPerEpisode)).toBeGreaterThan(0);
+  });
+
+  it('sees an event loop that is blocked for longer than a sample', async () => {
+    const { app } = await start({
+      enabled: true,
+      maxEventLoopDelay: '100ms',
+      sampleInterval: '50ms',
+    });
+
+    await saturate(600, 200);
+
+    const report = await app.injector.get(HealthService).readiness();
+    expect(report.checks['http-load'].error).toMatch(
+      /^Overloaded: event loop delay (19|[2-9]\d)\dms over 100ms\.$/,
+    );
   });
 
   it('sheds past a memory limit', async () => {

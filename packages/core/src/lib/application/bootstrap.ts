@@ -1,18 +1,23 @@
 import cluster from 'node:cluster';
 import { availableParallelism } from 'node:os';
 
+import { COMMAND_MODE } from '../commands/command-mode.js';
+import { runCommand } from '../commands/run-command.js';
 import { DestroyRef } from '../di/injector.js';
+import { provide } from '../di/provide.js';
 import { Logger } from '../logging/logger.js';
 import { superviseApplication } from '../processes/supervise-application.js';
 import { supervisedProcess } from '../processes/supervised-process.js';
+import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
 import {
   type Application,
   type ApplicationOptions,
   ApplicationStateError,
   createApplication,
+  ShutdownTimeoutError,
 } from './application.js';
-import { ProcessGuard } from './process-guard.js';
+import { type GuardOptions, ProcessGuard } from './process-guard.js';
 
 export interface BootstrapOptions extends ApplicationOptions {
   /** Signals that trigger a graceful shutdown. Defaults to SIGTERM and SIGINT. */
@@ -22,6 +27,12 @@ export interface BootstrapOptions extends ApplicationOptions {
    * Defaults to true.
    */
   handleUncaughtErrors?: boolean;
+  /**
+   * The process's arguments. With `run` first, the application runs the
+   * command that follows, from `provideCommand()`, instead of serving.
+   * Defaults to `process.argv.slice(2)`.
+   */
+  args?: readonly string[];
 }
 
 /**
@@ -32,6 +43,9 @@ export interface BootstrapOptions extends ApplicationOptions {
  * of itself, which run the application, and replaces one that exits. Here it
  * then never returns: code after it runs only in the copies.
  *
+ * With the arguments `run <command>` it runs one command from
+ * `provideCommand()`, sets the exit code and returns the stopped application.
+ *
  * ```ts
  * await bootstrapApplication({
  *   providers: [provideHealthServer(), provideDatabase(url)],
@@ -41,12 +55,13 @@ export interface BootstrapOptions extends ApplicationOptions {
 export async function bootstrapApplication(
   options: BootstrapOptions = {},
 ): Promise<Application> {
+  const [first, ...command] = options.args ?? process.argv.slice(2);
+  if (first === 'run') {
+    return bootstrapCommand(options, command);
+  }
   const app = createApplication(options);
   const supervised = supervisedProcess();
-  const guarding = {
-    signals: options.signals ?? (['SIGTERM', 'SIGINT'] as const),
-    handleErrors: options.handleUncaughtErrors ?? true,
-  };
+  const guarding = guardOptions(options);
   const guard = new ProcessGuard(() => app.stop(), {
     ...guarding,
     log: () => logger(app),
@@ -77,6 +92,65 @@ export async function bootstrapApplication(
   }
 
   return app;
+}
+
+async function bootstrapCommand(
+  options: BootstrapOptions,
+  args: readonly string[],
+): Promise<Application> {
+  const app = createApplication({
+    ...options,
+    providers: [
+      ...(options.providers ?? []),
+      provide(COMMAND_MODE, { useValue: true }),
+    ],
+  });
+  const interrupted = new AbortController();
+  const finished = Promise.withResolvers<undefined>();
+  const guard = new ProcessGuard(
+    async () => {
+      interrupted.abort();
+      const { shutdownTimeout } = app.injector.get(ApplicationConfig);
+      const timeout = shutdownTimeout === 0 ? Infinity : shutdownTimeout;
+      await withTimeout(
+        finished.promise,
+        timeout,
+        () => new ShutdownTimeoutError(timeout),
+      );
+    },
+    {
+      ...guardOptions(options),
+      log: () => logger(app),
+      exitOnRepeat: true,
+    },
+  );
+  guard.install();
+  try {
+    const code = await runCommand(app, args, { signal: interrupted.signal });
+    if (code !== 0) {
+      process.exitCode = code;
+    }
+  } catch (error) {
+    process.exitCode = 1;
+    throw error;
+  } finally {
+    try {
+      await app.stop();
+    } finally {
+      finished.resolve(undefined);
+      guard.remove();
+    }
+  }
+  return app;
+}
+
+function guardOptions(
+  options: BootstrapOptions,
+): Pick<GuardOptions, 'handleErrors' | 'signals'> {
+  return {
+    signals: options.signals ?? ['SIGTERM', 'SIGINT'],
+    handleErrors: options.handleUncaughtErrors ?? true,
+  };
 }
 
 function processCount(app: Application): number {
