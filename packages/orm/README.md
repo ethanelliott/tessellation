@@ -343,6 +343,17 @@ const page = await db.from(recipes).page({
 return { items: page.items, next: page.next };
 ```
 
+`stream()` takes the options of `find()` and yields one row at a time, read
+from the database in batches, for results too large to hold in memory:
+
+```ts
+for await (const recipe of db
+  .from(recipes)
+  .stream({ with: { author: true } })) {
+  file.write(toCsv(recipe));
+}
+```
+
 `aggregate()` computes `count`, `sum`, `avg`, `min` and `max`, over every
 matching row or per group. Results are typed and converted: counts are
 numbers, sums of `bigint` columns are bigints, and `min` and `max` have the

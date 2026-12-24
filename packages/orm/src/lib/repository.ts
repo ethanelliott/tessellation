@@ -12,7 +12,9 @@ import type {
   NoRelations,
   Page,
   PageOptions,
+  ReadOptions,
   Selected,
+  Values,
   WithOption,
 } from './find-options.js';
 import { insertBatches, type PlannedRow } from './insert-batches.js';
@@ -20,6 +22,7 @@ import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowValues } from './row-values.js';
 import { checkDistinct, preciseAlias, Statements } from './statements.js';
+import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import {
   type AnyTable,
   columnOf,
@@ -30,51 +33,11 @@ import {
   type Update,
 } from './table.js';
 import { namesRows, type Where } from './where.js';
-
-type NumericKey<T extends AnyTable> = {
-  [K in KeyOf<T>]: NonNullable<Row<T>[K]> extends number | bigint | string
-    ? K
-    : never;
-}[KeyOf<T>];
-
-type Amount<V> = V extends bigint
-  ? bigint
-  : V extends string
-    ? `${number}`
-    : number;
-
-/** Amounts to add to numeric columns, negative to subtract. A decimal column takes text. */
-export type Increments<T extends AnyTable> = {
-  [K in NumericKey<T>]?: Amount<NonNullable<Row<T>[K]>>;
-};
-
-export interface InsertOrIgnoreOptions<T extends AnyTable> {
-  /** The columns of the one unique index to check. Defaults to every unique index. */
-  conflict?: readonly KeyOf<T>[];
-}
-
-export interface UpsertOptions<T extends AnyTable> {
-  /** The columns of the unique index a conflicting row matches on. */
-  conflict: readonly KeyOf<T>[];
-  /**
-   * Columns to overwrite on a conflict. Defaults to every given column but the
-   * conflict's; one left to its `defaultFn` keeps the stored value.
-   */
-  update?: readonly KeyOf<T>[];
-}
-
-type Values = Readonly<Record<string, unknown>>;
-
-interface ReadOptions {
-  readonly select?: readonly string[] | undefined;
-  readonly distinct?: boolean | undefined;
-  readonly where?: Values | undefined;
-  readonly orderBy?: Values | undefined;
-  readonly limit?: number | undefined;
-  readonly offset?: number | undefined;
-  readonly with?: Values | undefined;
-  readonly forUpdate?: FindOptions<AnyTable, NoRelations>['forUpdate'];
-}
+import type {
+  Increments,
+  InsertOrIgnoreOptions,
+  UpsertOptions,
+} from './write-options.js';
 
 /**
  * Typed queries on one table: `db.from(recipes)`. Queries go through the
@@ -114,6 +77,42 @@ export class Repository<
     options: Omit<FindOptions<T, W, S>, 'limit'> = {},
   ): Promise<Selected<T, W, S> | undefined> {
     return (await this.find({ ...options, limit: 1 })).at(0);
+  }
+
+  /**
+   * Rows matching `where` one at a time, read from the database in batches,
+   * for results too large to hold in memory. Relations in `with` load for
+   * each batch. Stop early by leaving the loop.
+   *
+   * ```ts
+   * for await (const order of db.from(orders).stream({ with: { lines: true } })) {
+   *   file.write(toCsv(order));
+   * }
+   * ```
+   */
+  async *stream<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(
+    options: Omit<FindOptions<T, W, S>, 'forUpdate'> & StreamOptions = {},
+  ): AsyncGenerator<Selected<T, W, S>, void, undefined> {
+    const { batch = DEFAULT_BATCH, ...rest } = options;
+    if (this.executor.batches === undefined) {
+      throw new Error('This database cannot stream rows.');
+    }
+    const keys = this.keysOf(rest);
+    const batches = this.executor.batches(
+      this.statements.select({ ...rest, columns: keys }),
+      {
+        size: batchSize(batch),
+        read: async (raw) =>
+          this.trimmed(await this.loaded(raw, rest, keys), rest),
+      },
+    );
+    for await (const rows of batches) {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
+      yield* rows as Selected<T, W, S>[];
+    }
   }
 
   /**
@@ -415,20 +414,34 @@ export class Repository<
         'forUpdate locks rows until the transaction ends, so it needs a transaction().',
       );
     }
-    checkDistinct(options);
-    const keys =
-      options.select === undefined
-        ? undefined
-        : [
-            ...new Set([
-              ...options.select,
-              ...precise,
-              ...this.relationKeys(options.with),
-            ]),
-          ];
+    const keys = this.keysOf(options, precise);
     const { rows: raw } = await this.executor.query(
       this.statements.select({ ...options, columns: keys, precise }),
     );
+    return { rows: await this.loaded(raw, options, keys), raw };
+  }
+
+  private keysOf(
+    options: ReadOptions,
+    precise: readonly string[] = [],
+  ): string[] | undefined {
+    checkDistinct(options);
+    return options.select === undefined
+      ? undefined
+      : [
+          ...new Set([
+            ...options.select,
+            ...precise,
+            ...this.relationKeys(options.with),
+          ]),
+        ];
+  }
+
+  private async loaded(
+    raw: readonly Values[],
+    options: ReadOptions,
+    keys: readonly string[] | undefined,
+  ): Promise<Record<string, unknown>[]> {
     const rows = raw.map(
       keys === undefined
         ? wholeRowReader(this.table, this.dialect)
@@ -445,7 +458,7 @@ export class Repository<
         options.with,
       );
     }
-    return { rows, raw };
+    return rows;
   }
 
   private trimmed(

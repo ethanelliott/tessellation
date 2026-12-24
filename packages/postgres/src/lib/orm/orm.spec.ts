@@ -725,6 +725,53 @@ describe('postgres repository', () => {
     ).rejects.toThrow();
   });
 
+  it('streams rows with their relations', async () => {
+    const migrations = scratch();
+    await generate(tables, migrations, 'create recipes');
+    const { db } = await start(tables, { migrations });
+    const ada = await db.from(users).insert({ email: 'ada', name: 'Ada' });
+    await db.from(recipes).insertMany(
+      Array.from({ length: 5 }, (_, index) => ({
+        title: `Soup ${index}`,
+        course: 'main' as const,
+        authorId: ada.id,
+      })),
+    );
+
+    const seen: unknown[] = [];
+    const rows = db.from(recipes).stream({
+      select: ['title'],
+      where: { title: ne('Soup 3') },
+      orderBy: { title: 'asc' },
+      with: { author: { select: ['name'] } },
+      batch: 2,
+    });
+    for await (const row of rows) {
+      seen.push(row);
+    }
+
+    expect(seen).toEqual(
+      [0, 1, 2, 4].map((index) => ({
+        title: `Soup ${index}`,
+        author: { name: 'Ada' },
+      })),
+    );
+
+    const courses: unknown[] = [];
+    for await (const row of db
+      .from(recipes)
+      .stream({ select: ['course'], distinct: true })) {
+      courses.push(row);
+    }
+    expect(courses).toEqual([{ course: 'main' }]);
+    await expect(
+      db
+        .from(recipes)
+        .stream({ distinct: true, with: { author: true } })
+        .next(),
+    ).rejects.toThrow('distinct cannot be combined with with');
+  });
+
   it('keeps decimals exact and filters lists', async () => {
     const accounts = table('accounts', {
       id: id(),

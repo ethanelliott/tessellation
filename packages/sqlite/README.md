@@ -72,6 +72,40 @@ single connection, so queries from outside a running transaction wait for it
 to finish. `mode` is `immediate` by default, taking the write lock at the
 start; `deferred` and `exclusive` are also accepted.
 
+`afterCommit()` runs a function once the transaction it is called in has
+committed, and never if it rolls back:
+
+```ts
+await db.transaction(async () => {
+  const order = await db.from(orders).insert(values);
+  await db.afterCommit(() => topics.publish('orders', order.id));
+});
+```
+
+`transaction()` waits for these functions, which run in order outside the
+transaction. In a nested `transaction()` they wait for the outermost one, and
+are dropped if either rolls back. Outside a transaction the function runs at
+once. One that throws is logged and does not fail `transaction()`, which has
+already committed. The process may also stop between the two, so use this for
+what may be missed, not for work that must happen.
+
+## Large results
+
+`stream()` reads a result in batches of 1000 rows, or `batch`, rather than
+holding all of it in memory. Tables take the same options as `find()`, and
+relations in `with` load for each batch:
+
+```ts
+for await (const order of db.from(orders).stream({ with: { lines: true } })) {
+  file.write(toCsv(order));
+}
+for await (const row of db.stream<Total>(sql`select ...`, { batch: 200 })) {
+}
+```
+
+Other queries run between batches, so rows written while the loop runs may
+appear in it. Put the loop in a `transaction()` to keep writers out.
+
 ## Migrations
 
 Files in `sqlite.migrations` are applied on start, in name order, each once
