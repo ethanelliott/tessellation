@@ -151,6 +151,11 @@ export {
   type ResponseStream,
 } from './lib/request.js';
 export {
+  cached,
+  type CachedOptions,
+  type CachedRequest,
+} from './lib/response-cache.js';
+export {
   type BodyType,
   type GroupDefinition,
   type GroupOptions,

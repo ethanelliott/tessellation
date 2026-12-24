@@ -839,6 +839,47 @@ run again. Keys live in memory; to share them
 between instances, provide `IDEMPOTENCY_STORE` with `RedisIdempotencyStore`
 from `@tessellation/redis`.
 
+## Response caching
+
+`cached()` keeps the responses of a `GET` route and answers from there, without
+running the handler. It uses [`Cache`](../core#caching) from core, so add
+`provideCache()`. Responses are in memory, or shared by every instance with
+`cache.backend: redis`:
+
+```ts
+r.get('/products/:id', {
+  middleware: [
+    cached({
+      ttl: '1m',
+      staleFor: '1h',
+      shared: true,
+      tags: ({ params }) => ['products', `product:${params['id']}`],
+    }),
+  ],
+  handler: ({ params }) => inject(Products).get(params.id),
+});
+
+await inject(Cache).deleteByTag(`product:${id}`); // after a change
+```
+
+- **Who sees a response:** by default each signed-in principal has responses of
+  their own, and a request with a `cookie` or `authorization` header but no
+  principal isn't cached. `shared: true` serves the same response to everyone, so
+  use it only where the handler doesn't look at who is asking. List it after
+  `authenticated()` and the like; the application doesn't start otherwise.
+  Without `provideAuth()`, name any other header that says who is asking, such as
+  `x-api-key`, in `vary`.
+- **What makes a response different:** the path and the query. Name the request
+  headers the handler reads in `vary`, such as `['accept-language']`, or `['host']`
+  where hosts show different things. `query: ['page']` ignores other parameters,
+  so that a link with tracking parameters is answered from the cache too.
+- **`staleFor`** keeps answering at once after `ttl`, while one request replaces
+  the response in the background.
+- **Requests for a response that isn't there yet** wait for the first one, per
+  process, instead of all running the handler.
+- **Never kept:** errors, streams, files, responses that set a cookie, and those
+  with `cache-control: no-store`, `no-cache` or `private`.
+
 ## Load shedding
 
 With `http.loadShedding.enabled`, the server answers `503` with `Retry-After`

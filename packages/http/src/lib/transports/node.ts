@@ -160,7 +160,7 @@ class NodeSink implements ResponseSink {
   ) {}
 
   get aborted(): boolean {
-    return this.response.destroyed;
+    return this.response.destroyed && !this.response.writableFinished;
   }
 
   onAbort(handler: () => void): void {
