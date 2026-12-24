@@ -356,7 +356,8 @@ r.get('/orders/events', {
 ```
 
 The subscription ends when the client disconnects. With more than one
-replica, set `topics.backend: redis` so a change published on one reaches
+replica, set `topics.backend: redis` or
+`postgres` so a change published on one reaches
 clients connected to the others.
 
 ## Run a job once across replicas

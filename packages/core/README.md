@@ -530,7 +530,8 @@ for await (const ride of inject(RideState).watch({ key: riderId, signal })) {
 - With `provideMetrics()`: `topic_subscribers` and `topic_messages_total`.
 
 By default a topic reaches the subscribers in its own process. Set
-`topics.backend: redis` (from `provideBullMQ()` in `@tessellation/bullmq`) to
+`topics.backend: redis` (from `provideBullMQ()` in `@tessellation/bullmq`) or
+`postgres` (from `provideTopics()` in `@tessellation/postgres`) to
 reach every replica too:
 
 ```yaml

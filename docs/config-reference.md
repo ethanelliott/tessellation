@@ -57,7 +57,7 @@ Registered by every application.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this instance, in every one of its `application.processes`; a backend such as `redis` reaches every instance. |
+| `topics.backend` | string: a backend name | `local` | Where published values go: `local` reaches the subscribers in this instance, in every one of its `application.processes`; a backend such as `redis` or `postgres` reaches every instance. |
 
 ## cache
 
