@@ -22,10 +22,13 @@ const ASSETS: Record<string, string> = {
   'favicon-16x16.png': 'image/png',
 };
 
-export interface DocsOptions extends OpenApiInfo {
-  path: string;
+export interface ApiOptions extends OpenApiInfo {
   securitySchemes?: Readonly<Record<string, unknown>>;
   versions?: ApiVersions | undefined;
+}
+
+export interface DocsOptions extends ApiOptions {
+  path: string;
 }
 
 interface Spec {
@@ -83,37 +86,50 @@ export function docsRoutes(
   return compileRoutes([tree]);
 }
 
+export function describeApi(
+  routes: readonly CompiledRoute[],
+  { securitySchemes, versions, ...info }: ApiOptions,
+  asked?: string,
+): OpenApiDocument {
+  if (versions === undefined) {
+    if (asked !== undefined) {
+      throw new Error(
+        `There is no version "${asked}" of this API: it has no provideApiVersions().`,
+      );
+    }
+    return buildOpenApi(routes, info, { securitySchemes });
+  }
+  const version = asked ?? versions.newest;
+  return buildOpenApi(
+    versions.routesIn(version, routes),
+    { ...info, version },
+    {
+      securitySchemes,
+      versionHeader: {
+        name: versions.header,
+        version,
+        required: version !== versions.default,
+        deprecated: versions.isDeprecated(version),
+      },
+    },
+  );
+}
+
 function createSpecs(
   routes: readonly CompiledRoute[],
-  { path, securitySchemes, versions, ...info }: DocsOptions,
+  { path, ...api }: DocsOptions,
 ): Spec[] {
-  const spec = (document: OpenApiDocument, name: string, url: string): Spec => {
-    const text = JSON.stringify(document);
+  const spec = (name: string, url: string, version?: string): Spec => {
+    const text = JSON.stringify(describeApi(routes, api, version));
     return { name, url: joinPaths(path, url), text, etag: weakEtag(text) };
   };
-  if (versions === undefined) {
-    const document = buildOpenApi(routes, info, { securitySchemes });
-    return [spec(document, info.version, '/openapi.json')];
-  }
-  const specOf = (version: string): Spec =>
-    spec(
-      buildOpenApi(
-        versions.routesIn(version, routes),
-        { ...info, version },
-        {
-          securitySchemes,
-          versionHeader: {
-            name: versions.header,
-            version,
-            required: version !== versions.default,
-            deprecated: versions.isDeprecated(version),
-          },
-        },
-      ),
-      version,
-      `/versions/${version}/openapi.json`,
-    );
-  return versions.list.toReversed().map((version) => specOf(version));
+  return (
+    api.versions?.list
+      .toReversed()
+      .map((version) =>
+        spec(version, `/versions/${version}/openapi.json`, version),
+      ) ?? [spec(api.version, '/openapi.json')]
+  );
 }
 
 function loadAssets(): Map<string, { body: Uint8Array; type: string }> {
