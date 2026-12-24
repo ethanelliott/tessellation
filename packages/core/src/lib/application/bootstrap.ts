@@ -1,12 +1,18 @@
+import cluster from 'node:cluster';
+import { availableParallelism } from 'node:os';
+
 import { DestroyRef } from '../di/injector.js';
 import { Logger } from '../logging/logger.js';
+import { superviseApplication } from '../processes/supervise-application.js';
+import { supervisedProcess } from '../processes/supervised-process.js';
+import { ApplicationConfig } from './application-config.js';
 import {
   type Application,
   type ApplicationOptions,
   ApplicationStateError,
   createApplication,
-  ShutdownTimeoutError,
 } from './application.js';
+import { ProcessGuard } from './process-guard.js';
 
 export interface BootstrapOptions extends ApplicationOptions {
   /** Signals that trigger a graceful shutdown. Defaults to SIGTERM and SIGINT. */
@@ -22,6 +28,10 @@ export interface BootstrapOptions extends ApplicationOptions {
  * Creates and starts an application, stopping it gracefully on a signal. A
  * second signal exits immediately. Failed startup or shutdown sets exit code 1.
  *
+ * With `application.processes` above 1, this process starts that many copies
+ * of itself, which run the application, and replaces one that exits. Here it
+ * then never returns: code after it runs only in the copies.
+ *
  * ```ts
  * await bootstrapApplication({
  *   providers: [provideHealthServer(), provideDatabase(url)],
@@ -32,15 +42,31 @@ export async function bootstrapApplication(
   options: BootstrapOptions = {},
 ): Promise<Application> {
   const app = createApplication(options);
-  const guard = new ProcessGuard(app, {
-    signals: options.signals ?? ['SIGTERM', 'SIGINT'],
+  const supervised = supervisedProcess();
+  const guarding = {
+    signals: options.signals ?? (['SIGTERM', 'SIGINT'] as const),
     handleErrors: options.handleUncaughtErrors ?? true,
+  };
+  const guard = new ProcessGuard(() => app.stop(), {
+    ...guarding,
+    log: () => logger(app),
+    exitOnRepeat: supervised === undefined,
   });
   guard.install();
-  app.injector.get(DestroyRef).onDestroy(guard.remove);
 
   try {
+    const processes = cluster.isPrimary ? processCount(app) : 1;
+    if (processes > 1) {
+      guard.remove();
+      return await superviseApplication(app, processes, guarding);
+    }
+    app.injector.get(DestroyRef).onDestroy(() => {
+      guard.remove();
+      supervised?.leave();
+    });
+    supervised?.onStop(guard.stop);
     await app.start();
+    supervised?.started();
   } catch (error) {
     guard.remove();
     if (guard.signalled && error instanceof ApplicationStateError) {
@@ -53,90 +79,13 @@ export async function bootstrapApplication(
   return app;
 }
 
-class ProcessGuard {
-  signalled = false;
-  private crashed = false;
-
-  constructor(
-    private readonly app: Application,
-    private readonly options: {
-      readonly signals: readonly NodeJS.Signals[];
-      readonly handleErrors: boolean;
-    },
-  ) {}
-
-  install(): void {
-    for (const signal of this.options.signals) {
-      process.on(signal, this.onSignal);
-    }
-    if (this.options.handleErrors) {
-      process.on('uncaughtException', this.onUncaught);
-      process.on('unhandledRejection', this.onRejection);
-    }
-  }
-
-  readonly remove = (): void => {
-    for (const signal of this.options.signals) {
-      process.off(signal, this.onSignal);
-    }
-    if (this.options.handleErrors) {
-      process.off('uncaughtException', this.onUncaught);
-      process.off('unhandledRejection', this.onRejection);
-    }
-  };
-
-  private readonly onSignal = (signal: NodeJS.Signals): void => {
-    const log = logger(this.app);
-    if (this.signalled) {
-      log.fatal('Received signal again; exiting immediately', { signal });
-      this.exit();
-      return;
-    }
-    this.signalled = true;
-    log.info('Received signal; shutting down', { signal });
-
-    this.app.stop().catch((error: unknown) => {
-      log.error('Application did not shut down cleanly', { err: error });
-      process.exitCode = 1;
-      if (error instanceof ShutdownTimeoutError) {
-        this.exit();
-      }
-    });
-  };
-
-  private readonly onUncaught = (error: unknown, origin: string): void => {
-    const log = logger(this.app);
-    if (this.crashed) {
-      log.fatal('Another uncaught error during shutdown; exiting now', {
-        origin,
-        err: error,
-      });
-      this.exit();
-      return;
-    }
-    this.crashed = true;
-    this.signalled = true;
-    process.exitCode = 1;
-    log.fatal('Uncaught error; shutting down', { origin, err: error });
-    this.app
-      .stop()
-      .catch((caughtError: unknown) => {
-        log.error('Application did not shut down cleanly', {
-          err: caughtError,
-        });
-      })
-      .finally(() => {
-        this.exit();
-      });
-  };
-
-  private readonly onRejection = (reason: unknown): void => {
-    this.onUncaught(reason, 'unhandledRejection');
-  };
-
-  private exit(): void {
-    this.remove();
-    process.exit(1);
+function processCount(app: Application): number {
+  try {
+    const { processes } = app.injector.get(ApplicationConfig);
+    return processes === 0 ? availableParallelism() : processes;
+    // eslint-disable-next-line tessellation/require-error-cause -- start() reports invalid configuration, along with any other problems.
+  } catch {
+    return 1;
   }
 }
 

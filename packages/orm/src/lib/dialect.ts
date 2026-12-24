@@ -33,8 +33,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
-  /** The mean the driver returned, where it averages values stored in another unit. */
-  average?: (column: ColumnConfig, value: number) => number;
+  /** How many of the units a column is stored in make one, where averages are of those units. */
+  averageUnits?: (column: ColumnConfig) => number;
   /**
    * What converts a column's values that are not null, or undefined where the
    * driver's values are already right: `fromDriver`, decided once per column

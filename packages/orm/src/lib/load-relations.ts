@@ -1,5 +1,5 @@
 import { type AnyRelation, type AnyTable, metaOf, tableName } from './table.js';
-import { anyOf } from './where.js';
+import { anyOf, LinkedTo } from './where.js';
 
 const CHUNK = 500;
 
@@ -112,36 +112,65 @@ async function fetch(
         .map((key) => [identity(key), key]),
     ).values(),
   ];
-  const target = repository.related(relation.target);
   const { select } = options;
   const hidden = select !== undefined && !select.includes(relation.to);
+  const target = repository.related(relation.target);
   const grouped = new Map<unknown, Loaded[]>();
   for (let start = 0; start < keys.length; start += CHUNK) {
+    const chunk = keys.slice(start, start + CHUNK);
+    const { condition, ownersOf } = await linksOf(repository, relation, chunk);
     const found = await target.load({
       ...options,
       ...(hidden ? { select: [...select, relation.to] } : {}),
       where: {
-        and: [
-          { [relation.to]: anyOf(keys.slice(start, start + CHUNK)) },
-          options.where ?? {},
-        ],
+        and: [{ [relation.to]: condition }, options.where ?? {}],
       },
       orderBy: { ...options.orderBy, ...primaryOrder(relation, options) },
     });
     for (const row of found) {
-      const key = identity(row[relation.to]);
+      const owners = ownersOf(identity(row[relation.to]));
       if (hidden) {
         Reflect.deleteProperty(row, relation.to);
       }
-      const group = grouped.get(key);
-      if (group === undefined) {
-        grouped.set(key, [row]);
-      } else {
+      for (const owner of owners) {
+        const group = grouped.get(owner) ?? [];
         group.push(row);
+        grouped.set(owner, group);
       }
     }
   }
   return grouped;
+}
+
+interface Links {
+  readonly condition: unknown;
+  readonly ownersOf: (key: unknown) => Iterable<unknown>;
+}
+
+async function linksOf(
+  repository: RelationSource,
+  relation: AnyRelation,
+  keys: readonly unknown[],
+): Promise<Links> {
+  if (relation.kind === 'one' || relation.link === undefined) {
+    return { condition: anyOf(keys), ownersOf: (key) => [key] };
+  }
+  const { link } = relation;
+  const rows = await repository.related(link.table).load({
+    select: [link.from, link.to],
+    where: { [link.from]: anyOf(keys) },
+  });
+  const owners = new Map<unknown, Set<unknown>>();
+  for (const row of rows) {
+    const key = identity(row[link.to]);
+    const linked = owners.get(key) ?? new Set();
+    linked.add(identity(row[link.from]));
+    owners.set(key, linked);
+  }
+  return {
+    condition: new LinkedTo(link, keys),
+    ownersOf: (key) => owners.get(key) ?? [],
+  };
 }
 
 function primaryOrder(

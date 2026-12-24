@@ -86,7 +86,7 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   toDriver,
   fromDriver,
   compareLists,
-  average: (column, value) =>
-    column.kind === 'decimal' ? value / 10 ** decimalSize(column).scale : value,
+  averageUnits: (column) =>
+    column.kind === 'decimal' ? 10 ** decimalSize(column).scale : 1,
   decoder,
 };

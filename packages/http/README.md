@@ -534,7 +534,78 @@ routes(
 );
 ```
 
-Implement `AuthStrategy` for other schemes.
+Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
+principal, and an optional `middleware` runs around the request, to change the
+reply.
+
+### Sessions and passwords
+
+`sessionAuth()` signs people in with a cookie. `signIn()` starts a session,
+and `signOut()` ends it:
+
+```ts
+provideAuth(sessionAuth({ idleTimeout: '14d', maxAge: '90d' }));
+
+r.post('/login', {
+  body: Credentials,
+  handler: async ({ body }) => {
+    const user = await inject(Users).byEmail(body.email);
+    const valid = await verifyPassword(body.password, user?.passwordHash);
+    if (user === undefined || !valid) {
+      throw unauthorized('The email or password is wrong.');
+    }
+    await signIn({ id: user.id, roles: user.roles });
+    return noContent();
+  },
+});
+```
+
+`principal()` returns who signed in from the next request on. A session ends
+after `idleTimeout` (7 days) without use and after `maxAge` (30 days) whatever
+happens. `signOutEverywhere(userId, { keepCurrent: true })` ends the others,
+for after a password change.
+
+- The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`. Browsers accept that
+  on `http://localhost`, but for Safari; set `cookie: { secure: false }` there.
+- The store holds only a hash of the cookie's token, and each sign-in makes a
+  new one.
+- Writes from another origin that carry the cookie get 403, as with `csrf()`;
+  list the origins to allow in `csrf: { origins }`.
+- `principal: (stored) => inject(Users).principalOf(stored.id)` reads roles
+  afresh on each request rather than when the user signed in. Returning
+  `undefined` ends the session.
+
+Sessions live in memory by default, so they end with the process and only that
+process knows them. Provide `RedisSessionStore` from `@tessellation/redis` as
+`SESSION_STORE` to keep and share them, which more than one instance or
+process needs.
+
+`hashPassword()` uses Argon2id, and its result carries its salt and cost.
+`verifyPassword(password, undefined)` takes as long as a wrong password, so
+timing doesn't tell who has an account. `needsRehash(hash)` says when to hash
+again after a sign-in, because the cost has gone up. Limit the rate of sign-in
+attempts with `rateLimit()`.
+
+### Issuing tokens
+
+`jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes
+unless `expiresIn` says otherwise:
+
+```ts
+const signer = jwtSigner({
+  privateKey: config.privateKey,
+  keyId: '2026-12',
+  issuer: 'https://api.example.com',
+  audience: 'api',
+});
+const token = signer.sign({ sub: user.id, roles: user.roles });
+
+r.get('/.well-known/jwks.json', { handler: () => signer.jwks });
+```
+
+A `secret` signs with HS256, and a private key with what suits it. Other
+services verify with the public key in `jwks`. `jwtVerifier()` checks a token
+that didn't arrive as a bearer token, such as one in an invitation link.
 
 ## Rate limiting
 

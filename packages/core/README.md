@@ -201,6 +201,10 @@ Core reads the `application`, `logging`, `otel`, `health`, `metrics`, `tracing`,
 SIGTERM or SIGINT. `createApplication()` does the same without touching the
 process.
 
+`application.processes` runs the application in several processes that share its
+ports, to use more than one CPU. See
+[using every CPU](../../docs/deployment.md#using-every-cpu).
+
 Work that starts with the application stops with it: an `onStart` hook
 returns what undoes it. Start hooks run in provider order; their stop hooks run
 in reverse, and only for hooks that finished starting, including when a later
