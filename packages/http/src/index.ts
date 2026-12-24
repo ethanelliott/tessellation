@@ -13,6 +13,16 @@ export {
   jwtVerifier,
 } from './lib/auth/jwt.js';
 export {
+  type OAuthLogin,
+  oauthLogin,
+  type OAuthLoginOptions,
+} from './lib/auth/oauth-login.js';
+export type {
+  OAuthEndpoints,
+  OAuthProviderOptions,
+  OAuthTokens,
+} from './lib/auth/oauth-provider.js';
+export {
   createRecoveryCodes,
   createTotpSecret,
   matchRecoveryCode,

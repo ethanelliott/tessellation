@@ -9,6 +9,7 @@ same.
 - [Filter and search](#filter-and-search)
 - [Report totals](#report-totals)
 - [Change several tables at once](#change-several-tables-at-once)
+- [Do slow work after the reply](#do-slow-work-after-the-reply)
 - [Turn domain errors into HTTP errors](#turn-domain-errors-into-http-errors)
 - [Know the tenant of each request](#know-the-tenant-of-each-request)
 - [Call another service](#call-another-service)
@@ -134,6 +135,34 @@ class Orders {
 If anything throws, both changes are rolled back. A nested `transaction()`
 is a savepoint.
 
+## Do slow work after the reply
+
+Add a job in the transaction that makes it necessary. A worker, here or on
+another instance, runs it, and tries again when it fails:
+
+```ts
+export const Receipts = defineQueue<{ orderId: string }>('receipts');
+
+r.post('/orders', {
+  body: NewOrder,
+  handler: ({ body }) =>
+    inject(Database).transaction(async () => {
+      const order = await inject(Orders).create(body);
+      await inject(Receipts).add({ orderId: order.id });
+      return created(order);
+    }),
+});
+
+provideWorker({
+  queue: Receipts,
+  run: ({ data }) => inject(Mailer).sendReceipt(data.orderId),
+});
+```
+
+`defineQueue()`, `provideWorker()` and the `provideQueues()` they need come from
+`@tessellation/postgres`. `@tessellation/bullmq` has the first two for Redis,
+without the transaction.
+
 ## Turn domain errors into HTTP errors
 
 Services throw errors that mean something in the domain. A mapper turns them
@@ -167,6 +196,28 @@ provideErrorMappers(
 
 Errors no mapper knows answer 500, and are logged with their stack. In
 development, `http.errors.stack: true` puts the stack in the response too.
+
+## Keep edits from overwriting each other
+
+Give the table a `version()` column, send it with the row, and have clients
+send it back. An edit of a row that someone else has changed since is refused:
+
+```ts
+provideErrorMappers(
+  mapError(StaleRowError, () =>
+    conflict('Someone else changed this page. Reload it and try again.'),
+  ),
+);
+
+r.patch('/pages/:id', {
+  params: z.object({ id: z.coerce.number() }),
+  body: z.object({ version: z.int(), body: z.string() }),
+  handler: ({ params, body: { version, ...changes } }) =>
+    inject(Database)
+      .from(pages)
+      .updateUnchanged({ id: params.id, version }, changes),
+});
+```
 
 ## Know the tenant of each request
 
@@ -330,6 +381,10 @@ r.put('/files/:name', {
 ```
 
 Validate file names as above before using them in a path.
+
+With more than one server, keep files in
+[`@tessellation/storage`](../packages/storage) instead, which takes the same
+body: `await inject(Storage).put(params.name, body)`.
 
 ## Push live updates
 
