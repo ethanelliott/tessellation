@@ -9,6 +9,8 @@ import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import type {
   FindOptions,
   KeyOf,
+  NearestOptions,
+  Neighbor,
   NoRelations,
   Page,
   PageOptions,
@@ -16,6 +18,7 @@ import type {
   ReadOptions,
   Selected,
   Values,
+  VectorKeyOf,
   WithOption,
 } from './find-options.js';
 import { insertBatches, type PlannedRow } from './insert-batches.js';
@@ -23,7 +26,12 @@ import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowWrites } from './row-writes.js';
 import { StaleRowError } from './stale-row-error.js';
-import { checkDistinct, preciseAlias, Statements } from './statements.js';
+import {
+  checkDistinct,
+  DISTANCE,
+  preciseAlias,
+  Statements,
+} from './statements.js';
 import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import {
   type AnyTable,
@@ -118,6 +126,40 @@ export class Repository<
     });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
     return rows as Selected<T, W, S>[];
+  }
+
+  /**
+   * The rows whose vector in `column` is nearest to `to`, the nearest first,
+   * each with its distance. Rows without a vector are left out.
+   *
+   * ```ts
+   * const found = await db.from(notes).nearest('embedding', await embed(question), {
+   *   where: { ownerId },
+   *   limit: 5,
+   * });
+   * ```
+   */
+  async nearest<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(
+    column: VectorKeyOf<T>,
+    to: readonly number[],
+    options: NearestOptions<T, W, S>,
+  ): Promise<Neighbor<Selected<T, W, S>>[]> {
+    const { within, where = {}, ...rest } = options;
+    const nearest = { key: column, to };
+    const { rows, raw } = await this.read({
+      ...rest,
+      nearest,
+      where: { and: [where, this.statements.near(nearest, within)] },
+    });
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
+    const found = this.trimmed(rows, rest) as Selected<T, W, S>[];
+    return found.map((row, index) => ({
+      row,
+      distance: Number(raw[index][DISTANCE] ?? Number.NaN),
+    }));
   }
 
   /**

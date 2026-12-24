@@ -70,6 +70,7 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 | `bytes()`                    | `bytea`                    | `blob`                   | `Uint8Array` |
 | `decimal(12, 2)`             | `numeric(12,2)`            | `integer`, in hundredths | `string`     |
 | `array(text())`              | `text[]`                   | `text`, as JSON          | `string[]`   |
+| `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
 `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`.
@@ -372,6 +373,40 @@ words together and `-` leaves out rows with a word.
 - **SQLite** looks for the text itself, also inside words, and reads every row.
   That suits development and small tables.
 
+### Nearest vectors
+
+A `vector()` column holds an embedding: the numbers a model gives for a text or
+an image, close together for things that mean something similar. `nearest()`
+finds the rows closest to another one:
+
+```ts
+const notes = table('notes', {
+  id: id(),
+  body: text(),
+  embedding: vector(1536).index(),
+});
+
+const found = await db.from(notes).nearest('embedding', await embed(question), {
+  where: { ownerId },
+  limit: 5,
+});
+found[0]; // { row: { id: 7, body: '…' }, distance: 0.12 }
+```
+
+It takes `where`, `select`, `with`, `offset`, and `within` for the furthest
+distance to accept. Distances are `cosine`, from 0 for the same direction to 2
+for the opposite one, unless the column says otherwise:
+`vector(1536, { distance: 'euclidean' })`, or `'dot'` for the negated dot
+product.
+
+- **PostgreSQL** needs the [pgvector](https://github.com/pgvector/pgvector)
+  extension on the server; the generated migration turns it on. `.index()`
+  builds an HNSW index, for up to 2,000 numbers. It is approximate: it can miss
+  a near row, and it applies `where` to the rows it finds, so a narrow `where`
+  can return fewer than `limit`. Leave the index out for exact results.
+- **SQLite** compares every row that matches `where`, so results are exact, and
+  slow on large tables. It has no index for vectors and `.index()` does nothing.
+
 `stream()` takes the options of `find()` and yields one row at a time, read
 from the database in batches, for results too large to hold in memory:
 
@@ -570,8 +605,10 @@ than one. It refuses a migration whose file changed after it was applied or
 that has no `down`. `.sql` migrations still work and are forward only.
 
 PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
-`@electric-sql/pglite-socket`), or with `--url`, in a temporary schema of a
-scratch database. SQLite migrations are built in memory; changes SQLite cannot
+`@electric-sql/pglite-socket`, and `@electric-sql/pglite-pgvector` for
+`vector()` columns), or with `--url`, in a temporary schema of a scratch
+database. That schema doesn't see an extension installed among other tables, so
+for vectors give `--url` an empty database. SQLite migrations are built in memory; changes SQLite cannot
 make in place rebuild the table and keep its rows.
 
 Pass the tables to `provideDatabase({ tables })` to compare them with the
