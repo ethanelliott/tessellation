@@ -23,24 +23,41 @@ function toDriver(column: ColumnConfig, value: unknown): unknown {
   return value;
 }
 
+function decoder(
+  column: ColumnConfig,
+): ((value: unknown) => unknown) | undefined {
+  switch (column.kind) {
+    case 'bigint':
+      return (value) =>
+        typeof value === 'string' || typeof value === 'number'
+          ? BigInt(value)
+          : value;
+    case 'date':
+      return (value) => (value instanceof Date ? localDate(value) : value);
+    case 'array':
+      return column.element === undefined
+        ? undefined
+        : listDecoder(column.element);
+    default:
+      return undefined;
+  }
+}
+
+function listDecoder(
+  element: ColumnConfig,
+): ((value: unknown) => unknown) | undefined {
+  const decode = decoder(element);
+  return decode === undefined
+    ? undefined
+    : (value) =>
+        Array.isArray(value)
+          ? value.map((item) => (item === null ? null : decode(item)))
+          : value;
+}
+
 function fromDriver(column: ColumnConfig, value: unknown): unknown {
-  if (value === null) {
-    return null;
-  }
-  if (
-    column.kind === 'bigint' &&
-    (typeof value === 'string' || typeof value === 'number')
-  ) {
-    return BigInt(value);
-  }
-  if (column.kind === 'date' && value instanceof Date) {
-    return localDate(value);
-  }
-  const { element } = column;
-  if (element !== undefined && Array.isArray(value)) {
-    return value.map((item) => fromDriver(element, item));
-  }
-  return value;
+  const decode = value === null ? undefined : decoder(column);
+  return decode === undefined ? value : decode(value);
 }
 
 function localDate(value: Date): string {
@@ -70,5 +87,6 @@ export const postgresQueries: QueryDialect<SqlQuery> = {
     operator === 'contains'
       ? sql`${column} @> ${list}`
       : sql`${column} && ${list}`,
+  decoder,
   preciseColumn,
 };

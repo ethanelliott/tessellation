@@ -1,7 +1,7 @@
 import { InjectionToken, provide, type Provider } from '@tessellation/core';
 
 import { asHttpError, HttpError } from './errors.js';
-import type { HttpRequest } from './request.js';
+import { type HttpRequest, keepRequest } from './request.js';
 
 /** Converts a thrown error to an `HttpError`, or returns undefined to pass. */
 export type ErrorMapper = (
@@ -46,7 +46,7 @@ export function toHttpError(
   for (const mapper of mappers) {
     let mapped: HttpError | undefined;
     try {
-      mapped = mapper(error, request);
+      mapped = mapper(error, keepRequest(request));
     } catch (caughtError) {
       return new HttpError(500, 'An error mapper failed.', {
         cause: new AggregateError(

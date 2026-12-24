@@ -19,7 +19,15 @@ import {
   type Provider,
   provideTracing,
 } from '@tessellation/core';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import {
   Database,
@@ -55,7 +63,7 @@ afterEach(async () => {
     rmSync(directory, { recursive: true, force: true });
   }
   await pglite.exec(
-    'drop table if exists items; drop table if exists tessellation_migrations;',
+    'deallocate all; drop table if exists items; drop table if exists tessellation_migrations;',
   );
 });
 
@@ -629,5 +637,61 @@ describe('Database', () => {
       operation: 'SELECT',
       query: 'select $1::int',
     });
+  });
+});
+
+describe('prepared statements', () => {
+  const names = async (db: Database): Promise<string[]> =>
+    (
+      await db.many<{ statement: string }>(
+        sql`select statement from pg_prepared_statements where name like 'tessellation%' order by name`,
+      )
+    ).map(({ statement }) => statement);
+
+  it('prepares the queries that repeat, up to the limit', async () => {
+    const { db } = await start({ preparedStatements: 2 });
+
+    for (const value of [1, 2, 3]) {
+      expect(await db.value(sql`select ${value}::int`)).toBe(value);
+      expect(await db.value(sql`select ${value}::int + 1`)).toBe(value + 1);
+      expect(await db.value(sql`select ${value}::int + 2`)).toBe(value + 2);
+      await db.value(sql`select 1`);
+    }
+    await db.value(sql`select ${1}::int + 3`);
+
+    expect(await names(db)).toEqual(['select $1::int', 'select $1::int + 1']);
+  });
+
+  it('prepares nothing by default', async () => {
+    const { db } = await start();
+
+    for (const value of [1, 2, 3]) {
+      await db.value(sql`select ${value}::int`);
+    }
+
+    expect(await names(db)).toEqual([]);
+  });
+
+  it('recovers when a migration changes what a query returns', async () => {
+    const { db } = await start({ preparedStatements: 10 });
+    const find = async (): Promise<unknown> =>
+      db.value(sql`select ${1}::int + 1`);
+    await find();
+    await find();
+    const query = vi.spyOn(db.pool, 'query').mockImplementationOnce(() => {
+      throw Object.assign(
+        new Error('cached plan must not change result type'),
+        {
+          routine: 'RevalidateCachedQuery',
+        },
+      );
+    });
+
+    expect(await find()).toBe(2);
+    expect(await find()).toBe(2);
+
+    expect(
+      query.mock.calls.map(([sent]) => (sent as { name?: string }).name),
+    ).toEqual(['tessellation_1', undefined, 'tessellation_2']);
   });
 });

@@ -1,11 +1,11 @@
 import { type Logger, runInInjectionContext } from '@tessellation/core';
 
-import type { CompiledRoute } from './compile.js';
 import { describeValue } from './describe.js';
 import type { ErrorResponder } from './error-responder.js';
 import { badRequest, serviceUnavailable } from './errors.js';
 import { Reply } from './reply.js';
 import { openUpload, readBody } from './request-body.js';
+import { RequestDeadlines } from './request-deadlines.js';
 import {
   HandlerContext,
   type HandlerInputs,
@@ -32,16 +32,18 @@ export class RouteRunner {
   private readonly errors: ErrorResponder;
   private readonly logger: Logger;
   private readonly requestTimeout: number;
+  private readonly deadlines: RequestDeadlines;
   private readonly bodyLimit: number;
 
   constructor(options: RunnerOptions) {
     this.errors = options.errors;
     this.logger = options.logger;
     this.requestTimeout = options.requestTimeout;
+    this.deadlines = new RequestDeadlines(options.requestTimeout);
     this.bodyLimit = options.bodyLimit;
   }
 
-  run(call: RouteCall): Promise<Reply> {
+  run(call: RouteCall): Reply | Promise<Reply> {
     const { middleware } = call.route;
     if (middleware.length === 0) {
       return this.endpoint(call);
@@ -51,7 +53,7 @@ export class RouteRunner {
     const step = async (index: number): Promise<Reply> => {
       const current = middleware.at(index);
       if (current === undefined) {
-        return this.endpoint(call);
+        return await this.endpoint(call);
       }
       let called = false;
       const next = (): Promise<Reply> => {
@@ -80,58 +82,61 @@ export class RouteRunner {
     return step(0);
   }
 
-  times(route: CompiledRoute | undefined): boolean {
-    return this.requestTimeout > 0 && route?.upload === undefined;
-  }
-
   withTimeout(work: Promise<Reply>, call: RouteCall): Promise<Reply> {
-    return this.times(call.route) ? this.race(work, call) : work;
-  }
-
-  private async race(work: Promise<Reply>, call: RouteCall): Promise<Reply> {
-    const { request, route, scope } = call;
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<Reply>((resolve) => {
-      timer = setTimeout(() => {
-        scope.abort(new DOMException('The request timed out.', 'TimeoutError'));
-        this.logger.warn('Request timed out', {
-          method: request.method,
-          route: route.path,
-          timeoutMs: this.requestTimeout,
-        });
-        const error = serviceUnavailable('The request timed out.', {
-          code: 'request_timeout',
-        });
-        resolve(this.errors.reply(error, request, route));
-      }, this.requestTimeout);
-    });
-    try {
-      return await Promise.race([work, timeout]);
-    } finally {
-      clearTimeout(timer);
+    if (this.requestTimeout === 0 || call.route.upload !== undefined) {
+      return work;
     }
-  }
-
-  private async endpoint(call: RouteCall): Promise<Reply> {
-    const { route } = call;
-    try {
-      let inputs = this.inputs(call);
-      if (inputs instanceof Promise) {
-        inputs = await inputs;
-      }
-      const result = runInInjectionContext(call.injector, () =>
-        route.handler(new HandlerContext(inputs, call)),
+    return new Promise((resolve, reject) => {
+      const done = this.deadlines.add(() => resolve(this.timedOut(call)));
+      work.then(
+        (reply) => {
+          done();
+          resolve(reply);
+        },
+        (error: unknown) => {
+          done();
+          reject(error);
+        },
       );
-      const value: unknown = result instanceof Promise ? await result : result;
-      if (value instanceof Reply) {
-        return value;
-      }
-      return value === undefined
-        ? new Reply(204, undefined)
-        : new Reply(200, value);
+    });
+  }
+
+  private timedOut({ request, route, scope }: RouteCall): Reply {
+    scope.abort(new DOMException('The request timed out.', 'TimeoutError'));
+    this.logger.warn('Request timed out', {
+      method: request.method,
+      route: route.path,
+      timeoutMs: this.requestTimeout,
+    });
+    const error = serviceUnavailable('The request timed out.', {
+      code: 'request_timeout',
+    });
+    return this.errors.reply(error, request, route);
+  }
+
+  private endpoint(call: RouteCall): Reply | Promise<Reply> {
+    try {
+      const inputs = this.inputs(call);
+      const result =
+        inputs instanceof Promise
+          ? inputs.then((resolved) => this.handle(call, resolved))
+          : this.handle(call, inputs);
+      return result instanceof Promise
+        ? result.then(toReply, (error: unknown) => this.failed(call, error))
+        : toReply(result);
     } catch (error) {
-      return this.errors.reply(error, call.request, route);
+      return this.failed(call, error);
     }
+  }
+
+  private handle(call: RouteCall, inputs: HandlerInputs): unknown {
+    return runInInjectionContext(call.injector, () =>
+      call.route.handler(new HandlerContext(inputs, call)),
+    );
+  }
+
+  private failed({ request, route }: RouteCall, error: unknown): Reply {
+    return this.errors.reply(error, request, route);
   }
 
   private inputs(call: RouteCall): HandlerInputs | Promise<HandlerInputs> {
@@ -176,6 +181,19 @@ export class RouteRunner {
     }
     return checked({ params, query: validQuery, body }, issues);
   }
+}
+
+function isReply(value: unknown): value is Reply {
+  return value instanceof Reply;
+}
+
+function toReply(value: unknown): Reply {
+  if (isReply(value)) {
+    return value;
+  }
+  return value === undefined
+    ? new Reply(204, undefined)
+    : new Reply(200, value);
 }
 
 interface PartialInputs {

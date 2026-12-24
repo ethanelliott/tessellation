@@ -7,24 +7,28 @@ interface RequestState {
   trustedProxies: number;
   responded: boolean;
   bodyLimit: number;
+  kept: boolean;
 }
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
-const states = new WeakMap<HttpRequest, RequestState>();
+let stateOf: (request: HttpRequest) => RequestState;
+let lacksHeader: (request: HttpRequest, name: string) => boolean;
 
 export function requestState(request: HttpRequest): RequestState {
-  let state = states.get(request);
-  if (state === undefined) {
-    state = {
-      id: undefined,
-      trustedProxies: 0,
-      responded: false,
-      bodyLimit: DEFAULT_BODY_LIMIT,
-    };
-    states.set(request, state);
-  }
-  return state;
+  return stateOf(request);
+}
+
+export function keepRequest(request: HttpRequest): HttpRequest {
+  stateOf(request).kept = true;
+  return request;
+}
+
+export function sentHeader(
+  request: HttpRequest,
+  name: string,
+): string | undefined {
+  return lacksHeader(request, name) ? undefined : request.headers[name];
 }
 
 /** An incoming request. Injectable in request-scoped providers. */
@@ -42,6 +46,19 @@ export abstract class HttpRequest {
   abstract readonly headers: Readonly<Record<string, string | undefined>>;
   /** The client's IP address. */
   abstract readonly remoteAddress: string;
+
+  readonly #state: RequestState = {
+    id: undefined,
+    trustedProxies: 0,
+    responded: false,
+    bodyLimit: DEFAULT_BODY_LIMIT,
+    kept: false,
+  };
+
+  static {
+    stateOf = (request) => request.#state;
+    lacksHeader = (request, name) => request.lacksHeader(name);
+  }
 
   constructor() {
     if (new.target === HttpRequest) {
@@ -80,6 +97,14 @@ export abstract class HttpRequest {
    */
   protected get bodyLimit(): number {
     return requestState(this).bodyLimit;
+  }
+
+  /**
+   * Whether a header, by its lower-case name, is known to be missing or empty
+   * without reading `headers`. For transports that read them only when asked.
+   */
+  protected lacksHeader(name: string): boolean {
+    return this.headers[name] === undefined;
   }
 
   /** The whole request body. Rejects with a 413 past the body limit. */

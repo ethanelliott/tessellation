@@ -1,6 +1,11 @@
 import { Readable } from 'node:stream';
 
-import { settings } from '@tessellation/core';
+import {
+  settings,
+  type SubscribeOptions,
+  type Topic,
+} from '@tessellation/core';
+import { PerDelivery } from '@tessellation/core/integration';
 
 import { Html } from './html.js';
 import { Reply } from './reply.js';
@@ -95,10 +100,27 @@ export interface ServerSentEvent {
 export interface EventSink {
   /** Queues an event. Returns false if the stream has ended. */
   send: (event: ServerSentEvent) => boolean;
+  /**
+   * Sends the values published to `topic` from now on as the data of events,
+   * until the stream ends or the returned function is called. Each value is
+   * encoded once however many streams it goes to.
+   */
+  subscribe: <T, K>(
+    topic: Topic<T, K>,
+    options?: EventSubscribeOptions<T, K>,
+  ) => () => void;
   /** Ends the stream. */
   close: () => void;
   /** Aborted when the stream ends, for whatever reason. */
   readonly signal: AbortSignal;
+}
+
+/** Options of `subscribe()` on a stream opened with the push form of `sse()`. */
+export interface EventSubscribeOptions<T, K> extends SubscribeOptions<K> {
+  /** The type of the events, for `addEventListener(type)` in the browser. */
+  event?: string;
+  /** Sends only the values it accepts. */
+  filter?: (value: T) => boolean;
 }
 
 export interface SseOptions {
@@ -130,9 +152,7 @@ type PushSource = (
  * r.get('/orders/events', {
  *   handler: () =>
  *     sse((events) =>
- *       inject(OrderEvents).subscribe((order) =>
- *         events.send({ event: 'order', data: order }),
- *       ),
+ *       events.subscribe(inject(OrderEvents), { event: 'order' }),
  *     ),
  * });
  * ```
@@ -253,14 +273,14 @@ interface StreamTiming {
 }
 
 async function* eventStream(
-  events: AsyncIterable<ServerSentEvent>,
+  events: AsyncIterable<ServerSentEvent | string>,
   signal: AbortSignal,
   { heartbeat, retry }: StreamTiming,
 ): AsyncGenerator<string> {
   yield retry === undefined ? KEEP_ALIVE : encodeEvent({ retry });
 
   const iterator = events[Symbol.asyncIterator]();
-  let next: Promise<IteratorResult<ServerSentEvent>> | undefined;
+  let next: Promise<IteratorResult<ServerSentEvent | string>> | undefined;
   try {
     while (!signal.aborted) {
       next ??= iterator.next();
@@ -273,7 +293,8 @@ async function* eventStream(
       if (result === 'aborted' || result.done === true) {
         return;
       }
-      yield encodeEvent(result.value);
+      const { value } = result;
+      yield typeof value === 'string' ? value : encodeEvent(value);
     }
   } finally {
     await iterator.return?.();
@@ -305,8 +326,10 @@ function raceHeartbeat<T>(
   });
 }
 
-class PushedEvents implements AsyncIterable<ServerSentEvent> {
-  private readonly queue: ServerSentEvent[] = [];
+const encodings = new PerDelivery<string | undefined, string>();
+
+class PushedEvents implements AsyncIterable<string> {
+  private readonly queue: string[] = [];
   private readonly controller = new AbortController();
   private readonly setUp: Promise<void>;
   private wake: (() => void) | undefined;
@@ -326,6 +349,7 @@ class PushedEvents implements AsyncIterable<ServerSentEvent> {
     const sink: EventSink = {
       signal: this.controller.signal,
       send: (event) => this.send(event),
+      subscribe: (topic, options) => this.subscribe(topic, options),
       close: this.end,
     };
     this.setUp = this.start(setup, sink).catch((error: unknown) => {
@@ -334,7 +358,7 @@ class PushedEvents implements AsyncIterable<ServerSentEvent> {
     });
   }
 
-  async *[Symbol.asyncIterator](): AsyncGenerator<ServerSentEvent> {
+  async *[Symbol.asyncIterator](): AsyncGenerator<string> {
     await this.setUp;
     for (;;) {
       const event = this.queue.shift();
@@ -381,10 +405,34 @@ class PushedEvents implements AsyncIterable<ServerSentEvent> {
   }
 
   private send(event: ServerSentEvent): boolean {
-    if (this.controller.signal.aborted) {
-      return false;
+    return !this.ended() && this.push(encodeEvent(event));
+  }
+
+  private subscribe<T, K>(
+    topic: Topic<T, K>,
+    options: EventSubscribeOptions<T, K> = {},
+  ): () => void {
+    if (this.ended()) {
+      return () => undefined;
     }
-    encodeEvent(event);
+    const { event, filter, ...subscribeOptions } = options;
+    const stop = topic.subscribe((data) => {
+      if (!this.ended() && (filter === undefined || filter(data))) {
+        this.push(encodings.get(event, () => encodeEvent({ event, data })));
+      }
+    }, subscribeOptions);
+    if (this.ended()) {
+      stop();
+    }
+    this.controller.signal.addEventListener('abort', stop, { once: true });
+    return stop;
+  }
+
+  private ended(): boolean {
+    return this.controller.signal.aborted;
+  }
+
+  private push(text: string): boolean {
     if (this.queue.length >= this.maxQueue) {
       this.failure = {
         error: new Error(
@@ -395,7 +443,7 @@ class PushedEvents implements AsyncIterable<ServerSentEvent> {
       this.end();
       return false;
     }
-    this.queue.push(event);
+    this.queue.push(text);
     this.wake?.();
     return true;
   }

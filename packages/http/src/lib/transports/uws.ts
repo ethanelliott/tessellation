@@ -50,7 +50,7 @@ export async function uwsTransport(): Promise<Transport> {
       app.any('/*', (response, request) => {
         const sink = exchange(request, response);
         handler(sink.request, sink);
-        sink.request.begin();
+        sink.request.returned();
       });
       return listen(uws, app, options);
     },
@@ -102,6 +102,8 @@ function upgrade(
 ): void {
   const sink = exchange(request, response);
   const { headers } = sink.request;
+  sink.request.copy();
+  sink.request.begin();
   sink.upgrade = (session) => {
     if (sink.aborted) {
       session.abandon();
@@ -118,7 +120,7 @@ function upgrade(
     );
   };
   handler(sink.request, sink);
-  sink.request.begin();
+  sink.request.returned();
 }
 
 function socketFacade(ws: WebSocket<SocketState>): TransportSocket {

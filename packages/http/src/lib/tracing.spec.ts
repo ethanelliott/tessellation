@@ -74,7 +74,11 @@ describe('HTTP tracing', () => {
     await server.request({ path: '/orders/missing' });
     await expect.poll(() => spans.length).toBe(3);
 
-    const [child, serverSpan, missing] = spans as [
+    const [child, serverSpan, missing] = [
+      'load order',
+      'GET /orders/:id',
+      'GET /orders/missing',
+    ].map((name) => spans.find((span) => span.name === name)) as [
       FinishedSpan,
       FinishedSpan,
       FinishedSpan,
