@@ -30,6 +30,9 @@ http:
     version: 0.1.0
     description: A small app showing what Tessellation does.
 
+dashboard:
+  enabled: true
+
 postgres:
   url: ${env:DATABASE_URL:-postgres://postgres:postgres@localhost:5432/postgres}
   migrations: migrations

@@ -21,6 +21,7 @@ export interface Finished {
   readonly route: string | undefined;
   readonly status: number;
   readonly started: number;
+  readonly logged?: boolean | undefined;
 }
 
 const KNOWN_METHODS = new Set([
@@ -50,14 +51,15 @@ export class RequestRecorder {
     return this.timed ? performance.now() : 0;
   }
 
-  record(request: HttpRequest, { route, status, started }: Finished): void {
+  record(request: HttpRequest, finished: Finished): void {
+    const { route, status, started, logged = true } = finished;
     this.observe?.({
       method: methodLabel(request.method),
       route: route ?? '(unmatched)',
       status,
       seconds: (performance.now() - started) / 1000,
     });
-    if (this.accessLog) {
+    if (this.accessLog && logged) {
       this.logger.info('Request', {
         method: request.method,
         path: request.path,

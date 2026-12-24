@@ -16,6 +16,7 @@ import {
   provideHttpMiddleware,
   provideRoutes,
 } from '@tessellation/http';
+import { provideDashboard } from '@tessellation/http/dashboard';
 import { provideDatabase, provideJobLock } from '@tessellation/postgres';
 
 import { apiKeys } from './auth.ts';
@@ -77,6 +78,7 @@ export function appProviders(): Provider[] {
     provideHttpMiddleware(serverTiming),
 
     provideRoutes(projectRoutes, meRoutes),
+    provideDashboard(),
     provideHttp({ prefix: '/api' }),
   ];
 }
