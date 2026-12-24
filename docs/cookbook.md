@@ -16,6 +16,7 @@ same.
 - [Call your API with types](#call-your-api-with-types)
 - [Answer in the user's language](#answer-in-the-users-language)
 - [Let a language model use your API](#let-a-language-model-use-your-api)
+- [Turn on debug logs without a restart](#turn-on-debug-logs-without-a-restart)
 - [Cache slow lookups](#cache-slow-lookups)
 - [Make retried writes safe](#make-retried-writes-safe)
 - [Accept a file upload](#accept-a-file-upload)
@@ -348,6 +349,21 @@ providers: [provideMcp({ middleware: [authenticated()] })];
 A call goes through the route's own auth, validation and rate limits, with the
 credentials the client sent. See
 [`@tessellation/mcp`](../packages/mcp).
+
+## Turn on debug logs without a restart
+
+Add `provideConfigReload()`, and edit the config file or the mounted volume it is
+in. The loggers follow within 10 seconds:
+
+```yaml
+logging:
+  level: info
+  levels:
+    orders: debug
+```
+
+See [changes without a restart](../packages/core#changes-without-a-restart) to make
+your own settings follow too.
 
 ## Cache slow lookups
 

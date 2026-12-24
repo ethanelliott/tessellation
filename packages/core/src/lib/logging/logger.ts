@@ -1,4 +1,3 @@
-import { defaultsOf } from '../config/config-section.js';
 import { inject } from '../di/inject.js';
 import { DestroyRef } from '../di/injector.js';
 import { InjectionToken } from '../di/token.js';
@@ -11,12 +10,8 @@ import {
   type LogRecord,
 } from './format.js';
 import { currentLogFields } from './log-context.js';
-import {
-  LoggingConfig,
-  type LoggingSettings,
-  type LogLevel,
-  type LogThreshold,
-} from './logging-config.js';
+import { loggingSettings, LogLevels, SEVERITY } from './log-levels.js';
+import type { LogLevel } from './logging-config.js';
 import { otlpLogSink } from './otlp-log-sink.js';
 import { redactedKeys, redactFields, scrubUrlCredentials } from './redact.js';
 import { stdoutLines } from './stdout-lines.js';
@@ -53,22 +48,11 @@ export const LOG_SINK = new InjectionToken<LogSink>('LOG_SINK', {
   },
 });
 
-const SEVERITY: Record<LogThreshold, number> = {
-  trace: 10,
-  debug: 20,
-  info: 30,
-  warn: 40,
-  error: 50,
-  fatal: 60,
-  silent: Number.POSITIVE_INFINITY,
-};
-
 interface LoggerState {
   readonly sink: LogSink;
-  readonly settings: LoggingSettings;
+  readonly levels: LogLevels;
   readonly name: string;
   readonly bindings: LogFields;
-  readonly threshold: number;
   /** Normalized field names to redact; undefined when redaction is off. */
   readonly redact: ReadonlySet<string> | undefined;
 }
@@ -82,6 +66,8 @@ interface LoggerState {
  */
 export class Logger {
   private readonly state: LoggerState;
+  private threshold = 0;
+  private version = -1;
 
   // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment -- keeps the constructor's length at 0, so the root injector creates a Logger itself.
   constructor(init: LoggerState | undefined = undefined) {
@@ -116,13 +102,17 @@ export class Logger {
       ...state,
       name,
       bindings: { ...state.bindings, ...redacted(extra, state.redact) },
-      threshold: thresholdFor(name, state.settings),
     });
   }
 
   /** Whether records at `level` are written. */
   isEnabled(level: LogLevel): boolean {
-    return SEVERITY[level] >= this.state.threshold;
+    const { levels, name } = this.state;
+    if (this.version !== levels.version) {
+      this.version = levels.version;
+      this.threshold = levels.thresholdFor(name);
+    }
+    return SEVERITY[level] >= this.threshold;
   }
 
   trace(message: string, fields?: LogFields | Error): void {
@@ -189,10 +179,9 @@ function rootState(): LoggerState {
   const settings = loggingSettings();
   return {
     sink: withRecorders(withExport(inject(LOG_SINK))),
-    settings,
+    levels: inject(LogLevels),
     name: '',
     bindings: {},
-    threshold: thresholdFor('', settings),
     redact: settings.redact.enabled
       ? redactedKeys(settings.redact.keys)
       : undefined,
@@ -224,23 +213,4 @@ function withRecorders(sink: LogSink): LogSink {
           }
         },
       };
-}
-
-function loggingSettings(): LoggingSettings {
-  return inject(LoggingConfig, { optional: true }) ?? defaultsOf(LoggingConfig);
-}
-
-function thresholdFor(name: string, settings: LoggingSettings): number {
-  const levels: Readonly<Record<string, LogThreshold | undefined>> =
-    settings.levels;
-  const segments = name === '' ? [] : name.split('.');
-
-  for (let length = segments.length; length > 0; length -= 1) {
-    const level = levels[segments.slice(0, length).join('.')];
-    if (level !== undefined) {
-      return SEVERITY[level];
-    }
-  }
-
-  return SEVERITY[settings.level];
 }
