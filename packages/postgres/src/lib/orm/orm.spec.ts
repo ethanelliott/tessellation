@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import {
+  acrossTenants,
   type Application,
   audit,
   createApplication,
@@ -15,7 +16,9 @@ import {
   provideAudit,
   provideConfigValues,
   runInInjectionContext,
+  tenantScope,
   withActor,
+  withTenant,
 } from '@tessellation/core';
 import {
   anyOf,
@@ -1236,6 +1239,34 @@ describe('postgres repository', () => {
       orderBy: { title: 'asc' },
     });
     expect(long).toEqual([{ title: 'Recipe 0' }, { title: 'Recipe 6' }]);
+  });
+
+  it('keeps a table to the rows of the current tenant', async () => {
+    const pages = table(
+      'pages',
+      { id: id(), tenantId: text().scopedTo(tenantScope), slug: text() },
+      { indexes: (c) => [unique(c.tenantId, c.slug)] },
+    );
+    const migrations = scratch();
+    await generate([pages], migrations, 'create pages');
+    const { db } = await start([pages], { migrations });
+    const repository = db.from(pages);
+    const conflict = ['tenantId', 'slug'] as const;
+    const home = await withTenant('acme', async () => {
+      await repository.insert({ slug: 'home' });
+      return repository.upsert({ slug: 'home' }, { conflict });
+    });
+    expect(home).toMatchObject({ tenantId: 'acme', slug: 'home' });
+
+    await withTenant('globex', async () => {
+      expect(await repository.find()).toEqual([]);
+      await expect(
+        repository.upsert({ id: home.id, slug: 'x' }, { conflict: ['id'] }),
+      ).rejects.toThrow('outside its scopedTo() column');
+      await repository.upsert({ slug: 'home' }, { conflict });
+      expect(await repository.count()).toBe(1);
+    });
+    expect(await acrossTenants(() => repository.count())).toBe(2);
   });
 
   it('keeps the audit log with the change it records', async () => {

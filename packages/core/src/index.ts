@@ -235,7 +235,14 @@ export {
   MetricsRegistry,
 } from './lib/metrics/registry.js';
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
+export {
+  acrossTenants,
+  currentTenant,
+  tenantScope,
+  withTenant,
+} from './lib/tenancy/tenancy.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
+
 export {
   defineTopic,
   type SubscribeOptions,
@@ -245,7 +252,6 @@ export {
   TopicOverflowError,
   type WatchOptions,
 } from './lib/topics/topic.js';
-
 export {
   logSpanExporter,
   provideTracing,

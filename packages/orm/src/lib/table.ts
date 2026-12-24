@@ -61,6 +61,7 @@ export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly checks: readonly CheckDefinition[];
   readonly deletedAt: string | undefined;
   readonly version: string | undefined;
+  readonly scoped: readonly string[];
   readonly search: SearchSpec | undefined;
   readonly relations: Relations;
   readonly phantom?: R;
@@ -180,6 +181,7 @@ export function table<const C extends Columns>(
       checks: options.checks?.(references) ?? [],
       deletedAt: soleRole(name, typed, 'deletedAt'),
       version: soleRole(name, typed, 'version'),
+      scoped: keys.filter((key) => typed[key].config.scopedTo !== undefined),
       search: searchSpec(name, typed, options.search),
       relations: {},
     },
@@ -235,6 +237,13 @@ export function columnOf(table: AnyTable, key: string): AnyColumn {
     throw new TypeError(`${tableName(table)} has no column ${key}.`);
   }
   return columns[key];
+}
+
+export function scopeOf(table: AnyTable): Record<string, unknown> {
+  const { scoped } = metaOf(table);
+  return Object.fromEntries(
+    scoped.map((key) => [key, columnOf(table, key).config.scopedTo?.()]),
+  );
 }
 
 export function columnName(column: AnyColumn): string {

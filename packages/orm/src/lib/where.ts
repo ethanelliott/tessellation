@@ -18,6 +18,7 @@ import {
   type One,
   type RelationsOf,
   type Row,
+  scopeOf,
   tableName,
 } from './table.js';
 
@@ -323,24 +324,47 @@ function existing<Q extends SqlFragment>(
   const matches = condition(inner);
   const matching =
     matches === undefined ? sql.unsafe('') : sql` and ${matches}`;
+  const alias = sql.identifier(aliasOf(inner));
   const wanted =
     relation.kind === 'one'
-      ? matching
-      : sql`${matching}${kept(inner, sql.identifier(aliasOf(inner)))}`;
+      ? sql`${matching}${inScope(inner, alias)}`
+      : sql`${matching}${kept(inner, alias)}`;
   if (link === undefined) {
     return sql`exists (select 1 from ${rows} where ${related} = ${owner}${wanted})`;
   }
-  const alias = sql.identifier(`link_${inner.depth}`);
+  const linking = sql.identifier(`link_${inner.depth}`);
   const links = { ...context, table: link.table };
-  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} as ${alias} inner join ${rows} on ${related} = ${alias}.${identifierOf(links, link.to)} where ${alias}.${identifierOf(links, link.from)} = ${owner}${wanted}${kept(links, alias)})`;
+  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} as ${linking} inner join ${rows} on ${related} = ${linking}.${identifierOf(links, link.to)} where ${linking}.${identifierOf(links, link.from)} = ${owner}${wanted}${kept(links, linking)})`;
 }
 
 function kept<Q extends SqlFragment>(context: Context<Q>, rows: Q): Q {
   const { sql } = context.dialect;
   const { deletedAt } = metaOf(context.table);
+  const scope = inScope(context, rows);
   return deletedAt === undefined || context.withDeleted
-    ? sql.unsafe('')
-    : sql` and ${rows}.${identifierOf(context, deletedAt)} is null`;
+    ? scope
+    : sql`${scope} and ${rows}.${identifierOf(context, deletedAt)} is null`;
+}
+
+export function inScope<Q extends SqlFragment>(
+  context: Pick<Context<Q>, 'dialect' | 'table'>,
+  rows: Q,
+): Q {
+  const { dialect, table } = context;
+  const { sql } = dialect;
+  let limits = sql.unsafe('');
+  for (const [key, value] of Object.entries(scopeOf(table))) {
+    if (value !== undefined) {
+      const column = columnOf(table, key);
+      const name = sql`${rows}.${sql.identifier(columnName(column))}`;
+      limits = sql`${limits} and ${comparison(name, value, {
+        dialect,
+        key,
+        driver: (operand) => dialect.toDriver(column.config, operand),
+      })}`;
+    }
+  }
+  return limits;
 }
 
 function qualified<Q extends SqlFragment>(context: Context<Q>, name: Q): Q {

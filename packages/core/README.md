@@ -408,6 +408,23 @@ const resolveTenant: Middleware = (context, next) =>
 const tenantId = Tenant.require().id;
 ```
 
+## Tenants
+
+An application that serves several customers can keep track of whose data the
+running code is for:
+
+```ts
+await withTenant(job.data.tenantId, async () => {
+  currentTenant(); // the id
+  await inject(Billing).run();
+});
+```
+
+Tables with a [`scopedTo(tenantScope)`](../orm#rows-in-scope) column then only
+show and store that tenant's rows, and log records have a `tenant` field. For
+requests, [`tenancy()`](../http#tenants) does it. `acrossTenants(fn)` is for work
+on all of them. Outside of both, `currentTenant()` and those tables throw.
+
 ## Translations
 
 `defineMessages()` holds an application's text in each language. Placeholders

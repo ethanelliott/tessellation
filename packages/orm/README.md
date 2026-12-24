@@ -510,6 +510,37 @@ await db.from(recipes).find({
 });
 ```
 
+### Rows in scope
+
+`scopedTo()` keeps a table to the rows with one value, such as those of the
+customer that a request is for. It takes a function that returns the current
+one. `tenantScope` from `@tessellation/core` returns the
+[tenant](../core#tenants):
+
+```ts
+const projects = table(
+  'projects',
+  { id: id(), tenantId: text().scopedTo(tenantScope), slug: text() },
+  { indexes: (c) => [unique(c.tenantId, c.slug)] },
+);
+
+await withTenant('acme', async () => {
+  await db.from(projects).insert({ slug: 'launch' }); // tenantId is 'acme'
+  await db.from(projects).find(); // only those of 'acme'
+});
+```
+
+- **Reads, updates and deletes** find no other rows, whatever `where` says. That
+  goes for related rows in `with`, for filters over relations, and for
+  `withDeleted()` too.
+- **Inserts** get the value. Writing another one throws.
+- **Unique indexes** need the column too, or one customer's `launch` keeps the
+  others from having one. An `upsert()` that meets a row outside the scope
+  throws, and changes nothing.
+- **Queries written with `sql`** are not limited: compare the column yourself.
+- **No value:** when the function returns undefined there is no limit, as inside
+  `acrossTenants()`. Without a tenant `tenantScope` throws.
+
 ## Audit log
 
 `auditStore()` keeps what `audit()` from `@tessellation/core` records in
