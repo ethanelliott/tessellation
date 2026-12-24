@@ -18,6 +18,7 @@ import type {
   RouteDocs,
   RouteNode,
 } from './routes.js';
+import { UNLOGGED } from './separate-routes.js';
 import { compileSerializer, type Serializer } from './serializer.js';
 import { UploadBody } from './upload.js';
 import { checkProtocols } from './websocket-protocol.js';
@@ -55,6 +56,7 @@ export interface CompiledRoute {
   readonly websocket: ErasedHandlers | undefined;
   readonly events: readonly string[] | undefined;
   readonly protocols: readonly string[] | undefined;
+  readonly logged: boolean;
 }
 
 interface Scope {
@@ -180,21 +182,30 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     providers: scope.providers,
     versions: scope.versions,
     handler: options.handler,
-    docs: {
-      summary: options.summary,
-      description: options.description,
-      operationId: options.operationId ?? options.name,
-      deprecated:
-        options.deprecated !== undefined && options.deprecated !== false,
-      hidden: scope.hidden,
-      tags: [...new Set(scope.tags)],
-      secured: middleware.some((entry) => SECURED in entry),
-      errors: documentedErrors(middleware),
-    },
+    docs: docsOf(node, scope, middleware),
     serializers: serializersFor(responses),
     websocket: options.websocket,
     events: options.events && Object.keys(options.events),
     protocols: options.protocols,
+    logged: !middleware.some((entry) => UNLOGGED in entry),
+  };
+}
+
+function docsOf(
+  { options }: RouteDefinition,
+  scope: Scope,
+  middleware: readonly Middleware[],
+): CompiledRoute['docs'] {
+  return {
+    summary: options.summary,
+    description: options.description,
+    operationId: options.operationId ?? options.name,
+    deprecated:
+      options.deprecated !== undefined && options.deprecated !== false,
+    hidden: scope.hidden,
+    tags: [...new Set(scope.tags)],
+    secured: middleware.some((entry) => SECURED in entry),
+    errors: documentedErrors(middleware),
   };
 }
 

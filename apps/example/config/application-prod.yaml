@@ -16,6 +16,9 @@ http:
   docs:
     enabled: false
 
+dashboard:
+  enabled: false
+
 postgres:
   url: ${file:/var/run/secrets/database/url}
 

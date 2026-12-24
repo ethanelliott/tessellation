@@ -844,4 +844,7 @@ and apps usually don't:
 - the config tokens behind `provideConfig*()`
 - `provideTestConfig()`, for section values that apply only in
   `createTestApplication()`
+- `provideRecorder()`, which receives every log record and finished span,
+  sampled or not, for tools such as the
+  [development dashboard](../http#development-dashboard)
 - `OtlpExporter`

@@ -36,6 +36,8 @@ import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import { securitySummary } from './security-summary.js';
+import { SEPARATE_ROUTES } from './separate-routes.js';
+import { warnAboutSettings } from './settings-warnings.js';
 import {
   dispatch,
   type TestRequestInit,
@@ -118,6 +120,9 @@ export class HttpServer implements AsyncDisposable {
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
   private readonly routes = inject(HTTP_ROUTES, { optional: true }) ?? [];
+  private readonly separate = (
+    inject(SEPARATE_ROUTES, { optional: true }) ?? []
+  ).filter((routes) => routes !== undefined);
   private readonly urls = inject(RouteUrls);
   private readonly injector = inject(Injector);
   private readonly log = inject(Logger).child('http');
@@ -196,6 +201,9 @@ export class HttpServer implements AsyncDisposable {
       tls: tls !== undefined,
       routes: routes.length,
       docs: docs.enabled ? docs.path : false,
+      ...Object.fromEntries(
+        this.separate.map(({ name, path }) => [name, path]),
+      ),
     });
   }
 
@@ -213,6 +221,7 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
+    routes.push(...compileRoutes(this.separate.map(({ tree }) => tree)));
     return routes;
   }
 
@@ -258,21 +267,7 @@ export class HttpServer implements AsyncDisposable {
   private createEngine(routes: readonly CompiledRoute[]): HttpEngine {
     const { settings } = this;
     const cors = new CorsPolicy(settings.cors);
-    if (cors.allowsAnyOriginWithCredentials) {
-      this.log.warn(
-        "CORS allows any origin with credentials: any website can send requests with your users' cookies. List the allowed origins instead.",
-      );
-    }
-    if (settings.errors.exposeInternal) {
-      this.log.warn(
-        'Error responses list internal causes (http.errors.exposeInternal); do not enable this in production.',
-      );
-    }
-    if (settings.errors.stack) {
-      this.log.warn(
-        'Error responses include stack traces (http.errors.stack); do not enable this in production.',
-      );
-    }
+    warnAboutSettings(settings, cors, this.log);
     return new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,

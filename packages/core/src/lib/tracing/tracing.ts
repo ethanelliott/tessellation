@@ -3,6 +3,7 @@ import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
+import { RECORDERS } from '../recording/recorder.js';
 import { errorMessage } from '../util/errors.js';
 import { randomHex } from './ids.js';
 
@@ -120,20 +121,25 @@ export interface SpanOptions {
  * ```
  */
 export class Tracer {
-  private readonly settings = inject(TRACING, { optional: true });
+  private readonly recorders = (
+    inject(RECORDERS, { optional: true }) ?? []
+  ).filter((recorder) => recorder !== undefined);
+  private readonly sampleRate =
+    inject(TRACING, { optional: true })?.sampleRate ??
+    (this.recorders.length > 0 ? 0 : undefined);
   private readonly exporters = inject(SPAN_EXPORTERS, { optional: true }) ?? [];
   private readonly log = inject(Logger).child('tracing');
   private readonly failing = new WeakSet<SpanExporter>();
 
   /** Whether tracing is on. */
   get enabled(): boolean {
-    return this.settings !== null;
+    return this.sampleRate !== undefined;
   }
 
   /** Runs `fn` in a new span, which ends when `fn` returns or settles. */
   span<R>(name: string, fn: (span: Span) => R, options: SpanOptions = {}): R {
-    const { settings } = this;
-    if (settings === null) {
+    const { sampleRate } = this;
+    if (sampleRate === undefined) {
       return fn(noopSpan());
     }
 
@@ -142,7 +148,7 @@ export class Tracer {
       traceId: parent?.traceId ?? randomHex(16),
       spanId: randomHex(8),
       parentSpanId: parent?.spanId,
-      sampled: parent?.sampled ?? Math.random() < settings.sampleRate,
+      sampled: parent?.sampled ?? Math.random() < sampleRate,
     });
     if (options.attributes !== undefined) {
       Object.assign(span.attributes, options.attributes);
@@ -181,9 +187,13 @@ export class Tracer {
       span.status = 'error';
       span.statusMessage ??= errorMessage(error);
     }
-    if (span.sampled && this.exporters.length > 0) {
+    const exporters = span.sampled ? this.exporters : [];
+    if (exporters.length > 0 || this.recorders.length > 0) {
       const finished = span.finish();
-      for (const exporter of this.exporters) {
+      for (const recorder of this.recorders) {
+        recorder.span(finished);
+      }
+      for (const exporter of exporters) {
         this.exportTo(exporter, finished);
       }
     }

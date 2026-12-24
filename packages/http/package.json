@@ -43,6 +43,12 @@
       "import": "./dist/client.js",
       "default": "./dist/client.js"
     },
+    "./dashboard": {
+      "@tessellation/source": "./src/dashboard.ts",
+      "types": "./dist/dashboard.d.ts",
+      "import": "./dist/dashboard.js",
+      "default": "./dist/dashboard.js"
+    },
     "./testing": {
       "@tessellation/source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",

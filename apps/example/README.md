@@ -16,6 +16,7 @@ It connects to `postgres://postgres:postgres@localhost:5432/postgres` unless
 
 - API: http://localhost:3000/api
 - Swagger UI: http://localhost:3000/docs
+- Development dashboard: http://localhost:3000/dashboard
 - Probes and metrics: http://localhost:8081/livez, /readyz and /metrics
 
 ```sh
