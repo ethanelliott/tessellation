@@ -1,7 +1,9 @@
 export type { ColumnConfig, ColumnKind } from './lib/columns.js';
+export { decimalSize, decimalText, decimalUnits } from './lib/decimal.js';
 export type {
   BatchOptions,
   Executor,
+  ListOperator,
   QueryDialect,
   SqlTag,
 } from './lib/dialect.js';
@@ -31,12 +33,14 @@ export {
   type SchemaDialect,
 } from './lib/schema/generate.js';
 export {
+  type CheckSchema,
   type ColumnContext,
   type ColumnSchema,
   constraintName,
   type DatabaseSchema,
   type ForeignKeySchema,
   type IndexSchema,
+  isManagedCheck,
   type TableSchema,
 } from './lib/schema/schema.js';
 export {

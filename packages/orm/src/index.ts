@@ -10,13 +10,16 @@ export {
   min,
   sum,
 } from './lib/aggregate.js';
+export { check, type CheckDefinition } from './lib/checks.js';
 export {
+  array,
   bigint,
   boolean,
   bytes,
   Column,
   createdAt,
   date,
+  decimal,
   id,
   integer,
   json,
@@ -71,6 +74,7 @@ export {
 export {
   anyOf,
   between,
+  contains,
   eq,
   gt,
   gte,
@@ -81,6 +85,7 @@ export {
   type ManyWhere,
   type Match,
   ne,
+  overlaps,
   type Where,
 } from './lib/where.js';
 export type {

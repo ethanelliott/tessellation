@@ -1,3 +1,4 @@
+import type { CheckDefinition } from './checks.js';
 import type { Column, ReferentialAction } from './columns.js';
 import {
   indexColumn,
@@ -56,6 +57,7 @@ export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly keys: readonly string[];
   readonly primaryKey: readonly string[];
   readonly indexes: readonly IndexSpec[];
+  readonly checks: readonly CheckDefinition[];
   readonly relations: Relations;
   readonly phantom?: R;
 }
@@ -114,6 +116,8 @@ export interface TableOptions<C extends Columns> {
   casing?: 'snake_case' | 'preserve';
   /** Indexes beyond `.index()` and `.unique()` on a column: over several columns, partial, descending or with another method. */
   indexes?: (columns: IndexColumns<C>) => readonly IndexDefinition<C>[];
+  /** Rules every row must pass: `` (c) => [check('positive', `${c.servings.sql} > 0`)] ``. */
+  checks?: (columns: KeyColumns<C>) => readonly CheckDefinition[];
   /** A primary key over several columns. */
   primaryKey?: (columns: KeyColumns<C>) => readonly KeyColumn<C>[];
 }
@@ -167,6 +171,7 @@ export function table<const C extends Columns>(
       keys,
       primaryKey,
       indexes: options.indexes?.(references) ?? [],
+      checks: options.checks?.(references) ?? [],
       relations: {},
     },
   };

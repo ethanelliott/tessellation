@@ -308,7 +308,9 @@ export class Repository<
       throw new TypeError('increment() needs at least one column to add to.');
     }
     for (const [key, amount] of increments) {
+      const decimal = columnOf(this.table, key).config.kind === 'decimal';
       if (
+        !decimal &&
         typeof amount !== 'bigint' &&
         (typeof amount !== 'number' || !Number.isFinite(amount))
       ) {

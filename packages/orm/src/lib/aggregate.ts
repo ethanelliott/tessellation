@@ -1,3 +1,4 @@
+import type { ColumnConfig } from './columns.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import {
   type AnyTable,
@@ -48,13 +49,15 @@ export const max = <const K extends string>(column: K): Aggregate<'max', K> =>
 
 type KeyOf<T extends AnyTable> = keyof ColumnsOf<T> & string;
 
+type SumOf<V> = V extends bigint ? bigint : V extends string ? string : number;
+
 type AggregateValue<T extends AnyTable, A> =
   A extends Aggregate<'count'>
     ? number
     : A extends Aggregate<'avg'>
       ? number | null
       : A extends Aggregate<'sum', infer K extends KeyOf<T>>
-        ? (Row<T>[K] extends bigint | null ? bigint : number) | null
+        ? SumOf<NonNullable<Row<T>[K]>> | null
         : A extends Aggregate<'min' | 'max', infer K extends KeyOf<T>>
           ? Row<T>[K] | null
           : never;
@@ -154,14 +157,17 @@ export class AggregateQuery<Q extends SqlFragment> {
   }
 
   private having(options: AnyAggregateOptions): Q[] {
-    const { sql } = this.dialect;
+    const { dialect } = this;
     return Object.entries(options.having ?? {})
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) => {
         if (options.groupBy?.includes(key) === true) {
+          const { config } = columnOf(this.table, key);
           return comparison(this.column(key), value, {
-            sql,
-            driver: (operand) => this.toDriver(key, operand),
+            dialect,
+            key,
+            kind: config.kind,
+            driver: (operand) => dialect.toDriver(config, operand),
           });
         }
         if (!Object.hasOwn(options.select, key)) {
@@ -171,17 +177,29 @@ export class AggregateQuery<Q extends SqlFragment> {
         }
         const aggregate = options.select[key];
         return comparison(this.expression(aggregate), value, {
-          sql,
-          driver: (operand) =>
-            aggregate.fn === 'count' || aggregate.fn === 'avg'
-              ? operand
-              : this.toDriver(aggregate.column ?? '', operand),
+          dialect,
+          key,
+          driver: (operand) => this.operand(aggregate, operand),
         });
       });
   }
 
-  private toDriver(key: string, value: unknown): unknown {
-    return this.dialect.toDriver(columnOf(this.table, key).config, value);
+  private operand({ fn, column }: Aggregate, value: unknown): unknown {
+    if (fn === 'count') {
+      return value;
+    }
+    const { config } = columnOf(this.table, column ?? '');
+    if (fn === 'avg') {
+      return Number(value) * this.averageUnits(config);
+    }
+    return this.dialect.toDriver(
+      fn === 'sum' ? unbounded(config) : config,
+      value,
+    );
+  }
+
+  private averageUnits(column: ColumnConfig): number {
+    return this.dialect.averageUnits?.(column) ?? 1;
   }
 
   row(
@@ -205,11 +223,11 @@ export class AggregateQuery<Q extends SqlFragment> {
     if (value === null || value === undefined) {
       return null;
     }
-    if (aggregate.fn === 'avg') {
-      return Number(value);
-    }
     const column = columnOf(this.table, aggregate.column ?? '');
-    if (aggregate.fn === 'sum') {
+    if (aggregate.fn === 'avg') {
+      return Number(value) / this.averageUnits(column.config);
+    }
+    if (aggregate.fn === 'sum' && column.config.kind !== 'decimal') {
       return column.config.kind === 'bigint' ? toBigInt(value) : Number(value);
     }
     return this.dialect.fromDriver(column.config, value);
@@ -258,6 +276,12 @@ export class AggregateQuery<Q extends SqlFragment> {
   private column(key: string): Q {
     return this.dialect.sql.identifier(columnName(columnOf(this.table, key)));
   }
+}
+
+function unbounded(column: ColumnConfig): ColumnConfig {
+  return column.decimal === undefined
+    ? column
+    : { ...column, decimal: { ...column.decimal, precision: Infinity } };
 }
 
 function toBigInt(value: unknown): bigint {

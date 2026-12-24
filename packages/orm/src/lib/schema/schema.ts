@@ -45,12 +45,20 @@ export interface ForeignKeySchema {
   readonly onDelete: ReferentialAction;
 }
 
+export interface CheckSchema {
+  /** The constraint's name, which carries a hash of its condition. */
+  readonly name: string;
+  /** The condition, as written or as the database reports it. */
+  readonly condition: string;
+}
+
 export interface TableSchema {
   readonly name: string;
   readonly columns: readonly ColumnSchema[];
   readonly primaryKey: readonly string[];
   readonly indexes: readonly IndexSchema[];
   readonly foreignKeys: readonly ForeignKeySchema[];
+  readonly checks: readonly CheckSchema[];
 }
 
 /** Tables as a database has them, or as definitions describe them. */
@@ -79,8 +87,17 @@ export function constraintName(
   if (name.length <= MAX_NAME) {
     return name;
   }
-  const digest = createHash('sha1').update(name).digest('hex').slice(0, 8);
+  const digest = digestOf(name);
   return `${name.slice(0, MAX_NAME - digest.length - suffix.length - 2)}_${digest}_${suffix}`;
+}
+
+function digestOf(text: string): string {
+  return createHash('sha1').update(text).digest('hex').slice(0, 8);
+}
+
+/** Whether a check constraint's name is one `check()` gives, rather than one written by hand. */
+export function isManagedCheck(name: string): boolean {
+  return /_[0-9a-f]{8}_check$/.test(name);
 }
 
 /** The schema that table definitions describe. */
@@ -143,6 +160,10 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
         foreignKeyOf(table, relation),
       ),
     ),
+    checks: meta.checks.map(({ name: rule, condition }) => ({
+      name: constraintName([name, rule, digestOf(condition)], 'check'),
+      condition,
+    })),
   };
 }
 
@@ -184,9 +205,7 @@ function indexName(
 ): string {
   const parts = [table, ...columns];
   if (definition.predicate !== undefined) {
-    parts.push(
-      createHash('sha1').update(definition.predicate).digest('hex').slice(0, 8),
-    );
+    parts.push(digestOf(definition.predicate));
   }
   return constraintName(parts, definition.unique ? 'key' : 'idx');
 }
