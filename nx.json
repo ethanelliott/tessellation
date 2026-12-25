@@ -92,8 +92,35 @@
     }
   },
   "targetDefaults": {
+    "build": {
+      "command": "node ../../tools/build/build-package.mts",
+      "inputs": [
+        "...",
+        "{workspaceRoot}/tools/build/*.mts",
+        "{workspaceRoot}/package.json",
+        {
+          "externalDependencies": ["typescript", "zod"]
+        }
+      ],
+      "outputs": ["{projectRoot}/dist"]
+    },
+    "lint": {
+      "command": "bun lint",
+      "inputs": ["...", "{workspaceRoot}/package.json"]
+    },
     "test": {
       "dependsOn": ["^build"]
+    },
+    "typecheck": {
+      "command": "bun check --build",
+      "dependsOn": ["build"],
+      "inputs": [
+        "default",
+        "^default",
+        "{workspaceRoot}/tsconfig.base.json",
+        "{workspaceRoot}/package.json"
+      ],
+      "outputs": []
     }
   }
 }

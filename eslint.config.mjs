@@ -183,6 +183,7 @@ export default defineConfig(
       ],
       '@typescript-eslint/no-import-type-side-effects': 'error',
       '@typescript-eslint/non-nullable-type-assertion-style': 'off',
+      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
       '@typescript-eslint/prefer-promise-reject-errors': [
         'error',

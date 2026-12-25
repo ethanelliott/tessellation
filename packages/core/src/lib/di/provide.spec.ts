@@ -58,7 +58,6 @@ describe('provide', () => {
     // @ts-expect-error a non-array token cannot be multi
     provide(PORT, { useValue: 1, multi: true });
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- shows a structural stand-in type-checks.
     provide(Clock, { useValue: { now: () => 2 } });
   });
 });

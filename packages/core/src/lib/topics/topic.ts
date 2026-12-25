@@ -58,6 +58,10 @@ export class TopicOverflowError extends Error {
 
 const ALL = Symbol('all');
 
+function keyOrAll<K>(key: K | typeof ALL = ALL): K | typeof ALL {
+  return key;
+}
+
 interface Slot<T> {
   readonly value: T;
 }
@@ -155,7 +159,7 @@ export class Topic<T, K = never> {
     listener: TopicListener<T>,
     options: SubscribeOptions<K> = {},
   ): () => void {
-    const key = options.key === undefined ? ALL : options.key;
+    const { key = ALL } = options;
     let listeners = this.listeners.get(key);
     if (listeners === undefined) {
       listeners = new Set();
@@ -244,7 +248,7 @@ export class Topic<T, K = never> {
 
   /** The retained value for a key, or of a topic without keys. */
   latest(...[key]: [K] extends [never] ? [] : [key: K]): T | undefined {
-    return this.retained.get(key === undefined ? ALL : key)?.value;
+    return this.retained.get(keyOrAll(key))?.value;
   }
 
   /** Drops the retained value for a key, or every retained value. */

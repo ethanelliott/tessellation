@@ -78,6 +78,11 @@
           "{projectRoot}/dist"
         ],
         "cache": true
+      },
+      "typecheck": {
+        "dependsOn": [
+          "^build"
+        ]
       }
     }
   }
