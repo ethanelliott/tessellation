@@ -1093,6 +1093,75 @@ await inject(Deliveries).addMany(
 - `secret` can be a list, to change one without losing deliveries.
   `signWebhook()` returns only the headers, to send a body of another form.
 
+## Push notifications
+
+`provideWebPush()` sends notifications to browsers, also while the site is
+closed, through the push service of each browser. No account is needed. Make a
+pair of keys once with `createPushKeys()`:
+
+```yaml
+webPush:
+  publicKey: BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVl...
+  privateKey: ${env:PUSH_PRIVATE_KEY}
+  subject: mailto:ops@shop.example
+```
+
+In the page, ask for a subscription and send it to your application, which
+stores it for the user:
+
+```ts
+const worker = await navigator.serviceWorker.register('/worker.js');
+const subscription = await worker.pushManager.subscribe({
+  userVisibleOnly: true,
+  applicationServerKey: publicKey, // inject(WebPush).publicKey
+});
+await api.post('/push-subscriptions', { body: subscription.toJSON() });
+```
+
+```ts
+const Subscription = z.object({
+  endpoint: z.url({ protocol: /^https$/ }),
+  keys: z.object({ p256dh: z.string(), auth: z.string() }),
+});
+```
+
+Then send whatever the service worker needs, best from a job, which tries
+again:
+
+```ts
+try {
+  await inject(WebPush).send(
+    subscription,
+    { title: 'Your order is on its way', url: '/orders/7' },
+    { topic: 'order-7', ttl: '1d' },
+  );
+} catch (error) {
+  if (error instanceof PushError && error.gone) {
+    return inject(Subscriptions).delete(subscription.endpoint);
+  }
+  throw error;
+}
+```
+
+```js
+// worker.js
+self.addEventListener('push', (event) => {
+  const { title, url } = event.data.json();
+  event.waitUntil(self.registration.showNotification(title, { data: { url } }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.waitUntil(clients.openWindow(event.notification.data.url));
+});
+```
+
+- A message can have 3993 bytes of JSON. It is encrypted, so the push service
+  cannot read it.
+- `topic` replaces an earlier message that was not delivered yet. `ttl` is how
+  long to keep trying, 28 days by default. `urgency` says whether it may wake a
+  phone.
+- Subscriptions work only with the keys they were made with, so keep them.
+- With `provideMetrics()`: `web_push_messages_total`, by outcome.
+
 ## Rate limiting
 
 ```ts
