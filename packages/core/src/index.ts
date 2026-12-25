@@ -25,6 +25,16 @@ export {
   type StopHook,
 } from './lib/application/hooks.js';
 export {
+  concurrently,
+  type ConcurrentlyOptions,
+} from './lib/async/concurrently.js';
+export { Loader, type LoaderOptions } from './lib/async/loader.js';
+export {
+  retry,
+  type RetryAttempt,
+  type RetryPolicy,
+} from './lib/async/retry.js';
+export {
   type Actor,
   audit,
   AUDIT_STORE,
@@ -205,6 +215,14 @@ export {
   type Messages,
   type MessagesOptions,
 } from './lib/locales/messages.js';
+export { type LeaderTask, provideLeaderTask } from './lib/locks/leader-task.js';
+export { LocksConfig, provideLocks } from './lib/locks/lock-backend.js';
+export {
+  type LockedWork,
+  type LockOptions,
+  Locks,
+  LockTimeoutError,
+} from './lib/locks/locks.js';
 export { type LogFields, type LogRecord } from './lib/logging/format.js';
 export {
   addLogFields,

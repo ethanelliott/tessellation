@@ -240,6 +240,24 @@ providers: [
 ];
 ```
 
+## Locks
+
+`provideLockTable()` provides the `postgres` backend for core's
+[`Locks`](../core#locks) and `provideLeaderTask()`:
+
+```ts
+providers: [provideDatabase(), provideLocks(), provideLockTable()];
+```
+
+```yaml
+locks:
+  backend: postgres
+```
+
+Locks are rows of the table `tessellation_locks`, made when first used. Unlike
+advisory locks they hold no connection, and they work behind PgBouncer. They
+don't take part in transactions.
+
 ## Job queues
 
 Background jobs without Redis. They are rows in the table `tessellation_jobs`,

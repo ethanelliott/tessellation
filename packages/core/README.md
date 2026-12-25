@@ -753,6 +753,50 @@ In tests, provide `FETCH` to answer for the upstream service:
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
+## Retries, limits and batches
+
+`retry()` runs something again when it fails, with a growing pause between
+attempts. An `HttpClient` does this by itself:
+
+```ts
+const page = await retry(({ signal }) => browser.open(url, { signal }), {
+  attempts: 5,
+  when: (error) => error instanceof ConnectionError,
+});
+```
+
+`concurrently()` works on many items, a few at a time, and gives the results in
+order. The items can be a stream, such as the rows of a table, which is then
+read no faster than the work goes:
+
+```ts
+await concurrently(
+  db.from(images).stream(),
+  { limit: 4 },
+  (image, { signal }) => inject(Thumbnails).make(image, { signal }),
+);
+```
+
+A `Loader` turns many lookups into one. Code asks for one key at a time, and
+the keys asked for in the same turn are loaded in a single call:
+
+```ts
+class UserLoader extends Loader<number, User> {
+  constructor(db = inject(Database)) {
+    super(async (ids) => {
+      const found = await db.from(users).find({ where: { id: anyOf(ids) } });
+      return new Map(found.map((user) => [user.id, user]));
+    });
+  }
+}
+
+const author = await inject(UserLoader).load(post.authorId);
+```
+
+It keeps what it loaded, so list it in the `providers` of a route group: each
+request then has its own. For the relations of a table, `with` does the same
+with less code.
+
 ## Topics
 
 A topic delivers values to subscribers in this process as they are
@@ -843,6 +887,45 @@ Values come back as copies of plain data, as JSON gives them. `undefined` is
 never cached; return `null` to cache a missing value. Reads and writes that
 fail in the backend log a warning and fall through to `load`; `delete()` and
 `deleteByTag()` throw instead, so a failed invalidation is not silent.
+
+## Locks
+
+`Locks` runs work that only one caller at a time may do, such as charging an
+account or refreshing a token that works once:
+
+```ts
+await inject(Locks).run(`account:${id}`, async (signal) => {
+  await payments.charge(id, { signal });
+});
+```
+
+Add `provideLocks()`, and choose where locks live:
+
+```yaml
+locks:
+  backend: redis # or postgres; memory, the default, covers one process
+  ttl: 30s # how long others wait for the locks of an instance that died
+  wait: 10s # how long run() waits before it throws a LockTimeoutError
+```
+
+- `redis` comes with `provideRedis()` from `@tessellation/redis`, and `postgres`
+  with `provideLockTable()` from `@tessellation/postgres`.
+- `tryRun()` doesn't wait: it resolves undefined when the lock is taken.
+- A lock is renewed for as long as the work runs. If the instance loses it, such
+  as after a long pause or without its connection, `signal` aborts. Others may
+  then be at work already, so pass the signal on. For writes to one row of a
+  database, `forUpdate` or a `version()` column is safer than a lock.
+- A lock is not reentrant: taking it again inside the work waits for itself.
+
+`provideLeaderTask()` keeps one thing running on one instance, and moves it to
+another when that instance stops or dies:
+
+```ts
+provideLeaderTask({
+  name: 'price-feed',
+  run: ({ signal }) => inject(PriceFeed).follow({ signal }),
+});
+```
 
 ## Scheduled jobs
 

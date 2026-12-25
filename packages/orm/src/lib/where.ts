@@ -1,12 +1,14 @@
-import type { ColumnConfig } from './columns.js';
-import type {
-  ListOperator,
-  QueryDialect,
-  SearchTerms,
-  SqlFragment,
-} from './dialect.js';
+import {
+  comparison,
+  Condition,
+  isListOperator,
+  type Match,
+} from './comparison.js';
+import type { QueryDialect, SearchTerms, SqlFragment } from './dialect.js';
+import { matchColumn } from './json-where.js';
 import { asList, asWhere, hasColumn, isRelation } from './names-rows.js';
 import {
+  type AnyColumn,
   type AnyRelation,
   type AnyTable,
   checkComparable,
@@ -21,29 +23,6 @@ import {
   type Row,
   tableName,
 } from './table.js';
-
-type Operator =
-  | ListOperator
-  | '='
-  | '<>'
-  | '>'
-  | '>='
-  | '<'
-  | '<='
-  | 'in'
-  | 'like'
-  | 'ilike'
-  | 'between';
-
-/** A comparison in a `where`, from `gt()`, `anyOf()` and the like. */
-export class Condition<T> {
-  declare readonly phantom: T;
-
-  constructor(
-    readonly operator: Operator,
-    readonly operands: readonly unknown[],
-  ) {}
-}
 
 export class LinkedTo {
   constructor(
@@ -79,10 +58,6 @@ export const overlaps = <const T>(values: readonly T[]): Condition<T[]> =>
 /** `like`, ignoring case. */
 export const ilike = (pattern: string): Condition<string> =>
   new Condition('ilike', [pattern]);
-
-/** What a value may be compared with: itself, a condition, or null where it can be null. */
-export type Match<V> =
-  V | Condition<NonNullable<V>> | (null extends V ? null : never);
 
 /** Conditions on the rows a `many()` relation leads to. */
 export interface ManyWhere<T extends AnyTable> {
@@ -201,7 +176,6 @@ function compare<Q extends SqlFragment>(
   value: unknown,
   context: Context<Q>,
 ): Q {
-  const column = columnOf(context.table, key);
   const name = nameOf(context, key);
   if (value instanceof LinkedTo) {
     return linkedTo(name, value, context);
@@ -209,11 +183,10 @@ function compare<Q extends SqlFragment>(
   if (!isNullCheck(value)) {
     checkComparable(context.table, key);
   }
-  return comparison(name, value, {
+  return compareColumn(columnOf(context.table, key), value, {
     dialect: context.dialect,
     key,
-    kind: column.config.kind,
-    driver: (operand) => context.dialect.toDriver(column.config, operand),
+    name,
   });
 }
 
@@ -221,6 +194,35 @@ function isNullCheck(value: unknown): boolean {
   return value instanceof Condition
     ? value.operator !== 'in' && value.operands.every((item) => item === null)
     : value === null;
+}
+
+export function compareColumn<Q extends SqlFragment>(
+  { config }: AnyColumn,
+  value: unknown,
+  {
+    dialect,
+    key,
+    name,
+  }: {
+    readonly dialect: QueryDialect<Q>;
+    readonly key: string;
+    readonly name: Q;
+  },
+): Q {
+  if (
+    config.kind === 'json' &&
+    config.mapping === undefined &&
+    value instanceof Condition
+  ) {
+    return matchColumn(name, value, { dialect, key });
+  }
+  const driver = (operand: unknown): unknown =>
+    dialect.toDriver(config, operand);
+  return config.kind === 'array' &&
+    value instanceof Condition &&
+    isListOperator(value.operator)
+    ? dialect.compareLists(value.operator, name, driver(value.operands[0]))
+    : comparison(name, value, { dialect, key, driver });
 }
 
 function nameOf<Q extends SqlFragment>(context: Context<Q>, key: string): Q {
@@ -363,54 +365,6 @@ function aliasOf({
   table,
 }: Pick<Context<SqlFragment>, 'depth' | 'table'>): string {
   return depth === 0 ? tableName(table) : `related_${depth}`;
-}
-
-interface Compared<Q extends SqlFragment> {
-  readonly dialect: QueryDialect<Q>;
-  readonly key: string;
-  readonly kind?: ColumnConfig['kind'];
-  readonly driver: (operand: unknown) => unknown;
-}
-
-export function comparison<Q extends SqlFragment>(
-  name: Q,
-  value: unknown,
-  { dialect, key, kind, driver }: Compared<Q>,
-): Q {
-  const { sql } = dialect;
-  if (!(value instanceof Condition)) {
-    return value === null
-      ? sql`${name} is null`
-      : sql`${name} = ${driver(value)}`;
-  }
-  const { operator, operands } = value;
-  const [first, second] = operands;
-  switch (operator) {
-    case 'in':
-      return operands.length === 0
-        ? sql`1 = 0`
-        : sql`${name} in (${sql.join(operands.map((item) => sql`${driver(item)}`))})`;
-    case 'between':
-      return sql`${name} between ${driver(first)} and ${driver(second)}`;
-    case 'contains':
-    case 'overlaps':
-      if (kind !== 'array') {
-        throw new TypeError(`${operator}() is for array columns, not ${key}.`);
-      }
-      return dialect.compareLists(operator, name, driver(first));
-    case 'like':
-      return sql`${name} like ${first}`;
-    case 'ilike':
-      return sql`lower(${name}) like lower(${first})`;
-    case '<>':
-      return first === null
-        ? sql`${name} is not null`
-        : sql`${name} <> ${driver(first)}`;
-    default:
-      return first === null && operator === '='
-        ? sql`${name} is null`
-        : sql`${name} ${sql.unsafe(operator)} ${driver(first)}`;
-  }
 }
 
 function asFragment(value: unknown): SqlFragment {

@@ -27,6 +27,11 @@ export {
   type ScheduledJob,
 } from './lib/jobs/jobs.js';
 export {
+  type LockBackend,
+  type LockClaim,
+  provideLockBackend,
+} from './lib/locks/lock-backend.js';
+export {
   formatJson,
   formatPretty,
   type JsonLogShape,
