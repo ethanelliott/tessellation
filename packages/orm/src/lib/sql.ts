@@ -68,7 +68,7 @@ class Fragment implements SqlQuery {
 export function createSqlTag(placeholder: Placeholder): SqlTag<SqlQuery> {
   const fragment = (part: Part): SqlQuery => new Fragment(part, placeholder);
   const sql = (strings: TemplateStringsArray, ...values: unknown[]): SqlQuery =>
-    fragment({ strings: [...strings], values });
+    fragment({ strings, values });
   return Object.assign(sql, {
     identifier: (name: string): SqlQuery =>
       fragment({ strings: [`"${name.replaceAll('"', '""')}"`], values: [] }),

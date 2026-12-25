@@ -5,7 +5,7 @@ import { createSqlTag } from '@tessellation/orm/dialect';
  * parameters; `sql` fragments are embedded.
  *
  * ```ts
- * sql`select * from projects where ${sql`owner = ${ownerId}`} limit ${limit}`;
+ * sql`select * from projects where ${sql`owner = ${ownerId}`} limit +${limit}`;
  * ```
  */
 export const sql = createSqlTag(() => '?');

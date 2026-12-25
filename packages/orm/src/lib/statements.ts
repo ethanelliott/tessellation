@@ -6,6 +6,7 @@ import {
   columnName,
   columnOf,
   metaOf,
+  type TableMeta,
   tableName,
 } from './table.js';
 import { inScope, ne, searchRank } from './where.js';
@@ -56,6 +57,46 @@ export function preciseAlias(key: string): string {
   return `precise:${key}`;
 }
 
+export function limitOf<Q extends SqlFragment>(
+  dialect: QueryDialect<Q>,
+  limit: number,
+): Q {
+  const rows = count(limit, 'limit');
+  return dialect.limit === undefined
+    ? dialect.sql`${rows}`
+    : dialect.limit(rows);
+}
+
+const columnTexts = new WeakMap<object, WeakMap<TableMeta, string>>();
+
+function allColumns<Q extends SqlFragment>(
+  table: AnyTable,
+  dialect: QueryDialect<Q>,
+): Q {
+  const meta = metaOf(table);
+  let texts = columnTexts.get(dialect);
+  if (texts === undefined) {
+    texts = new WeakMap();
+    columnTexts.set(dialect, texts);
+  }
+  let text = texts.get(meta);
+  if (text === undefined) {
+    ({ text } = listColumns(table, dialect, meta.keys));
+    texts.set(meta, text);
+  }
+  return dialect.sql.unsafe(text);
+}
+
+function listColumns<Q extends SqlFragment>(
+  table: AnyTable,
+  { sql }: QueryDialect<Q>,
+  keys: readonly string[],
+): Q {
+  return sql.join(
+    keys.map((key) => sql.identifier(columnName(columnOf(table, key)))),
+  );
+}
+
 export class Statements<Q extends SqlFragment> {
   private readonly name: Q;
 
@@ -68,7 +109,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   get columns(): Q {
-    return this.columnList(metaOf(this.table).keys);
+    return allColumns(this.table, this.dialect);
   }
 
   select(parts: SelectParts): Q {
@@ -94,7 +135,7 @@ export class Statements<Q extends SqlFragment> {
       const limit =
         parts.limit === undefined
           ? sql.unsafe(this.dialect.noLimit)
-          : sql`${count(parts.limit, 'limit')}`;
+          : limitOf(this.dialect, parts.limit);
       query = sql`${query} limit ${limit} offset ${count(parts.offset ?? 0, 'offset')}`;
     }
     return parts.forUpdate === undefined || this.dialect.rowLocks === false
@@ -291,7 +332,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   private columnList(keys: readonly string[]): Q {
-    return this.dialect.sql.join(keys.map((key) => this.identifier(key)));
+    return listColumns(this.table, this.dialect, keys);
   }
 
   private identifier(key: string): Q {
