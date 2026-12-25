@@ -115,6 +115,13 @@ export {
   type ProviderToken,
   type Type,
 } from './lib/di/token.js';
+export type { ErrorReport } from './lib/error-reporting/error-report.js';
+export {
+  ErrorReportingConfig,
+  type ErrorReportingOptions,
+  type ErrorReportingSettings,
+  provideErrorReporting,
+} from './lib/error-reporting/error-reporting.js';
 export type {
   FlagAudience,
   FlagRule,
@@ -201,18 +208,19 @@ export {
   withLogFields,
 } from './lib/logging/log-context.js';
 export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
+
 export {
   LoggingConfig,
   type LoggingSettings,
   type LogLevel,
   type LogThreshold,
 } from './lib/logging/logging-config.js';
+
 export {
   type PinoLike,
   pinoSink,
   type PinoSinkOptions,
 } from './lib/logging/pino-sink.js';
-
 export {
   Counter,
   Gauge,
@@ -224,7 +232,6 @@ export {
   type MetricOptions,
   type MetricSeries,
 } from './lib/metrics/metrics.js';
-
 export {
   MetricsConfig,
   type MetricsSettings,

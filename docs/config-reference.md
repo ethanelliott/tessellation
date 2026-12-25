@@ -33,6 +33,19 @@ Registered by every application.
 | `logging.redact.enabled` | boolean | `true` | Redact sensitive fields such as `authorization` and `password`, and passwords in URLs such as `postgres://user:pass@host`. |
 | `logging.redact.keys` | list of string: a field name | `[]` | More field names to redact, compared without case, `-` or `_`. |
 
+## errorReporting
+
+Registered by `provideErrorReporting()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `errorReporting.dsn` | secret: a DSN such as https://key@host/2 |  | Where to send reports, by the DSN of a project in Sentry or a compatible service such as GlitchTip. |
+| `errorReporting.level` | one of `warn`, `error`, `fatal` | `error` | Report log records at or above this level. |
+| `errorReporting.environment` | string: a name | `production` | Where the application runs, such as `production`. |
+| `errorReporting.release` | string: a version |  | The version running, such as a commit, to see which one brought an error. |
+| `errorReporting.history` | integer, 0 to 100 | `20` | How many log records from the same request or job to send with an error. |
+| `errorReporting.maxPerMinute` | integer, 1 to 10000 | `60` | The most reports to send per minute; the rest are counted in a warning. |
+
 ## otel
 
 Registered by every application.

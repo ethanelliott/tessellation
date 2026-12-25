@@ -397,6 +397,40 @@ after redaction. Records logged in a span carry its trace and span ids, so a
 failed request's trace links to its log lines. `otel.logs.level` exports only
 records at or above it, while `LOG_SINK` still gets everything.
 
+## Error reporting
+
+`provideErrorReporting()` sends errors to [Sentry](https://sentry.io) or a
+compatible service such as GlitchTip, without its SDK:
+
+```yaml
+errorReporting:
+  dsn: ${env:SENTRY_DSN}
+  environment: production
+  release: ${env:GIT_SHA:-}
+```
+
+Everything logged at `error` or above is reported: requests that failed with a
+5xx, failed jobs, uncaught errors, and what you log yourself. A report has the
+error with its causes, the fields it was logged with, and up to `history` records
+logged before it in the same request, all redacted like the logs.
+
+To send errors elsewhere, or as well, pass `report`:
+
+```ts
+provideErrorReporting(
+  {},
+  {
+    report: ({ record }) => inject(Pager).page(record.message),
+    ignore: ({ record }) => record.logger === 'http-client',
+  },
+);
+```
+
+- Without a `dsn` or `report`, as in development, it does nothing.
+- `maxPerMinute`, 60 by default, keeps an outage from using up your quota.
+- A report that cannot be sent is a warning in the log. Those on their way are
+  waited for on shutdown.
+
 ## Async context
 
 ```ts
