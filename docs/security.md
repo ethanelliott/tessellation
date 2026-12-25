@@ -163,6 +163,12 @@ to your server, and the browser sends your cookies with it. The upgrade is
 refused with 403 unless its `Origin` is the server's own host or is listed in
 `http.websocket.origins`, which defaults to `http.cors.origins`.
 
+### URLs from users
+
+A request to a URL that a user chose can reach what only your servers can.
+Send it with [`publicFetch()`](../packages/core#urls-from-users), which refuses
+private addresses. `sendWebhook()` does so by itself.
+
 ### Errors, docs and logs
 
 - Keep `http.errors.exposeInternal` and `http.errors.stack` off in
@@ -202,6 +208,12 @@ They parse to a `Secret`, which prints as `[Redacted]` in logs, JSON and
 JWTs and passwords in URLs are redacted from logs whatever their field name.
 
 Config errors name the setting and where it came from, never its value.
+
+Text that has to stay secret in the database, such as a tax number or another
+service's token, can be stored with
+[`Encryption`](../packages/core#encryption-and-tokens). A copy of the database
+is then useless without `encryption.keys`. Keep the keys apart from the
+backups, and keep a copy of them: without the key the text is lost.
 
 ### The health port
 

@@ -1,13 +1,5 @@
-import { type Duration, toMilliseconds } from '../config/settings-schema.js';
-import { errorMessage } from '../util/errors.js';
-import { timerDelay } from '../util/timeout.js';
-
-export function durationOption(
-  value: Duration | undefined,
-  name: string,
-): number | undefined {
-  return value === undefined ? undefined : toMilliseconds(value, name);
-}
+import { errorMessage } from './errors.js';
+import { timerDelay } from './timeout.js';
 
 export function backoff(
   attempt: number,

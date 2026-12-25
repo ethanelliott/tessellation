@@ -123,7 +123,7 @@ export interface SpanOptions {
 export class Tracer {
   private readonly recorders = (
     inject(RECORDERS, { optional: true }) ?? []
-  ).filter((recorder) => recorder !== undefined);
+  ).filter((recorder) => recorder?.span !== undefined);
   private readonly sampleRate =
     inject(TRACING, { optional: true })?.sampleRate ??
     (this.recorders.length > 0 ? 0 : undefined);
@@ -191,7 +191,7 @@ export class Tracer {
     if (exporters.length > 0 || this.recorders.length > 0) {
       const finished = span.finish();
       for (const recorder of this.recorders) {
-        recorder.span(finished);
+        recorder?.span?.(finished);
       }
       for (const exporter of exporters) {
         this.exportTo(exporter, finished);

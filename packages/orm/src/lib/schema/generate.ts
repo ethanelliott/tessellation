@@ -2,7 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { AnyTable } from '../table.js';
-import { diffSchema, type SchemaChange } from './diff.js';
+import { diffSchema, type SchemaChange, type TableChange } from './diff.js';
 import {
   type ColumnDialect,
   type DatabaseSchema,
@@ -24,6 +24,8 @@ export interface SchemaDialect extends ColumnDialect {
   /** Starts a transaction, for a step that needs one in a migration that opts out. */
   readonly begin: string;
   render: (changes: readonly SchemaChange[]) => RenderedMigration;
+  /** Whether the database refuses this change to a table while views read it. */
+  disturbsViews: (change: TableChange) => boolean;
 }
 
 export interface GenerateOptions {
@@ -55,12 +57,13 @@ export async function generateMigration(
   options: GenerateOptions,
 ): Promise<GeneratedMigration | undefined> {
   const desired = describeTables(options.tables, options.dialect);
-  const changes = diffSchema(options.current, desired);
+  const { disturbsViews } = options.dialect;
+  const changes = diffSchema(options.current, desired, { disturbsViews });
   if (changes.length === 0) {
     return undefined;
   }
   const up = options.dialect.render(changes);
-  const reverse = reverseChanges(options.current, desired);
+  const reverse = reverseChanges(options.current, desired, disturbsViews);
   const down = options.dialect.render(reverse);
   const undoing = options.dialect.render(
     reverse.filter((change) => change.kind !== 'dropTable'),
@@ -88,14 +91,23 @@ export async function generateMigration(
 function reverseChanges(
   current: DatabaseSchema,
   desired: DatabaseSchema,
+  disturbsViews: SchemaDialect['disturbsViews'],
 ): SchemaChange[] {
-  const before = new Set(current.tables.map((table) => table.name));
-  const names = new Set(desired.tables.map((table) => table.name));
+  const before = namesIn(current);
+  const names = namesIn(desired);
+  const others = current.views.filter(({ name }) => !names.has(name));
   return diffSchema(
-    desired,
-    { tables: current.tables.filter((table) => names.has(table.name)) },
-    [...names].filter((name) => !before.has(name)),
+    { ...desired, views: [...desired.views, ...others] },
+    {
+      ...current,
+      tables: current.tables.filter((table) => names.has(table.name)),
+    },
+    { drop: [...names].filter((name) => !before.has(name)), disturbsViews },
   );
+}
+
+function namesIn({ tables, views }: DatabaseSchema): Set<string> {
+  return new Set([...tables, ...views].map(({ name }) => name));
 }
 
 interface ModuleParts {

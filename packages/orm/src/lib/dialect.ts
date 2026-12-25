@@ -29,6 +29,21 @@ export interface SearchTerms<Q extends SqlFragment> {
   readonly rank: Q;
 }
 
+/** Encrypts the values of `encrypted()` columns: `Encryption` from `@tessellation/core`. */
+export interface TextEncryption {
+  encrypt: (text: string, purpose: string) => string;
+  decrypt: (encrypted: string, purpose: string) => string;
+}
+
+/** What a value within a JSON column is compared as. `any` is for null, which is also what a missing key has. */
+export type JsonType = 'string' | 'number' | 'boolean' | 'any';
+
+/** A value within a JSON column: the keys that lead to it, none for all of it. */
+export interface JsonPlace<Q extends SqlFragment> {
+  readonly column: Q;
+  readonly path: readonly string[];
+}
+
 /** How a database writes queries and converts values. */
 export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly name: string;
@@ -43,8 +58,18 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   toDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** A value as the driver returned it, as the row type has it. */
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
+  /** What `encrypted()` columns use. Without it they can't be read or written. */
+  readonly encryption?: TextEncryption | undefined;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
+  /** An expression for a value within a JSON column, null when it is not a `type`. */
+  jsonValue: (place: JsonPlace<Q>, type: JsonType) => Q;
+  /** Compares a list within a JSON column with `values`. */
+  compareJsonLists: (
+    operator: ListOperator,
+    place: JsonPlace<Q>,
+    values: readonly unknown[],
+  ) => Q;
   /** Compares text columns, the most telling first, with what someone searched for. */
   search: (columns: readonly Q[], search: TextSearch) => SearchTerms<Q>;
   /** How far a vector column's values are from `to`, already converted by `toDriver`. */

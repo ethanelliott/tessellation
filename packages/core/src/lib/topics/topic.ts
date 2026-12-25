@@ -27,6 +27,14 @@ export interface SubscribeOptions<K> {
   replay?: boolean;
 }
 
+/** What a socket or an event stream can subscribe to: a topic, or a presence. */
+export interface TopicSource<T, K> {
+  subscribe: (
+    listener: TopicListener<T>,
+    options?: SubscribeOptions<K>,
+  ) => () => void;
+}
+
 export interface WatchOptions<K> extends SubscribeOptions<K> {
   /** Ends the iteration. */
   signal?: AbortSignal;
