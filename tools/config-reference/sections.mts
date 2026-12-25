@@ -113,6 +113,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideMail()` from `@tessellation/mail`',
   },
   {
+    key: 'vite',
+    file: 'packages/http/src/lib/vite/config.ts',
+    shape: 'shape',
+    provider: '`provideVite()`',
+  },
+  {
     key: 'dashboard',
     file: 'packages/http/src/lib/dashboard/config.ts',
     shape: 'dashboardShape',

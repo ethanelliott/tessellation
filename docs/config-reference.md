@@ -301,6 +301,19 @@ Registered by `provideMail()` from `@tessellation/mail`.
 | `mail.maxConnections` | integer, 1 to 100 | `5` | Connections to keep open to the server. |
 | `mail.timeout` | duration | `30s` | Give up connecting, or waiting for the server, after this long. |
 
+## vite
+
+Registered by `provideVite()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `vite.dev` | boolean | `false` | Serve the sources through Vite's development server, instead of what `vite build` made. |
+| `vite.root` | string: a directory | `web` | The directory of the web app, where its `index.html` and `vite.config.ts` are. |
+| `vite.path` | string: a path that starts with / | `/` | Where the app is served. Vite's `base` has to be the same. |
+| `vite.outDir` | string: a directory | `dist` | Where `vite build` puts the app, within `root`. |
+| `vite.assetsDir` | string: a directory | `assets` | Where in `outDir` the files with a hash in their name are, which browsers may keep. |
+| `vite.port` | integer, 1 to 65535 | `5173` | The port for Vite's development server, or the first free one after it. |
+
 ## dashboard
 
 Registered by `provideDashboard()` from `@tessellation/http/dashboard`.

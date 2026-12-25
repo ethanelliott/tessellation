@@ -78,7 +78,7 @@ interface Variant extends FoundFile {
 type Found = 'directory' | FoundFile | undefined;
 type Served = Reply<FileBody> | Reply<undefined>;
 
-class StaticDirectory {
+export class StaticDirectory {
   private readonly root: string;
   private readonly cache: string;
   private readonly index: string | false;
