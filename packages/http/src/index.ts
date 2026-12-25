@@ -111,6 +111,7 @@ export {
   HttpError,
   type HttpErrorOptions,
   notFound,
+  tooManyRequests,
   unauthorized,
   unprocessable,
 } from './lib/errors.js';

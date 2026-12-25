@@ -232,7 +232,10 @@ export class HttpServer implements AsyncDisposable {
         }),
       );
     }
-    routes.push(...compileRoutes(this.separate.map(({ tree }) => tree)));
+    for (const { tree, globalMiddleware = false } of this.separate) {
+      const middleware = globalMiddleware ? this.globalMiddleware() : [];
+      routes.push(...compileRoutes([tree], { middleware }));
+    }
     return routes;
   }
 

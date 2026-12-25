@@ -41,6 +41,10 @@ export {
   version,
 } from './lib/columns.js';
 export type { Match } from './lib/comparison.js';
+export {
+  type ConstraintViolation,
+  constraintViolation,
+} from './lib/constraint-violation.js';
 export { CursorError } from './lib/cursor.js';
 export type {
   FindOptions,

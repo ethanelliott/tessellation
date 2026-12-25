@@ -88,6 +88,20 @@ export function verifyTotp(
 }
 
 /**
+ * The code that an authenticator app shows for a secret, for tests.
+ *
+ * ```ts
+ * await client.post('/account/sign-in/code', { challenge, code: totpCode(secret) });
+ * ```
+ */
+export function totpCode(secret: string, at = new Date()): string {
+  return codeAt(
+    totpKey(secret),
+    Math.floor(at.getTime() / 1000 / STEP_SECONDS),
+  );
+}
+
+/**
  * Codes for signing in without the authenticator app, each to be used once.
  * Show `codes` to the user and store only `hashes`.
  */
