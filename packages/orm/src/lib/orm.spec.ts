@@ -86,6 +86,9 @@ const dialect: QueryDialect<Fragment> = {
   distance: (_, name, to) => sql`distance(${name}, ${to})`,
   compareLists: (operator, column, list) =>
     sql`${column} ${sql.unsafe(operator)} ${list}`,
+  jsonValue: ({ column, path }) => sql`${column} -> ${path.join('.')}`,
+  compareJsonLists: (operator, { column }, list) =>
+    sql`${column} ${sql.unsafe(operator)} ${list}`,
 };
 
 const users = table('users', {

@@ -38,6 +38,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideCache()`',
   },
   {
+    key: 'locks',
+    file: 'packages/core/src/lib/locks/lock-backend.ts',
+    shape: 'locks',
+    provider: '`provideLocks()`',
+  },
+  {
     key: 'threads',
     file: 'packages/core/src/lib/threads/threads.ts',
     shape: 'threads',
@@ -73,6 +79,12 @@ export const SECTIONS: readonly SectionSource[] = [
     file: 'packages/core/src/lib/http-client/config.ts',
     shape: 'clientShape',
     provider: '`provideHttpClient()`',
+  },
+  {
+    key: 'encryption',
+    file: 'packages/core/src/lib/encryption/encryption.ts',
+    shape: 'encryption',
+    provider: '`provideEncryption()`',
   },
   {
     key: 'http',

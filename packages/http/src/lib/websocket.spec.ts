@@ -1,6 +1,7 @@
 import {
   type Application,
   createApplication,
+  definePresence,
   defineTopic,
   inject,
   LOG_SINK,
@@ -22,6 +23,7 @@ import {
   provideHttp,
   provideRoutes,
   routes,
+  sse,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 import { compileRoutes } from './compile.js';
@@ -47,6 +49,8 @@ const Chat = defineTopic<{ room: string; text: string }, string>('chat', {
 
 const Whispers = defineTopic<{ from: string; text: string }>('whispers');
 
+const Here = definePresence<string>('here');
+
 const shout = vi.fn(({ text }: { text: string }) => text.toUpperCase());
 
 const tree = routes('/ws', (r) => [
@@ -65,6 +69,27 @@ const tree = routes('/ws', (r) => [
     message: (socket, message) => {
       inject(Whispers).publish({ from: socket.id, text: String(message) });
     },
+  }),
+  r.websocket('/here/:name', {
+    upgrade: ({ params }) => params.name,
+    open: (socket) => {
+      const id = socket.data;
+      const entry = socket.join(inject(Here), { key: 'a', id, value: id });
+      entry.update(`${id}!`);
+      socket.join(inject(Here), { key: 'b', id, value: id }).leave();
+      socket.subscribe(inject(Here), { key: 'a' });
+    },
+    close: (socket) => {
+      const id = socket.data;
+      socket.join(inject(Here), { key: 'late', id, value: id }).update('x');
+    },
+  }),
+  r.get('/here', {
+    handler: () =>
+      sse((events) => {
+        events.join(inject(Here), { key: 'a', id: 'sse', value: 'sse' });
+        events.subscribe(inject(Here), { key: 'a' });
+      }),
   }),
   r.websocket('/echo', {
     message: (socket, message) => {
@@ -327,6 +352,37 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
 
     expect(await heard).toEqual(['HEY', 'HEY']);
     expect(shout).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps someone present until the connection closes', async () => {
+    const { app, base } = await start();
+    const here = app.get(Here);
+    const seen: string[] = [];
+    here.subscribe((event) => {
+      seen.push(
+        event.type === 'members' ? '' : `${event.type} ${event.member.value}`,
+      );
+    });
+    const ada = await connect(`ws://${base}/ws/here/ada`);
+    const controller = new AbortController();
+    const response = await fetch(`http://${base}/ws/here`, {
+      signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    await vi.waitFor(() => expect(here.members('a')).toHaveLength(2));
+    controller.abort();
+    await vi.waitFor(() => expect(here.members('a')).toHaveLength(1));
+    ada.close();
+    await vi.waitFor(() => expect(here.keys()).toEqual([]));
+    expect(seen).toEqual([
+      'joined ada',
+      'updated ada!',
+      'joined ada',
+      'left ada',
+      'joined sse',
+      'left sse',
+      'left ada!',
+    ]);
   });
 
   it("leaves out the values a filter rejects, such as a socket's own", async () => {
