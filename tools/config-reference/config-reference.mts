@@ -290,6 +290,7 @@ export function renderConfigReference(): string {
       moduleResolution: ts.ModuleResolutionKind.NodeNext,
       strict: true,
       noEmit: true,
+      noLib: true,
       paths: { '@tessellation/*': [join(root, 'packages/*/src/index.ts')] },
     },
   );
