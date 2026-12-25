@@ -235,6 +235,13 @@ export {
   MetricsRegistry,
 } from './lib/metrics/registry.js';
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
+export {
+  type CpuProfile,
+  type HeapProfile,
+  type ProfileOptions,
+  recordCpuProfile,
+  recordHeapProfile,
+} from './lib/profiling/profiles.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
 export {
   defineTopic,
