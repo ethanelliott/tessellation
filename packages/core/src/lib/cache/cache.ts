@@ -198,7 +198,7 @@ export class Cache implements AsyncDisposable {
       isCurrent,
     }: { options: CacheLoadOptions; isCurrent: () => boolean },
   ): Promise<T> {
-    const value = await load();
+    const value: T = await load();
     if (value !== undefined && isCurrent()) {
       await this.store(key, value, options);
     }

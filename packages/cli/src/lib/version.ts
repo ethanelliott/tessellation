@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 
 function readVersion(): string {
   const manifest: unknown = createRequire(import.meta.url)(
-    '../../package.json',
+    '@tessellation/cli/package.json',
   );
   if (
     typeof manifest === 'object' &&
