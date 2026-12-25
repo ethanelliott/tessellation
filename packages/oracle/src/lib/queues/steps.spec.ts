@@ -26,6 +26,7 @@ import {
   vi,
 } from 'vitest';
 
+import { eventually } from '../../../test-eventually.js';
 import { TestSchemas } from '../../../test-schemas.js';
 import { Database, provideDatabase, provideQueues, sql } from '../../index.js';
 
@@ -225,7 +226,7 @@ describe('steps', () => {
     ]);
     const orders = app.injector.get(Orders);
     const id = (await orders.add(1, { key: 'order' })) ?? '';
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect((await orders.get(id))?.state).toBe('delayed');
     });
     await expect(
@@ -239,7 +240,7 @@ describe('steps', () => {
       true,
     );
     expect(await orders.emit(id, Approved, { by: 'b' })).toBe(true);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect(await orders.get(id)).toMatchObject({
         state: 'done',
         result: ['a', 'b'],
@@ -263,7 +264,7 @@ describe('steps', () => {
       }),
     ]);
     const id = (await numbers.add(1)) ?? '';
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const waits = await numbers.steps(id);
       expect(waits.filter(({ kind }) => kind === 'wait')).toHaveLength(2);
     });
@@ -318,7 +319,7 @@ describe('steps', () => {
       { data: 1 },
       { data: 2, delay: '1h', key: 'later' },
     ]);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect((await numbers.get(id))?.state).toBe('active');
     });
     expect(await numbers.cancel(id)).toBe(true);
@@ -326,7 +327,7 @@ describe('steps', () => {
     expect(await numbers.cancel(id)).toBe(false);
     expect(await numbers.cancel('nonsense')).toBe(false);
     expect(await numbers.steps('nonsense')).toEqual([]);
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(reason).toBeDefined();
     });
     for (const cancelled of [id, later]) {

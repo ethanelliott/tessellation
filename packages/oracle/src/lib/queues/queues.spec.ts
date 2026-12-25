@@ -31,6 +31,7 @@ import {
   vi,
 } from 'vitest';
 
+import { eventually } from '../../../test-eventually.js';
 import { TestSchemas } from '../../../test-schemas.js';
 import { Database, provideDatabase, provideQueues, sql } from '../../index.js';
 
@@ -146,7 +147,7 @@ describe('queues', () => {
       createdAt: expect.any(Date),
       finishedAt: expect.any(Date),
     });
-    await vi.waitFor(() => {
+    await eventually(() => {
       const added = adding.spans.find(
         ({ name }) => name === 'queue add numbers',
       );
@@ -183,7 +184,7 @@ describe('queues', () => {
       await sleep(50);
       expect(seen).toEqual([]);
     });
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(seen).toEqual([2]);
     });
   });
@@ -197,7 +198,7 @@ describe('queues', () => {
 
     const alone = counting(Numbers);
     const first = await start([alone.worker]);
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(alone.seen.length).toBeGreaterThan(5);
     });
     await first.app.stop();
@@ -211,7 +212,7 @@ describe('queues', () => {
       counting(Numbers, { concurrency: 5 }),
     ];
     await Promise.all([start([two.worker]), start([three.worker])]);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect(await adding.numbers.counts()).toEqual({
         waiting: 0,
         ready: 0,
@@ -288,7 +289,7 @@ describe('queues', () => {
     const started = Date.now();
     await numbers.add(1, { delay: 150, priority: 1 });
     await numbers.add(2, { runAt: new Date(started - 1000) });
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(seen).toContain(1);
     });
     expect(Date.now() - started).toBeGreaterThanOrEqual(150);
@@ -442,13 +443,13 @@ describe('queues', () => {
       { lockDuration: '1s' },
     );
     const id = await numbers.add(1);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect((await numbers.get(id ?? ''))?.state).toBe('active');
     });
     await db.query(
       sql`update tessellation_jobs set worker = 'other', locked_until = systimestamp + interval '1' minute`,
     );
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(reason).toMatchObject({
         message: expect.stringContaining('lost the job'),
       });
@@ -467,7 +468,7 @@ describe('queues', () => {
     await db.query(
       sql`update tessellation_jobs set finished_at = systimestamp - interval '2' hour where id = ${old}`,
     );
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect(await numbers.get(old ?? '')).toBeUndefined();
     });
     expect(await numbers.get(recent ?? '')).toBeDefined();
@@ -570,16 +571,21 @@ describe('queues', () => {
       lockDuration: '1s',
       keepDone: 0,
     });
-    const first = await numbers.add(1);
+    const { first, held, last } = await db.transaction(async () => {
+      const done = await numbers.add(1);
+      const delayed = await numbers.add(2, { delay: '1h' });
+      const waiting = await numbers.add(3, {
+        after: [done ?? '', delayed ?? ''],
+      });
+      return { first: done, held: delayed, last: waiting };
+    });
     await finished(numbers, first);
-    const held = await numbers.add(2, { delay: '1h' });
-    const last = await numbers.add(3, { after: [first ?? '', held ?? ''] });
     await sleep(700);
     expect(await numbers.get(first ?? '')).toBeDefined();
     await db.query(
       sql`update tessellation_jobs set state = 'done' where id = ${held}`,
     );
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect((await numbers.counts()).waiting).toBe(0);
     });
     expect(last).toBeDefined();
