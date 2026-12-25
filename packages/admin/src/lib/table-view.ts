@@ -55,7 +55,8 @@ export class TableView {
     this.table = table;
     this.options = options;
     this.meta = metaOf(table);
-    const { name, columns, keys, primaryKey } = this.meta;
+    const { name, columns, keys, primaryKey, view } = this.meta;
+    const readOnly = options.readOnly === true || view !== undefined;
     this.name = name;
     this.label = options.label ?? words(name);
     const hidden = keys.filter((key) => this.isHidden(key));
@@ -76,11 +77,10 @@ export class TableView {
     this.hasPages =
       primaryKey.length > 0 &&
       primaryKey.every((key) => isEditable(columns[key].config));
-    this.canDelete =
-      this.hasPages && options.delete !== false && options.readOnly !== true;
+    this.canDelete = this.hasPages && options.delete !== false && !readOnly;
     this.canCreate =
       options.create !== false &&
-      options.readOnly !== true &&
+      !readOnly &&
       hidden.every((key) => isOptional(columns[key].config)) &&
       this.fields.every(({ readOnly, optional }) => !readOnly || optional);
   }
@@ -172,6 +172,7 @@ export class TableView {
       isKey: primaryKey.includes(key),
       readOnly:
         readOnly === true ||
+        this.meta.view !== undefined ||
         readOnly.includes(key) ||
         !isEditable(config) ||
         isManaged(config),
@@ -203,12 +204,14 @@ function isManaged({
   kind,
   role,
   onUpdate,
+  generated,
   default: value,
 }: ColumnConfig): boolean {
   return (
     kind === 'id' ||
     role !== undefined ||
     onUpdate !== undefined ||
+    generated !== undefined ||
     value?.kind === 'now'
   );
 }
@@ -217,6 +220,8 @@ function isOptional(config: ColumnConfig): boolean {
   return (
     config.kind === 'id' ||
     config.nullable ||
+    config.generated !== undefined ||
+    config.scopedTo !== undefined ||
     config.default !== undefined ||
     config.defaultFn !== undefined
   );

@@ -88,9 +88,8 @@ export class Repository<
     const W extends WithOption<T> = NoRelations,
     const S extends KeyOf<T> = KeyOf<T>,
   >(options: FindOptions<T, W, S> = {}): Promise<Selected<T, W, S>[]> {
-    const { rows } = await this.read(options);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    return this.trimmed(rows, options) as Selected<T, W, S>[];
+    return (await this.load(options)) as Selected<T, W, S>[];
   }
 
   /** The first row matching, or undefined. */
