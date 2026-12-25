@@ -552,6 +552,39 @@ await db.from(recipes).find({
 });
 ```
 
+## Broken constraints
+
+`constraintViolation()` tells which rule of the database an error is about, the
+same way for PostgreSQL and SQLite: `unique`, `reference`, `required` or
+`check`, with the columns or the constraint where the database names them. Let
+the database decide, rather than looking first, since another request can insert
+the same value in between:
+
+```ts
+try {
+  await db.from(users).insert({ email });
+} catch (error) {
+  if (constraintViolation(error)?.kind === 'unique') {
+    throw conflict('This address has an account already.');
+  }
+  throw error;
+}
+```
+
+Or answer 409 to all of them, in one place:
+
+```ts
+provideErrorMappers((error) => {
+  const broken = constraintViolation(error);
+  return broken?.kind === 'unique'
+    ? conflict(`Another row has this ${broken.columns.join(' and ')}.`)
+    : undefined;
+});
+```
+
+In a PostgreSQL transaction a failed query ends it. To carry on, put the query
+in a `transaction()` of its own, which is a savepoint.
+
 ## Audit log
 
 `auditStore()` keeps what `audit()` from `@tessellation/core` records in

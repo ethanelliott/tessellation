@@ -39,6 +39,10 @@ export {
   vector,
   version,
 } from './lib/columns.js';
+export {
+  type ConstraintViolation,
+  constraintViolation,
+} from './lib/constraint-violation.js';
 export { CursorError } from './lib/cursor.js';
 export type {
   FindOptions,
