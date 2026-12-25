@@ -84,7 +84,9 @@ describe('locks.backend: postgres', () => {
       await new Promise((resolve) => setTimeout(resolve, 1300));
       expect(await second.locks.tryRun('a', () => 1)).toBeUndefined();
 
-      await first.db.query(sql`update ${name} set locked_until = now()`);
+      await first.db.query(
+        sql`update ${name} set holder = 'other', locked_until = now()`,
+      );
       await second.locks.run('a', async () => {
         await new Promise((resolve) => setTimeout(resolve, 500));
         expect(signal.aborted).toBe(true);
