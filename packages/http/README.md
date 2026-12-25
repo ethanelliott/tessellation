@@ -690,6 +690,42 @@ Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
 principal, and an optional `middleware` runs around the request, to change the
 reply.
 
+### Policies
+
+`requireRoles()` and `authorize()` look only at who is asking. When it also
+depends on what they ask for, keep the rules together in a policy:
+
+```ts
+export const projectPolicy = definePolicy(
+  {
+    create: (who) => who !== undefined,
+    read: (who, project: Project) =>
+      project.public || project.ownerId === who?.id,
+    delete: (who, project: Project) => project.ownerId === who?.id,
+  },
+  { visible: 'read' },
+);
+
+r.delete('/:id', {
+  handler: async ({ params }) => {
+    const project = await inject(Projects).byId(params.id);
+    await projectPolicy.check('delete', project);
+    await inject(Projects).delete(project);
+    return noContent();
+  },
+});
+```
+
+- `check()` throws 401 for a request without credentials and 403 for one that
+  may not do it. With `visible`, whoever can't `read` the project gets a 404
+  instead, so that the reply doesn't tell that it exists.
+- `allows()` returns a boolean. `actions(project)` returns one for every rule,
+  for a page to know which buttons to show.
+- Rules run in the injection context and can be async, such as to look up a
+  team. `projectPolicy.rules.read(who, project)` calls one in a test.
+- A list needs a condition in its query, so that the database leaves out what
+  the user can't read.
+
 ### Sessions and passwords
 
 `sessionAuth()` signs people in with a cookie. `signIn()` starts a session,
