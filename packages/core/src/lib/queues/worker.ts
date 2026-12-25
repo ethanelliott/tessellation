@@ -4,11 +4,12 @@ import { inject } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
 import type { Provider } from '../di/provider.js';
 import { Logger } from '../logging/logger.js';
+import type { DurableSteps } from './job-steps.js';
 import { QueueWorker } from './queue-worker.js';
 import type { QueueDefinition } from './queue.js';
 import { Queues } from './queues.js';
 
-export interface WorkerContext<Data> {
+export interface WorkerContext<Data> extends DurableSteps {
   /** The data the job was added with. */
   readonly data: Data;
   readonly id: string;

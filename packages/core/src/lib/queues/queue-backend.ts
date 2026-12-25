@@ -23,7 +23,28 @@ export interface FinishedJob {
 export interface FailedAttempt {
   readonly error: string;
   readonly retryIn: number | undefined;
+  /** What to count the attempt as: 1 when the job got further than before. */
+  readonly attempt: number;
 }
+
+/** What a job recorded: a step it took, a sleep or wait it began, or an event sent to it. */
+export type StepKind = 'step' | 'sleep' | 'wait' | 'event';
+
+/** Names what a job recorded. `position` counts those with the same kind and name, from 1. */
+export interface StepKey {
+  readonly kind: StepKind;
+  readonly name: string;
+  readonly position: number;
+}
+
+/** What a job recorded, with its value as JSON. */
+export interface SavedStep extends StepKey {
+  readonly value: string | null;
+  readonly savedAt: Date;
+}
+
+/** Names a job by its id, or an unfinished one by its key. */
+export type JobReference = { readonly id: string } | { readonly key: string };
 
 /** How many jobs a queue has in a state. */
 export interface JobCount {
@@ -43,6 +64,29 @@ export interface RescuedJob {
   readonly id: string;
   readonly queue: string;
   readonly state: JobState;
+}
+
+/** Keeps what jobs record, to go on from there. */
+export interface StepBackend {
+  /** Continues the job after `wait` milliseconds, or at once when it has more than `eventsSeen` events. Forgets its attempts. */
+  suspend: (
+    job: ClaimedJob,
+    pause: { readonly wait: number; readonly eventsSeen: number },
+  ) => Promise<void>;
+  /** What the job recorded, in order. */
+  list: (id: string) => Promise<SavedStep[]>;
+  /** Records a step, in the caller's transaction. Returns false when this worker no longer has the job. */
+  save: (
+    job: Pick<ClaimedJob, 'id' | 'attempt'>,
+    step: StepKey,
+    value: string | undefined,
+  ) => Promise<boolean>;
+  /** Records an event for a job that is not done, and wakes it if it is suspended and waited for one with this name. Returns false without such a job. */
+  emit: (
+    queue: string,
+    job: JobReference,
+    event: { readonly name: string; readonly value: string | undefined },
+  ) => Promise<boolean>;
 }
 
 /**
@@ -65,6 +109,9 @@ export interface QueueBackend {
   finish: (jobs: readonly FinishedJob[]) => Promise<Finished>;
   finishInTransaction: (job: FinishedJob) => Promise<Finished>;
   fail: (job: ClaimedJob, attempt: FailedAttempt) => Promise<void>;
+  readonly steps: StepBackend;
+  /** Fails an unfinished job for good. Returns false without such a job. */
+  cancel: (queue: string, job: JobReference) => Promise<boolean>;
   /** Gives jobs back that did not run to the end, without counting the attempt. */
   release: (queue: string, jobs: readonly ClaimedJob[]) => Promise<void>;
   /** Makes jobs ready that waited for `jobs`, once nothing else holds them. */

@@ -41,11 +41,20 @@ const CREATE = `
   );
   create index if not exists tessellation_job_waits_on
     on tessellation_job_waits (on_id);
+  create table if not exists tessellation_job_steps (
+    job_id bigint not null references tessellation_jobs on delete cascade,
+    kind text not null check (kind in ('step', 'sleep', 'wait', 'event')),
+    name text not null,
+    position integer not null,
+    value json,
+    saved_at timestamptz not null default clock_timestamp(),
+    primary key (job_id, kind, name, position)
+  );
 `;
 
 export async function createJobsTable(pool: pg.Pool): Promise<void> {
   const { rows } = await pool.query<{ found: boolean }>(
-    `select to_regclass('tessellation_jobs') is not null as found`,
+    `select to_regclass('tessellation_job_steps') is not null as found`,
   );
   if (!rows[0]?.found) {
     await pool.query(CREATE);

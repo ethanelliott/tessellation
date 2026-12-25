@@ -51,7 +51,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await admin.query(
-    `drop table if exists ${schema}.tessellation_job_waits, ${schema}.tessellation_jobs`,
+    `drop table if exists ${schema}.tessellation_job_steps, ${schema}.tessellation_job_waits, ${schema}.tessellation_jobs`,
   );
 });
 
@@ -464,7 +464,7 @@ describe('queues', () => {
     );
     await vi.waitFor(() => {
       expect(reason).toMatchObject({
-        message: 'Another worker took this job over.',
+        message: expect.stringContaining('lost the job'),
       });
     });
     expect((await numbers.get(id ?? ''))?.state).toBe('active');

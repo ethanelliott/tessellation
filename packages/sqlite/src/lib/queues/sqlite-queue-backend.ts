@@ -10,10 +10,12 @@ import {
   type Finished,
   type FinishedJob,
   type JobCount,
+  type JobReference,
   type NewJob,
   type QueueBackend,
   randomHex,
   type RescuedJob,
+  type StepBackend,
 } from '@tessellation/core/integration';
 import type { SqlQuery } from '@tessellation/orm';
 
@@ -21,10 +23,14 @@ import type { SqliteDatabase } from '../database.js';
 import type { DatabaseDefinition } from '../definition.js';
 import { sql } from '../sql.js';
 import { JOBS_SCHEMA } from './schema.js';
+import {
+  held,
+  referred,
+  SqliteJobSteps,
+  UNFINISHED,
+} from './sqlite-job-steps.js';
 
 const CLEANED = 1000;
-
-const UNFINISHED = sql`('waiting', 'ready', 'delayed', 'active')`;
 
 const HELD_UP = sql`exists (
   select 1 from tessellation_job_waits as waits
@@ -70,10 +76,15 @@ export class SqliteQueueBackend implements QueueBackend {
   private readonly db: SqliteDatabase;
   private readonly lockDuration = inject(QueuesConfig).lockDuration;
   private readonly worker = randomHex(16);
+  readonly steps: StepBackend;
   private readonly wakers = new Map<string, Set<() => void>>();
 
   constructor(database: DatabaseDefinition) {
     this.db = inject(database);
+    this.steps = new SqliteJobSteps(this.db, {
+      worker: this.worker,
+      changed: (query) => this.changed(query),
+    });
   }
 
   async start(): Promise<void> {
@@ -214,19 +225,28 @@ export class SqliteQueueBackend implements QueueBackend {
   }
 
   async fail(
-    { id, attempt }: ClaimedJob,
-    { error, retryIn }: FailedAttempt,
+    job: ClaimedJob,
+    { error, retryIn, attempt }: FailedAttempt,
   ): Promise<void> {
     const now = Date.now();
     await this.changed(sql`
       update tessellation_jobs
       set state = ${retryIn === undefined ? 'failed' : 'delayed'}, error = ${error},
+        attempt = ${attempt},
         run_at = ${Math.ceil(now + (retryIn ?? 0))},
         finished_at = ${retryIn === undefined ? now : null},
         worker = null, locked_until = null
-      where id = ${id} and attempt = ${attempt}
-        and worker = ${this.worker} and state = 'active'
+      where ${held(job, this.worker)}
       returning queue`);
+  }
+
+  async cancel(queue: string, job: JobReference): Promise<boolean> {
+    const { rowCount } = await this.db.query(sql`
+      update tessellation_jobs
+      set state = 'failed', error = 'Cancelled.', finished_at = ${Date.now()},
+        worker = null, locked_until = null
+      where queue = ${queue} and ${referred(job)} and state in ${UNFINISHED}`);
+    return rowCount > 0;
   }
 
   async release(queue: string, jobs: readonly ClaimedJob[]): Promise<void> {

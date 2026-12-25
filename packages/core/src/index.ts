@@ -285,10 +285,24 @@ export {
 } from './lib/metrics/registry.js';
 
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
+export {
+  type CpuProfile,
+  type HeapProfile,
+  type ProfileOptions,
+  recordCpuProfile,
+  recordHeapProfile,
+} from './lib/profiling/profiles.js';
 export { QueuesConfig, type QueuesSettings } from './lib/queues/config.js';
+export { defineJobEvent, type JobEvent } from './lib/queues/job-event.js';
+export type {
+  DurableSteps,
+  StepOptions,
+  WaitFor,
+} from './lib/queues/job-steps.js';
 export {
   type JobOptions,
   type JobState,
+  type JobStep,
   type RetryOptions,
   type StoredJob,
   UnrecoverableError,
@@ -309,13 +323,6 @@ export {
   tenantScope,
   withTenant,
 } from './lib/tenancy/tenancy.js';
-export {
-  type CpuProfile,
-  type HeapProfile,
-  type ProfileOptions,
-  recordCpuProfile,
-  recordHeapProfile,
-} from './lib/profiling/profiles.js';
 export {
   defineThreadTask,
   provideThreads,

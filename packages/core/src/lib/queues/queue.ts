@@ -1,15 +1,18 @@
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { formatTraceparent, Tracer } from '../tracing/tracing.js';
+import type { JobEvent } from './job-event.js';
 import {
   JOB_ID,
   type JobOptions,
   type JobState,
+  type JobStep,
   type NewJob,
   newJob,
   type RetryOptions,
   type StoredJob,
 } from './job.js';
+import type { JobReference } from './queue-backend.js';
 import { Queues } from './queues.js';
 
 /** A queue of jobs with `Data` that return `Result`, in the application's database. */
@@ -93,6 +96,47 @@ export class Queue<Data = unknown, Result = unknown> {
     return JOB_ID.test(id) && this.backend.remove(this.name, id);
   }
 
+  /**
+   * Sends an event to a job that is not done, whether it waits for it yet or
+   * not. Name the job by its id or its `key`. Returns false without such a
+   * job. In a transaction the event is sent when it commits.
+   *
+   * ```ts
+   * await inject(Orders).emit({ key: order.id }, Paid, { amount: 20 });
+   * ```
+   */
+  async emit<T>(
+    job: string | { readonly key: string },
+    event: JobEvent<T>,
+    ...[value]: undefined extends T ? [value?: T] : [value: T]
+  ): Promise<boolean> {
+    const reference = referenceTo(job);
+    return (
+      reference !== undefined &&
+      this.backend.steps.emit(this.name, reference, {
+        name: event.name,
+        value: JSON.stringify(value),
+      })
+    );
+  }
+
+  /** Fails an unfinished job for good. The `signal` of one that is running aborts soon after. Returns whether it did. */
+  async cancel(job: string | { readonly key: string }): Promise<boolean> {
+    const reference = referenceTo(job);
+    return reference !== undefined && this.backend.cancel(this.name, reference);
+  }
+
+  /** What a job did so far with `step()`, `sleep()` and `waitFor()`, and the events sent to it, in order. */
+  async steps(id: string): Promise<JobStep[]> {
+    const steps = JOB_ID.test(id) ? await this.backend.steps.list(id) : [];
+    return steps.map(({ kind, name, value, savedAt }) => ({
+      kind,
+      name,
+      value: parsed(value),
+      savedAt,
+    }));
+  }
+
   /** How many jobs the queue has in each state. */
   async counts(): Promise<Record<JobState, number>> {
     const counts = {
@@ -117,6 +161,19 @@ export class Queue<Data = unknown, Result = unknown> {
       newJob(data, { ...this.defaults, ...options }, trace),
     );
   }
+}
+
+function parsed(json: string | null): unknown {
+  return json === null ? null : JSON.parse(json);
+}
+
+function referenceTo(
+  job: string | { readonly key: string },
+): JobReference | undefined {
+  if (typeof job !== 'string') {
+    return job;
+  }
+  return JOB_ID.test(job) ? { id: job } : undefined;
 }
 
 /** A queue token: `inject(Receipts)` returns its `Queue`. */
