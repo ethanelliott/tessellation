@@ -185,6 +185,21 @@ describe('Database', () => {
     ]);
   });
 
+  it('commits an autonomous() query whatever the transaction does', async () => {
+    const { db } = await start({ max: 2 });
+    await db.query(sql`create table attempts (login varchar2(20))`);
+    await expect(
+      db.transaction(async () => {
+        await db.autonomous(sql`insert into attempts values (${'ada'})`);
+        await db.query(sql`insert into attempts values (${'undone'})`);
+        throw new Error('undone');
+      }),
+    ).rejects.toThrow('undone');
+    expect(await db.many(sql`select login from attempts`)).toEqual([
+      { login: 'ada' },
+    ]);
+  });
+
   it('runs what afterCommit() was given once the transaction commits', async () => {
     const { db, logs } = await start();
     await db.query(sql`create table hooks (name varchar2(100))`);

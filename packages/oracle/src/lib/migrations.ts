@@ -2,40 +2,23 @@ import type { MigrationContext } from '@tessellation/orm';
 import {
   type AppliedMigration,
   type Migration,
-  type MigrationLog,
   type MigrationStore,
   Migrator,
 } from '@tessellation/orm/dialect';
 import oracledb from 'oracledb';
 
-import { LOCK_TIMED_OUT, LOCKED, NAME_TAKEN, oracleCode } from './errors.js';
 import { migrationContext } from './migration-context.js';
-
-export interface MigratorOptions {
-  /** Opens a connection of the migrator's own. */
-  readonly connect: () => Promise<oracledb.Connection>;
-  readonly log: MigrationLog;
-  readonly lockTimeout: number;
-}
+import {
+  createUnlessTaken,
+  lockSchema,
+  type SchemaWork,
+  withConnection,
+} from './schema-lock.js';
 
 const TABLE = 'tessellation_migrations';
-const LOCK = 'tessellation_migrations_lock';
 
-export function oracleMigrator(options: MigratorOptions): Migrator {
+export function oracleMigrator(options: SchemaWork): Migrator {
   return new Migrator(new OracleMigrations(options), options.log);
-}
-
-async function createUnlessTaken(
-  connection: oracledb.Connection,
-  statement: string,
-): Promise<void> {
-  try {
-    await connection.execute(statement);
-  } catch (error) {
-    if (oracleCode(error) !== NAME_TAKEN) {
-      throw error;
-    }
-  }
 }
 
 interface AppliedRow {
@@ -47,15 +30,11 @@ interface AppliedRow {
 class OracleMigrations implements MigrationStore {
   private connection: oracledb.Connection | undefined;
 
-  constructor(private readonly options: MigratorOptions) {}
+  constructor(private readonly options: SchemaWork) {}
 
   async locked<R>(work: () => Promise<R>): Promise<R> {
     return this.connected(async (lock) => {
-      await createUnlessTaken(
-        lock,
-        `create table if not exists ${LOCK} (held number(1))`,
-      );
-      await this.lock(lock);
+      await lockSchema(lock, this.options);
       return this.connected(async (connection) => {
         await createUnlessTaken(
           connection,
@@ -115,37 +94,7 @@ class OracleMigrations implements MigrationStore {
   private async connected<R>(
     use: (connection: oracledb.Connection) => Promise<R>,
   ): Promise<R> {
-    const connection = await this.options.connect();
-    try {
-      return await use(connection);
-    } finally {
-      await connection.close();
-    }
-  }
-
-  private async lock(connection: oracledb.Connection): Promise<void> {
-    try {
-      await connection.execute(`lock table ${LOCK} in exclusive mode nowait`);
-      return;
-    } catch (error) {
-      if (oracleCode(error) !== LOCKED) {
-        throw error;
-      }
-    }
-    this.options.log.info('Waiting for another instance to finish migrating');
-    const { lockTimeout } = this.options;
-    try {
-      await connection.execute(
-        `lock table ${LOCK} in exclusive mode wait ${Math.max(1, Math.ceil(lockTimeout / 1000))}`,
-      );
-    } catch (error) {
-      throw oracleCode(error) === LOCK_TIMED_OUT
-        ? new Error(
-            `Another instance held the migration lock, on the table ${LOCK}, for more than ${lockTimeout}ms.`,
-            { cause: error },
-          )
-        : error;
-    }
+    return withConnection(this.options.connect, use);
   }
 }
 

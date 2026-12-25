@@ -1035,13 +1035,14 @@ Add `provideLocks()`, and choose where locks live:
 
 ```yaml
 locks:
-  backend: redis # or postgres; memory, the default, covers one process
+  backend: redis # or postgres, oracle; memory, the default, covers one process
   ttl: 30s # how long others wait for the locks of an instance that died
   wait: 10s # how long run() waits before it throws a LockTimeoutError
 ```
 
 - `redis` comes with `provideRedis()` from `@tessellation/redis`, and `postgres`
-  with `provideLockTable()` from `@tessellation/postgres`.
+  and `oracle` with `provideLockTable()` from `@tessellation/postgres` or
+  `@tessellation/oracle`.
 - `tryRun()` doesn't wait: it resolves undefined when the lock is taken.
 - A lock is renewed for as long as the work runs. If the instance loses it, such
   as after a long pause or without its connection, `signal` aborts. Others may
@@ -1088,7 +1089,8 @@ gone forward, and one at an hour that happens twice runs the first time only.
 
 - `local` (the default) runs them on timers in every instance. A job with
   `exclusive: true` runs on one instance per occurrence through a `JOB_LOCK`,
-  such as `provideJobLock()` from `@tessellation/postgres`.
+  such as `provideJobLock()` from `@tessellation/postgres` or
+  `@tessellation/oracle`.
 - `bullmq`, from `provideBullMQ()`, runs each occurrence once across every
   instance. Use it when you run more than one replica and have Redis.
 
@@ -1146,8 +1148,9 @@ With `provideMetrics()`: `thread_task_duration_seconds` and
 
 Background jobs that survive a restart, are retried when they fail, and need no
 other service than the application's database. `provideQueues()` comes from
-[`@tessellation/postgres`](../postgres#job-queues) or
-[`@tessellation/sqlite`](../sqlite#job-queues), and nothing else depends on
+[`@tessellation/postgres`](../postgres#job-queues),
+[`@tessellation/sqlite`](../sqlite#job-queues) or
+[`@tessellation/oracle`](../oracle#job-queues), and nothing else depends on
 which:
 
 ```ts

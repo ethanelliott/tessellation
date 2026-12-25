@@ -315,7 +315,7 @@ Registered by `provideDatabase()` from `@tessellation/oracle`; a database from `
 
 ## queues
 
-Registered by `provideQueues()` from `@tessellation/postgres` or `@tessellation/sqlite`.
+Registered by `provideQueues()` from `@tessellation/postgres`, `@tessellation/sqlite` or `@tessellation/oracle`.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |

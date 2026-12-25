@@ -30,6 +30,7 @@ const TYPES: Record<ValueKind, oracledb.DbType> = {
 };
 
 const LONGEST_TEXT = 32_767;
+const LONGEST_IN_ROW = 4000;
 
 export class Value {
   constructor(
@@ -60,9 +61,23 @@ export function bindOf(value: unknown): Bind {
     value instanceof Value ? value : new Value(kindOf(value), value);
   return {
     dir: oracledb.BIND_IN,
-    type: TYPES[kind],
+    type: typeFor(kind, given),
     val: nativeValue(kind, given),
   };
+}
+
+function typeFor(kind: ValueKind, value: unknown): oracledb.DbType {
+  return kind === 'longText' && isShort(value)
+    ? oracledb.DB_TYPE_VARCHAR
+    : TYPES[kind];
+}
+
+function isShort(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    (typeof value === 'string' && Buffer.byteLength(value) <= LONGEST_IN_ROW)
+  );
 }
 
 function returnedBind({ kind }: Returned): Bind {
@@ -135,20 +150,26 @@ export function manyBinds(queries: readonly SqlQuery[]): {
   bindDefs: oracledb.BindDefinition[];
 } {
   const binds = queries.map(({ values }) => values.map(bindOf));
-  const bindDefs = (binds[0] ?? []).map(
-    ({ dir, type, maxSize }, index): oracledb.BindDefinition => ({
-      dir,
-      type,
-      ...(type === oracledb.DB_TYPE_VARCHAR
-        ? { maxSize: maxSize ?? longest(binds.map((row) => row[index].val)) }
-        : {}),
-    }),
+  const bindDefs = (binds[0] ?? []).map((_, index) =>
+    definitionOf(binds.map((row) => row[index])),
   );
   return {
     bindDefs,
     rows: binds.map((row) =>
       row.filter(({ dir }) => dir === oracledb.BIND_IN).map(({ val }) => val),
     ),
+  };
+}
+
+function definitionOf(column: readonly Bind[]): oracledb.BindDefinition {
+  const { dir, type, maxSize } =
+    column.find((bind) => bind.type === oracledb.DB_TYPE_CLOB) ?? column[0];
+  return {
+    dir,
+    type,
+    ...(type === oracledb.DB_TYPE_VARCHAR
+      ? { maxSize: maxSize ?? longest(column.map(({ val }) => val)) }
+      : {}),
   };
 }
 

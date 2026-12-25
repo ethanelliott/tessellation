@@ -140,7 +140,13 @@ function catches the error.
 
 `afterCommit()` runs a function once the transaction it is called in has
 committed, and never if it rolls back. It works
-[as with PostgreSQL](../postgres#transactions).
+[as with PostgreSQL](../postgres#transactions). `autonomous()` runs one query
+outside the transaction and commits it at once, for a record that has to stay
+when the transaction rolls back:
+
+```ts
+await db.autonomous(sql`insert into attempts (login) values (${login})`);
+```
 
 ## Large results
 
@@ -242,6 +248,54 @@ start: differences are logged at warn, or fail the start with
 `.index()` on a `vector()` column does nothing, because Oracle keeps vector
 indexes in memory that an administrator has to set aside. `nearest()` compares
 every row, or uses the index if a migration of your own makes one.
+
+## Job queues
+
+`provideQueues()` keeps the jobs of core's [`defineQueue()`](../core#job-queues)
+in this database, in the tables `tessellation_jobs`, `tessellation_job_waits`
+and `tessellation_job_steps`. It creates them on start:
+
+```ts
+providers: [
+  provideDatabase(),
+  provideQueues(),
+  provideWorker({
+    queue: Receipts,
+    run: ({ data }) => inject(Mailer).sendReceipt(data.orderId),
+  }),
+];
+```
+
+Workers in every instance share the work. A worker in the instance that adds a
+job runs it at once. Those in other instances find it within
+`queues.pollInterval`, 5 seconds by default, because Oracle has no notifications
+that need no extra privileges. A database user that may not create tables needs
+them made once, by starting the application with one that may.
+
+A job's `key` has at most 4000 bytes.
+
+## Exclusive jobs and locks
+
+`provideJobLock()` provides the `JOB_LOCK` that jobs with `exclusive: true`
+need, and `provideLockTable()` the `oracle` backend for core's
+[`Locks`](../core#locks) and `provideLeaderTask()`:
+
+```ts
+providers: [
+  provideDatabase(),
+  provideJobLock({ ttl: '30s' }),
+  provideLocks(),
+  provideLockTable(),
+];
+```
+
+```yaml
+locks:
+  backend: oracle
+```
+
+Both keep rows in a table, made when first used, and take no part in
+transactions.
 
 ## Several databases
 

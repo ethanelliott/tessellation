@@ -193,7 +193,8 @@ independently. Prefer them unless memory or connections per pod are the limit.
 Some things are per process unless you share them:
 
 - **Scheduled jobs** run in every instance. Give a job `exclusive: true` and
-  a `JOB_LOCK` (`provideJobLock()` from `@tessellation/postgres`), or use
+  a `JOB_LOCK` (`provideJobLock()` from `@tessellation/postgres` or
+  `@tessellation/oracle`), or use
   `jobs.backend: bullmq`, to run each occurrence once.
 - **Topics** reach subscribers in the same instance. `topics.backend: redis`
   (with `@tessellation/bullmq`) or `postgres` (with `provideTopics()` from

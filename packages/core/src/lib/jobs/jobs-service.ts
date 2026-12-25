@@ -211,7 +211,7 @@ export class Jobs {
     }
     if (job.exclusive === true && !backend.exclusive && this.lock === null) {
       throw new Error(
-        `Job "${job.name}" is exclusive, which needs a backend that runs each occurrence once, such as jobs.backend: bullmq, or a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres.`,
+        `Job "${job.name}" is exclusive, which needs a backend that runs each occurrence once, such as jobs.backend: bullmq, or a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres or @tessellation/oracle.`,
       );
     }
     if (this.settings.disabled.includes(job.name)) {
