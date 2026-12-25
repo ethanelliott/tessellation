@@ -80,6 +80,7 @@ await bootstrapApplication({
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is
   also the route's OpenAPI `operationId` unless one is set.
+- `publicUrl(path)` puts `http.publicUrl` before a path, for a link in a mail.
 - With a `response` schema, only declared properties are sent, and the
   handler may only return the statuses it declares: a single schema is the
   200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
@@ -808,6 +809,29 @@ secret. `createRecoveryCodes()` returns codes for a lost phone, with the
 `signIn()` only after both steps. Between them, prove the first with a token
 from `jwtSigner()` that lasts a few minutes and has an `audience` of its own.
 Six digits can be guessed, so limit attempts per user with `rateLimit()`.
+
+## Signed URLs
+
+`signedUrl()` makes a link that opens one route for a while, for someone who
+isn't signed in. It needs `provideEncryption()` from `@tessellation/core`.
+`signed()` guards the route:
+
+```ts
+r.get('/:id', { name: 'invoice', middleware: [signed()], handler });
+
+const path = signedUrl('invoice', {
+  params: { id },
+  query: { format: 'pdf' },
+  expiresIn: '7d',
+});
+await inject(Mailer).send(invoiceMail(publicUrl(path)));
+```
+
+The signature covers the method, the path and the query, so nobody can turn
+the link into one for another invoice. A changed link gets a 403 with the code
+`invalid_link`, and an old one `expired_link`. Anyone who has the link can use
+it until then. The server's `http.prefix` is part of the path: a proxy that
+rewrites paths breaks the signature.
 
 ## Webhooks
 
