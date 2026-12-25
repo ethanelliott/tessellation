@@ -27,6 +27,7 @@ const PACKAGES = [
   'storage',
   'mcp',
   'accounts',
+  'admin',
 ];
 const REQUIRED_FILES = [
   'package.json',

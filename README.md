@@ -24,6 +24,7 @@ A framework for building Node.js applications in TypeScript.
 | [`@tessellation/storage`](packages/storage)   | Files in S3 and compatible services, a local directory or memory, with signed URLs, metrics and tracing                          |
 | [`@tessellation/mcp`](packages/mcp)           | HTTP routes as tools for language models, over the Model Context Protocol, with their auth, validation and limits                |
 | [`@tessellation/accounts`](packages/accounts) | User accounts over your own table: sign-up, password reset, sign-in links and two-factor codes                                   |
+| [`@tessellation/admin`](packages/admin)       | An admin site made from your tables: search, add, change and delete rows in the browser                                          |
 
 [`apps/example`](apps/example) is a small API using all of it.
 
