@@ -2,7 +2,7 @@ import type { SqlQuery } from '@tessellation/orm';
 import type { SearchTerms, TextSearch } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
-import { quote, quoteText } from './schema-dialect.js';
+import { quote, quoteText } from './columns.js';
 
 const WEIGHTS = ['A', 'B', 'C', 'D'];
 
