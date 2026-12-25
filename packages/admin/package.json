@@ -1,0 +1,68 @@
+{
+  "name": "@tessellation/admin",
+  "version": "2.4.0",
+  "description": "An admin site for Tessellation: search, add, change and delete the rows of your tables in the browser.",
+  "keywords": [
+    "tessellation",
+    "typescript",
+    "node",
+    "framework",
+    "admin",
+    "back office",
+    "crud"
+  ],
+  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/admin#readme",
+  "bugs": "https://github.com/ethanelliott/tessellation/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ethanelliott/tessellation.git",
+    "directory": "packages/admin"
+  },
+  "license": "MIT",
+  "author": "Ethan Elliott",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@tessellation/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "CHANGELOG.md",
+    "dist",
+    "src",
+    "!**/*.tsbuildinfo",
+    "!src/**/*.spec.ts",
+    "!src/**/*.test.ts"
+  ],
+  "nx": {
+    "name": "admin",
+    "tags": [
+      "scope:feature",
+      "type:lib"
+    ]
+  },
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "@tessellation/http": "workspace:*",
+    "@tessellation/orm": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "devDependencies": {
+    "@tessellation/sqlite": "workspace:*"
+  }
+}

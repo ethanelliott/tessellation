@@ -120,7 +120,8 @@
               "mail",
               "storage",
               "mcp",
-              "accounts"
+              "accounts",
+              "admin"
             ],
             "target": "build"
           }

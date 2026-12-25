@@ -60,7 +60,8 @@
       "mail",
       "storage",
       "mcp",
-      "accounts"
+      "accounts",
+      "admin"
     ],
     "projectsRelationship": "fixed",
     "releaseTag": {
@@ -68,7 +69,7 @@
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail storage mcp accounts"
+      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail storage mcp accounts admin"
     },
     "changelog": {
       "workspaceChangelog": {

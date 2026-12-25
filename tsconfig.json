@@ -41,6 +41,9 @@
     },
     {
       "path": "./packages/accounts"
+    },
+    {
+      "path": "./packages/admin"
     }
   ],
   "compilerOptions": {}
