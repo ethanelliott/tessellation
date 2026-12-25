@@ -199,6 +199,11 @@ export {
   type HttpClientRequestOptions,
   type QueryValue,
 } from './lib/http-client/options.js';
+export { PrivateAddressError } from './lib/http-client/public-address.js';
+export {
+  publicFetch,
+  type PublicFetchOptions,
+} from './lib/http-client/public-fetch.js';
 export { Jobs, type JobStatus, provideJob } from './lib/jobs/jobs-service.js';
 export {
   JOB_LOCK,
@@ -298,6 +303,15 @@ export {
   type WorkerContext,
   type WorkerDefinition,
 } from './lib/queues/worker.js';
+export {
+  defineThreadTask,
+  provideThreads,
+  type ThreadOptions,
+  Threads,
+  ThreadsBusyError,
+  ThreadsConfig,
+  ThreadTask,
+} from './lib/threads/threads.js';
 export {
   definePresence,
   Presence,

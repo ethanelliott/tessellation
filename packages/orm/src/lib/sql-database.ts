@@ -1,4 +1,4 @@
-import type { BatchOptions, QueryDialect } from './dialect.js';
+import type { BatchOptions, QueryDialect, TextEncryption } from './dialect.js';
 import { Repository } from './repository.js';
 import { atMostOne } from './rows.js';
 import type { SqlQuery } from './sql.js';
@@ -50,11 +50,17 @@ export abstract class SqlDatabase<T extends TransactionState> {
   /** The transaction `testTransaction()` opened, while it is open. */
   protected pinned: T | undefined;
 
+  private readonly tableDialect: QueryDialect<SqlQuery>;
+
   protected constructor(
     /** Where the running code's transaction is kept. */
     protected readonly transactions: TransactionSlot<T>,
     private readonly dialect: QueryDialect<SqlQuery>,
-  ) {}
+    /** What `encrypted()` columns use. */
+    encryption?: TextEncryption | null,
+  ) {
+    this.tableDialect = { ...dialect, encryption: encryption ?? undefined };
+  }
 
   /** Runs a query and returns its rows and row count. */
   abstract query<Row = Record<string, unknown>>(
@@ -100,7 +106,7 @@ export abstract class SqlDatabase<T extends TransactionState> {
    * ```
    */
   from<U extends AnyTable>(table: U): Repository<U, SqlQuery> {
-    return new Repository(table, this.dialect, this);
+    return new Repository(table, this.tableDialect, this);
   }
 
   /**

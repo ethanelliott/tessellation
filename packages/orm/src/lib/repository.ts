@@ -4,6 +4,7 @@ import {
   type AggregateRow,
   type Aggregates,
 } from './aggregate.js';
+import { convertingDialect } from './converting-dialect.js';
 import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import type {
@@ -56,14 +57,16 @@ export class Repository<
   T extends AnyTable,
   Q extends SqlFragment = SqlFragment,
 > {
+  private readonly dialect: QueryDialect<Q>;
   private statements: Statements<Q>;
 
   constructor(
     readonly table: T,
-    private readonly dialect: QueryDialect<Q>,
+    dialect: QueryDialect<Q>,
     private readonly executor: Executor<Q>,
   ) {
-    this.statements = new Statements(table, dialect);
+    this.dialect = convertingDialect(dialect);
+    this.statements = new Statements(table, this.dialect);
   }
 
   /**

@@ -25,6 +25,14 @@ type DefaultValue =
   | { readonly kind: 'value'; readonly value: unknown }
   | { readonly kind: 'now' };
 
+/** How `mapped()` stores the values of a column. */
+export interface ColumnMapping<T, Stored> {
+  /** What to store for a value. */
+  toDatabase: (value: T) => Stored;
+  /** The value for what was stored. */
+  fromDatabase: (stored: Stored) => T;
+}
+
 type ColumnRole = 'deletedAt' | 'version';
 
 export interface ColumnConfig {
@@ -42,6 +50,8 @@ export interface ColumnConfig {
   readonly element: ColumnConfig | undefined;
   readonly role?: ColumnRole;
   readonly vector?: VectorSize;
+  readonly mapping?: ColumnMapping<unknown, unknown>;
+  readonly encryptedFor?: string;
   readonly checked?: boolean;
   readonly generated?: string;
 }
@@ -92,12 +102,18 @@ export class Column<
     if (this.config.kind === 'vector') {
       throw new TypeError('A vector column takes defaultFn(), not default().');
     }
-    if (!isLiteral(value)) {
+    if (this.config.encryptedFor !== undefined) {
+      throw new TypeError(
+        'An encrypted column takes defaultFn(), not default(), which would write the value into the schema.',
+      );
+    }
+    const stored = this.config.mapping?.toDatabase(value) ?? value;
+    if (!isLiteral(stored)) {
       throw new TypeError(
         'default() takes a string, number, boolean or bigint, or JSON for a json or array column; use defaultFn() for anything else.',
       );
     }
-    return this.with({ default: { kind: 'value', value } });
+    return this.with({ default: { kind: 'value', value: stored } });
   }
 
   /** Defaults to the time of the insert, set by the database. */
@@ -164,7 +180,15 @@ export class Column<
   }
 
   bind(binding: ColumnBinding): Column<T, Null, Optional, Key> {
-    return new Column(this.config, binding);
+    return this.config.encryptedFor === ''
+      ? new Column(
+          {
+            ...this.config,
+            encryptedFor: `${binding.table}.${binding.name}`,
+          },
+          binding,
+        )
+      : new Column(this.config, binding);
   }
 
   private with<U, N extends boolean, O extends boolean, P extends boolean>(
@@ -256,6 +280,11 @@ const ELEMENTS: ReadonlySet<ColumnKind> = new Set([
 export function array<T extends string | number | bigint | boolean>(
   of: Column<T, false, false, false>,
 ): Column<T[], false, false, false> {
+  if (of.config.mapping !== undefined) {
+    throw new TypeError(
+      'array() cannot hold mapped() values; map the array instead.',
+    );
+  }
   if (!ELEMENTS.has(of.config.kind)) {
     throw new TypeError(`array() cannot hold ${of.config.kind} values.`);
   }
@@ -325,6 +354,59 @@ export function vector(
     );
   }
   return column('vector', { vector: { dimensions, distance } });
+}
+
+/**
+ * A column whose values are another type in the application than in the
+ * database. Queries take the application's type, and compare and sort by what
+ * is stored. Null stays null.
+ *
+ * ```ts
+ * const price = mapped(integer(), {
+ *   toDatabase: (money: Money) => money.cents,
+ *   fromDatabase: (cents) => new Money(cents),
+ * });
+ * ```
+ */
+export function mapped<T, Stored>(
+  stored: Column<Stored, false, false, false>,
+  { toDatabase, fromDatabase }: ColumnMapping<T, Stored>,
+): Column<T, false, false, false> {
+  return new Column({
+    ...stored.config,
+    mapping: {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the column's type makes callers pass a T.
+      toDatabase: (value) => toDatabase(value as T),
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a column of this kind stores a Stored.
+      fromDatabase: (value) => fromDatabase(value as Stored),
+    },
+  });
+}
+
+/** Options of `encrypted()`. */
+export interface EncryptedOptions {
+  /**
+   * What the value is encrypted for, which it takes to read it again.
+   * Defaults to `<table>.<column>`: before renaming either, set this to the
+   * old names.
+   */
+  purpose?: string;
+}
+
+/**
+ * A value of any JSON type that only the application can read: it is stored
+ * encrypted, with the keys of `provideEncryption()` from `@tessellation/core`.
+ * The database can't compare or sort it, so queries can only ask whether it
+ * is null.
+ *
+ * ```ts
+ * const customers = table('customers', { id: id(), taxNumber: encrypted() });
+ * ```
+ */
+export function encrypted<T = string>({
+  purpose = '',
+}: EncryptedOptions = {}): Column<T, false, false, false> {
+  return column('text', { encryptedFor: purpose });
 }
 
 /** When the row was inserted. */

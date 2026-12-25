@@ -787,6 +787,26 @@ In tests, provide `FETCH` to answer for the upstream service:
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
+### URLs from users
+
+When users choose a URL, such as for a webhook or an image to import, they could
+name one inside your own network: a database, or the metadata service of your
+cloud provider. `publicFetch()` is a `fetch` that connects only to the public
+internet:
+
+```ts
+export const Imports = defineHttpClient('imports');
+
+provideHttpClient(Imports, { fetch: publicFetch(), retries: 1 });
+
+await inject(Imports).request(user.avatarUrl);
+```
+
+Others throw a `PrivateAddressError`. The address is checked as the connection
+is made, so a name that later resolves to another address doesn't get around
+it, and every redirect is checked too. `publicFetch({ allow: ['10.1.0.0/16'] })`
+makes an exception. It connects directly and ignores proxy settings.
+
 ## Retries, limits and batches
 
 `retry()` runs something again when it fails, with a growing pause between
@@ -1042,6 +1062,45 @@ jobs:
   disabled: [purge-sessions]
   schedules: { report: '*/10 * * * *', refresh: 1m }
 ```
+
+## Work on other threads
+
+JavaScript that computes for long, such as resizing an image or hashing a large
+file, keeps the application from answering anything else. `Threads` runs it on
+another thread:
+
+```ts
+// images.task.ts
+export function resize(input: { image: Uint8Array; width: number }): Uint8Array { ... }
+```
+
+```ts
+import type { resize } from './images.task.js';
+
+export const resizeImage = defineThreadTask<typeof resize>(
+  'resize',
+  new URL('./images.task.js', import.meta.url),
+);
+
+providers: [provideThreads()];
+
+const small = await inject(Threads).run(resizeImage, { image, width: 200 });
+```
+
+- The name is that of the exported function, which takes one argument. Input and
+  result are copied, so they have to be plain data. `transfer` hands a buffer
+  over instead of copying it.
+- The function runs without the application: it can import what it needs, but
+  not `inject()`, and logs go nowhere unless it writes them itself.
+- `signal` and `timeout` end the task even in the middle of a loop, by ending
+  its thread. The next task gets a new one.
+- There is a thread per core but one, started when needed and kept for
+  `threads.idleTimeout`. More tasks wait their turn, up to `threads.queue`;
+  after that `run()` throws a `ThreadsBusyError`.
+- Queries and requests don't need this. They wait elsewhere already.
+
+With `provideMetrics()`: `thread_task_duration_seconds` and
+`thread_tasks_waiting`.
 
 ## Job queues
 
