@@ -47,6 +47,7 @@ export {
   type IndexSchema,
   isManagedCheck,
   type TableSchema,
+  type ViewSchema,
 } from './lib/schema/schema.js';
 export {
   type SavepointStep,

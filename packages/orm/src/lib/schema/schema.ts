@@ -75,9 +75,21 @@ export interface TableSchema {
   readonly checks: readonly CheckSchema[];
 }
 
-/** Tables as a database has them, or as definitions describe them. */
+export interface ViewSchema {
+  readonly name: string;
+  /** The query, as written or as the database reports it. */
+  readonly query: string;
+  /** Tells queries apart. */
+  readonly hash: string;
+  readonly materialized: boolean;
+  readonly indexes: readonly IndexSchema[];
+}
+
+/** Tables and views as a database has them, or as definitions describe them. */
 export interface DatabaseSchema {
   readonly tables: readonly TableSchema[];
+  /** The views made from definitions, in the order they were created. */
+  readonly views: readonly ViewSchema[];
 }
 
 export interface ColumnContext {
@@ -128,9 +140,31 @@ export function describeTables(
   tables: readonly AnyTable[],
   dialect: ColumnDialect,
 ): DatabaseSchema {
+  const defined = uniqueTables(tables);
   return {
-    tables: uniqueTables(tables).map((table) => describeTable(table, dialect)),
+    tables: defined
+      .filter((table) => metaOf(table).view === undefined)
+      .map((table) => describeTable(table, dialect)),
+    views: defined.flatMap(describeView),
   };
+}
+
+function describeView(table: AnyTable): ViewSchema[] {
+  const { name, keys, indexes, view } = metaOf(table);
+  return view === undefined
+    ? []
+    : [
+        {
+          ...view,
+          name,
+          hash: digestOf(view.query),
+          indexes: indexesOf(
+            name,
+            keys.map((key) => columnOf(table, key)),
+            indexes,
+          ),
+        },
+      ];
 }
 
 /** Tables among a module's exports, once each by name. */

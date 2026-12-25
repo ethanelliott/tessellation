@@ -52,6 +52,11 @@ export interface Many<Target extends AnyTable> {
 export type AnyRelation = One<AnyTable, boolean> | Many<AnyTable>;
 export type Relations = Record<string, AnyRelation>;
 
+interface ViewSpec {
+  readonly query: string;
+  readonly materialized: boolean;
+}
+
 export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly name: string;
   readonly columns: C;
@@ -64,6 +69,7 @@ export interface TableMeta<C extends Columns = Columns, R = unknown> {
   readonly scoped: readonly string[];
   readonly search: SearchSpec | undefined;
   readonly relations: Relations;
+  readonly view?: ViewSpec;
   readonly phantom?: R;
 }
 

@@ -8,6 +8,7 @@ import {
   type IndexSchema,
   isManagedCheck,
   type TableSchema,
+  type ViewSchema,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
@@ -113,6 +114,27 @@ function readForeignKey(row: Record<string, unknown>): ForeignKeySchema {
   };
 }
 
+function readView(
+  row: Record<string, unknown>,
+  indexes: ReadonlyMap<string, IndexSchema[]>,
+): ViewSchema[] {
+  const name = text(row['name']);
+  const hash = /^tessellation:view:([0-9a-f]{8})$/.exec(
+    text(row['comment']),
+  )?.[1];
+  return hash === undefined
+    ? []
+    : [
+        {
+          name,
+          hash,
+          query: text(row['query']).replace(/;$/, '').trim(),
+          materialized: row['materialized'] === true,
+          indexes: indexes.get(name) ?? [],
+        },
+      ];
+}
+
 function readCheck(row: Record<string, unknown>): CheckSchema {
   return { name: text(row['name']), condition: text(row['condition']) };
 }
@@ -128,6 +150,15 @@ function columnsQuery(schema: string | undefined): SqlQuery {
     where n.nspname = coalesce(${schema ?? null}::text, current_schema())
       and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
     order by c.relname, a.attnum`;
+}
+
+function viewsQuery(schema: string | undefined): SqlQuery {
+  return sql`select c.relname as name, c.relkind = 'm' as materialized,
+      pg_get_viewdef(c.oid) as query, obj_description(c.oid, 'pg_class') as comment
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = coalesce(${schema ?? null}::text, current_schema()) and c.relkind in ('v', 'm')
+    order by c.oid`;
 }
 
 function constraintsQuery(schema: string | undefined): SqlQuery {
@@ -197,5 +228,9 @@ export async function introspect(
     foreignKeys: foreignKeys.get(name) ?? [],
     checks: checks.get(name) ?? [],
   }));
-  return { tables };
+  const views = await executor.query(viewsQuery(schema));
+  return {
+    tables,
+    views: views.rows.flatMap((row) => readView(row, indexesByTable)),
+  };
 }

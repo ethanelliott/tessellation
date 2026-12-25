@@ -9,6 +9,7 @@ import {
   type IndexSchema,
   isManagedCheck,
   type TableSchema,
+  type ViewSchema,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
@@ -188,7 +189,30 @@ async function describeTable(
   };
 }
 
-/** The database's tables, as it has them. */
+async function viewsOf(executor: Executor<SqlQuery>): Promise<ViewSchema[]> {
+  const list = await rows(
+    executor,
+    sql`select name, sql from sqlite_schema where type = 'view' order by rowid`,
+  );
+  return list.flatMap((row): ViewSchema[] => {
+    const marked = /\/\* tessellation:view:([0-9a-f]{8}) \*\/([\s\S]+)$/.exec(
+      text(row['sql']),
+    );
+    return marked === null
+      ? []
+      : [
+          {
+            name: text(row['name']),
+            hash: marked[1],
+            query: marked[2].trim(),
+            materialized: false,
+            indexes: [],
+          },
+        ];
+  });
+}
+
+/** The database's tables and views, as it has them. */
 export async function introspect(
   executor: Executor<SqlQuery>,
 ): Promise<DatabaseSchema> {
@@ -205,5 +229,5 @@ export async function introspect(
       }),
     );
   }
-  return { tables };
+  return { tables, views: await viewsOf(executor) };
 }

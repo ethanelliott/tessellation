@@ -435,6 +435,14 @@ export class Repository<
     return repository;
   }
 
+  /**
+   * Runs the query of a materialized view again. Readers wait until it is
+   * done, unless `concurrently` is set, which needs a unique index on the view.
+   */
+  async refresh({ concurrently = false } = {}): Promise<void> {
+    await this.executor.query(this.statements.refresh(concurrently));
+  }
+
   private async load(options: ReadOptions): Promise<Record<string, unknown>[]> {
     return this.trimmed((await this.read(options)).rows, options);
   }
