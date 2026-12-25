@@ -5,10 +5,20 @@ import type {
   ForeignKeySchema,
   IndexSchema,
   TableSchema,
+  ViewSchema,
 } from './schema.js';
 
+/** A view to create or drop. */
+export interface ViewChange {
+  readonly kind: 'createView' | 'dropView';
+  readonly view: ViewSchema;
+}
+
 /** One difference between the database and the definitions. */
-export type SchemaChange =
+export type SchemaChange = TableChange | ViewChange;
+
+/** A difference in a table. */
+export type TableChange =
   | { readonly kind: 'createTable'; readonly table: TableSchema }
   | { readonly kind: 'dropTable'; readonly table: TableSchema }
   | {
@@ -55,6 +65,7 @@ export type SchemaChange =
     };
 
 const ORDER: readonly SchemaChange['kind'][] = [
+  'dropView',
   'dropForeignKey',
   'dropCheck',
   'dropIndex',
@@ -67,19 +78,27 @@ const ORDER: readonly SchemaChange['kind'][] = [
   'createIndex',
   'addForeignKey',
   'dropTable',
+  'createView',
 ];
+
+export interface DiffOptions {
+  /** Tables and views to drop, which are left alone otherwise. */
+  readonly drop?: readonly string[];
+  /** Whether views have to be dropped before this change, and created again after it. Without it, only what differs is a change, and not the views that read it. */
+  readonly disturbsViews?: ((change: TableChange) => boolean) | undefined;
+}
 
 /**
  * What it takes to bring `current` to `desired`, for the tables `desired`
- * names. Tables only `current` has are left alone, unless `drop` names them.
+ * names. What only `current` has is left alone, unless `drop` names it.
  */
 export function diffSchema(
   current: DatabaseSchema,
   desired: DatabaseSchema,
-  drop: readonly string[] = [],
+  { drop = [], disturbsViews }: DiffOptions = {},
 ): SchemaChange[] {
   const existing = new Map(current.tables.map((table) => [table.name, table]));
-  const changes: SchemaChange[] = desired.tables.flatMap((table) => {
+  const changes: TableChange[] = desired.tables.flatMap((table) => {
     const found = existing.get(table.name);
     return found === undefined
       ? [{ kind: 'createTable' as const, table }]
@@ -91,11 +110,66 @@ export function diffSchema(
       changes.push({ kind: 'dropTable', table });
     }
   }
-  return changes.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  const all = [
+    ...changes,
+    ...diffViews(current.views, desired.views, {
+      drop,
+      disturbed: disturbsViews !== undefined && changes.some(disturbsViews),
+      together: disturbsViews !== undefined,
+    }),
+  ];
+  return all.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 }
 
-function diffTable(current: TableSchema, table: TableSchema): SchemaChange[] {
-  const changes: SchemaChange[] = [];
+function diffViews(
+  current: readonly ViewSchema[],
+  desired: readonly ViewSchema[],
+  {
+    drop,
+    disturbed,
+    together,
+  }: { drop: readonly string[]; disturbed: boolean; together: boolean },
+): ViewChange[] {
+  const wanted = new Map(desired.map((view) => [view.name, view]));
+  const outdated = (view: ViewSchema): boolean => {
+    const next = wanted.get(view.name);
+    return (
+      disturbed ||
+      drop.includes(view.name) ||
+      (next !== undefined && !sameView(view, next))
+    );
+  };
+  const first = current.findIndex(outdated);
+  const dropped = current.filter((view, index) =>
+    together ? first !== -1 && index >= first : outdated(view),
+  );
+  const created = [
+    ...desired.filter(
+      ({ name }) =>
+        dropped.some((view) => view.name === name) ||
+        !current.some((view) => view.name === name),
+    ),
+    ...dropped.filter(({ name }) => !wanted.has(name) && !drop.includes(name)),
+  ];
+  return [
+    ...dropped
+      .toReversed()
+      .map((view) => ({ kind: 'dropView' as const, view })),
+    ...created.map((view) => ({ kind: 'createView' as const, view })),
+  ];
+}
+
+function sameView(a: ViewSchema, b: ViewSchema): boolean {
+  return (
+    a.hash === b.hash &&
+    a.materialized === b.materialized &&
+    missing(a.indexes, b.indexes, sameIndex).length === 0 &&
+    missing(b.indexes, a.indexes, sameIndex).length === 0
+  );
+}
+
+function diffTable(current: TableSchema, table: TableSchema): TableChange[] {
+  const changes: TableChange[] = [];
   const before = new Map(
     current.columns.map((column) => [column.name, column]),
   );
@@ -203,6 +277,17 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 
 /** One line saying what a change is. */
 export function describeChange(change: SchemaChange): string {
+  switch (change.kind) {
+    case 'createView':
+      return `view ${change.view.name} is defined but not in the database`;
+    case 'dropView':
+      return `view ${change.view.name} is not in the database as defined`;
+    default:
+      return describeTableChange(change);
+  }
+}
+
+function describeTableChange(change: TableChange): string {
   const table = change.table.name;
   switch (change.kind) {
     case 'createTable':

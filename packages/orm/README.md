@@ -219,6 +219,42 @@ Declaring foreign keys here rather than on the column means a table can point
 at one defined later, or at itself, without a callback, and the keys are
 typed by both tables.
 
+## Views
+
+A view is a query to read as if it were a table. `generate` creates it with
+the tables:
+
+```ts
+export const customerTotals = view(
+  'customer_totals',
+  { customerId: integer().primaryKey(), orders: integer(), total: integer() },
+  {
+    as: `select customer_id, count(*) as orders, sum(price) as total
+      from orders group by customer_id`,
+  },
+);
+
+await db.from(customerTotals).find({
+  where: { total: gt(100) },
+  orderBy: { total: 'desc' },
+});
+```
+
+- The query is SQL, and names its columns as the view's are named in the
+  database.
+- `primaryKey()` marks what tells the rows apart. The database does not check
+  it, but `page()` and relations need it. A view can have relations and be the
+  target of them, with no foreign keys.
+- Changing the query replaces the view, along with those created after it,
+  which may read it. So does changing a table in a way the database refuses
+  while views read it.
+- Writing to a view throws.
+
+PostgreSQL can keep the rows on disk, with `materialized: true` and `indexes`.
+They stay as they are until `await db.from(customerTotals).refresh()`, for
+example in a [scheduled job](../core#scheduled-jobs). With a unique index,
+`refresh({ concurrently: true })` lets others read in the meantime.
+
 ## Type checking
 
 Every string that names a column or relation is a union of the real names, so

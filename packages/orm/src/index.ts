@@ -59,7 +59,11 @@ export type {
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
 export { Repository } from './lib/repository.js';
-export type { SchemaChange } from './lib/schema/diff.js';
+export type {
+  SchemaChange,
+  TableChange,
+  ViewChange,
+} from './lib/schema/diff.js';
 export type { SearchOptions } from './lib/search.js';
 export type { SqlQuery } from './lib/sql.js';
 export { StaleRowError } from './lib/stale-row-error.js';
@@ -82,6 +86,7 @@ export {
   type TestTransaction,
 } from './lib/testing.js';
 export type { VectorDistance } from './lib/vector.js';
+export { type View, view, type ViewOptions } from './lib/view.js';
 export {
   anyOf,
   between,

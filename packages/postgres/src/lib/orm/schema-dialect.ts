@@ -1,4 +1,4 @@
-import type { SchemaChange } from '@tessellation/orm';
+import type { SchemaChange, TableChange, ViewChange } from '@tessellation/orm';
 import {
   type CheckSchema,
   type ColumnSchema,
@@ -66,6 +66,7 @@ interface Output {
   readonly indexes: string[];
   readonly foreignKeys: string[];
   readonly warnings: string[];
+  readonly views: string[];
 }
 
 function noteGenerated(
@@ -81,7 +82,7 @@ function noteGenerated(
   );
 }
 
-type AlterColumn = Extract<SchemaChange, { kind: 'alterColumn' }>;
+type AlterColumn = Extract<TableChange, { kind: 'alterColumn' }>;
 
 function regenerate(change: AlterColumn, output: Output): void {
   const { table, current, from, to } = change;
@@ -192,7 +193,7 @@ function conversion(column: string, from: string, to: string): string {
 }
 
 function setPrimaryKey(
-  change: Extract<SchemaChange, { kind: 'setPrimaryKey' }>,
+  change: Extract<TableChange, { kind: 'setPrimaryKey' }>,
   output: Output,
 ): void {
   const table = quote(change.table.name);
@@ -209,7 +210,7 @@ function setPrimaryKey(
 }
 
 function addColumn(
-  change: Extract<SchemaChange, { kind: 'addColumn' }>,
+  change: Extract<TableChange, { kind: 'addColumn' }>,
   output: Output,
 ): void {
   const { column: added, table } = change;
@@ -235,7 +236,7 @@ function needsValue(column: ColumnSchema): boolean {
 
 function renderConstraint(
   change: Extract<
-    SchemaChange,
+    TableChange,
     { kind: 'addForeignKey' | 'dropForeignKey' | 'addCheck' | 'dropCheck' }
   >,
   output: Output,
@@ -266,7 +267,7 @@ function renderConstraint(
   }
 }
 
-function renderChange(change: SchemaChange, output: Output): void {
+function renderChange(change: TableChange, output: Output): void {
   const table = change.table.name;
   switch (change.kind) {
     case 'createTable':
@@ -313,6 +314,26 @@ function renderChange(change: SchemaChange, output: Output): void {
   }
 }
 
+function renderView({ kind, view }: ViewChange, output: Output): void {
+  const type = view.materialized ? 'materialized view' : 'view';
+  const name = `${type} ${quote(view.name)}`;
+  if (kind === 'dropView') {
+    output.main.push(`drop ${name}`);
+    return;
+  }
+  output.views.push(
+    `create ${name} as ${view.query}`,
+    `comment on ${name} is 'tessellation:view:${view.hash}'`,
+    ...view.indexes.map((index) => createIndex(view.name, index)),
+  );
+}
+
+function disturbsViews({ kind }: TableChange): boolean {
+  return ['alterColumn', 'dropColumn', 'dropTable', 'setPrimaryKey'].includes(
+    kind,
+  );
+}
+
 function render(changes: readonly SchemaChange[]): RenderedMigration {
   const output: Output = {
     main: [],
@@ -320,9 +341,14 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
     indexes: [],
     foreignKeys: [],
     warnings: [],
+    views: [],
   };
   for (const change of changes) {
-    renderChange(change, output);
+    if ('view' in change) {
+      renderView(change, output);
+    } else {
+      renderChange(change, output);
+    }
   }
   return {
     statements: [
@@ -335,6 +361,7 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
       ...(output.dropped.length > 0
         ? [`drop table ${output.dropped.join(', ')}`]
         : []),
+      ...output.views,
     ],
     transactional: true,
     warnings: output.warnings,
@@ -348,5 +375,6 @@ export const postgresSchema: SchemaDialect = {
   column,
   searchIndex,
   vectorIndex,
+  disturbsViews,
   render,
 };
