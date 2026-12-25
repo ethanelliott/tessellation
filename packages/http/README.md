@@ -80,6 +80,7 @@ await bootstrapApplication({
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is
   also the route's OpenAPI `operationId` unless one is set.
+- `publicUrl(path)` puts `http.publicUrl` before a path, for a link in a mail.
 - With a `response` schema, only declared properties are sent, and the
   handler may only return the statuses it declares: a single schema is the
   200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
@@ -291,12 +292,69 @@ past the limit. A malformed body answers 400, and a body that is not
 `multipart/form-data` answers 415. Never use `part.filename` as a path: it is
 whatever the client sent.
 
+### Resumable uploads
+
+A large file on a poor connection rarely arrives in one go.
+`resumableUploads()` adds routes for uploads that go on where they stopped, by
+the [tus](https://tus.io) protocol, for clients such as `tus-js-client` and
+Uppy:
+
+```ts
+provideRoutes(
+  resumableUploads('/uploads', {
+    storage: () => inject(Storage), // from @tessellation/storage
+    limit: '5gb',
+    middleware: [authenticated()],
+    accept: ({ size, metadata }) => {
+      if (!metadata.filetype?.startsWith('video/')) {
+        throw forbidden('Only videos.');
+      }
+    },
+    finished: async ({ id, metadata, stream }) => {
+      await inject(Storage).put(`videos/${id}`, stream(), {
+        contentType: metadata.filetype,
+      });
+    },
+  }),
+);
+```
+
+```ts
+new tus.Upload(file, {
+  endpoint: '/uploads',
+  metadata: { filename: file.name, filetype: file.type },
+}).start();
+```
+
+- What arrives is stored in parts of `partSize`, `8mb` by default, so any
+  instance can take the next request. Each upload in progress holds up to one
+  part in memory.
+- `finished` runs in the request that brings the last bytes. If it throws, the
+  client sees the error, and it runs again when the client retries, so make it
+  safe to repeat. The parts are deleted afterwards.
+- An upload that has not finished within `expires`, `24h` by default, is
+  deleted, by the next one to start.
+- The metadata is whatever the client sent. Never use `filename` as a path.
+- For a page on another origin, let it read the headers:
+  `cors.exposedHeaders: [Location, Upload-Offset, Upload-Length, Tus-Resumable]`.
+
 ## Streaming and server-sent events
 
 ```ts
-r.get('/export.csv', {
+r.get('/backup.tar', {
   handler: ({ signal }) =>
-    stream(inject(Orders).csvRows({ signal }), { contentType: 'text/csv' }),
+    stream(inject(Backups).read({ signal }), {
+      contentType: 'application/x-tar',
+    }),
+});
+
+r.get('/orders.csv', {
+  handler: () =>
+    csv(inject(Database).from(orders).stream(), {
+      filename: 'orders.csv',
+      columns: { id: 'Order', total: 'Total' },
+      spreadsheet: true,
+    }),
 });
 
 r.get('/orders/events', {
@@ -586,6 +644,32 @@ neither the server's own host nor listed in `http.websocket.origins` (which
 defaults to `cors.origins`). Requests without an `Origin`, from clients that
 are not browsers, are let through. `origins: ['*']` turns the check off.
 
+### Presence
+
+`socket.join()` adds someone to a
+[presence](../core#presence) until the socket closes, and `socket.subscribe()`
+follows who comes and goes:
+
+```ts
+const RoomPresence = definePresence<{ name: string }>('rooms', { grace: '5s' });
+
+r.websocket('/rooms/:room', {
+  middleware: [authenticated()],
+  upgrade: ({ params }) => ({ room: params.room, user: principal() }),
+  open: (socket) => {
+    const { room: key, user } = socket.data;
+    socket.join(inject(RoomPresence), {
+      key,
+      id: user.id,
+      value: { name: user.name },
+    });
+    socket.subscribe(inject(RoomPresence), { key });
+  },
+});
+```
+
+The push form of `sse()` and `r.events()` have the same `events.join()`.
+
 ## Cookies
 
 ```ts
@@ -867,6 +951,29 @@ secret. `createRecoveryCodes()` returns codes for a lost phone, with the
 `signIn()` only after both steps. Between them, prove the first with a token
 from `jwtSigner()` that lasts a few minutes and has an `audience` of its own.
 Six digits can be guessed, so limit attempts per user with `rateLimit()`.
+
+## Signed URLs
+
+`signedUrl()` makes a link that opens one route for a while, for someone who
+isn't signed in. It needs `provideEncryption()` from `@tessellation/core`.
+`signed()` guards the route:
+
+```ts
+r.get('/:id', { name: 'invoice', middleware: [signed()], handler });
+
+const path = signedUrl('invoice', {
+  params: { id },
+  query: { format: 'pdf' },
+  expiresIn: '7d',
+});
+await inject(Mailer).send(invoiceMail(publicUrl(path)));
+```
+
+The signature covers the method, the path and the query, so nobody can turn
+the link into one for another invoice. A changed link gets a 403 with the code
+`invalid_link`, and an old one `expired_link`. Anyone who has the link can use
+it until then. The server's `http.prefix` is part of the path: a proxy that
+rewrites paths breaks the signature.
 
 ## Webhooks
 

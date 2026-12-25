@@ -224,6 +224,10 @@ jobs off in some deployments, such as one serving only the API.
   queries, client calls and jobs are traced, and incoming `traceparent`
   headers are continued. `tracing.sampleRate` keeps a fraction of traces.
 
+To hear about errors, add
+[`provideErrorReporting()`](../packages/core#error-reporting) with the DSN of a
+Sentry project or a compatible service.
+
 ## Before the first deploy
 
 - [ ] `TESSELLATION_PROFILES=prod` is set, and the production profile turns

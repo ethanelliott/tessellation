@@ -592,6 +592,46 @@ describe('sqlite repository', () => {
     expect(await db.from(notes).exists({ body: 'kept?' })).toBe(false);
   });
 
+  it('holds numbers too large for a number', async () => {
+    const totals = table('totals', {
+      id: id(),
+      big: bigint(),
+      amount: decimal(18, 2),
+    });
+    const migrations = scratch();
+    await generate([totals], migrations, 'create totals');
+    const { db } = await start([totals], { path: ':memory:', migrations });
+    const rows = [
+      { id: 1, big: 5n, amount: '1.50' },
+      { id: 2, big: 2n ** 63n - 1n, amount: '9999999999999999.99' },
+      { id: 3, big: -(2n ** 63n), amount: '-9999999999999999.99' },
+    ];
+
+    expect(await db.from(totals).insertMany(rows)).toEqual(rows);
+    expect(
+      await db.from(totals).update({ id: gt(0) }, { big: 2n ** 60n }),
+    ).toMatchObject([
+      { big: 2n ** 60n },
+      { big: 2n ** 60n },
+      { big: 2n ** 60n },
+    ]);
+    const all = db.from(totals);
+    const byAmount = { orderBy: { amount: 'asc' } } as const;
+    const sorted = [{ id: 3 }, { id: 1 }, { id: 2, amount: rows[1].amount }];
+    expect(await all.find(byAmount)).toMatchObject(sorted);
+    expect(await all.find(byAmount)).toMatchObject(sorted);
+    let streamed = 0n;
+    for await (const { big } of all.stream()) {
+      streamed += big;
+    }
+    expect(streamed).toBe(3n * 2n ** 60n);
+    expect(
+      await db.many(
+        sql`select id, big, big > 0 as positive from totals limit 1`,
+      ),
+    ).toEqual([{ id: 1, big: 2n ** 60n, positive: 1 }]);
+  });
+
   it('upserts many rows, whatever their columns, with the later of two winning', async () => {
     const accounts = table('accounts', {
       id: uuid().primaryKey().defaultFn(randomUUID),
