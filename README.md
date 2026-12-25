@@ -16,7 +16,7 @@ A framework for building Node.js applications in TypeScript.
 | [`@tessellation/http`](packages/http)         | Typed nested routes, validation, auth and sessions, WebSockets, uploads, OpenAPI, typed client, developer dashboard              |
 | [`@tessellation/postgres`](packages/postgres) | PostgreSQL with safe SQL templates, ambient transactions, migrations, job queues, topics, metrics and tracing                    |
 | [`@tessellation/sqlite`](packages/sqlite)     | SQLite on `node:sqlite` with the same SQL templates, transactions and migrations, plus job queues and online backups             |
-| [`@tessellation/oracle`](packages/oracle)     | Oracle Database, without Oracle's client libraries, with the same SQL templates, transactions, tables and migrations             |
+| [`@tessellation/oracle`](packages/oracle)     | Oracle Database, without Oracle's client libraries, with the same SQL templates, transactions, tables, migrations and job queues |
 | [`@tessellation/orm`](packages/orm)           | Typed tables, queries, relations, search and aggregates, migrations generated from the definitions, drift checks                 |
 | [`@tessellation/bullmq`](packages/bullmq)     | Background jobs on BullMQ and Redis or Dragonfly: injected queues, traced workers, scheduled jobs that run once across instances |
 | [`@tessellation/cli`](packages/cli)           | `tessellation new` scaffolds an application; `tessellation dev` runs it and restarts it on change                                |

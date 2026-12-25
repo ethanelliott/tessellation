@@ -130,7 +130,7 @@ export const SECTIONS: readonly SectionSource[] = [
     file: 'packages/core/src/lib/queues/config.ts',
     shape: 'shape',
     provider:
-      '`provideQueues()` from `@tessellation/postgres` or `@tessellation/sqlite`',
+      '`provideQueues()` from `@tessellation/postgres`, `@tessellation/sqlite` or `@tessellation/oracle`',
   },
   {
     key: 'bullmq',

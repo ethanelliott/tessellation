@@ -11,7 +11,7 @@ import { QueuesConfig } from './config.js';
 import type { QueueBackend } from './queue-backend.js';
 
 const QUEUE_BACKEND = new InjectionToken<QueueBackend>('QUEUE_BACKEND', {
-  hint: 'List provideQueues() from @tessellation/postgres or @tessellation/sqlite in providers.',
+  hint: 'List provideQueues() from @tessellation/postgres, @tessellation/sqlite or @tessellation/oracle in providers.',
 });
 
 export class Queues implements AsyncDisposable {

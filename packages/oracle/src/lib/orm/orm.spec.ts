@@ -259,6 +259,33 @@ describe('oracle schema', () => {
     ]);
   });
 
+  it('keeps long text of any length, also when rows differ in it', async () => {
+    const notes = table('notes', {
+      id: id(),
+      name: text().unique(),
+      body: text({ long: true }).nullable(),
+    });
+    const migrations = scratch();
+    await generate([notes], migrations, 'create notes');
+    const url = await schemas.create();
+    const { db } = await start([notes], { url, migrations });
+    const bodies = ['short', 'é'.repeat(2500), null, 'x'.repeat(40_000)];
+    const rows = bodies.map((body, index) => ({ name: `${index}`, body }));
+    await db.from(notes).insertMany(rows);
+    await expect(
+      db.from(notes).find({ orderBy: { id: 'asc' } }),
+    ).resolves.toMatchObject(rows);
+
+    const turned = rows.map(({ name }, index) => ({
+      name,
+      body: bodies[bodies.length - 1 - index],
+    }));
+    await db.from(notes).upsertMany(turned, { conflict: ['name'] });
+    await expect(
+      db.from(notes).find({ orderBy: { id: 'asc' } }),
+    ).resolves.toMatchObject(turned);
+  });
+
   it('builds descending and partial indexes, keeps them through a rebuild, and rolls them back', async () => {
     const migrations = scratch();
     await generate(tables, migrations, 'create recipes');

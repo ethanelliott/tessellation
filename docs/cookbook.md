@@ -166,8 +166,8 @@ provideWorker({
 ```
 
 `defineQueue()` and `provideWorker()` come from `@tessellation/core`, and the
-`provideQueues()` they need from `@tessellation/postgres` or
-`@tessellation/sqlite`. `@tessellation/bullmq` has the first two for Redis,
+`provideQueues()` they need from `@tessellation/postgres`,
+`@tessellation/sqlite` or `@tessellation/oracle`. `@tessellation/bullmq` has the first two for Redis,
 without the transaction.
 
 ## Run a process that takes days
@@ -538,8 +538,8 @@ provideJob({
 provideJobLock(),
 ```
 
-`provideJobLock()` from `@tessellation/postgres` takes the lock in the
-database. `inject(Jobs).trigger('expire-invites')` runs it now, such as from
+`provideJobLock()` from `@tessellation/postgres` or `@tessellation/oracle`
+takes the lock in the database. `inject(Jobs).trigger('expire-invites')` runs it now, such as from
 an admin route.
 
 ## Add your own settings

@@ -122,7 +122,7 @@ export function createLockBackend(): LockBackend {
   if (provider === undefined) {
     const known = ['memory', ...providers.map((candidate) => candidate.name)];
     throw new Error(
-      `locks.backend is "${backend}", which is not provided. Provided: ${known.join(', ')}. "redis" comes with provideRedis() from @tessellation/redis, and "postgres" with provideLockTable() from @tessellation/postgres.`,
+      `locks.backend is "${backend}", which is not provided. Provided: ${known.join(', ')}. "redis" comes with provideRedis() from @tessellation/redis, and "postgres" and "oracle" with provideLockTable() from @tessellation/postgres or @tessellation/oracle.`,
     );
   }
   return provider.create();

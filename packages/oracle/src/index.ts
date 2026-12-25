@@ -8,6 +8,9 @@ export {
   defineDatabase,
   provideDatabase,
 } from './lib/definition.js';
+export { type JobLockOptions, provideJobLock } from './lib/job-lock.js';
+export { type LockTableOptions, provideLockTable } from './lib/lock-table.js';
+export { provideQueues, type QueuesOptions } from './lib/queues/queues.js';
 export type { QueryResult } from './lib/results.js';
 export { out, returning, sql } from './lib/sql.js';
 export type { IsolationLevel, TransactionOptions } from './lib/transaction.js';

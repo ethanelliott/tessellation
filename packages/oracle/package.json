@@ -1,7 +1,7 @@
 {
   "name": "@tessellation/oracle",
   "version": "2.4.0",
-  "description": "Oracle Database for Tessellation: a pooled client with safe SQL templates, transactions, migrations, readiness, metrics and tracing.",
+  "description": "Oracle Database for Tessellation: a pooled client with safe SQL templates, transactions, migrations, job queues, readiness, metrics and tracing.",
   "keywords": [
     "tessellation",
     "typescript",

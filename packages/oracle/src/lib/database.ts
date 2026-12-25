@@ -19,6 +19,7 @@ import type oracledb from 'oracledb';
 
 import { bindOf } from './binds.js';
 import type { OracleSettings } from './config.js';
+import { connectWithRetries } from './connect-with-retries.js';
 import { Connections } from './connections.js';
 import { oracleMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
@@ -39,6 +40,7 @@ import {
   isMerge,
   writeMany,
 } from './row-writes.js';
+import { createTables, type SchemaWork } from './schema-lock.js';
 import { sql } from './sql.js';
 import { TransactionRetries } from './transaction-retries.js';
 import {
@@ -48,9 +50,13 @@ import {
   transactionOn,
   type TransactionOptions,
 } from './transaction.js';
-import { checkVersion, OldDatabase } from './version.js';
 
 const FETCHED_AT_ONCE = 500;
+
+interface Statement {
+  readonly transaction: Transaction | undefined;
+  readonly text: string;
+}
 
 /**
  * An Oracle Database connection pool, queried with `sql` templates.
@@ -94,12 +100,31 @@ export class OracleDatabase
   override async query<Row = Record<string, unknown>>(
     query: SqlQuery,
   ): Promise<QueryResult<Row>> {
+    return this.queryIn(this.ambient(), query);
+  }
+
+  /**
+   * Runs a query on another connection than the transaction the running code
+   * is in, and commits it at once: for a record that stays when the
+   * transaction rolls back.
+   */
+  async autonomous<Row = Record<string, unknown>>(
+    query: SqlQuery,
+  ): Promise<QueryResult<Row>> {
+    return this.queryIn(undefined, query);
+  }
+
+  private async queryIn<Row>(
+    transaction: Transaction | undefined,
+    query: SqlQuery,
+  ): Promise<QueryResult<Row>> {
     if (!isSqlQuery(query)) {
       throw new TypeError('Database queries must be sql`...` templates.');
     }
     const run = async (): Promise<QueryResult<AnyRow>> =>
-      this.observed(query.text, (connection, autoCommit) =>
-        this.send(query, connection, autoCommit),
+      this.observed(
+        { transaction, text: query.text },
+        (connection, autoCommit) => this.send(query, connection, autoCommit),
       );
     const result = isMerge(query.text)
       ? await againAfterConflict(run)
@@ -126,8 +151,9 @@ export class OracleDatabase
     }
     const write = async (): Promise<QueryResult<AnyRow>> =>
       this.transaction(() =>
-        this.observed(first.text, (connection) =>
-          writeMany(connection, queries, ignoring),
+        this.observed(
+          { transaction: this.ambient(), text: first.text },
+          (connection) => writeMany(connection, queries, ignoring),
         ),
       );
     return isMerge(first.text) ? againAfterConflict(write) : write();
@@ -149,9 +175,10 @@ export class OracleDatabase
   }
 
   private async observed<R>(
-    text: string,
+    statement: Statement,
     run: (connection: oracledb.Connection, autoCommit: boolean) => Promise<R>,
   ): Promise<R> {
+    const { text } = statement;
     const operation = /^\s*(\w+)/.exec(text)?.[1]?.toUpperCase() ?? 'UNKNOWN';
     const started = performance.now();
     return this.tracer.span(
@@ -162,7 +189,7 @@ export class OracleDatabase
         span.setAttribute('db.query.text', text);
         let outcome: 'success' | 'error' = 'success';
         try {
-          return await this.connected(text, run);
+          return await this.connected(statement, run);
         } catch (error) {
           outcome = 'error';
           throw error;
@@ -181,10 +208,9 @@ export class OracleDatabase
   }
 
   private async connected<R>(
-    text: string,
+    { transaction, text }: Statement,
     run: (connection: oracledb.Connection, autoCommit: boolean) => Promise<R>,
   ): Promise<R> {
-    const transaction = this.ambient();
     if (transaction?.done === true) {
       throw transactionEnded();
     }
@@ -341,31 +367,24 @@ export class OracleDatabase
   }
 
   async connect(log: Logger): Promise<void> {
-    const attempts = this.settings.connectAttempts;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        const version = await this.version();
-        checkVersion(version);
-        log.info('Connected', { attempt, version });
-        return;
-      } catch (error) {
-        if (error instanceof OldDatabase) {
-          throw error;
-        }
-        if (attempt >= attempts) {
-          throw new Error('Could not connect to Oracle Database.', {
-            cause: error,
-          });
-        }
-        const delay = Math.min(200 * 2 ** (attempt - 1), 3000);
-        log.warn('Could not connect; retrying', {
-          attempt,
-          delayMs: delay,
-          err: error,
-        });
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
+    await connectWithRetries(
+      () => this.version(),
+      log,
+      this.settings.connectAttempts,
+    );
+  }
+
+  async createTables(
+    last: string,
+    statements: readonly string[],
+  ): Promise<void> {
+    const { rowCount } = await this.autonomous(sql`
+      select 1 from all_tables where table_name = upper(${last})
+        and owner = sys_context('userenv', 'current_schema')`);
+    if (rowCount > 0) {
+      return;
     }
+    await createTables(this.schemaWork(), statements);
   }
 
   private async version(): Promise<string> {
@@ -426,11 +445,15 @@ export class OracleDatabase
   }
 
   private migrator(): Migrator {
-    return oracleMigrator({
+    return oracleMigrator(this.schemaWork());
+  }
+
+  private schemaWork(): SchemaWork {
+    return {
       connect: () => this.connections.separate(),
       log: this.log,
       lockTimeout: this.settings.migrationLockTimeout,
-    });
+    };
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

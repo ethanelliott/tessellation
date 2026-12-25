@@ -57,7 +57,7 @@ export function transactionMode({
 }
 
 const COMMITS =
-  /^\s*(?:create(?!\s+private\b)|alter(?!\s+session\b)|drop|truncate|grant|revoke|comment|rename|purge|analyze|purge|analyze|begin\s+dbms_mview)\b/i;
+  /^\s*(?:create(?!\s+private\b)|alter(?!\s+session\b)|drop|truncate|grant|revoke|comment|rename|purge|analyze|begin\s+dbms_mview)\b/i;
 
 export function commitsAnyway(text: string): boolean {
   return COMMITS.test(text);
