@@ -40,4 +40,13 @@ export const JOBS_SCHEMA = [
   ) without rowid`,
   sql`create index if not exists tessellation_job_waits_on
     on tessellation_job_waits (on_id)`,
+  sql`create table if not exists tessellation_job_steps (
+    job_id integer not null references tessellation_jobs on delete cascade,
+    kind text not null check (kind in ('step', 'sleep', 'wait', 'event')),
+    name text not null,
+    position integer not null,
+    value text,
+    saved_at integer not null,
+    primary key (job_id, kind, name, position)
+  )`,
 ];

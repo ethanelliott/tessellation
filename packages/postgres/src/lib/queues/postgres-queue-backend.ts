@@ -11,10 +11,12 @@ import {
   type Finished,
   type FinishedJob,
   type JobCount,
+  type JobReference,
   type NewJob,
   type QueueBackend,
   randomHex,
   type RescuedJob,
+  type StepBackend,
 } from '@tessellation/core/integration';
 import type { SqlQuery } from '@tessellation/orm';
 import type pg from 'pg';
@@ -23,13 +25,17 @@ import type { PostgresDatabase } from '../database.js';
 import type { DatabaseDefinition } from '../definition.js';
 import { type Listener, Listeners } from '../listener.js';
 import { sql } from '../sql.js';
+import {
+  held,
+  PostgresJobSteps,
+  referred,
+  UNFINISHED,
+} from './postgres-job-steps.js';
 import { createJobsTable } from './schema.js';
 
 const CHANNEL = 'tessellation_jobs';
 const WAITING_CHANNEL = 'tessellation_jobs_waiting';
 const CLEANED = 1000;
-
-const UNFINISHED = sql`('waiting', 'ready', 'delayed', 'active')`;
 
 const LATEST_OF_KEY = sql`not exists (
   select 1 from tessellation_jobs as later
@@ -61,9 +67,14 @@ export class PostgresQueueBackend implements QueueBackend {
   private readonly listeners = inject(Listeners);
   private readonly log = inject(Logger).child('queues');
   private readonly worker = randomHex(16);
+  readonly steps: StepBackend;
 
   constructor(private readonly database: DatabaseDefinition) {
     this.db = inject(database);
+    this.steps = new PostgresJobSteps(this.db, {
+      worker: this.worker,
+      announce: (queue) => this.announce(queue),
+    });
   }
 
   async start(): Promise<void> {
@@ -221,16 +232,26 @@ export class PostgresQueueBackend implements QueueBackend {
   }
 
   async fail(
-    { id, attempt }: ClaimedJob,
-    { error, retryIn }: FailedAttempt,
+    job: ClaimedJob,
+    { error, retryIn, attempt }: FailedAttempt,
   ): Promise<void> {
     await this.rows(sql`
       update tessellation_jobs
       set state = ${retryIn === undefined ? 'failed' : 'delayed'}, error = ${error},
+        attempt = ${attempt},
         run_at = now() + ${retryIn ?? 0} * interval '1 ms',
         finished_at = ${retryIn === undefined ? sql`now()` : null},
         worker = null, locked_until = null
-      where ${this.held(id, attempt)}`);
+      where ${held(job, this.worker)}`);
+  }
+
+  async cancel(queue: string, job: JobReference): Promise<boolean> {
+    const { rowCount } = await this.db.query(sql`
+      update tessellation_jobs
+      set state = 'failed', error = 'Cancelled.', finished_at = now(),
+        worker = null, locked_until = null
+      where queue = ${queue} and ${referred(job)} and state in ${UNFINISHED}`);
+    return rowCount > 0;
   }
 
   async release(queue: string, jobs: readonly ClaimedJob[]): Promise<void> {
@@ -354,11 +375,6 @@ export class PostgresQueueBackend implements QueueBackend {
       returning job.id::text, exists (
         select 1 from tessellation_job_waits where on_id = job.id
       ) as awaited`;
-  }
-
-  private held(id: string, attempt: number): SqlQuery {
-    return sql`id = ${id} and attempt = ${attempt}
-      and worker = ${this.worker} and state = 'active'`;
   }
 
   private announce(queue: string | SqlQuery): SqlQuery {

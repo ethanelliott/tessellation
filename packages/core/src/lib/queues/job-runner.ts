@@ -7,18 +7,19 @@ import type { Histogram } from '../metrics/metrics.js';
 import { MetricsRegistry } from '../metrics/registry.js';
 import { parseTraceparent, type Span, Tracer } from '../tracing/tracing.js';
 import { Batcher } from '../util/batcher.js';
+import {
+  JobSteps,
+  LOST,
+  LostError,
+  ProgressError,
+  Suspension,
+} from './job-steps.js';
 import { pauseBefore, UnrecoverableError } from './job.js';
 import type { ClaimedJob, FinishedJob } from './queue-backend.js';
 import { Queues } from './queues.js';
 import type { WorkerDefinition } from './worker.js';
 
-type Outcome = 'success' | 'failure' | 'interrupted' | 'lost';
-
-const LOST = 'Another worker took this job over.';
-
-class LostError extends Error {
-  override readonly name = 'LostError';
-}
+type Outcome = 'success' | 'suspended' | 'failure' | 'interrupted' | 'lost';
 
 export class JobRunner<Data, Result> {
   private readonly queues = inject(Queues);
@@ -91,8 +92,8 @@ export class JobRunner<Data, Result> {
     this.log.debug('Job started');
     let outcome: Outcome = 'success';
     try {
-      await this.complete(job, lost);
-      this.log.debug('Job finished');
+      outcome = await this.complete(job, lost);
+      this.log.debug(outcome === 'success' ? 'Job finished' : 'Job suspended');
     } catch (error) {
       outcome = await this.failed(job, error, lost.signal);
       span.status = outcome === 'failure' ? 'error' : span.status;
@@ -106,20 +107,33 @@ export class JobRunner<Data, Result> {
   private async complete(
     job: ClaimedJob,
     lost: AbortController,
+  ): Promise<Outcome> {
+    if (this.worker.transaction === true) {
+      await this.completeInTransaction(job, lost);
+      return 'success';
+    }
+    const { id, attempt } = job;
+    const result = await this.process(job, lost);
+    if (result instanceof Suspension) {
+      await this.queues.backend.steps.suspend(job, result);
+      return 'suspended';
+    }
+    await this.finished.add({ id, attempt, result: JSON.stringify(result) });
+    return 'success';
+  }
+
+  private async completeInTransaction(
+    job: ClaimedJob,
+    lost: AbortController,
   ): Promise<void> {
     const { id, attempt } = job;
-    if (this.worker.transaction !== true) {
-      const result = await this.process(job, lost);
-      await this.finished.add({ id, attempt, result });
-      return;
-    }
     const { backend } = this.queues;
     const { awaited } = await backend.transaction(async () => {
       const result = await this.process(job, lost);
       const finished = await backend.finishInTransaction({
         id,
         attempt,
-        result,
+        result: JSON.stringify(result),
       });
       if (!finished.done.has(id)) {
         throw new LostError(LOST);
@@ -132,31 +146,42 @@ export class JobRunner<Data, Result> {
   private async process(
     { id, data, attempt }: ClaimedJob,
     lost: AbortController,
-  ): Promise<string | undefined> {
+  ): Promise<unknown> {
     this.held.set(id, lost);
     const signals = [this.stopping.signal, lost.signal];
     if (Number.isFinite(this.timeout)) {
       signals.push(AbortSignal.timeout(this.timeout));
     }
+    const { backend } = this.queues;
+    const signal = AbortSignal.any(signals);
     const result: unknown = await runInInjectionContext(this.injector, () =>
-      this.worker.run({
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's add() took the data as Data.
-        data: data as Data,
-        id,
-        attempt,
-        signal: AbortSignal.any(signals),
-        results: () => this.queues.backend.results(id),
-      }),
+      new JobSteps(
+        { id, attempt },
+        { backend, signal, inTransaction: this.worker.transaction === true },
+      ).run((steps) =>
+        this.worker.run({
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's add() took the data as Data.
+          data: data as Data,
+          id,
+          attempt,
+          signal,
+          results: () => backend.results(id),
+          ...steps,
+        }),
+      ),
     );
     this.held.delete(id);
-    return JSON.stringify(result);
+    return result;
   }
 
   private async failed(
     job: ClaimedJob,
-    error: unknown,
+    thrown: unknown,
     lost: AbortSignal,
   ): Promise<Outcome> {
+    const progressed = thrown instanceof ProgressError;
+    const error = progressed ? thrown.cause : thrown;
+    const attempt = progressed ? 1 : job.attempt;
     if (lost.aborted || error instanceof LostError) {
       return 'lost';
     }
@@ -167,10 +192,14 @@ export class JobRunner<Data, Result> {
         return 'interrupted';
       }
       const retry =
-        !(error instanceof UnrecoverableError) && job.attempt < job.attempts;
-      const retryIn = retry ? pauseBefore(job.attempt, job.backoff) : undefined;
+        !(error instanceof UnrecoverableError) && attempt < job.attempts;
+      const retryIn = retry ? pauseBefore(attempt, job.backoff) : undefined;
       this.report(error, retryIn);
-      await this.queues.backend.fail(job, { error: describe(error), retryIn });
+      await this.queues.backend.fail(job, {
+        error: describe(error),
+        retryIn,
+        attempt,
+      });
     } catch (error_) {
       this.log.error('Could not record how a job ended; it will run again', {
         err: error_,

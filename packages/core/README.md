@@ -1130,6 +1130,55 @@ A chain is a job after a job after a job. When one fails for good, those after
 it stay `waiting`: `retry()` it to go on, or `remove()` it, which removes them
 too. Cleaning it up after `keepFailed` does the same.
 
+### Jobs that take days
+
+A job can record its steps, so that it goes on after the last one it finished
+when it fails, when its instance dies, or after a long wait:
+
+```ts
+export const Trials = defineQueue<{ userId: string }>('trials');
+export const Paid = defineJobEvent<{ plan: string }>('paid');
+
+provideWorker({
+  queue: Trials,
+  run: async ({ data, step, sleep, waitFor }) => {
+    await step('welcome', () => inject(Mailer).send(welcome(data.userId)));
+    await sleep('trial', '14d');
+    const payment = await waitFor(Paid, { timeout: '7d' });
+    await step('finish', () =>
+      inject(Users).setPlan(data.userId, payment?.plan ?? 'free'),
+    );
+  },
+});
+
+await inject(Trials).add({ userId }, { key: userId });
+await inject(Trials).emit({ key: userId }, Paid, { plan: 'pro' });
+```
+
+- `step(name, run)` runs `run` once and returns its result, as JSON keeps it: a
+  `Date` comes back as a string. A step that dies halfway runs again. When all it
+  does is write to the same database, `{ transaction: true }` makes its writes
+  happen exactly once.
+- `sleep(name, until)` takes a duration or a `Date`, and `waitFor(event)` waits
+  for `emit()`, with an optional `timeout` after which it returns undefined.
+  Neither holds a worker or memory: the job is `delayed`, and starts again when
+  it is time. Events that come early are kept.
+- `attempts` counts from the last finished step.
+- `emit()` and `cancel()` name a job by its id or its `key`. `steps(id)` lists
+  what it did so far.
+
+Each start runs the function from the top, and finished steps return what they
+returned before. So:
+
+- Do everything with an effect, or whose result can change, in a step: queries,
+  requests, `new Date()`, `randomUUID()`.
+- Give each step a name of its own, such as `` `resize ${size}` `` in a loop.
+  Steps with the same name are told apart by their order.
+- When you change a worker, jobs already under way run the new code with the
+  steps they recorded. Rename a step to run it anew.
+- Between steps, wait only for steps, sleeps and events. `Promise.all()` of
+  several is fine.
+
 ### Looking after a queue
 
 ```ts
@@ -1138,6 +1187,7 @@ await queue.counts(); // { waiting, ready, delayed, active, done, failed }
 await queue.failed(); // the latest failures, with their errors
 await queue.retry(id); // or retryFailed()
 await queue.remove(id);
+await queue.cancel(id); // fails it for good, also while it runs
 await queue.get(id); // state, attempt, result, error
 ```
 

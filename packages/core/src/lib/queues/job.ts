@@ -44,6 +44,15 @@ export interface StoredJob<Data = unknown, Result = unknown> {
   readonly finishedAt: Date | null;
 }
 
+/** Something a job recorded, or an event sent to it. */
+export interface JobStep {
+  readonly kind: 'step' | 'sleep' | 'wait' | 'event';
+  readonly name: string;
+  /** What the step returned, or the event's value. */
+  readonly value: unknown;
+  readonly savedAt: Date;
+}
+
 /** Throw it, or a subclass, from a worker to fail a job for good, whatever attempts are left. */
 export class UnrecoverableError extends Error {
   override readonly name: string = 'UnrecoverableError';

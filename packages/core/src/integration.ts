@@ -51,8 +51,13 @@ export type {
   Finished,
   FinishedJob,
   JobCount,
+  JobReference,
   QueueBackend,
   RescuedJob,
+  SavedStep,
+  StepBackend,
+  StepKey,
+  StepKind,
 } from './lib/queues/queue-backend.js';
 export { provideQueueBackend } from './lib/queues/queues.js';
 export { provideRecorder, type Recorder } from './lib/recording/recorder.js';

@@ -436,7 +436,7 @@ describe('queues', () => {
     );
     await vi.waitFor(() => {
       expect(reason).toMatchObject({
-        message: 'Another worker took this job over.',
+        message: expect.stringContaining('lost the job'),
       });
     });
     expect((await numbers.get(id ?? ''))?.state).toBe('active');
