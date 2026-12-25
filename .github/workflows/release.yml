@@ -151,3 +151,12 @@ jobs:
           version=$(node -p "require('./packages/core/package.json').version")
           tag=$([[ "$version" = *-* ]] && echo next || echo latest)
           node tools/release/publish.mts --tag "$tag" $dry_run_flag
+
+  docs:
+    needs: release
+    if: ${{ !inputs.dry-run && !startsWith(inputs.bump, 'pre') }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml

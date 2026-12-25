@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "out-tsc",
+    "tsBuildInfoFile": "out-tsc/tsconfig.tsbuildinfo",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "lib": ["es2024", "esnext.disposable", "dom"],
+    "types": ["node"]
+  },
+  "include": [
+    "src/**/*.mts",
+    "samples/**/*.ts",
+    ".vitepress/config.mts",
+    ".vitepress/theme/**/*.ts",
+    "vitest.config.mts"
+  ],
+  "references": [
+    {
+      "path": "../../packages/http"
+    },
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/orm"
+    },
+    {
+      "path": "../../packages/sqlite"
+    }
+  ]
+}

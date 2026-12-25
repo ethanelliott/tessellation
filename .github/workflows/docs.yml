@@ -1,0 +1,64 @@
+name: Docs
+
+on:
+  workflow_call:
+    inputs:
+      released:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      released:
+        description: Everything in these docs is released (hides the "next version" banner)
+        type: boolean
+        default: false
+
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+
+      - run: bun install --frozen-lockfile
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Build
+        env:
+          DOCS_BASE: ${{ steps.pages.outputs.base_path }}/
+          DOCS_URL: ${{ steps.pages.outputs.base_url }}/
+          DOCS_RELEASED: ${{ inputs.released }}
+        run: bun nx build docs
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/docs/dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

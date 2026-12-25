@@ -433,6 +433,9 @@ provideErrorReporting(
 
 ## Async context
 
+An `AsyncContext` holds a value for everything that `run()` calls, across awaits,
+without passing it along:
+
 ```ts
 export const Tenant = new AsyncContext<{ id: string }>('tenant');
 

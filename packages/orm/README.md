@@ -312,7 +312,7 @@ use:
   `r.one(users, 'authorName')` fails when `users` has an integer primary key,
   and a table with a composite primary key needs `to`.
 - `index()`, `unique()` and `primaryKey` take only the table's own columns,
-  and `.using()` only the methods listed above.
+  and `.using()` only the [methods of an index](#indexes).
 - `where`, `orderBy`, `conflict` and `with` take only the table's columns and
   relations, and each `where` value must match its column: no `null` on a
   column that isn't nullable, no `like` on a number.
