@@ -310,6 +310,13 @@ export {
   withTenant,
 } from './lib/tenancy/tenancy.js';
 export {
+  type CpuProfile,
+  type HeapProfile,
+  type ProfileOptions,
+  recordCpuProfile,
+  recordHeapProfile,
+} from './lib/profiling/profiles.js';
+export {
   defineThreadTask,
   provideThreads,
   type ThreadOptions,
