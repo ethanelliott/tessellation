@@ -198,6 +198,7 @@ export {
   provideHttpMiddleware,
   provideRoutes,
 } from './lib/server.js';
+export { signed, signedUrl, type SignedUrlOptions } from './lib/signed-urls.js';
 export {
   encodeEvent,
   type EventSink,
@@ -225,7 +226,7 @@ export {
   UploadBody,
   type UploadOptions,
 } from './lib/upload.js';
-export { urlFor, type UrlParams } from './lib/urls.js';
+export { publicUrl, urlFor, type UrlParams } from './lib/urls.js';
 export {
   createWebhookSecret,
   signWebhook,

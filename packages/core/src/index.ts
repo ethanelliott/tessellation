@@ -115,6 +115,17 @@ export {
   type ProviderToken,
   type Type,
 } from './lib/di/token.js';
+export {
+  DecryptionError,
+  Encryption,
+  EncryptionConfig,
+  provideEncryption,
+} from './lib/encryption/encryption.js';
+export {
+  defineToken,
+  TokenDefinition,
+  type TokenOptions,
+} from './lib/encryption/token.js';
 export type { ErrorReport } from './lib/error-reporting/error-report.js';
 export {
   ErrorReportingConfig,
