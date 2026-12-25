@@ -330,4 +330,35 @@ describe.each(TRANSPORTS)('the dashboard over %s', (transport) => {
     await reader?.cancel();
     expect(received).toContain('event: change');
   });
+
+  it('records a profile to look at and to download', async () => {
+    const { client } = await start();
+    expect((await client.get('/dashboard/profile/download')).status).toBe(404);
+    const record = (body: string): Promise<Response> =>
+      client.fetch('/dashboard/profile', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body,
+      });
+    expect((await record('kind=cpu&seconds=3600')).status).toBe(400);
+    for (const [kind, file] of [
+      ['cpu', 'cpuprofile'],
+      ['memory', 'heapprofile'],
+    ]) {
+      expect((await record(`kind=${kind}&seconds=0.2`)).status).toBe(303);
+      const waiting = await client.get('/dashboard/profile');
+      expect(waiting.headers.get('refresh')).toBe('1');
+      expect(await waiting.text()).toContain('Recording.');
+      const kept = Array.from({ length: 200_000 }, (_, id) => ({ id }));
+      await vi.waitFor(async () => {
+        const page = await (await client.get('/dashboard/profile')).text();
+        expect(page).toContain(`.${file}</a>`);
+        expect(page).toContain('class="flame"');
+      });
+      const download = await client.get('/dashboard/profile/download');
+      expect(download.headers.get('content-disposition')).toContain(file);
+      expect(kept).toHaveLength(200_000);
+      expect(await download.json()).toBeTypeOf('object');
+    }
+  });
 });

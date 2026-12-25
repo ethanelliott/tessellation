@@ -7,6 +7,7 @@ import {
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
+import { compareJsonLists, jsonValue } from './json.js';
 import { search } from './search.js';
 import { distance } from './vectors.js';
 
@@ -96,6 +97,8 @@ export const postgresQueries: QueryDialect<SqlQuery> = {
     operator === 'contains'
       ? sql`${column} @> ${list}`
       : sql`${column} && ${list}`,
+  jsonValue,
+  compareJsonLists,
   search,
   distance,
   decoder,

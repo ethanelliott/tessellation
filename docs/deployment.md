@@ -40,6 +40,8 @@ CMD ["node", "src/main.ts"]
   of the same OS and architecture as the one that runs, as above. When
   uWebSockets.js is missing, the server falls back to `node:http` and logs a
   warning; `http.transport: node` chooses it outright.
+- With [`provideVite()`](../packages/http#web-apps-with-vite), run `vite build web` in
+  a stage with the development dependencies, and copy `web/dist` from it.
 - Leave the `*.spec.ts` files out of the image, or keep them: they are only
   run by the test runner.
 
@@ -221,6 +223,10 @@ jobs off in some deployments, such as one serving only the API.
   (or `otel.endpoint`) to a collector, and add `provideTracing()`. Requests,
   queries, client calls and jobs are traced, and incoming `traceparent`
   headers are continued. `tracing.sampleRate` keeps a fraction of traces.
+
+To hear about errors, add
+[`provideErrorReporting()`](../packages/core#error-reporting) with the DSN of a
+Sentry project or a compatible service.
 
 ## Before the first deploy
 

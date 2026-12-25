@@ -12,6 +12,7 @@ export {
   defineDatabase,
   provideDatabase,
 } from './lib/definition.js';
+export { provideQueues, type QueuesOptions } from './lib/queues/queues.js';
 export { sql } from './lib/sql.js';
 export type {
   MigrationContext,

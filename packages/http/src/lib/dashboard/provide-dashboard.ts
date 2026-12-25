@@ -10,8 +10,9 @@ import {
 } from '@tessellation/core';
 import { provideRecorder } from '@tessellation/core/integration';
 
-import { notFound } from '../errors.js';
-import { redirect } from '../reply.js';
+import { badRequest, notFound } from '../errors.js';
+import { redirect, reply, type Reply } from '../reply.js';
+import type { HttpRequest } from '../request.js';
 import { type Middleware, routes, type RouteTree } from '../routes.js';
 import { SEPARATE_ROUTES } from '../separate-routes.js';
 import { type EventSink, sse, type StreamCleanup } from '../streaming.js';
@@ -21,6 +22,8 @@ import { guard } from './guard.js';
 import { DashboardHistory } from './history.js';
 import { link } from './layout.js';
 import { logPage } from './log-page.js';
+import { profilePage } from './profile-page.js';
+import { DashboardProfiles } from './profiles.js';
 import {
   configPage,
   healthPage,
@@ -30,6 +33,7 @@ import {
 } from './system-pages.js';
 
 const REFRESH_INTERVAL = 250;
+const LONGEST_PROFILE = 60;
 
 /** Options of `provideDashboard()`: defaults for the `dashboard` config section, and middleware. */
 export interface DashboardOptions extends ConfigValues<typeof DashboardConfig> {
@@ -59,6 +63,7 @@ export function provideDashboard(options: DashboardOptions = {}): Provider[] {
   return [
     provideConfig(DashboardConfig, settings),
     DashboardHistory,
+    DashboardProfiles,
     provideRecorder(() =>
       inject(DashboardConfig).enabled ? inject(DashboardHistory) : undefined,
     ),
@@ -111,9 +116,40 @@ function pages(path: string, middleware: readonly Middleware[]): RouteTree {
       r.get('/routes', { handler: () => routesPage() }),
       r.get('/config', { handler: () => configPage() }),
       r.get('/health', { handler: () => healthPage() }),
+      r.get('/profile', { handler: () => profilePage() }),
+      r.post('/profile', {
+        handler: ({ request }) => startProfile(request),
+      }),
+      r.get('/profile/download', { handler: () => downloadProfile() }),
       r.get('/changes', { handler: () => sse(sendChanges) }),
     ],
   );
+}
+
+async function startProfile(
+  request: HttpRequest,
+): Promise<ReturnType<typeof redirect<303>>> {
+  const profiles = inject(DashboardProfiles);
+  const form = new URLSearchParams(
+    Buffer.from(await request.body()).toString(),
+  );
+  const seconds = Number(form.get('seconds'));
+  if (!(seconds > 0 && seconds <= LONGEST_PROFILE)) {
+    throw badRequest(`A profile takes up to ${LONGEST_PROFILE} seconds.`);
+  }
+  profiles.start(form.get('kind') === 'memory' ? 'memory' : 'cpu', seconds);
+  return redirect(link('/profile'), 303);
+}
+
+function downloadProfile(): Reply<string> {
+  const { latest } = inject(DashboardProfiles);
+  if (latest === undefined) {
+    throw notFound('No profile has been recorded.');
+  }
+  return reply(200, latest.json, {
+    'content-type': 'application/json',
+    'content-disposition': `attachment; filename="${latest.file}"`,
+  });
 }
 
 function runJob(name: string): ReturnType<typeof redirect<303>> {

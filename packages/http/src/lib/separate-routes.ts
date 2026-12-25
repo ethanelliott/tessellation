@@ -6,6 +6,7 @@ export interface SeparateRoutes {
   readonly name: string;
   readonly path: string;
   readonly tree: RouteTree;
+  readonly globalMiddleware?: boolean;
 }
 
 export const SEPARATE_ROUTES = new InjectionToken<

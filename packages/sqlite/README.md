@@ -41,7 +41,7 @@ class Recipes {
   search(owner: string, limit: number) {
     const byOwner = sql`owner = ${owner}`;
     return this.db.many<Recipe>(
-      sql`select * from recipes where ${byOwner} limit ${limit}`,
+      sql`select * from recipes where ${byOwner} limit +${limit}`,
     );
   }
 }
@@ -56,6 +56,13 @@ Values in `sql` templates are always bound as parameters. Booleans become
 `value()` are shortcuts. `one()` and `value()` expect at most one row and throw
 on more; `first()` takes the first of several. Prepared statements are cached
 (`statementCache`, default 100).
+
+Integers are read as numbers, and those too large for one, beyond 2⁵³, as
+`bigint`s.
+
+SQLite plans a query again each time a value is bound to `limit`, which can take
+longer than the query. The ORM avoids that. In a query of your own that runs
+often, write `limit +${limit}`.
 
 ## Transactions
 
@@ -157,6 +164,28 @@ const recent = await db.from(recipes).find({
 the tables need ([commands](../orm#migrations)). With `provideDatabase({ tables })`, the
 database is compared with them on start: differences are logged at warn, or
 fail the start with `checkSchema: fail`.
+
+## Job queues
+
+`provideQueues()` keeps the jobs of core's [`defineQueue()`](../core#job-queues)
+in this database, in the tables `tessellation_jobs` and
+`tessellation_job_waits`. It creates them on start:
+
+```ts
+providers: [
+  provideDatabase({ path: 'data/app.db' }),
+  provideQueues(),
+  provideWorker({
+    queue: Receipts,
+    run: ({ data }) => inject(Mailer).sendReceipt(data.orderId),
+  }),
+];
+```
+
+A worker in the process that adds a job runs it at once. Those in other
+processes that use the same file find it within `queues.pollInterval`. A worker
+with `transaction: true` keeps every other query waiting while a job runs, so
+use it only for short ones.
 
 ## Backups
 

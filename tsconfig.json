@@ -38,6 +38,9 @@
     },
     {
       "path": "./packages/mcp"
+    },
+    {
+      "path": "./packages/accounts"
     }
   ],
   "compilerOptions": {}

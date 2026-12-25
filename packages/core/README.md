@@ -1,7 +1,7 @@
 # @tessellation/core
 
 Dependency injection, configuration, lifecycle, logging, health probes,
-metrics, tracing, HTTP clients, topics and scheduled jobs. Needs Node.js 26 or
+metrics, tracing, HTTP clients, topics, scheduled jobs and queues. Needs Node.js 26 or
 later.
 
 ```sh
@@ -85,7 +85,7 @@ naming the `provide*` call.
 | `defineHttpClient('weather')`    | `provideHttpClient(Weather, defaults)`   |
 | `defineDatabase('reporting')`    | `provideDatabase(Reporting, defaults)`   |
 | `defineTopic('rides', options)`  | none                                     |
-| `defineQueue('emails', options)` | none; the queues share `provideBullMQ()` |
+| `defineQueue('emails', options)` | none; the queues share `provideQueues()` |
 
 `inject()` works in field initializers, constructors and provider factories,
 and in everything the framework runs for you: route handlers, middleware,
@@ -397,6 +397,40 @@ after redaction. Records logged in a span carry its trace and span ids, so a
 failed request's trace links to its log lines. `otel.logs.level` exports only
 records at or above it, while `LOG_SINK` still gets everything.
 
+## Error reporting
+
+`provideErrorReporting()` sends errors to [Sentry](https://sentry.io) or a
+compatible service such as GlitchTip, without its SDK:
+
+```yaml
+errorReporting:
+  dsn: ${env:SENTRY_DSN}
+  environment: production
+  release: ${env:GIT_SHA:-}
+```
+
+Everything logged at `error` or above is reported: requests that failed with a
+5xx, failed jobs, uncaught errors, and what you log yourself. A report has the
+error with its causes, the fields it was logged with, and up to `history` records
+logged before it in the same request, all redacted like the logs.
+
+To send errors elsewhere, or as well, pass `report`:
+
+```ts
+provideErrorReporting(
+  {},
+  {
+    report: ({ record }) => inject(Pager).page(record.message),
+    ignore: ({ record }) => record.logger === 'http-client',
+  },
+);
+```
+
+- Without a `dsn` or `report`, as in development, it does nothing.
+- `maxPerMinute`, 60 by default, keeps an outage from using up your quota.
+- A report that cannot be sent is a warning in the log. Those on their way are
+  waited for on shutdown.
+
 ## Async context
 
 ```ts
@@ -407,6 +441,23 @@ const resolveTenant: Middleware = (context, next) =>
 
 const tenantId = Tenant.require().id;
 ```
+
+## Tenants
+
+An application that serves several customers can keep track of whose data the
+running code is for:
+
+```ts
+await withTenant(job.data.tenantId, async () => {
+  currentTenant(); // the id
+  await inject(Billing).run();
+});
+```
+
+Tables with a [`scopedTo(tenantScope)`](../orm#rows-in-scope) column then only
+show and store that tenant's rows, and log records have a `tenant` field. For
+requests, [`tenancy()`](../http#tenants) does it. `acrossTenants(fn)` is for work
+on all of them. Outside of both, `currentTenant()` and those tables throw.
 
 ## Translations
 
@@ -524,6 +575,50 @@ flags:
 
 In a test, set them with `config: { flags: { newCheckout: true } }`.
 
+## Encryption and tokens
+
+`Encryption` keeps text secret in a database or a message, and signs text that
+stays readable. Add `provideEncryption()` and at least one key:
+
+```yaml
+encryption:
+  keys: # from: openssl rand -base64 32
+    - ${env:ENCRYPTION_KEY}
+```
+
+```ts
+const encryption = inject(Encryption);
+const stored = encryption.encrypt(taxNumber, 'customers.taxNumber');
+encryption.decrypt(stored, 'customers.taxNumber');
+```
+
+- The second argument is the purpose. Text encrypted for one can't be read for
+  another, so a value copied into a different column is refused.
+- Anything altered throws a `DecryptionError`.
+- To change the key, put the new one first and keep the old one after it. New
+  text uses the first key, and all of them read. `isCurrent()` tells which
+  texts still need the old one: encrypt those again before you remove it.
+- `createTestApplication()` supplies a key.
+
+`defineToken()` makes tokens for links that confirm an address, reset a
+password or accept an invitation. A token holds its data, encrypted, so there
+is nothing to store:
+
+```ts
+export const PasswordReset = defineToken<{ userId: string }>('password-reset', {
+  expiresIn: '1h',
+  boundTo: async ({ userId }) =>
+    (await inject(Users).find(userId))?.passwordHash,
+});
+
+const token = await PasswordReset.create({ userId: user.id });
+const data = await PasswordReset.read(token); // undefined when not valid
+```
+
+A token works any number of times until it expires, unless `boundTo` names
+something that using it changes. Here the new password has another hash, so the
+link works once, and a password changed elsewhere ends it too.
+
 ## Metrics
 
 Record metrics on `inject(MetricsRegistry)` from anywhere. `provideMetrics()`
@@ -600,6 +695,29 @@ unchanged under an OpenTelemetry operator. Config files override them.
 | `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_ENDPOINT` | `otel.<signal>.endpoint` |
 | `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter` |
 | `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`  |
+
+## Profiling
+
+`recordCpuProfile()` records what a running application spends its time on, and
+`recordHeapProfile()` what allocates the memory it keeps:
+
+```ts
+r.post('/admin/profile', {
+  middleware: [requireRoles('admin')],
+  handler: async ({ signal }) =>
+    reply(
+      200,
+      JSON.stringify(await recordCpuProfile({ duration: '20s', signal })),
+      {
+        'content-disposition': 'attachment; filename="app.cpuprofile"',
+      },
+    ),
+});
+```
+
+Open the `.cpuprofile` or `.heapprofile` file in Chrome DevTools or VS Code.
+Recording costs a few percent of the speed, so it can be done in production. The
+[dashboard](../http#development-dashboard) records and shows them in the browser.
 
 ## HTTP clients
 
@@ -709,6 +827,70 @@ In tests, provide `FETCH` to answer for the upstream service:
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
+### URLs from users
+
+When users choose a URL, such as for a webhook or an image to import, they could
+name one inside your own network: a database, or the metadata service of your
+cloud provider. `publicFetch()` is a `fetch` that connects only to the public
+internet:
+
+```ts
+export const Imports = defineHttpClient('imports');
+
+provideHttpClient(Imports, { fetch: publicFetch(), retries: 1 });
+
+await inject(Imports).request(user.avatarUrl);
+```
+
+Others throw a `PrivateAddressError`. The address is checked as the connection
+is made, so a name that later resolves to another address doesn't get around
+it, and every redirect is checked too. `publicFetch({ allow: ['10.1.0.0/16'] })`
+makes an exception. It connects directly and ignores proxy settings.
+
+## Retries, limits and batches
+
+`retry()` runs something again when it fails, with a growing pause between
+attempts. An `HttpClient` does this by itself:
+
+```ts
+const page = await retry(({ signal }) => browser.open(url, { signal }), {
+  attempts: 5,
+  when: (error) => error instanceof ConnectionError,
+});
+```
+
+`concurrently()` works on many items, a few at a time, and gives the results in
+order. The items can be a stream, such as the rows of a table, which is then
+read no faster than the work goes:
+
+```ts
+await concurrently(
+  db.from(images).stream(),
+  { limit: 4 },
+  (image, { signal }) => inject(Thumbnails).make(image, { signal }),
+);
+```
+
+A `Loader` turns many lookups into one. Code asks for one key at a time, and
+the keys asked for in the same turn are loaded in a single call:
+
+```ts
+class UserLoader extends Loader<number, User> {
+  constructor(db = inject(Database)) {
+    super(async (ids) => {
+      const found = await db.from(users).find({ where: { id: anyOf(ids) } });
+      return new Map(found.map((user) => [user.id, user]));
+    });
+  }
+}
+
+const author = await inject(UserLoader).load(post.authorId);
+```
+
+It keeps what it loaded, so list it in the `providers` of a route group: each
+request then has its own. For the relations of a table, `with` does the same
+with less code.
+
 ## Topics
 
 A topic delivers values to subscribers in this process as they are
@@ -756,6 +938,44 @@ topics:
   else, such as dates.
 - Each replica keeps its own `replay` values, from what it has received.
 
+### Presence
+
+A presence knows who is where: in a chat room, on a page, editing a document.
+
+```ts
+export const RoomPresence = definePresence<{ name: string }>('rooms', {
+  grace: '5s',
+});
+
+const entry = inject(RoomPresence).join({
+  key: 'lobby',
+  id: user.id,
+  value: { name: user.name },
+});
+inject(RoomPresence).members('lobby'); // [{ id, value: { name }, since }]
+entry.update({ name: 'Ada (away)' });
+entry.leave();
+```
+
+`subscribe(listener, { key })` gives everyone there, and then each change:
+
+```ts
+{ type: 'members', key: 'lobby', members: [{ id, value, since }] }
+{ type: 'joined', key: 'lobby', member: { id, value, since } }
+{ type: 'updated', key: 'lobby', member: { id, value, since } }
+{ type: 'left', key: 'lobby', member: { id, value, since } }
+```
+
+- Someone who joins twice, such as in two tabs, is one member until both have
+  left. The latest `value` is the one shown.
+- `grace` keeps those who leave for a while, so that a reloaded page does not
+  show as leaving and joining again.
+- With a shared `topics.backend` it covers every instance. One that starts asks
+  the others who is there, one that missed a message catches up within 10
+  seconds, and those on one that crashed are gone within 45.
+- WebSockets and event streams have a `join()` that leaves when the connection
+  closes; see [`@tessellation/http`](../http#presence).
+
 ## Caching
 
 `Cache` stores JSON values with a time to live. `getOrSet()` returns the
@@ -800,6 +1020,45 @@ never cached; return `null` to cache a missing value. Reads and writes that
 fail in the backend log a warning and fall through to `load`; `delete()` and
 `deleteByTag()` throw instead, so a failed invalidation is not silent.
 
+## Locks
+
+`Locks` runs work that only one caller at a time may do, such as charging an
+account or refreshing a token that works once:
+
+```ts
+await inject(Locks).run(`account:${id}`, async (signal) => {
+  await payments.charge(id, { signal });
+});
+```
+
+Add `provideLocks()`, and choose where locks live:
+
+```yaml
+locks:
+  backend: redis # or postgres; memory, the default, covers one process
+  ttl: 30s # how long others wait for the locks of an instance that died
+  wait: 10s # how long run() waits before it throws a LockTimeoutError
+```
+
+- `redis` comes with `provideRedis()` from `@tessellation/redis`, and `postgres`
+  with `provideLockTable()` from `@tessellation/postgres`.
+- `tryRun()` doesn't wait: it resolves undefined when the lock is taken.
+- A lock is renewed for as long as the work runs. If the instance loses it, such
+  as after a long pause or without its connection, `signal` aborts. Others may
+  then be at work already, so pass the signal on. For writes to one row of a
+  database, `forUpdate` or a `version()` column is safer than a lock.
+- A lock is not reentrant: taking it again inside the work waits for itself.
+
+`provideLeaderTask()` keeps one thing running on one instance, and moves it to
+another when that instance stops or dies:
+
+```ts
+provideLeaderTask({
+  name: 'price-feed',
+  run: ({ signal }) => inject(PriceFeed).follow({ signal }),
+});
+```
+
 ## Scheduled jobs
 
 ```ts
@@ -843,6 +1102,190 @@ jobs:
   disabled: [purge-sessions]
   schedules: { report: '*/10 * * * *', refresh: 1m }
 ```
+
+## Work on other threads
+
+JavaScript that computes for long, such as resizing an image or hashing a large
+file, keeps the application from answering anything else. `Threads` runs it on
+another thread:
+
+```ts
+// images.task.ts
+export function resize(input: { image: Uint8Array; width: number }): Uint8Array { ... }
+```
+
+```ts
+import type { resize } from './images.task.js';
+
+export const resizeImage = defineThreadTask<typeof resize>(
+  'resize',
+  new URL('./images.task.js', import.meta.url),
+);
+
+providers: [provideThreads()];
+
+const small = await inject(Threads).run(resizeImage, { image, width: 200 });
+```
+
+- The name is that of the exported function, which takes one argument. Input and
+  result are copied, so they have to be plain data. `transfer` hands a buffer
+  over instead of copying it.
+- The function runs without the application: it can import what it needs, but
+  not `inject()`, and logs go nowhere unless it writes them itself.
+- `signal` and `timeout` end the task even in the middle of a loop, by ending
+  its thread. The next task gets a new one.
+- There is a thread per core but one, started when needed and kept for
+  `threads.idleTimeout`. More tasks wait their turn, up to `threads.queue`;
+  after that `run()` throws a `ThreadsBusyError`.
+- Queries and requests don't need this. They wait elsewhere already.
+
+With `provideMetrics()`: `thread_task_duration_seconds` and
+`thread_tasks_waiting`.
+
+## Job queues
+
+Background jobs that survive a restart, are retried when they fail, and need no
+other service than the application's database. `provideQueues()` comes from
+[`@tessellation/postgres`](../postgres#job-queues) or
+[`@tessellation/sqlite`](../sqlite#job-queues), and nothing else depends on
+which:
+
+```ts
+export const Receipts = defineQueue<{ orderId: string }>('receipts');
+
+providers: [
+  provideDatabase(),
+  provideQueues(),
+  provideWorker({
+    queue: Receipts,
+    run: ({ data, signal }) =>
+      inject(Mailer).sendReceipt(data.orderId, { signal }),
+    concurrency: 5,
+  }),
+];
+```
+
+A job added in a transaction is added when it commits, and not at all when it
+rolls back. This makes the queue a transactional outbox: an order and its
+receipt cannot come apart.
+
+```ts
+await db.transaction(async () => {
+  await db.from(orders).insert(order);
+  await inject(Receipts).add({ orderId: order.id });
+});
+```
+
+`add(data, options)` returns the job's id. `addMany()` adds many in one query.
+
+| Option          | Default | Meaning                                                                         |
+| --------------- | ------- | ------------------------------------------------------------------------------- |
+| `attempts`      | `5`     | Times to run the job before it fails for good                                   |
+| `backoff`       | `5s`    | Pause before the second attempt; doubles before each later one, up to an hour   |
+| `delay`/`runAt` |         | Run it later                                                                    |
+| `priority`      | `0`     | Higher runs first; jobs with the same priority run in order                     |
+| `key`           |         | Add it only when no unfinished job has this key; `add()` then returns undefined |
+| `after`         |         | Run it once these jobs are done: see [below](#jobs-after-other-jobs)            |
+
+`defineQueue(name, { attempts, backoff })` sets both for the whole queue.
+
+### Workers
+
+- `run` runs in the injection context, with the job's `data`, `id`, `attempt`
+  (1 first) and a `signal`. Its logs and spans continue those of the code that
+  added the job.
+- Throw to fail the attempt; throw `UnrecoverableError` to skip retries.
+- On shutdown the `signal` aborts and running jobs are awaited. A job that
+  passes it on and stops goes back to the queue without using up an attempt.
+- When an instance dies, others take its jobs back after `lockDuration`. A job
+  can therefore run twice: make `run` safe to repeat, or, when all it does is
+  write to the same database, set `transaction: true`. The job then runs in a
+  transaction that also marks it done, so its writes happen exactly once.
+
+### Jobs after other jobs
+
+`after` names jobs, of any queue, that have to be done first. `results()` then
+gives what they returned:
+
+```ts
+await db.transaction(async () => {
+  const parts = await inject(Resizes).addMany(
+    sizes.map((size) => ({ data: { image, size } })),
+  );
+  await inject(Publishes).add({ image }, { after: parts });
+});
+
+provideWorker({
+  queue: Publishes,
+  run: async ({ data, results }) => publish(data.image, await results()),
+});
+```
+
+A chain is a job after a job after a job. When one fails for good, those after
+it stay `waiting`: `retry()` it to go on, or `remove()` it, which removes them
+too. Cleaning it up after `keepFailed` does the same.
+
+### Looking after a queue
+
+```ts
+const queue = inject(Receipts);
+await queue.counts(); // { waiting, ready, delayed, active, done, failed }
+await queue.failed(); // the latest failures, with their errors
+await queue.retry(id); // or retryFailed()
+await queue.remove(id);
+await queue.get(id); // state, attempt, result, error
+```
+
+With `provideMetrics()`: `queue_job_duration_seconds` and
+`queue_jobs`, by queue and state.
+
+### Queue settings
+
+| Setting        | Default | Meaning                                                       |
+| -------------- | ------- | ------------------------------------------------------------- |
+| `workers`      | `true`  | Run workers in this instance                                  |
+| `notify`       | `true`  | With PostgreSQL, learn of new jobs at once instead of polling |
+| `pollInterval` | `5s`    | How often an idle worker looks for jobs nothing announced     |
+| `lockDuration` | `30s`   | How long before others take back the jobs of a dead instance  |
+| `keepDone`     | `1d`    | How long to keep jobs that succeeded                          |
+| `keepFailed`   | `30d`   | How long to keep jobs that failed for good                    |
+
+They go under `queues`.
+
+For queues in Redis, with rate limits and more, there is
+[`@tessellation/bullmq`](../bullmq), which has a `defineQueue()` of its own.
+
+## CSV
+
+`readCsv()` reads text, or a file as it arrives, one row at a time. A schema
+checks and converts the rows:
+
+```ts
+const Product = z.object({
+  sku: z.string().min(1),
+  price: z.coerce.number().positive(),
+});
+
+const problems: string[] = [];
+for await (const product of readCsv(createReadStream('products.csv'), {
+  schema: Product,
+  invalid: (error) => problems.push(error.message), // Line 7: price: …
+})) {
+  await db.from(products).insert(product);
+}
+```
+
+- The names of the columns come from the first row, or from `columns`.
+  `separator: ';'` reads what Excel writes in much of Europe.
+- Without `invalid` the first bad row throws a `CsvError`, which has the `line`
+  and the `problem`. A file that cannot be read any further always does.
+- In a route, read an [`upload()`](../http#forms-and-uploads) body with it.
+
+`writeCsv()` turns objects into text to stream, with `columns` to choose, order
+and name them. For files people open in a spreadsheet set `spreadsheet: true`: it
+keeps Excel from garbling accents, and from running text that looks like a
+formula. `csv()` in [`@tessellation/http`](../http#streaming-and-server-sent-events)
+answers a request with it.
 
 ## Testing
 

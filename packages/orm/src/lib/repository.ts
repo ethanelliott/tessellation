@@ -4,6 +4,7 @@ import {
   type AggregateRow,
   type Aggregates,
 } from './aggregate.js';
+import { convertingDialect } from './converting-dialect.js';
 import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import type {
@@ -25,6 +26,7 @@ import { insertBatches, type PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowWrites } from './row-writes.js';
+import { allUpserted } from './scoped-upsert.js';
 import { StaleRowError } from './stale-row-error.js';
 import {
   checkDistinct,
@@ -56,14 +58,16 @@ export class Repository<
   T extends AnyTable,
   Q extends SqlFragment = SqlFragment,
 > {
+  private readonly dialect: QueryDialect<Q>;
   private statements: Statements<Q>;
 
   constructor(
     readonly table: T,
-    private readonly dialect: QueryDialect<Q>,
+    dialect: QueryDialect<Q>,
     private readonly executor: Executor<Q>,
   ) {
-    this.statements = new Statements(table, dialect);
+    this.dialect = convertingDialect(dialect);
+    this.statements = new Statements(table, this.dialect);
   }
 
   /**
@@ -84,9 +88,8 @@ export class Repository<
     const W extends WithOption<T> = NoRelations,
     const S extends KeyOf<T> = KeyOf<T>,
   >(options: FindOptions<T, W, S> = {}): Promise<Selected<T, W, S>[]> {
-    const { rows } = await this.read(options);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    return this.trimmed(rows, options) as Selected<T, W, S>[];
+    return (await this.load(options)) as Selected<T, W, S>[];
   }
 
   /** The first row matching, or undefined. */
@@ -340,10 +343,12 @@ export class Repository<
     values: readonly Insert<T>[],
     options: UpsertOptions<T>,
   ): Promise<Row<T>[]> {
-    const { writes } = this;
-    return this.write(writes.upserts(values, options), ({ rows, update }) =>
-      writes.upsert(rows, update, options.conflict),
-    );
+    const { writes, table, executor } = this;
+    const upsert = async (): Promise<Row<T>[]> =>
+      this.write(writes.upserts(values, options), ({ rows, update }) =>
+        writes.upsert(rows, update, options.conflict),
+      );
+    return allUpserted(upsert, { table, executor, count: values.length });
   }
 
   /** Updates the rows matching `where` and returns them as stored. */
@@ -427,6 +432,14 @@ export class Repository<
     const repository = this.sibling(table);
     repository.statements = new Statements(table, this.dialect, withDeleted);
     return repository;
+  }
+
+  /**
+   * Runs the query of a materialized view again. Readers wait until it is
+   * done, unless `concurrently` is set, which needs a unique index on the view.
+   */
+  async refresh({ concurrently = false } = {}): Promise<void> {
+    await this.executor.query(this.statements.refresh(concurrently));
   }
 
   private async load(options: ReadOptions): Promise<Record<string, unknown>[]> {

@@ -11,7 +11,7 @@ same.
 - [Change several tables at once](#change-several-tables-at-once)
 - [Do slow work after the reply](#do-slow-work-after-the-reply)
 - [Turn domain errors into HTTP errors](#turn-domain-errors-into-http-errors)
-- [Know the tenant of each request](#know-the-tenant-of-each-request)
+- [Keep the data of customers apart](#keep-the-data-of-customers-apart)
 - [Call another service](#call-another-service)
 - [Call your API with types](#call-your-api-with-types)
 - [Answer in the user's language](#answer-in-the-users-language)
@@ -163,8 +163,9 @@ provideWorker({
 });
 ```
 
-`defineQueue()`, `provideWorker()` and the `provideQueues()` they need come from
-`@tessellation/postgres`. `@tessellation/bullmq` has the first two for Redis,
+`defineQueue()` and `provideWorker()` come from `@tessellation/core`, and the
+`provideQueues()` they need from `@tessellation/postgres` or
+`@tessellation/sqlite`. `@tessellation/bullmq` has the first two for Redis,
 without the transaction.
 
 ## Turn domain errors into HTTP errors
@@ -223,40 +224,36 @@ r.patch('/pages/:id', {
 });
 ```
 
-## Know the tenant of each request
+## Keep the data of customers apart
 
-A provider on a route group is created once per request and can read the
-request, so services below it don't need the tenant passed down:
+Mark the column that says whose a row is, and every query of the table is kept
+to the current tenant:
 
 ```ts
-export class Tenant {
-  readonly id = tenantFrom(inject(HttpRequest).header('x-tenant-id'));
-}
-
-function tenantFrom(header: string | undefined): string {
-  if (header === undefined) {
-    throw badRequest('The x-tenant-id header is required.');
-  }
-  return header;
-}
-
-routes('/projects', { providers: [Tenant, ProjectStore] }, (r) => [
-  r.get('/', { handler: () => inject(ProjectStore).list() }),
-]);
-
-class ProjectStore {
-  private readonly tenant = inject(Tenant);
-  private readonly db = inject(Database);
-
-  list(): Promise<Project[]> {
-    return this.db.from(projects).find({ where: { tenantId: this.tenant.id } });
-  }
-}
+export const projects = table(
+  'projects',
+  { id: id(), tenantId: text().scopedTo(tenantScope), slug: text() },
+  { indexes: (c) => [unique(c.tenantId, c.slug)] },
+);
 ```
 
-List `ProjectStore` in `providers` too, so it is created per request beside
-`Tenant`. With authentication, take the tenant from `principal()` instead of a
-header the client controls.
+`tenancy()` says which tenant a request is for. Check there that the client may
+act for it:
+
+```ts
+const tenant = tenancy(({ request }) =>
+  inject(Memberships).tenantOf(principal().id, request.header('x-tenant')),
+);
+
+routes('/projects', { middleware: [authenticated(), tenant] }, (r) => [
+  r.get('/', { handler: () => inject(Database).from(projects).find() }),
+]);
+```
+
+Code that forgets the tenant throws instead of reading everyone's rows. In a
+job, put the tenant's id in the data, and run the work in `withTenant(id, fn)`.
+Put `currentTenant()` in queries written with `sql`, and in the keys of caches.
+See [rows in scope](../packages/orm#rows-in-scope).
 
 ## Call another service
 

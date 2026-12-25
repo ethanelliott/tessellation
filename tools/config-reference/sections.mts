@@ -20,6 +20,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: 'every application',
   },
   {
+    key: 'errorReporting',
+    file: 'packages/core/src/lib/error-reporting/error-reporting.ts',
+    shape: 'errorReportingShape',
+    provider: '`provideErrorReporting()`',
+  },
+  {
     key: 'otel',
     file: 'packages/core/src/lib/otlp/otel-config.ts',
     shape: 'otelShape',
@@ -36,6 +42,18 @@ export const SECTIONS: readonly SectionSource[] = [
     file: 'packages/core/src/lib/cache/cache-backend.ts',
     shape: 'cache',
     provider: '`provideCache()`',
+  },
+  {
+    key: 'locks',
+    file: 'packages/core/src/lib/locks/lock-backend.ts',
+    shape: 'locks',
+    provider: '`provideLocks()`',
+  },
+  {
+    key: 'threads',
+    file: 'packages/core/src/lib/threads/threads.ts',
+    shape: 'threads',
+    provider: '`provideThreads()`',
   },
   {
     key: 'jobs',
@@ -69,10 +87,22 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideHttpClient()`',
   },
   {
+    key: 'encryption',
+    file: 'packages/core/src/lib/encryption/encryption.ts',
+    shape: 'encryption',
+    provider: '`provideEncryption()`',
+  },
+  {
     key: 'http',
     file: 'packages/http/src/lib/config.ts',
     shape: 'httpShape',
     provider: '`provideHttp()` from `@tessellation/http`',
+  },
+  {
+    key: 'webPush',
+    file: 'packages/http/src/lib/push/web-push.ts',
+    shape: 'shape',
+    provider: '`provideWebPush()`',
   },
   {
     key: 'postgres',
@@ -90,9 +120,10 @@ export const SECTIONS: readonly SectionSource[] = [
   },
   {
     key: 'queues',
-    file: 'packages/postgres/src/lib/queues/config.ts',
+    file: 'packages/core/src/lib/queues/config.ts',
     shape: 'shape',
-    provider: '`provideQueues()` from `@tessellation/postgres`',
+    provider:
+      '`provideQueues()` from `@tessellation/postgres` or `@tessellation/sqlite`',
   },
   {
     key: 'bullmq',
@@ -111,6 +142,12 @@ export const SECTIONS: readonly SectionSource[] = [
     file: 'packages/mail/src/lib/config.ts',
     shape: 'shape',
     provider: '`provideMail()` from `@tessellation/mail`',
+  },
+  {
+    key: 'vite',
+    file: 'packages/http/src/lib/vite/config.ts',
+    shape: 'shape',
+    provider: '`provideVite()`',
   },
   {
     key: 'dashboard',

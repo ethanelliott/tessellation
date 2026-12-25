@@ -4,8 +4,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Application,
   createApplication,
+  defineQueue,
   type FinishedSpan,
   inject,
+  type JobOptions,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
@@ -13,7 +15,11 @@ import {
   provideConfigValues,
   type Provider,
   provideTracing,
+  provideWorker,
+  type Queue,
+  type QueueDefinition,
   runInInjectionContext,
+  UnrecoverableError,
 } from '@tessellation/core';
 import { randomHex } from '@tessellation/core/integration';
 import pg from 'pg';
@@ -29,18 +35,7 @@ import {
   vi,
 } from 'vitest';
 
-import {
-  Database,
-  defineQueue,
-  type JobOptions,
-  provideDatabase,
-  provideQueues,
-  provideWorker,
-  type Queue,
-  type QueueDefinition,
-  sql,
-  UnrecoverableError,
-} from '../../index.js';
+import { Database, provideDatabase, provideQueues, sql } from '../../index.js';
 
 const server = provided('postgresUrl');
 const schema = `queues_${randomHex(6)}`;
@@ -499,7 +494,7 @@ describe('queues', () => {
     await sleep(150);
     expect((await idle.numbers.get(id ?? ''))?.state).toBe('ready');
     expect(await idle.app.injector.get(MetricsRegistry).render()).toContain(
-      'postgres_queue_jobs{queue="numbers",state="ready"} 1',
+      'queue_jobs{queue="numbers",state="ready"} 1',
     );
 
     await start([double], quiet);
