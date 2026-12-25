@@ -51,6 +51,12 @@ export {
   verifyPassword,
 } from './lib/auth/passwords.js';
 export {
+  definePolicy,
+  Policy,
+  type PolicyOptions,
+  type PolicyRule,
+} from './lib/auth/policy.js';
+export {
   authenticated,
   authorize,
   provideAuth,
@@ -199,6 +205,13 @@ export {
   type TreeOptions,
   type WebSocketRouteOptions,
 } from './lib/routes.js';
+export {
+  sendWebhook,
+  type SendWebhookOptions,
+  WebhookDeliveryError,
+  type WebhookEndpoint,
+  type WebhookEvent,
+} from './lib/send-webhook.js';
 export {
   type HttpOptions,
   HttpServer,

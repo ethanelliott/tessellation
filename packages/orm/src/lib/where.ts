@@ -11,6 +11,7 @@ import {
   type AnyColumn,
   type AnyRelation,
   type AnyTable,
+  checkComparable,
   columnName,
   columnOf,
   type ColumnsOf,
@@ -180,11 +181,20 @@ function compare<Q extends SqlFragment>(
   if (value instanceof LinkedTo) {
     return linkedTo(name, value, context);
   }
+  if (!isNullCheck(value)) {
+    checkComparable(context.table, key);
+  }
   return compareColumn(columnOf(context.table, key), value, {
     dialect: context.dialect,
     key,
     name,
   });
+}
+
+function isNullCheck(value: unknown): boolean {
+  return value instanceof Condition
+    ? value.operator !== 'in' && value.operands.every((item) => item === null)
+    : value === null;
 }
 
 export function compareColumn<Q extends SqlFragment>(
@@ -200,7 +210,11 @@ export function compareColumn<Q extends SqlFragment>(
     readonly name: Q;
   },
 ): Q {
-  if (config.kind === 'json' && value instanceof Condition) {
+  if (
+    config.kind === 'json' &&
+    config.mapping === undefined &&
+    value instanceof Condition
+  ) {
     return matchColumn(name, value, { dialect, key });
   }
   const driver = (operand: unknown): unknown =>

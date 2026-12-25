@@ -29,6 +29,12 @@ export interface SearchTerms<Q extends SqlFragment> {
   readonly rank: Q;
 }
 
+/** Encrypts the values of `encrypted()` columns: `Encryption` from `@tessellation/core`. */
+export interface TextEncryption {
+  encrypt: (text: string, purpose: string) => string;
+  decrypt: (encrypted: string, purpose: string) => string;
+}
+
 /** What a value within a JSON column is compared as. `any` is for null, which is also what a missing key has. */
 export type JsonType = 'string' | 'number' | 'boolean' | 'any';
 
@@ -52,6 +58,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   toDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** A value as the driver returned it, as the row type has it. */
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
+  /** What `encrypted()` columns use. Without it they can't be read or written. */
+  readonly encryption?: TextEncryption | undefined;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
   /** An expression for a value within a JSON column, null when it is not a `type`. */

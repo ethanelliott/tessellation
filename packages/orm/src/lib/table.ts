@@ -271,3 +271,11 @@ function snakeCase(key: string): string {
     .replaceAll(/([A-Z])([A-Z][a-z])/g, '$1_$2')
     .toLowerCase();
 }
+
+export function checkComparable(table: AnyTable, key: string): void {
+  if (columnOf(table, key).config.encryptedFor !== undefined) {
+    throw new TypeError(
+      `${key} is encrypted, so the database can't compare or sort it. Ask for null or ne(null), or keep a signature of the value in another column.`,
+    );
+  }
+}

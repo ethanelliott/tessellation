@@ -163,6 +163,12 @@ to your server, and the browser sends your cookies with it. The upgrade is
 refused with 403 unless its `Origin` is the server's own host or is listed in
 `http.websocket.origins`, which defaults to `http.cors.origins`.
 
+### URLs from users
+
+A request to a URL that a user chose can reach what only your servers can.
+Send it with [`publicFetch()`](../packages/core#urls-from-users), which refuses
+private addresses. `sendWebhook()` does so by itself.
+
 ### Errors, docs and logs
 
 - Keep `http.errors.exposeInternal` and `http.errors.stack` off in

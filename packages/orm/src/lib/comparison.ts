@@ -62,6 +62,8 @@ export function comparison<Q extends SqlFragment>(
           ? `matching() is for json columns, not ${key}.`
           : `${operator}() is for array columns, not ${key}.`,
       );
+    case 'like':
+      return sql`${name} like ${first}`;
     case 'ilike':
       return sql`lower(${name}) like lower(${first})`;
     case '<>':

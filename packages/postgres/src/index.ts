@@ -1,10 +1,5 @@
 export type { PostgresSettings } from './lib/config.js';
-export {
-  type IsolationLevel,
-  PostgresDatabase,
-  type QueryResult,
-  type TransactionOptions,
-} from './lib/database.js';
+export { PostgresDatabase, type QueryResult } from './lib/database.js';
 export {
   Database,
   DatabaseDefinition,
@@ -35,6 +30,7 @@ export {
 } from './lib/queues/worker.js';
 export { sql } from './lib/sql.js';
 export { provideTopics, type TopicsOptions } from './lib/topics.js';
+export type { IsolationLevel, TransactionOptions } from './lib/transaction.js';
 export type {
   MigrationContext,
   MigrationModule,
