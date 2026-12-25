@@ -119,7 +119,8 @@
               "redis",
               "mail",
               "storage",
-              "mcp"
+              "mcp",
+              "accounts"
             ],
             "target": "build"
           }
