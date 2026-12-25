@@ -1,6 +1,7 @@
 import type { ColumnConfig } from './columns.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
+import { limitOf } from './statements.js';
 import {
   type AnyTable,
   columnName,
@@ -154,7 +155,7 @@ export class AggregateQuery<Q extends SqlFragment> {
     }
     return options.limit === undefined
       ? query
-      : sql`${query} limit ${wholeNumber(options.limit)}`;
+      : sql`${query} limit ${limitOf(this.dialect, options.limit)}`;
   }
 
   private having(options: AnyAggregateOptions): Q[] {
@@ -294,13 +295,4 @@ function toBigInt(value: unknown): bigint {
     return BigInt(value);
   }
   throw new TypeError('The database returned a sum that is not a number.');
-}
-
-function wholeNumber(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new TypeError(
-      `limit must be a whole number of 0 or more, not ${value}.`,
-    );
-  }
-  return value;
 }

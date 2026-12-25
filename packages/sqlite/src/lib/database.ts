@@ -32,7 +32,7 @@ import { sqliteQueries } from './orm/query-dialect.js';
 import { sqliteSchema } from './orm/schema-dialect.js';
 import { defineDistances } from './orm/vectors.js';
 import { toParameter } from './parameters.js';
-import { iterateRows, readRows } from './read-rows.js';
+import { iterateRows, readRows, returnsRows } from './read-rows.js';
 import { sql } from './sql.js';
 
 export interface QueryResult<Row> {
@@ -435,7 +435,7 @@ export class SqliteDatabase
   private run<Row>(text: string, values: readonly unknown[]): QueryResult<Row> {
     const statement = this.prepare(text);
     const parameters = values.map(toParameter);
-    if (statement.columns().length > 0) {
+    if (returnsRows(statement)) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with the driver itself.
       const rows = readRows(statement, parameters, {
         writes: RETURNING.test(text),

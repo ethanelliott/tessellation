@@ -35,6 +35,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly sql: SqlTag<Q>;
   /** What `limit` takes to mean no limit. */
   readonly noLimit: string;
+  /** What `limit` takes for this many rows. Defaults to a parameter. */
+  limit?: (rows: number) => Q;
   /** The most parameters one statement may have. Defaults to no maximum. */
   readonly maxParameters?: number;
   /** Whether `for update` can lock rows. Defaults to true; where false, `forUpdate` relies on the transaction's own lock. */

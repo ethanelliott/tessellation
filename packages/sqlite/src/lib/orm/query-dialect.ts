@@ -89,6 +89,7 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   name: 'sqlite',
   sql,
   noLimit: '-1',
+  limit: (rows) => sql`+${rows}`,
   maxParameters: 32_766,
   rowLocks: false,
   toDriver,
