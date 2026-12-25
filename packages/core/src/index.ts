@@ -309,6 +309,14 @@ export {
   type WorkerContext,
   type WorkerDefinition,
 } from './lib/queues/worker.js';
+export {
+  definePresence,
+  Presence,
+  type PresenceEntry,
+  type PresenceJoin,
+  type PresenceOptions,
+} from './lib/topics/presence.js';
+export type { PresenceEvent, PresenceMember } from './lib/topics/roster.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
 
 export {
@@ -318,6 +326,7 @@ export {
   type TopicListener,
   type TopicOptions,
   TopicOverflowError,
+  type TopicSource,
   type WatchOptions,
 } from './lib/topics/topic.js';
 export {

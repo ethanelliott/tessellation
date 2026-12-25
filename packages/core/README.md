@@ -881,6 +881,44 @@ topics:
   else, such as dates.
 - Each replica keeps its own `replay` values, from what it has received.
 
+### Presence
+
+A presence knows who is where: in a chat room, on a page, editing a document.
+
+```ts
+export const RoomPresence = definePresence<{ name: string }>('rooms', {
+  grace: '5s',
+});
+
+const entry = inject(RoomPresence).join({
+  key: 'lobby',
+  id: user.id,
+  value: { name: user.name },
+});
+inject(RoomPresence).members('lobby'); // [{ id, value: { name }, since }]
+entry.update({ name: 'Ada (away)' });
+entry.leave();
+```
+
+`subscribe(listener, { key })` gives everyone there, and then each change:
+
+```ts
+{ type: 'members', key: 'lobby', members: [{ id, value, since }] }
+{ type: 'joined', key: 'lobby', member: { id, value, since } }
+{ type: 'updated', key: 'lobby', member: { id, value, since } }
+{ type: 'left', key: 'lobby', member: { id, value, since } }
+```
+
+- Someone who joins twice, such as in two tabs, is one member until both have
+  left. The latest `value` is the one shown.
+- `grace` keeps those who leave for a while, so that a reloaded page does not
+  show as leaving and joining again.
+- With a shared `topics.backend` it covers every instance. One that starts asks
+  the others who is there, one that missed a message catches up within 10
+  seconds, and those on one that crashed are gone within 45.
+- WebSockets and event streams have a `join()` that leaves when the connection
+  closes; see [`@tessellation/http`](../http#presence).
+
 ## Caching
 
 `Cache` stores JSON values with a time to live. `getOrSet()` returns the

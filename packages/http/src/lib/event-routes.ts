@@ -1,7 +1,7 @@
 import type {
   InferSchemaOutput,
   StandardSchemaV1,
-  Topic,
+  TopicSource,
 } from '@tessellation/core';
 
 import { serializerOf } from './message-codec.js';
@@ -35,7 +35,7 @@ export type TypedEvent<E extends EventSchemas> = {
 /** Sends the events an `r.events()` route declares. */
 export interface TypedEventSink<E extends EventSchemas> extends Pick<
   EventSink,
-  'close' | 'signal'
+  'close' | 'join' | 'signal'
 > {
   /** Queues an event. Returns false if the stream has ended. */
   send: (event: TypedEvent<E>) => boolean;
@@ -45,7 +45,7 @@ export interface TypedEventSink<E extends EventSchemas> extends Pick<
    * once however many streams it goes to.
    */
   subscribe: <K extends EventName<E>, T extends DataOf<E, K>, Key>(
-    topic: Topic<T, Key>,
+    topic: TopicSource<T, Key>,
     options: Omit<EventSubscribeOptions<T, Key>, 'encode' | 'event'> & {
       readonly event: K;
     },
@@ -71,6 +71,7 @@ function typedSinks<E extends EventSchemas>(
   return (events) => ({
     signal: events.signal,
     close: () => events.close(),
+    join: (presence, member) => events.join(presence, member),
     send: ({ event, data, ...rest }) =>
       events.send({ ...rest, event, data: serializer(event)(data) }),
     subscribe: (topic, options) =>
