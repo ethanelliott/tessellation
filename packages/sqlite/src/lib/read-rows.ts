@@ -5,6 +5,17 @@ type RawRow = Record<string, unknown>;
 const LARGEST = BigInt(Number.MAX_SAFE_INTEGER);
 
 const withLargeIntegers = new WeakSet<StatementSync>();
+const withRows = new WeakMap<StatementSync, boolean>();
+
+export function returnsRows(statement: StatementSync): boolean {
+  const known = withRows.get(statement);
+  if (known !== undefined) {
+    return known;
+  }
+  const returns = statement.columns().length > 0;
+  withRows.set(statement, returns);
+  return returns;
+}
 
 export function readRows(
   statement: StatementSync,
