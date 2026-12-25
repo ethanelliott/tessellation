@@ -25,8 +25,10 @@ builds, ready to run:
   a hello route with `--database none`.
 - `src/app.spec.ts`, tests that start the application in memory.
 - `config/application.yaml`, with `application-dev.yaml` (readable logs,
-  internal error causes in responses) and `application-prod.yaml` (JSON logs,
-  no Swagger UI, a shutdown delay for load balancers).
+  internal error causes in responses, Swagger UI at `/docs` and the
+  [development dashboard](../http#development-dashboard) at `/dashboard`) and
+  `application-prod.yaml` (JSON logs, neither of those pages, a shutdown delay
+  for load balancers).
 - For a database, the table in `src/schema.ts` and its first migration in
   `migrations/`, applied when the application starts.
 - `package.json` scripts: `dev`, `start`, `test` and `typecheck`.

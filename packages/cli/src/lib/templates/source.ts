@@ -4,6 +4,7 @@ export const HELLO_APP = `import {
   type Provider,
 } from '@tessellation/core';
 import { provideHttp, provideRoutes } from '@tessellation/http';
+import { provideDashboard } from '@tessellation/http/dashboard';
 
 import { helloRoutes } from './hello-routes.ts';
 
@@ -12,6 +13,7 @@ export function appProviders(): Provider[] {
     provideHealthServer(),
     provideMetrics(),
     provideRoutes(helloRoutes),
+    provideDashboard(),
     provideHttp({ prefix: '/api' }),
   ];
 }
@@ -60,6 +62,7 @@ export const NOTES_APP = `import {
   type Provider,
 } from '@tessellation/core';
 import { provideHttp, provideRoutes } from '@tessellation/http';
+import { provideDashboard } from '@tessellation/http/dashboard';
 import { provideDatabase } from '@tessellation/__DIALECT__';
 
 import { noteRoutes } from './note-routes.ts';
@@ -71,6 +74,7 @@ export function appProviders(): Provider[] {
     provideMetrics(),
     provideDatabase({ tables: [notes] }),
     provideRoutes(noteRoutes),
+    provideDashboard(),
     provideHttp({ prefix: '/api' }),
   ];
 }

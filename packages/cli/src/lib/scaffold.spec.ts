@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   mkdirSync,
   mkdtempSync,
@@ -7,10 +8,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { type DatabaseChoice, scaffold } from '../index.js';
@@ -50,6 +52,49 @@ function run(directory: string, script: string, args: string[]): string {
       env: { ...process.env, CI: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
     },
   );
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0);
+  await once(server, 'listening');
+  const address = server.address();
+  server.close();
+  await once(server, 'close');
+  if (address === null || typeof address === 'string') {
+    throw new Error('The server has no port.');
+  }
+  return address.port;
+}
+
+async function startedStatuses(
+  directory: string,
+  profile: string,
+  paths: string[],
+): Promise<Record<string, number>> {
+  const port = await freePort();
+  const app = spawn(process.execPath, ['src/main.ts'], {
+    cwd: directory,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HEALTH_PORT: String(await freePort()),
+      TESSELLATION_PROFILES: profile,
+    },
+  });
+  try {
+    const url = `http://localhost:${port}`;
+    await vi.waitFor(() => fetch(url), { timeout: 15_000, interval: 50 });
+    const statuses: Record<string, number> = {};
+    for (const path of paths) {
+      statuses[path] = (await fetch(url + path)).status;
+    }
+    return statuses;
+  } finally {
+    const exited = once(app, 'exit');
+    app.kill('SIGKILL');
+    await exited;
+  }
 }
 
 afterAll(() => {
@@ -141,6 +186,33 @@ describe('scaffold', () => {
           ? /2 skipped/
           : /Tests\s+\d+ passed/,
       );
+    },
+  );
+
+  it.each<[DatabaseChoice, string]>([
+    ['sqlite', '/api/notes'],
+    ['none', '/api/hello'],
+  ])(
+    'writes a %s application with its docs and dashboard only in development',
+    async (database, route) => {
+      const directory = join(SCRATCH, `started-${database}`);
+      rmSync(directory, { recursive: true, force: true });
+      scaffold({ directory, database, name: 'started' });
+      linkWorkspacePackages(directory);
+      const paths = [route, '/docs', '/docs/openapi.json', '/dashboard'];
+
+      expect(await startedStatuses(directory, 'dev', paths)).toEqual({
+        [route]: 200,
+        '/docs': 200,
+        '/docs/openapi.json': 200,
+        '/dashboard': 200,
+      });
+      expect(await startedStatuses(directory, 'prod', paths)).toEqual({
+        [route]: 200,
+        '/docs': 404,
+        '/docs/openapi.json': 404,
+        '/dashboard': 404,
+      });
     },
   );
 });

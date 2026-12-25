@@ -30,6 +30,9 @@ await bootstrapApplication({ providers: appProviders() });
 export const APPLICATION_YAML = `application:
   name: __NAME__
 
+health:
+  port: \${env:HEALTH_PORT:-8081}
+
 http:
   port: \${env:PORT:-3000}
   docs:
@@ -59,8 +62,13 @@ export const DEV_YAML = `logging:
   level: debug
 
 http:
+  docs:
+    enabled: true
   errors:
     exposeInternal: true
+
+dashboard:
+  enabled: true
 `;
 
 export const PROD_YAML = `application:
@@ -84,9 +92,14 @@ A [Tessellation](https://github.com/ethanelliott/tessellation) application.
 - \`__RUN__ typecheck\` type-checks the project.
 - \`__RUN__ start\` runs the app. Set \`TESSELLATION_PROFILES=prod\` in production.
 
-The API listens on http://localhost:3000/api, with Swagger UI at
-http://localhost:3000/docs outside production. Health probes and metrics are
-on port 8081.
+The API listens on http://localhost:3000/api. Health probes and metrics are on
+port 8081. Set \`PORT\` and \`HEALTH_PORT\` to change them.
+
+With \`__RUN__ dev\` there are also:
+
+- http://localhost:3000/docs: Swagger UI, to browse the routes and try them.
+- http://localhost:3000/dashboard: each request with its queries and logs, and
+  the jobs, routes, configuration, health and a profiler.
 
 Configuration is in \`config/\`: \`application.yaml\`, with
 \`application-dev.yaml\` and \`application-prod.yaml\` merged over it for those

@@ -418,6 +418,8 @@ export function appProviders(): Provider[] {
 
 ## Next
 
+- [Development dashboard](../packages/http#development-dashboard): each request
+  with its queries and logs, in the browser. `tessellation new` sets it up.
 - [Cookbook](cookbook.md): pagination, totals, transactions, error mapping,
   per-request context, calling other services, caching, safe retries, uploads,
   live updates, jobs and tests.
