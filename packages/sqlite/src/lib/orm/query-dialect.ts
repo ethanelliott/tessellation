@@ -11,6 +11,7 @@ import {
 
 import { sql } from '../sql.js';
 import { listJson } from './columns.js';
+import { compareJsonLists, jsonValue } from './json.js';
 import { search } from './search.js';
 import { distance, vectorBytes, vectorOf } from './vectors.js';
 
@@ -95,6 +96,8 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   toDriver,
   fromDriver,
   compareLists,
+  jsonValue,
+  compareJsonLists,
   search,
   distance,
   averageUnits: (column) =>

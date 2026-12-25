@@ -104,7 +104,7 @@ export function cacheControl(
   return `public, max-age=${seconds}${immutable ? ', immutable' : ''}`;
 }
 
-function attachment(name: string): string {
+export function attachment(name: string): string {
   const fallback = name.replaceAll(/[^\x20-\x7e]|["\\]/g, '_');
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }

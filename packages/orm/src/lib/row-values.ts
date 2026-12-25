@@ -1,4 +1,4 @@
-import { type AnyTable, columnOf, metaOf } from './table.js';
+import { type AnyTable, columnOf, metaOf, tableName } from './table.js';
 
 type Entries = [string, unknown][];
 
@@ -8,7 +8,12 @@ export class RowValues {
   private given(values: Readonly<Record<string, unknown>>): Entries {
     const entries: Entries = [];
     for (const [key, value] of Object.entries(values)) {
-      columnOf(this.table, key);
+      const { generated } = columnOf(this.table, key).config;
+      if (value !== undefined && generated !== undefined) {
+        throw new TypeError(
+          `The database computes ${tableName(this.table)}.${key}, so it cannot be written.`,
+        );
+      }
       if (value !== undefined) {
         entries.push([key, value]);
       }

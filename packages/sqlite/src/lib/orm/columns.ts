@@ -118,7 +118,15 @@ export function isLiteral(expression: string): boolean {
 }
 
 export function columnDefinition(definition: ColumnSchema): string {
+  const { generated } = definition;
   const parts = [quote(definition.name), definition.type];
+  if (generated !== undefined) {
+    const marker =
+      generated.hash === undefined
+        ? ''
+        : `constraint "generated_${generated.hash}" `;
+    parts.push(`${marker}generated always as (${generated.expression}) stored`);
+  }
   if (!definition.nullable) {
     parts.push('not null');
   }
