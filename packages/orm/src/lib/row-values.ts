@@ -1,4 +1,10 @@
-import { type AnyTable, columnOf, metaOf, tableName } from './table.js';
+import {
+  type AnyTable,
+  columnOf,
+  metaOf,
+  scopeOf,
+  tableName,
+} from './table.js';
 
 type Entries = [string, unknown][];
 
@@ -7,6 +13,7 @@ export class RowValues {
 
   private given(values: Readonly<Record<string, unknown>>): Entries {
     const entries: Entries = [];
+    const scope = scopeOf(this.table);
     for (const [key, value] of Object.entries(values)) {
       const { generated } = columnOf(this.table, key).config;
       if (value !== undefined && generated !== undefined) {
@@ -15,10 +22,19 @@ export class RowValues {
         );
       }
       if (value !== undefined) {
+        this.checkScope(key, value, scope[key]);
         entries.push([key, value]);
       }
     }
     return entries;
+  }
+
+  private checkScope(key: string, value: unknown, scope: unknown): void {
+    if (scope !== undefined && scope !== value) {
+      throw new TypeError(
+        `${tableName(this.table)} can only be written with the current ${key} here, not another.`,
+      );
+    }
   }
 
   changes(values: Readonly<Record<string, unknown>>): Entries {
@@ -35,7 +51,10 @@ export class RowValues {
   }
 
   insert(values: Readonly<Record<string, unknown>>): Entries {
-    const entries = this.given(values);
+    const scope = Object.entries(scopeOf(this.table)).filter(
+      ([key, value]) => value !== undefined && values[key] === undefined,
+    );
+    const entries = [...this.given(values), ...scope];
     const given = new Set(entries.map(([key]) => key));
     return [...entries, ...this.generated('defaultFn', given)];
   }
