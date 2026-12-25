@@ -381,6 +381,19 @@ describe('jobs', () => {
     ).rejects.toThrow('Invalid cron expression "every day"');
   });
 
+  it('says how to write a schedule that is only text', async () => {
+    const job: JobDefinition = {
+      name: 'old',
+      // @ts-expect-error version 2 took text
+      schedule: '30s',
+      run: () => undefined,
+    };
+
+    await expect(start([job])).rejects.toThrow(
+      `Job "old" needs a schedule such as { cron: '0 3 * * *' } or { every: '30s' }, not "30s".`,
+    );
+  });
+
   it('skips missed runs when the process stalls, instead of replaying them', async () => {
     let runs = 0;
     await start([

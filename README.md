@@ -12,11 +12,11 @@ A framework for building Node.js applications in TypeScript.
 
 | Package                                       |                                                                                                                                  |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [`@tessellation/core`](packages/core)         | Dependency injection, configuration, lifecycle, logging, health probes, metrics, tracing, HTTP clients, topics, jobs and queues  |
-| [`@tessellation/http`](packages/http)         | Typed nested routes, validation, auth, WebSockets, OpenAPI and Swagger UI, on uWebSockets.js or `node:http`                      |
+| [`@tessellation/core`](packages/core)         | Dependency injection, configuration, lifecycle, logging, health, metrics, tracing, HTTP clients, caches, topics, queues, flags   |
+| [`@tessellation/http`](packages/http)         | Typed nested routes, validation, auth and sessions, WebSockets, uploads, OpenAPI, typed client, developer dashboard              |
 | [`@tessellation/postgres`](packages/postgres) | PostgreSQL with safe SQL templates, ambient transactions, migrations, job queues, topics, metrics and tracing                    |
 | [`@tessellation/sqlite`](packages/sqlite)     | SQLite on `node:sqlite` with the same SQL templates, transactions and migrations, plus job queues and online backups             |
-| [`@tessellation/orm`](packages/orm)           | Tables defined in TypeScript with typed rows, queries and relations, migrations generated from the definitions, drift checks     |
+| [`@tessellation/orm`](packages/orm)           | Typed tables, queries, relations, search and aggregates, migrations generated from the definitions, drift checks                 |
 | [`@tessellation/bullmq`](packages/bullmq)     | Background jobs on BullMQ and Redis or Dragonfly: injected queues, traced workers, scheduled jobs that run once across instances |
 | [`@tessellation/cli`](packages/cli)           | `tessellation new` scaffolds an application; `tessellation dev` runs it and restarts it on change                                |
 | [`@tessellation/redis`](packages/redis)       | One shared Redis connection, and stores for rate limits, caches, sessions and idempotency keys across instances                  |
@@ -46,4 +46,5 @@ has recipes for common tasks, and the [security](docs/security.md) and
 [deployment](docs/deployment.md) guides cover going to production. The
 [configuration reference](docs/config-reference.md) lists every setting.
 
-Release notes are in [CHANGELOG.md](CHANGELOG.md).
+Release notes are in [CHANGELOG.md](CHANGELOG.md). If you come from version 2,
+read [Upgrading from 2.4 to 3.0](docs/upgrading-to-3.md).
