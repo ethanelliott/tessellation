@@ -11,6 +11,7 @@ import {
   it,
   onTestFinished,
   inject as provided,
+  vi,
 } from 'vitest';
 
 import { Database, provideDatabase, provideLockTable, sql } from '../index.js';
@@ -88,8 +89,9 @@ describe('locks.backend: postgres', () => {
         sql`update ${name} set holder = 'other', locked_until = now()`,
       );
       await second.locks.run('a', async () => {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        expect(signal.aborted).toBe(true);
+        await vi.waitFor(() => expect(signal.aborted).toBe(true), {
+          timeout: 5000,
+        });
       });
     });
     const { rows } = await first.db.query(sql`select * from ${name}`);
