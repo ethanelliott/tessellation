@@ -9,6 +9,7 @@ import { asList, asWhere, hasColumn, isRelation } from './names-rows.js';
 import {
   type AnyRelation,
   type AnyTable,
+  checkComparable,
   columnName,
   columnOf,
   type ColumnsOf,
@@ -205,12 +206,21 @@ function compare<Q extends SqlFragment>(
   if (value instanceof LinkedTo) {
     return linkedTo(name, value, context);
   }
+  if (!isNullCheck(value)) {
+    checkComparable(context.table, key);
+  }
   return comparison(name, value, {
     dialect: context.dialect,
     key,
     kind: column.config.kind,
     driver: (operand) => context.dialect.toDriver(column.config, operand),
   });
+}
+
+function isNullCheck(value: unknown): boolean {
+  return value instanceof Condition
+    ? value.operator !== 'in' && value.operands.every((item) => item === null)
+    : value === null;
 }
 
 function nameOf<Q extends SqlFragment>(context: Context<Q>, key: string): Q {
@@ -388,6 +398,8 @@ export function comparison<Q extends SqlFragment>(
         throw new TypeError(`${operator}() is for array columns, not ${key}.`);
       }
       return dialect.compareLists(operator, name, driver(first));
+    case 'like':
+      return sql`${name} like ${first}`;
     case 'ilike':
       return sql`lower(${name}) like lower(${first})`;
     case '<>':

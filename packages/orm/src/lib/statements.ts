@@ -2,6 +2,7 @@ import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
 import {
   type AnyTable,
+  checkComparable,
   columnName,
   columnOf,
   metaOf,
@@ -229,6 +230,7 @@ export class Statements<Q extends SqlFragment> {
         if (direction !== 'asc' && direction !== 'desc') {
           throw new TypeError(`orderBy.${key} must be asc or desc.`);
         }
+        checkComparable(this.table, key);
         return sql`${this.identifier(key)} ${sql.unsafe(direction)}`;
       });
     if (nearest !== undefined) {

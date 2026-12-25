@@ -38,6 +38,14 @@ export function searchSpec(
   if (other !== undefined) {
     throw new TypeError(`Table ${table} can only search text, not ${other}.`);
   }
+  const hidden = keys.find(
+    (key) => columns[key].config.encryptedFor !== undefined,
+  );
+  if (hidden !== undefined) {
+    throw new TypeError(
+      `Table ${table} can't search ${hidden}, which is encrypted.`,
+    );
+  }
   if (!/^[a-z_]+$/.test(language)) {
     throw new TypeError(`${language} is not a text search configuration.`);
   }
