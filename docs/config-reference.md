@@ -33,6 +33,19 @@ Registered by every application.
 | `logging.redact.enabled` | boolean | `true` | Redact sensitive fields such as `authorization` and `password`, and passwords in URLs such as `postgres://user:pass@host`. |
 | `logging.redact.keys` | list of string: a field name | `[]` | More field names to redact, compared without case, `-` or `_`. |
 
+## errorReporting
+
+Registered by `provideErrorReporting()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `errorReporting.dsn` | secret: a DSN such as https://key@host/2 |  | Where to send reports, by the DSN of a project in Sentry or a compatible service such as GlitchTip. |
+| `errorReporting.level` | one of `warn`, `error`, `fatal` | `error` | Report log records at or above this level. |
+| `errorReporting.environment` | string: a name | `production` | Where the application runs, such as `production`. |
+| `errorReporting.release` | string: a version |  | The version running, such as a commit, to see which one brought an error. |
+| `errorReporting.history` | integer, 0 to 100 | `20` | How many log records from the same request or job to send with an error. |
+| `errorReporting.maxPerMinute` | integer, 1 to 10000 | `60` | The most reports to send per minute; the rest are counted in a warning. |
+
 ## otel
 
 Registered by every application.
@@ -68,6 +81,16 @@ Registered by `provideCache()`.
 | `cache.backend` | string: a backend name | `memory` | Where entries live: `memory` keeps them in this process; a backend such as `redis` shares them between instances. |
 | `cache.ttl` | duration | `5m` | How long entries live when no `ttl` is given. |
 | `cache.maxEntries` | integer, 1 to 100000000 | `10000` | Entries the memory backend holds before evicting the least recently used. |
+
+## locks
+
+Registered by `provideLocks()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `locks.backend` | string: a backend name | `memory` | Where locks are kept: `memory` covers this process only; a backend such as `redis` or `postgres` covers every instance. |
+| `locks.ttl` | duration | `30s` | How long others wait for the lock of an instance that died. A running one renews its locks three times in that time. At least 1s. |
+| `locks.wait` | duration | `10s` | How long `run()` waits for a lock when no `wait` is given. |
 
 ## jobs
 
@@ -129,6 +152,14 @@ Registered by `provideHttpClient()`.
 | `httpClients.<name>.concurrency.queue` | integer, 0 to 10000000 |  | Requests that may wait before more fail at once. Defaults to 1000. |
 | `httpClients.<name>.concurrency.queueTimeout` | duration |  | How long a request waits before it fails. Defaults to 30s. |
 
+## encryption
+
+Registered by `provideEncryption()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `encryption.keys` | `readonly string[] \| string` |  | Secret texts of at least 32 characters, such as from `openssl rand -base64 32`, that all other keys are made from. The first encrypts and signs; the others still read what they wrote. Required. |
+
 ## http
 
 Registered by `provideHttp()` from `@tessellation/http`.
@@ -149,6 +180,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.keepAliveTimeout` | duration | `65s` | How long idle keep-alive connections stay open (node transport). |
 | `http.headersTimeout` | duration | `66s` | How long a client may take to send request headers (node transport). |
 | `http.receiveTimeout` | duration | `5m` | How long a client may take to send a whole request (node transport); 0 disables. |
+| `http.publicUrl` | string: an origin such as https://example.com |  | Where clients reach the server, such as `https://example.com`: what `publicUrl()` puts before a path. |
 | `http.trustProxy` | integer, 0 to 10 | `0` | Proxies in front of the server, trusted for client IPs. |
 | `http.requestTimeout` | duration | `30s` | Answer 503 and abort the request's signal when a handler takes longer than this; 0 disables. Routes streaming an `upload()` body are not timed. |
 | `http.drainTimeout` | duration | `5s` | On shutdown, how long to wait for in-flight requests before aborting them. |

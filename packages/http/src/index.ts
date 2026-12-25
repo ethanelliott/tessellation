@@ -84,6 +84,7 @@ export {
   serializeCookie,
 } from './lib/cookies.js';
 export { csrf, type CsrfOptions } from './lib/csrf.js';
+export { csv, type CsvOptions } from './lib/csv.js';
 export type { Deprecation } from './lib/deprecation.js';
 export {
   type DocumentedError,
@@ -168,6 +169,13 @@ export {
   type CachedOptions,
   type CachedRequest,
 } from './lib/response-cache.js';
+export type { PartStorage } from './lib/resumable/part-store.js';
+export {
+  type FinishedUpload,
+  type NewUpload,
+  type ResumableUploadOptions,
+  resumableUploads,
+} from './lib/resumable/resumable-uploads.js';
 export {
   type BodyType,
   type EventRouteOptions,
@@ -198,6 +206,7 @@ export {
   provideHttpMiddleware,
   provideRoutes,
 } from './lib/server.js';
+export { signed, signedUrl, type SignedUrlOptions } from './lib/signed-urls.js';
 export {
   encodeEvent,
   type EventSink,
@@ -226,7 +235,7 @@ export {
   UploadBody,
   type UploadOptions,
 } from './lib/upload.js';
-export { urlFor, type UrlParams } from './lib/urls.js';
+export { publicUrl, urlFor, type UrlParams } from './lib/urls.js';
 export {
   createWebhookSecret,
   signWebhook,

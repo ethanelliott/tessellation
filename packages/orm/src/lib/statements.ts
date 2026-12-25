@@ -112,6 +112,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   insert(rows: readonly (readonly [string, unknown][])[]): Q {
+    this.refuseView();
     const { sql } = this.dialect;
     const first = rows.at(0);
     if (first === undefined || first.length === 0) {
@@ -179,6 +180,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   update({ where, set, increments, withDeleted }: UpdateParts): Q {
+    this.refuseView();
     const { sql } = this.dialect;
     const assignments = [
       ...increments.map(([key, amount]) => {
@@ -190,7 +192,18 @@ export class Statements<Q extends SqlFragment> {
     return sql`update ${this.name} set ${sql.join(assignments)}${this.where(where, withDeleted)}`;
   }
 
+  refresh(concurrently: boolean): Q {
+    const { sql } = this.dialect;
+    if (metaOf(this.table).view?.materialized !== true) {
+      throw new TypeError(
+        `${tableName(this.table)} is not a materialized view, so it is never out of date.`,
+      );
+    }
+    return sql`refresh materialized view ${sql.unsafe(concurrently ? 'concurrently ' : '')}${this.name}`;
+  }
+
   delete(where: Readonly<Record<string, unknown>>): Q {
+    this.refuseView();
     return this.dialect.sql`delete from ${this.name}${this.where(where, true)}`;
   }
 
@@ -219,6 +232,14 @@ export class Statements<Q extends SqlFragment> {
       [key]: ne(null),
       ...(within === undefined ? {} : { sql: sql`${distance} <= ${within}` }),
     };
+  }
+
+  private refuseView(): void {
+    if (metaOf(this.table).view !== undefined) {
+      throw new TypeError(
+        `${tableName(this.table)} is a view, so it cannot be written.`,
+      );
+    }
   }
 
   private distanceColumn(nearest: Nearest | undefined): Q[] {

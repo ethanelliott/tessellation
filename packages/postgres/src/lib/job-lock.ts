@@ -11,6 +11,7 @@ import {
 import { randomHex } from '@tessellation/core/integration';
 import type pg from 'pg';
 
+import { CreatedTable } from './created-table.js';
 import { Database, type DatabaseDefinition } from './definition.js';
 
 export interface JobLockOptions {
@@ -23,6 +24,12 @@ export interface JobLockOptions {
 }
 
 const DEFAULT_TABLE = 'tessellation_job_locks';
+const COLUMNS = `
+  name text primary key,
+  holder text,
+  locked_until timestamptz,
+  scheduled_at timestamptz not null
+`;
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
 /** A `JOB_LOCK` backed by a PostgreSQL table. Needs `provideDatabase()`. */
@@ -44,31 +51,32 @@ export function provideJobLock(options: JobLockOptions = {}): Provider[] {
   }
   return [
     provide(JOB_LOCK, {
-      useFactory: () =>
-        new PostgresJobLock(
-          inject(options.database ?? Database).pool,
+      useFactory: () => {
+        const { pool } = inject(options.database ?? Database);
+        return new PostgresJobLock(
+          pool,
           ttl,
-          table,
-        ),
+          new CreatedTable(pool, table, COLUMNS),
+        );
+      },
     }),
   ];
 }
 
 class PostgresJobLock implements JobLock {
   private readonly log = inject(Logger).child('postgres.jobs');
-  private ready: Promise<void> | undefined;
 
   constructor(
     private readonly pool: pg.Pool,
     private readonly ttl: number,
-    private readonly table: string,
+    private readonly table: CreatedTable,
   ) {}
 
   async acquire(job: string, scheduledAt: Date): Promise<JobLease | undefined> {
-    await this.ensureTable();
+    await this.table.ready();
     const holder = randomHex(16);
     const result = await this.pool.query({
-      text: `insert into ${this.table} as lock (name, holder, locked_until, scheduled_at)
+      text: `insert into ${this.table.name} as lock (name, holder, locked_until, scheduled_at)
         values ($1, $2, now() + make_interval(secs => $3), $4)
         on conflict (name) do update
           set holder = excluded.holder,
@@ -94,7 +102,7 @@ class PostgresJobLock implements JobLock {
       release: async () => {
         clearInterval(renewal);
         await this.pool.query({
-          text: `update ${this.table} set holder = null, locked_until = null
+          text: `update ${this.table.name} set holder = null, locked_until = null
             where name = $1 and holder = $2`,
           values: [job, holder],
         });
@@ -104,7 +112,7 @@ class PostgresJobLock implements JobLock {
 
   private async renew(job: string, holder: string): Promise<void> {
     const result = await this.pool.query({
-      text: `update ${this.table} set locked_until = now() + make_interval(secs => $3)
+      text: `update ${this.table.name} set locked_until = now() + make_interval(secs => $3)
         where name = $1 and holder = $2`,
       values: [job, holder, this.ttl / 1000],
     });
@@ -114,25 +122,5 @@ class PostgresJobLock implements JobLock {
         { job },
       );
     }
-  }
-
-  private ensureTable(): Promise<void> {
-    this.ready ??= this.pool
-      .query(
-        `create table if not exists ${this.table} (
-          name text primary key,
-          holder text,
-          locked_until timestamptz,
-          scheduled_at timestamptz not null
-        )`,
-      )
-      .then(
-        () => undefined,
-        (error: unknown) => {
-          this.ready = undefined;
-          throw error;
-        },
-      );
-    return this.ready;
   }
 }

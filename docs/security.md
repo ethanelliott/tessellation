@@ -203,6 +203,12 @@ JWTs and passwords in URLs are redacted from logs whatever their field name.
 
 Config errors name the setting and where it came from, never its value.
 
+Text that has to stay secret in the database, such as a tax number or another
+service's token, can be stored with
+[`Encryption`](../packages/core#encryption-and-tokens). A copy of the database
+is then useless without `encryption.keys`. Keep the keys apart from the
+backups, and keep a copy of them: without the key the text is lost.
+
 ### The health port
 
 The health server answers `/livez`, `/readyz` and `/metrics` without

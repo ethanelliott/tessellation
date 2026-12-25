@@ -172,7 +172,7 @@ function builderFor(table: AnyTable): unknown {
         from,
         to: to ?? soleKey(target),
         onDelete:
-          options.foreignKey === false
+          options.foreignKey === false || metaOf(target).view !== undefined
             ? undefined
             : (options.onDelete ?? 'no action'),
         index: options.index ?? true,
