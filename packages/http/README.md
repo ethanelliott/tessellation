@@ -334,8 +334,6 @@ new tus.Upload(file, {
 - An upload that has not finished within `expires`, `24h` by default, is
   deleted, by the next one to start.
 - The metadata is whatever the client sent. Never use `filename` as a path.
-- Requests are still cut off after `http.requestTimeout`. The client continues
-  with a new one, and a `chunkSize` of a few megabytes avoids it.
 - For a page on another origin, let it read the headers:
   `cors.exposedHeaders: [Location, Upload-Offset, Upload-Length, Tus-Resumable]`.
 
