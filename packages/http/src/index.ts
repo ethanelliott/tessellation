@@ -198,6 +198,13 @@ export {
   type WebSocketRouteOptions,
 } from './lib/routes.js';
 export {
+  sendWebhook,
+  type SendWebhookOptions,
+  WebhookDeliveryError,
+  type WebhookEndpoint,
+  type WebhookEvent,
+} from './lib/send-webhook.js';
+export {
   type HttpOptions,
   HttpServer,
   provideHttp,

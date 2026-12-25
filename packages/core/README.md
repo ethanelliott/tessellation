@@ -753,6 +753,26 @@ In tests, provide `FETCH` to answer for the upstream service:
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
+### URLs from users
+
+When users choose a URL, such as for a webhook or an image to import, they could
+name one inside your own network: a database, or the metadata service of your
+cloud provider. `publicFetch()` is a `fetch` that connects only to the public
+internet:
+
+```ts
+export const Imports = defineHttpClient('imports');
+
+provideHttpClient(Imports, { fetch: publicFetch(), retries: 1 });
+
+await inject(Imports).request(user.avatarUrl);
+```
+
+Others throw a `PrivateAddressError`. The address is checked as the connection
+is made, so a name that later resolves to another address doesn't get around
+it, and every redirect is checked too. `publicFetch({ allow: ['10.1.0.0/16'] })`
+makes an exception. It connects directly and ignores proxy settings.
+
 ## Retries, limits and batches
 
 `retry()` runs something again when it fails, with a growing pause between
