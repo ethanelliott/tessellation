@@ -52,6 +52,15 @@ export interface ColumnConfig {
   readonly vector?: VectorSize;
   readonly mapping?: ColumnMapping<unknown, unknown>;
   readonly encryptedFor?: string;
+  readonly checked?: boolean;
+  readonly generated?: string;
+}
+
+declare const GENERATED: unique symbol;
+
+/** A column the database computes, which inserts and updates cannot set. */
+export interface GeneratedColumn {
+  readonly [GENERATED]: true;
 }
 
 export interface ColumnBinding {
@@ -123,6 +132,32 @@ export class Column<
   /** A value set on every update that does not set the column itself. */
   onUpdate(fn: () => T): Column<T, Null, Optional, Key> {
     return this.with({ onUpdate: fn });
+  }
+
+  /**
+   * Has the database compute and store the value from other columns of the
+   * row. `expression` is SQL, with column names as the database has them.
+   * Call it last, since it takes the column out of what `insert()` and
+   * `update()` accept.
+   *
+   * ```ts
+   * total: integer().generatedAs('price * quantity'),
+   * ```
+   */
+  generatedAs(
+    expression: string,
+  ): Column<T, Null, true, Key> & GeneratedColumn {
+    const { config } = this;
+    const set =
+      config.default ?? config.defaultFn ?? config.onUpdate ?? config.role;
+    if (set !== undefined || config.kind === 'id') {
+      throw new TypeError(
+        'A generated column takes its value from the expression alone.',
+      );
+    }
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- marks the type only.
+    return this.with({ generated: expression }) as Column<T, Null, true, Key> &
+      GeneratedColumn;
   }
 
   primaryKey(): Column<T, Null, Optional, true> {
@@ -260,11 +295,16 @@ export function text(): Column<string, false, false, false> {
   return column('text');
 }
 
-/** Text limited, in its type, to the given values. */
+/**
+ * Text limited, in its type, to the given values. With `check`, the database
+ * refuses other values too, through a constraint that migrations keep in step
+ * with the list.
+ */
 export function oneOf<const Values extends readonly [string, ...string[]]>(
   values: Values,
+  { check = false }: { readonly check?: boolean } = {},
 ): Column<Values[number], false, false, false> {
-  return column('text', { values });
+  return column('text', { values, checked: check });
 }
 
 export function uuid(): Column<string, false, false, false> {

@@ -20,6 +20,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: 'every application',
   },
   {
+    key: 'errorReporting',
+    file: 'packages/core/src/lib/error-reporting/error-reporting.ts',
+    shape: 'errorReportingShape',
+    provider: '`provideErrorReporting()`',
+  },
+  {
     key: 'otel',
     file: 'packages/core/src/lib/otlp/otel-config.ts',
     shape: 'otelShape',
@@ -36,6 +42,18 @@ export const SECTIONS: readonly SectionSource[] = [
     file: 'packages/core/src/lib/cache/cache-backend.ts',
     shape: 'cache',
     provider: '`provideCache()`',
+  },
+  {
+    key: 'locks',
+    file: 'packages/core/src/lib/locks/lock-backend.ts',
+    shape: 'locks',
+    provider: '`provideLocks()`',
+  },
+  {
+    key: 'threads',
+    file: 'packages/core/src/lib/threads/threads.ts',
+    shape: 'threads',
+    provider: '`provideThreads()`',
   },
   {
     key: 'jobs',

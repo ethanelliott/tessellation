@@ -3,9 +3,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type Injector,
   type Logger,
+  type Presence,
+  type PresenceEntry,
+  type PresenceJoin,
   runInInjectionContext,
   type SubscribeOptions,
-  type Topic,
+  type TopicSource,
 } from '@tessellation/core';
 import { PerDelivery, randomHex } from '@tessellation/core/integration';
 
@@ -37,9 +40,22 @@ export interface WebSocketConnection<
    * ```
    */
   subscribe: <T, K>(
-    topic: Topic<T, K>,
+    topic: TopicSource<T, K>,
     options?: WebSocketSubscribeOptions<T, K>,
   ) => () => void;
+  /**
+   * Adds someone to a presence, until the socket closes or the returned entry
+   * leaves.
+   *
+   * ```ts
+   * open: (socket) => {
+   *   const { room: key, user } = socket.data;
+   *   socket.join(inject(RoomPresence), { key, id: user.id, value: user });
+   *   socket.subscribe(inject(RoomPresence), { key });
+   * },
+   * ```
+   */
+  join: <T>(presence: Presence<T>, member: PresenceJoin<T>) => PresenceEntry<T>;
 }
 
 export interface WebSocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
@@ -208,7 +224,7 @@ export class WebSocketSession {
       return;
     }
     this.socket.closed = 'reported';
-    this.socket.unsubscribeAll();
+    this.socket.release();
     this.lifecycle.closed(this);
     const result = this.call('close', (handlers, socket) =>
       handlers.close?.(socket, code, reason),
@@ -291,7 +307,7 @@ const messages = new PerDelivery<unknown, string | Uint8Array>();
 class WebSocketFacade implements WebSocketConnection<unknown, unknown> {
   closed: boolean | 'reported' = false;
   encode: ((value: unknown) => string) | undefined;
-  private readonly subscriptions = new Set<() => void>();
+  private readonly held = new Set<() => void>();
 
   readonly id: string;
   readonly protocol: string;
@@ -330,7 +346,7 @@ class WebSocketFacade implements WebSocketConnection<unknown, unknown> {
   }
 
   subscribe<T, K>(
-    topic: Topic<T, K>,
+    topic: TopicSource<T, K>,
     options: WebSocketSubscribeOptions<T, K> = {},
   ): () => void {
     if (this.closed !== false) {
@@ -346,17 +362,29 @@ class WebSocketFacade implements WebSocketConnection<unknown, unknown> {
         this.deliver(messages.get(encode, () => encode(value)));
       }
     }, subscribeOptions);
-    const unsubscribe = (): void => {
-      stop();
-      this.subscriptions.delete(unsubscribe);
-    };
-    this.subscriptions.add(unsubscribe);
-    return unsubscribe;
+    return this.untilClosed(stop);
   }
 
-  unsubscribeAll(): void {
-    for (const unsubscribe of [...this.subscriptions]) {
-      unsubscribe();
+  join<T>(presence: Presence<T>, member: PresenceJoin<T>): PresenceEntry<T> {
+    if (this.closed !== false) {
+      return { update: () => undefined, leave: () => undefined };
     }
+    const { update, leave } = presence.join(member);
+    return { update, leave: this.untilClosed(leave) };
+  }
+
+  release(): void {
+    for (const stop of [...this.held]) {
+      stop();
+    }
+  }
+
+  private untilClosed(stop: () => void): () => void {
+    const once = (): void => {
+      stop();
+      this.held.delete(once);
+    };
+    this.held.add(once);
+    return once;
   }
 }

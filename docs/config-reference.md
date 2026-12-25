@@ -33,6 +33,19 @@ Registered by every application.
 | `logging.redact.enabled` | boolean | `true` | Redact sensitive fields such as `authorization` and `password`, and passwords in URLs such as `postgres://user:pass@host`. |
 | `logging.redact.keys` | list of string: a field name | `[]` | More field names to redact, compared without case, `-` or `_`. |
 
+## errorReporting
+
+Registered by `provideErrorReporting()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `errorReporting.dsn` | secret: a DSN such as https://key@host/2 |  | Where to send reports, by the DSN of a project in Sentry or a compatible service such as GlitchTip. |
+| `errorReporting.level` | one of `warn`, `error`, `fatal` | `error` | Report log records at or above this level. |
+| `errorReporting.environment` | string: a name | `production` | Where the application runs, such as `production`. |
+| `errorReporting.release` | string: a version |  | The version running, such as a commit, to see which one brought an error. |
+| `errorReporting.history` | integer, 0 to 100 | `20` | How many log records from the same request or job to send with an error. |
+| `errorReporting.maxPerMinute` | integer, 1 to 10000 | `60` | The most reports to send per minute; the rest are counted in a warning. |
+
 ## otel
 
 Registered by every application.
@@ -68,6 +81,26 @@ Registered by `provideCache()`.
 | `cache.backend` | string: a backend name | `memory` | Where entries live: `memory` keeps them in this process; a backend such as `redis` shares them between instances. |
 | `cache.ttl` | duration | `5m` | How long entries live when no `ttl` is given. |
 | `cache.maxEntries` | integer, 1 to 100000000 | `10000` | Entries the memory backend holds before evicting the least recently used. |
+
+## locks
+
+Registered by `provideLocks()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `locks.backend` | string: a backend name | `memory` | Where locks are kept: `memory` covers this process only; a backend such as `redis` or `postgres` covers every instance. |
+| `locks.ttl` | duration | `30s` | How long others wait for the lock of an instance that died. A running one renews its locks three times in that time. At least 1s. |
+| `locks.wait` | duration | `10s` | How long `run()` waits for a lock when no `wait` is given. |
+
+## threads
+
+Registered by `provideThreads()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `threads.max` | integer, 1 to 1024 |  | The most threads to run tasks on. Defaults to one less than the machine's cores. |
+| `threads.queue` | integer, 0 to 10000000 | `1000` | How many tasks may wait for a thread before more fail at once. |
+| `threads.idleTimeout` | duration | `30s` | How long a thread without work stays. |
 
 ## jobs
 
