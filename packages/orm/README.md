@@ -414,7 +414,7 @@ from the database in batches, for results too large to hold in memory:
 for await (const recipe of db
   .from(recipes)
   .stream({ with: { author: true } })) {
-  file.write(toCsv(recipe));
+  await index.add(recipe);
 }
 ```
 

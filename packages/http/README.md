@@ -294,9 +294,20 @@ whatever the client sent.
 ## Streaming and server-sent events
 
 ```ts
-r.get('/export.csv', {
+r.get('/backup.tar', {
   handler: ({ signal }) =>
-    stream(inject(Orders).csvRows({ signal }), { contentType: 'text/csv' }),
+    stream(inject(Backups).read({ signal }), {
+      contentType: 'application/x-tar',
+    }),
+});
+
+r.get('/orders.csv', {
+  handler: () =>
+    csv(inject(Database).from(orders).stream(), {
+      filename: 'orders.csv',
+      columns: { id: 'Order', total: 'Total' },
+      spreadsheet: true,
+    }),
 });
 
 r.get('/orders/events', {
