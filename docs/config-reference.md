@@ -234,6 +234,17 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.docs.version` | string | `1.0.0` | `info.version` of the OpenAPI document. |
 | `http.docs.description` | string |  | `info.description` of the OpenAPI document. |
 
+## webPush
+
+Registered by `provideWebPush()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `webPush.publicKey` | string: a key from createPushKeys() |  | The key browsers subscribe with, from `createPushKeys()`. |
+| `webPush.privateKey` | secret: a key from createPushKeys() |  | The key that signs messages, from `createPushKeys()`. |
+| `webPush.subject` | string: a mailto: or https:// URL |  | How a push service can reach you about problems, such as `mailto:ops@shop.example`. |
+| `webPush.timeout` | duration | `15s` | How long a push service may take to accept a message. |
+
 ## postgres
 
 Registered by `provideDatabase()` from `@tessellation/postgres`; a database from `defineDatabase(name)` reads the same settings under `name`.

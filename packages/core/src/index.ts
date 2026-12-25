@@ -285,6 +285,13 @@ export {
 } from './lib/metrics/registry.js';
 
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
+export {
+  type CpuProfile,
+  type HeapProfile,
+  type ProfileOptions,
+  recordCpuProfile,
+  recordHeapProfile,
+} from './lib/profiling/profiles.js';
 export { QueuesConfig, type QueuesSettings } from './lib/queues/config.js';
 export { defineJobEvent, type JobEvent } from './lib/queues/job-event.js';
 export type {
