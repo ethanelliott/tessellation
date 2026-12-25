@@ -168,6 +168,13 @@ export {
   type CachedOptions,
   type CachedRequest,
 } from './lib/response-cache.js';
+export type { PartStorage } from './lib/resumable/part-store.js';
+export {
+  type FinishedUpload,
+  type NewUpload,
+  type ResumableUploadOptions,
+  resumableUploads,
+} from './lib/resumable/resumable-uploads.js';
 export {
   type BodyType,
   type EventRouteOptions,
