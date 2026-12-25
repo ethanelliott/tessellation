@@ -41,7 +41,8 @@ pnpm add @tessellation/core @tessellation/http
 dependency. If your package manager skips it, the server falls back to
 `node:http`.
 
-[Getting started](docs/getting-started.md) builds a small API step by step,
+[What is Tessellation?](docs/introduction.md) says how it works and when to use
+something else. [Getting started](docs/getting-started.md) builds a small API step by step,
 from the first route to tests and production probes. The [cookbook](docs/cookbook.md)
 has recipes for common tasks, and the [security](docs/security.md) and
 [deployment](docs/deployment.md) guides cover going to production. The

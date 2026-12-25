@@ -1,0 +1,84 @@
+{
+  "name": "@tessellation/docs",
+  "private": true,
+  "type": "module",
+  "description": "The documentation website, made from the READMEs, docs/ and the packages' JSDoc.",
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "@tessellation/http": "workspace:*",
+    "@tessellation/orm": "workspace:*",
+    "@tessellation/sqlite": "workspace:*"
+  },
+  "devDependencies": {
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "vitepress": "2.0.0-alpha.21",
+    "vue": "^3.5.0",
+    "zod": "^4.6.7"
+  },
+  "nx": {
+    "name": "docs",
+    "tags": [
+      "type:tooling"
+    ],
+    "implicitDependencies": [
+      "tag:type:lib",
+      "@tessellation/source"
+    ],
+    "targets": {
+      "generate": {
+        "command": "node src/generate.mts",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "cache": false
+      },
+      "serve": {
+        "command": "vitepress dev",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "generate"
+        ],
+        "continuous": true,
+        "cache": false
+      },
+      "build": {
+        "command": "node src/generate.mts && vitepress build",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "inputs": [
+          "default",
+          "{workspaceRoot}/docs/**/*",
+          "{workspaceRoot}/icons/**/*",
+          "{workspaceRoot}/packages/*/README.md",
+          "{workspaceRoot}/packages/*/package.json",
+          "{workspaceRoot}/packages/*/src/**/*",
+          {
+            "env": "DOCS_BASE"
+          },
+          {
+            "env": "DOCS_URL"
+          },
+          {
+            "env": "DOCS_RELEASED"
+          },
+          {
+            "externalDependencies": [
+              "typedoc",
+              "typedoc-plugin-markdown",
+              "vitepress",
+              "vue"
+            ]
+          }
+        ],
+        "outputs": [
+          "{projectRoot}/dist"
+        ],
+        "cache": true
+      }
+    }
+  }
+}

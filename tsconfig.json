@@ -13,6 +13,9 @@
       "path": "./apps/example"
     },
     {
+      "path": "./apps/docs"
+    },
+    {
       "path": "./packages/postgres"
     },
     {

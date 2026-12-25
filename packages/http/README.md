@@ -56,6 +56,25 @@ await bootstrapApplication({
 
 ## Routes
 
+Routes are defined in trees, with their schemas and handlers:
+
+```ts
+export const taskRoutes = routes('/tasks', { tags: ['tasks'] }, (r) => [
+  r.get('/:id', {
+    params: z.object({ id: z.uuid() }),
+    response: Task,
+    handler: ({ params }) => inject(TaskStore).get(params.id),
+  }),
+  r.post('/', {
+    body: NewTask,
+    response: { 201: Task },
+    handler: async ({ body }) => created(await inject(TaskStore).add(body)),
+  }),
+]);
+
+providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
+```
+
 - `routes(path, [options], (r) => [...])` defines a tree, usually one per
   file. `r.group()` nests inside it and inherits its params and settings. To
   place a tree from another file, list it among the routes:

@@ -18,6 +18,7 @@ const CONFIG_FILES = [
   '**/eslint.config.mjs',
   '**/vitest.config.mts',
   '**/vitest.global-setup.ts',
+  '**/.vitepress/**',
 ];
 
 const CORE_LAYERS = [
