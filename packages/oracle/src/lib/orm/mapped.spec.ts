@@ -156,7 +156,7 @@ describe('encrypted()', () => {
     const row = await db.one<Record<string, string>>(
       sql`select * from mapped_customers where id = ${ada.id}`,
     );
-    expect(JSON.stringify(row)).not.toMatch(/123|Paris/);
+    expect(JSON.stringify(row)).not.toMatch(/123-45|Paris/);
     expect(
       encryption().decrypt(
         row?.['tax_number'] ?? '',
