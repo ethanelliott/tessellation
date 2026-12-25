@@ -753,6 +753,50 @@ In tests, provide `FETCH` to answer for the upstream service:
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
+## Retries, limits and batches
+
+`retry()` runs something again when it fails, with a growing pause between
+attempts. An `HttpClient` does this by itself:
+
+```ts
+const page = await retry(({ signal }) => browser.open(url, { signal }), {
+  attempts: 5,
+  when: (error) => error instanceof ConnectionError,
+});
+```
+
+`concurrently()` works on many items, a few at a time, and gives the results in
+order. The items can be a stream, such as the rows of a table, which is then
+read no faster than the work goes:
+
+```ts
+await concurrently(
+  db.from(images).stream(),
+  { limit: 4 },
+  (image, { signal }) => inject(Thumbnails).make(image, { signal }),
+);
+```
+
+A `Loader` turns many lookups into one. Code asks for one key at a time, and
+the keys asked for in the same turn are loaded in a single call:
+
+```ts
+class UserLoader extends Loader<number, User> {
+  constructor(db = inject(Database)) {
+    super(async (ids) => {
+      const found = await db.from(users).find({ where: { id: anyOf(ids) } });
+      return new Map(found.map((user) => [user.id, user]));
+    });
+  }
+}
+
+const author = await inject(UserLoader).load(post.authorId);
+```
+
+It keeps what it loaded, so list it in the `providers` of a route group: each
+request then has its own. For the relations of a table, `with` does the same
+with less code.
+
 ## Topics
 
 A topic delivers values to subscribers in this process as they are
