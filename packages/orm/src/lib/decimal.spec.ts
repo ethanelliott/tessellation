@@ -76,6 +76,8 @@ describe('contains()', () => {
             toDriver: (_, value) => value,
             fromDriver: (_, value) => value,
             compareLists: () => ({ text: '', values: [] }),
+            jsonValue: () => ({ text: '', values: [] }),
+            compareJsonLists: () => ({ text: '', values: [] }),
             distance: () => ({ text: '', values: [] }),
             search: () => ({
               matches: { text: '', values: [] },

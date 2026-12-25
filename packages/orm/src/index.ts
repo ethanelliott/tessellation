@@ -35,6 +35,7 @@ export {
   vector,
   version,
 } from './lib/columns.js';
+export type { Match } from './lib/comparison.js';
 export { CursorError } from './lib/cursor.js';
 export type {
   FindOptions,
@@ -51,6 +52,7 @@ export type {
   WithOption,
 } from './lib/find-options.js';
 export { index, type IndexDefinition, unique } from './lib/indexes.js';
+export { type JsonPattern, matching } from './lib/json-where.js';
 export type {
   MigrationContext,
   MigrationModule,
@@ -93,7 +95,6 @@ export {
   lt,
   lte,
   type ManyWhere,
-  type Match,
   ne,
   overlaps,
   type Where,
