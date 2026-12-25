@@ -1,5 +1,6 @@
-import type { SchemaChange } from '@tessellation/orm';
+import type { SchemaChange, TableChange, ViewChange } from '@tessellation/orm';
 import type {
+  ColumnSchema,
   ForeignKeySchema,
   IndexSchema,
   RenderedMigration,
@@ -9,7 +10,7 @@ import type {
 
 import { column, columnDefinition, isLiteral, quote } from './columns.js';
 
-type TableChange = Exclude<SchemaChange, { kind: 'createTable' | 'dropTable' }>;
+type InnerChange = Exclude<TableChange, { kind: 'createTable' | 'dropTable' }>;
 
 function list(names: readonly string[]): string {
   return names.map(quote).join(', ');
@@ -51,17 +52,24 @@ function createIndex(table: string, index: IndexSchema): string {
   return `create ${index.unique ? 'unique index' : 'index'} ${quote(index.name)} on ${quote(table)} (${columns.join(', ')})${where}`;
 }
 
-function addsInPlace(change: TableChange): boolean {
+function addsInPlace(change: InnerChange): boolean {
+  if (change.kind === 'dropColumn') {
+    return !change.current.columns.some(isGenerated);
+  }
   if (change.kind !== 'addColumn') {
-    return ['dropColumn', 'createIndex', 'dropIndex'].includes(change.kind);
+    return ['createIndex', 'dropIndex'].includes(change.kind);
   }
   const added = change.column;
   const fixedDefault =
     added.default === undefined ? added.nullable : isLiteral(added.default);
-  return fixedDefault && !added.identity;
+  return fixedDefault && !added.identity && !isGenerated(added);
 }
 
-function inPlace(change: TableChange): string {
+function isGenerated(column: ColumnSchema): boolean {
+  return column.generated !== undefined;
+}
+
+function inPlace(change: InnerChange): string {
   const table = quote(change.table.name);
   switch (change.kind) {
     case 'addColumn':
@@ -81,6 +89,7 @@ function rebuild(table: TableSchema, current: TableSchema): string[] {
   const name = quote(table.name);
   const temporary = `${table.name}__new`;
   const kept = table.columns
+    .filter((definition) => !isGenerated(definition))
     .map((definition) => definition.name)
     .filter((key) => current.columns.some((old) => old.name === key));
   return [
@@ -92,7 +101,7 @@ function rebuild(table: TableSchema, current: TableSchema): string[] {
   ];
 }
 
-function dropTables(changes: readonly SchemaChange[]): string[] {
+function dropTables(changes: readonly TableChange[]): string[] {
   const remaining = changes
     .filter((change) => change.kind === 'dropTable')
     .map((change) => change.table);
@@ -112,7 +121,25 @@ function dropTables(changes: readonly SchemaChange[]): string[] {
   return ordered;
 }
 
-function warningsFor(change: SchemaChange): string[] {
+function alterWarnings(
+  change: Extract<TableChange, { kind: 'alterColumn' }>,
+): string[] {
+  const table = change.table.name;
+  return [
+    ...(change.from.type === change.to.type
+      ? []
+      : [
+          `${table}.${change.to.name} changes type from ${change.from.type} to ${change.to.type}; values are copied as they are`,
+        ]),
+    ...(change.from.nullable && !change.to.nullable
+      ? [
+          `${table}.${change.to.name} becomes not null; this fails if it holds nulls`,
+        ]
+      : []),
+  ];
+}
+
+function warningsFor(change: TableChange): string[] {
   const table = change.table.name;
   switch (change.kind) {
     case 'dropTable':
@@ -122,24 +149,18 @@ function warningsFor(change: SchemaChange): string[] {
     case 'addColumn':
       return !change.column.nullable &&
         change.column.default === undefined &&
-        !change.column.identity
+        !change.column.identity &&
+        !isGenerated(change.column)
         ? [
             `${table}.${change.column.name} is not null with no default; adding it fails if ${table} has rows`,
           ]
         : [];
     case 'alterColumn':
-      return [
-        ...(change.from.type === change.to.type
-          ? []
-          : [
-              `${table}.${change.to.name} changes type from ${change.from.type} to ${change.to.type}; values are copied as they are`,
-            ]),
-        ...(change.from.nullable && !change.to.nullable
-          ? [
-              `${table}.${change.to.name} becomes not null; this fails if it holds nulls`,
-            ]
-          : []),
-      ];
+      return isGenerated(change.to) && !isGenerated(change.from)
+        ? [
+            `${table}.${change.to.name} is dropped with its data, and computed from now on`,
+          ]
+        : alterWarnings(change);
     case 'addCheck':
       return [
         `check ${change.check.name} is added to ${table}; this fails if a row breaks it`,
@@ -149,7 +170,7 @@ function warningsFor(change: SchemaChange): string[] {
   }
 }
 
-function tablesToRebuild(changes: readonly SchemaChange[]): Set<string> {
+function tablesToRebuild(changes: readonly TableChange[]): Set<string> {
   const names = new Set<string>();
   for (const change of changes) {
     if (
@@ -163,10 +184,35 @@ function tablesToRebuild(changes: readonly SchemaChange[]): Set<string> {
   return names;
 }
 
-function render(changes: readonly SchemaChange[]): RenderedMigration {
+function viewStatement({ kind, view }: ViewChange): string {
+  if (view.materialized) {
+    throw new Error(
+      `SQLite has no materialized views, so ${view.name} cannot be one.`,
+    );
+  }
+  return kind === 'dropView'
+    ? `drop view ${quote(view.name)}`
+    : `create view ${quote(view.name)} as /* tessellation:view:${view.hash} */ ${view.query}`;
+}
+
+function disturbsViews(change: TableChange): boolean {
+  return (
+    change.kind === 'dropTable' ||
+    change.kind === 'dropColumn' ||
+    (change.kind !== 'createTable' && !addsInPlace(change))
+  );
+}
+
+function render(all: readonly SchemaChange[]): RenderedMigration {
+  const changes = all.filter((change) => 'table' in change);
+  const views = (kind: ViewChange['kind']): string[] =>
+    all
+      .filter((change) => 'view' in change)
+      .filter((change) => change.kind === kind)
+      .map(viewStatement);
   const rebuilt = tablesToRebuild(changes);
   const done = new Set<string>();
-  const statements: string[] = [];
+  const statements: string[] = views('dropView');
   for (const change of changes) {
     const table = change.table.name;
     if (change.kind === 'dropTable') {
@@ -184,7 +230,7 @@ function render(changes: readonly SchemaChange[]): RenderedMigration {
       statements.push(...rebuild(change.table, change.current));
     }
   }
-  statements.push(...dropTables(changes));
+  statements.push(...dropTables(changes), ...views('createView'));
   const warnings = [
     ...changes.flatMap(warningsFor),
     ...[...rebuilt].map(
@@ -213,5 +259,6 @@ export const sqliteSchema: SchemaDialect = {
   importFrom: '@tessellation/sqlite',
   begin: 'begin immediate',
   column,
+  disturbsViews,
   render,
 };

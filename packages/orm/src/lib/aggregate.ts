@@ -1,4 +1,5 @@
 import type { ColumnConfig } from './columns.js';
+import { comparison, type Match } from './comparison.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
 import {
@@ -9,7 +10,7 @@ import {
   type Row,
   tableName,
 } from './table.js';
-import { comparison, type Match, type Scope, type Where } from './where.js';
+import { compareColumn, type Scope, type Where } from './where.js';
 
 type AggregateFunction = 'count' | 'sum' | 'avg' | 'min' | 'max';
 
@@ -163,12 +164,10 @@ export class AggregateQuery<Q extends SqlFragment> {
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) => {
         if (options.groupBy?.includes(key) === true) {
-          const { config } = columnOf(this.table, key);
-          return comparison(this.column(key), value, {
+          return compareColumn(columnOf(this.table, key), value, {
             dialect,
             key,
-            kind: config.kind,
-            driver: (operand) => dialect.toDriver(config, operand),
+            name: this.column(key),
           });
         }
         if (!Object.hasOwn(options.select, key)) {

@@ -1,6 +1,7 @@
 import { inject } from '@tessellation/core';
 
 import type { CompiledRoute } from './compile.js';
+import { HttpConfig } from './config.js';
 import { encodeParam } from './path-param.js';
 import { parsePattern } from './router.js';
 
@@ -98,4 +99,22 @@ export function urlFor(
   query?: UrlParams,
 ): string {
   return inject(RouteUrls).build(name, params, query);
+}
+
+/**
+ * A path as a whole URL, for a mail or another place outside the
+ * application: `http.publicUrl` and then the path.
+ *
+ * ```ts
+ * publicUrl(urlFor('project', { projectId }));
+ * ```
+ */
+export function publicUrl(path: string): string {
+  const { publicUrl: origin } = inject(HttpConfig);
+  if (origin === undefined) {
+    throw new Error(
+      'Set http.publicUrl to where clients reach the server, such as https://example.com.',
+    );
+  }
+  return origin + path;
 }
