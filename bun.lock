@@ -117,10 +117,17 @@
       "devDependencies": {
         "@types/ws": "^8.18.2",
         "tus-js-client": "^4.3.1",
+        "vite": "^8.4.0",
       },
       "optionalDependencies": {
         "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712",
       },
+      "peerDependencies": {
+        "vite": ">=8.4.0",
+      },
+      "optionalPeers": [
+        "vite",
+      ],
     },
     "packages/mail": {
       "name": "@tessellation/mail",
