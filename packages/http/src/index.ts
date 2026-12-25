@@ -138,6 +138,18 @@ export {
   proxy,
   type ProxyOptions,
 } from './lib/proxy.js';
+export type { PushKeys } from './lib/push/encrypt-push.js';
+export { createPushKeys } from './lib/push/vapid.js';
+export {
+  provideWebPush,
+  PushError,
+  type PushOptions,
+  type PushTarget,
+  WebPush,
+  WebPushConfig,
+  type WebPushOptions,
+  type WebPushSettings,
+} from './lib/push/web-push.js';
 export {
   MemoryRateLimitStore,
   RATE_LIMIT_STORE,
