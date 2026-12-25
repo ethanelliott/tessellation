@@ -51,6 +51,12 @@ export {
   verifyPassword,
 } from './lib/auth/passwords.js';
 export {
+  definePolicy,
+  Policy,
+  type PolicyOptions,
+  type PolicyRule,
+} from './lib/auth/policy.js';
+export {
   authenticated,
   authorize,
   provideAuth,
