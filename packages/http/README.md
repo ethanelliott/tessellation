@@ -441,6 +441,65 @@ Compress them once in the build instead, and set `precompressed`: `app.js.br`,
 it. Rebuild them with the file they stand for, as their contents aren't
 checked against it.
 
+## Web apps with Vite
+
+`provideVite()` serves a web app made with [Vite](https://vite.dev), such as one
+in React, Vue or Svelte, beside the API and on the same port:
+
+```sh
+npm create vite@latest web
+npm install --save-dev vite
+```
+
+```ts
+import { provideVite } from '@tessellation/http/vite';
+
+providers: [
+  provideRoutes(orders, customers),
+  provideVite(), // web/, or provideVite({ root: 'client' })
+  provideHttp({ prefix: '/api' }),
+];
+```
+
+```yaml
+# config/application-dev.yaml
+vite:
+  dev: true
+```
+
+- With `vite.dev` on, the application starts Vite's development server and passes
+  requests on to it. Changes show in the browser as you save them. There is no
+  second command to run, no proxy to set up and no CORS.
+- Otherwise it serves what `vite build web` made, in `web/dist`. Files in
+  `assets/` have a hash in their name, so browsers keep them for a year. Vite is
+  not needed then, only the built files.
+- Paths that match no route or file get `index.html`, so the app can route in the
+  browser. It is outside the server's `prefix`.
+- To serve it elsewhere than `/`, set `path` here and `base` in the Vite config.
+- A content security policy has to allow inline scripts and WebSockets to
+  `localhost` in development.
+
+For pages made on the server, `viteTags()` gives the tags that load an entry with
+its styles, and hot reloading in development:
+
+```ts
+import { viteTags } from '@tessellation/http/vite';
+
+r.get('/checkout', {
+  handler: async () =>
+    html`<!doctype html>
+      <head>
+        ${await viteTags('src/checkout.ts')}
+      </head>
+      <body>
+        ...
+      </body>`,
+});
+```
+
+It needs `build: { manifest: true, rolldownOptions: { input: ['src/checkout.ts'] } }`
+in the Vite config. Rendering components on the server is up to your framework.
+
 ## Reverse proxy
 
 ```ts

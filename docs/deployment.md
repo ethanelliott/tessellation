@@ -40,6 +40,8 @@ CMD ["node", "src/main.ts"]
   of the same OS and architecture as the one that runs, as above. When
   uWebSockets.js is missing, the server falls back to `node:http` and logs a
   warning; `http.transport: node` chooses it outright.
+- With [`provideVite()`](../packages/http#web-apps-with-vite), run `vite build web` in
+  a stage with the development dependencies, and copy `web/dist` from it.
 - Leave the `*.spec.ts` files out of the image, or keep them: they are only
   run by the test runner.
 
