@@ -34,6 +34,14 @@ const httpShape = {
   headersTimeout: settings.duration().default('66s'),
   /** How long a client may take to send a whole request (node transport); 0 disables. */
   receiveTimeout: settings.duration().default('5m'),
+  /**
+   * Where clients reach the server, such as `https://example.com`: what
+   * `publicUrl()` puts before a path.
+   */
+  publicUrl: settings.string(
+    /^https?:\/\/[^/?#]+$/,
+    'an origin such as https://example.com',
+  ),
   /** Proxies in front of the server, trusted for client IPs. */
   trustProxy: settings.integer(0, 10).default(0),
   /**

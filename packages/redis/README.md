@@ -68,6 +68,20 @@ under `<prefix>:cache-tag:`. Entries expire with Redis's own TTL, and are
 read as a miss when Redis is down, so the cache never takes the application
 with it.
 
+## Locks
+
+`provideRedis()` also adds a `redis` backend for core's
+[`Locks`](../core#locks), so that a lock covers every instance:
+
+```yaml
+locks:
+  backend: redis
+```
+
+Locks live under `<prefix>:lock:`. They are kept on one Redis server: if it
+fails over to a replica that missed the last writes, two instances can hold
+one lock for a moment.
+
 ## Idempotency keys
 
 `RedisIdempotencyStore` keeps the keys of `idempotent()` from
