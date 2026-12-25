@@ -8,7 +8,7 @@ export default defineConfig({
     name: 'docs',
     watch: false,
     environment: 'node',
-    include: ['{src,samples}/**/*.spec.{ts,mts}'],
+    include: ['{src,samples,.vitepress}/**/*.spec.{ts,mts}'],
     reporters: ['default'],
     silent: 'passed-only' as const,
   },

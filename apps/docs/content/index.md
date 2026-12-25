@@ -5,6 +5,8 @@ title: Tessellation
 titleTemplate: A TypeScript framework for Node.js
 ---
 
+<MeshBackground />
+
 <div class="home">
 
 <section class="home-hero">

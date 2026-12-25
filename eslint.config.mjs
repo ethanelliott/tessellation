@@ -60,6 +60,7 @@ export default defineConfig(
       '**/out-tsc',
       '**/node_modules',
       '**/vitest.config.*.timestamp*',
+      '**/.vitepress/cache',
     ],
   },
   {

@@ -2,6 +2,7 @@ import { type Theme, useData } from 'vitepress';
 import DefaultTheme from 'vitepress/theme';
 import { defineComponent, h } from 'vue';
 
+import { MeshBackground } from './mesh/mesh-background.ts';
 import './style.css';
 
 const NextVersion = defineComponent({
@@ -20,6 +21,9 @@ const NextVersion = defineComponent({
 
 const theme: Theme = {
   extends: DefaultTheme,
+  enhanceApp: ({ app }) => {
+    app.component('MeshBackground', MeshBackground);
+  },
   Layout: () =>
     h(DefaultTheme.Layout, null, { 'layout-top': () => h(NextVersion) }),
 };

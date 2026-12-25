@@ -18,6 +18,10 @@ bun nx build docs # to apps/docs/dist
 into a page for each `##` section, so a new section needs a line there. The build
 fails when a section is on no page, or a link points nowhere.
 
+The background of the home page is drawn with WebGL, in
+[`.vitepress/theme/mesh`](.vitepress/theme/mesh). It is a still picture for
+visitors who prefer reduced motion or have no graphics card.
+
 ## Publishing
 
 The [Docs workflow](../../.github/workflows/docs.yml) publishes to GitHub Pages
