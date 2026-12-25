@@ -527,6 +527,32 @@ neither the server's own host nor listed in `http.websocket.origins` (which
 defaults to `cors.origins`). Requests without an `Origin`, from clients that
 are not browsers, are let through. `origins: ['*']` turns the check off.
 
+### Presence
+
+`socket.join()` adds someone to a
+[presence](../core#presence) until the socket closes, and `socket.subscribe()`
+follows who comes and goes:
+
+```ts
+const RoomPresence = definePresence<{ name: string }>('rooms', { grace: '5s' });
+
+r.websocket('/rooms/:room', {
+  middleware: [authenticated()],
+  upgrade: ({ params }) => ({ room: params.room, user: principal() }),
+  open: (socket) => {
+    const { room: key, user } = socket.data;
+    socket.join(inject(RoomPresence), {
+      key,
+      id: user.id,
+      value: { name: user.name },
+    });
+    socket.subscribe(inject(RoomPresence), { key });
+  },
+});
+```
+
+The push form of `sse()` and `r.events()` have the same `events.join()`.
+
 ## Cookies
 
 ```ts
