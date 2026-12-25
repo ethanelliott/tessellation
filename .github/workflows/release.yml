@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Version bump (auto follows the conventional commits)
+        description: From the last stable release. pre* starts a prerelease, or increments it. auto follows the commits, and continues a prerelease.
         type: choice
         default: auto
         options:
@@ -15,11 +15,9 @@ on:
           - prepatch
           - preminor
           - premajor
-          - prerelease
       preid:
-        description: Prerelease identifier, for the pre* bumps (2.5.0-beta.0)
+        description: Prerelease identifier for the pre* bumps, such as rc. Empty keeps the current one, or starts with beta.
         type: string
-        default: beta
       dry-run:
         description: Show what would be released, without releasing it
         type: boolean
@@ -39,6 +37,8 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     services:
       redis:
         image: redis:8-alpine
@@ -114,28 +114,22 @@ jobs:
           fi
 
       - name: Version, changelog, tag and GitHub release
+        id: version
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          args=(--skip-publish)
+          plan=$(node tools/release/release-arguments.mts --bump "$BUMP" --preid "$PREID")
+          read -ra args <<< "$plan"
+          args+=(--skip-publish)
           if [ "$DRY_RUN" = true ]; then
             args+=(--dry-run)
-          fi
-          if [ "$BUMP" != auto ]; then
-            args=("$BUMP" "${args[@]}")
-          fi
-          if [[ "$BUMP" = pre* ]]; then
-            if [[ ! "$PREID" =~ ^[a-z][a-z0-9]*$ ]]; then
-              echo "::error::preid must be lowercase letters and digits, such as beta or rc."
-              exit 1
-            fi
-            args+=(--preid "$PREID")
           fi
 
           before=$(node -p "require('./packages/core/package.json').version")
           bun nx release "${args[@]}"
           after=$(node -p "require('./packages/core/package.json').version")
+          echo "version=$after" >> "$GITHUB_OUTPUT"
 
           if [ "$DRY_RUN" = true ]; then
             echo "::notice::Dry run: nothing was released. See the log for the version and changelog."
@@ -154,7 +148,7 @@ jobs:
 
   docs:
     needs: release
-    if: ${{ !inputs.dry-run && !startsWith(inputs.bump, 'pre') }}
+    if: ${{ !inputs.dry-run && !contains(needs.release.outputs.version, '-') }}
     permissions:
       contents: read
       pages: write
