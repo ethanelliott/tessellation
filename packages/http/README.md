@@ -312,6 +312,52 @@ past the limit. A malformed body answers 400, and a body that is not
 `multipart/form-data` answers 415. Never use `part.filename` as a path: it is
 whatever the client sent.
 
+### Resumable uploads
+
+A large file on a poor connection rarely arrives in one go.
+`resumableUploads()` adds routes for uploads that go on where they stopped, by
+the [tus](https://tus.io) protocol, for clients such as `tus-js-client` and
+Uppy:
+
+```ts
+provideRoutes(
+  resumableUploads('/uploads', {
+    storage: () => inject(Storage), // from @tessellation/storage
+    limit: '5gb',
+    middleware: [authenticated()],
+    accept: ({ size, metadata }) => {
+      if (!metadata.filetype?.startsWith('video/')) {
+        throw forbidden('Only videos.');
+      }
+    },
+    finished: async ({ id, metadata, stream }) => {
+      await inject(Storage).put(`videos/${id}`, stream(), {
+        contentType: metadata.filetype,
+      });
+    },
+  }),
+);
+```
+
+```ts
+new tus.Upload(file, {
+  endpoint: '/uploads',
+  metadata: { filename: file.name, filetype: file.type },
+}).start();
+```
+
+- What arrives is stored in parts of `partSize`, `8mb` by default, so any
+  instance can take the next request. Each upload in progress holds up to one
+  part in memory.
+- `finished` runs in the request that brings the last bytes. If it throws, the
+  client sees the error, and it runs again when the client retries, so make it
+  safe to repeat. The parts are deleted afterwards.
+- An upload that has not finished within `expires`, `24h` by default, is
+  deleted, by the next one to start.
+- The metadata is whatever the client sent. Never use `filename` as a path.
+- For a page on another origin, let it read the headers:
+  `cors.exposedHeaders: [Location, Upload-Offset, Upload-Length, Tus-Resumable]`.
+
 ## Streaming and server-sent events
 
 ```ts
