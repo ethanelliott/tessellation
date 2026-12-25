@@ -333,6 +333,13 @@ export {
   type PresenceOptions,
 } from './lib/topics/presence.js';
 export type { PresenceEvent, PresenceMember } from './lib/topics/roster.js';
+export {
+  type CpuProfile,
+  type HeapProfile,
+  type ProfileOptions,
+  recordCpuProfile,
+  recordHeapProfile,
+} from './lib/profiling/profiles.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
 
 export {

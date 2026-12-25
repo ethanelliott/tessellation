@@ -696,6 +696,29 @@ unchanged under an OpenTelemetry operator. Config files override them.
 | `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter` |
 | `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`  |
 
+## Profiling
+
+`recordCpuProfile()` records what a running application spends its time on, and
+`recordHeapProfile()` what allocates the memory it keeps:
+
+```ts
+r.post('/admin/profile', {
+  middleware: [requireRoles('admin')],
+  handler: async ({ signal }) =>
+    reply(
+      200,
+      JSON.stringify(await recordCpuProfile({ duration: '20s', signal })),
+      {
+        'content-disposition': 'attachment; filename="app.cpuprofile"',
+      },
+    ),
+});
+```
+
+Open the `.cpuprofile` or `.heapprofile` file in Chrome DevTools or VS Code.
+Recording costs a few percent of the speed, so it can be done in production. The
+[dashboard](../http#development-dashboard) records and shows them in the browser.
+
 ## HTTP clients
 
 ```ts

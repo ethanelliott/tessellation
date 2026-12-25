@@ -13,6 +13,7 @@ const PAGES = [
   ['/routes', 'Routes'],
   ['/config', 'Config'],
   ['/health', 'Health'],
+  ['/profile', 'Profile'],
 ] as const;
 
 const SCRIPT = `
@@ -61,6 +62,11 @@ button { cursor: pointer; background: var(--soft); }
 .bar { position: relative; min-width: 240px; height: 18px; }
 .bar i { position: absolute; top: 4px; height: 10px; min-width: 2px; left: var(--from); width: var(--size); background: var(--accent); border-radius: 2px; }
 .bar i.bad { background: var(--bad); }
+.flames, .flame > div { display: flex; }
+.flames { min-width: 800px; }
+.flame { min-width: 0; flex: none; }
+.flame > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; padding: 0 4px; margin: 0 1px 1px 0; border-radius: 2px; background: color-mix(in oklab, var(--accent) 22%, transparent); }
+.flame > span:hover { background: color-mix(in oklab, var(--accent) 45%, transparent); }
 `;
 
 const style = html.unsafe(`<style>${STYLE}</style>`);

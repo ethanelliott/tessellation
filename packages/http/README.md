@@ -1321,6 +1321,9 @@ dashboard:
   several times and could be one. It works without `provideTracing()`.
 - **Logs**, **Jobs** (with a button to run one now), **Routes**, **Config** and
   **Health**.
+- **Profile:** record what the process spends its time on, or what allocates the
+  memory it keeps, while it works. The page shows the functions and who called
+  them, and the file opens in Chrome DevTools and VS Code.
 
 It is off unless `dashboard.enabled` is set, and then answers only requests from
 the same machine, sent to it as `localhost`. Behind a container's port or a proxy,
