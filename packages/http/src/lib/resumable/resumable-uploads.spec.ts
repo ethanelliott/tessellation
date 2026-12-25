@@ -150,7 +150,9 @@ describe.each(TRANSPORTS)('resumable uploads over %s', (transport) => {
     const content = randomBytes(500_000);
     const metadata = { filename: 'Žluť.png', filetype: 'image/png' };
     await send(content, { endpoint: url, metadata, ...options });
-    expect([...finished.values()]).toEqual([content]);
+    expect([...finished.values()].map((file) => file.equals(content))).toEqual([
+      true,
+    ]);
     expect(seen).toEqual([{ size: 500_000, metadata }]);
     expect(parts.files.size).toBe(1);
   });
@@ -181,7 +183,9 @@ describe.each(TRANSPORTS)('resumable uploads over %s', (transport) => {
       expect(await offsetOf(uploadUrl)).toBe(100_000);
     });
     await send(content, { uploadUrl });
-    expect([...finished.values()]).toEqual([content]);
+    expect([...finished.values()].map((file) => file.equals(content))).toEqual([
+      true,
+    ]);
   });
 
   async function offsetOf(url: string): Promise<number> {
