@@ -1,20 +1,14 @@
-import {
-  type Histogram,
-  inject,
-  type Injector,
-  Logger,
-  MetricsRegistry,
-  runInInjectionContext,
-  settings,
-  type Span,
-  Tracer,
-  withLogFields,
-} from '@tessellation/core';
-import { parseTraceparent } from '@tessellation/core/integration';
-
-import { Batcher } from '../batcher.js';
-import type { ClaimedJob, FinishedJob } from './job-store.js';
+import { toMilliseconds } from '../config/settings-schema.js';
+import { inject, runInInjectionContext } from '../di/inject.js';
+import type { Injector } from '../di/injector.js';
+import { withLogFields } from '../logging/log-context.js';
+import { Logger } from '../logging/logger.js';
+import type { Histogram } from '../metrics/metrics.js';
+import { MetricsRegistry } from '../metrics/registry.js';
+import { parseTraceparent, type Span, Tracer } from '../tracing/tracing.js';
+import { Batcher } from '../util/batcher.js';
 import { pauseBefore, UnrecoverableError } from './job.js';
+import type { ClaimedJob, FinishedJob } from './queue-backend.js';
 import { Queues } from './queues.js';
 import type { WorkerDefinition } from './worker.js';
 
@@ -45,7 +39,7 @@ export class JobRunner<Data, Result> {
     private readonly injector: Injector,
   ) {
     this.queue = worker.queue.queueName;
-    this.timeout = settings.toMilliseconds(
+    this.timeout = toMilliseconds(
       worker.timeout ?? Number.POSITIVE_INFINITY,
       'provideWorker() timeout',
     );
@@ -80,7 +74,7 @@ export class JobRunner<Data, Result> {
       this.tracer.span(
         `queue process ${queue}`,
         async (span) => {
-          span.setAttribute('messaging.system', 'postgresql');
+          span.setAttribute('messaging.system', this.queues.backend.system);
           span.setAttribute('messaging.operation.type', 'process');
           span.setAttribute('messaging.destination.name', queue);
           span.setAttribute('messaging.message.id', id);
@@ -119,10 +113,14 @@ export class JobRunner<Data, Result> {
       await this.finished.add({ id, attempt, result });
       return;
     }
-    const { store } = this.queues;
-    const { awaited } = await this.queues.transaction(async () => {
+    const { backend } = this.queues;
+    const { awaited } = await backend.transaction(async () => {
       const result = await this.process(job, lost);
-      const finished = await store.finishInTransaction({ id, attempt, result });
+      const finished = await backend.finishInTransaction({
+        id,
+        attempt,
+        result,
+      });
       if (!finished.done.has(id)) {
         throw new LostError(LOST);
       }
@@ -147,7 +145,7 @@ export class JobRunner<Data, Result> {
         id,
         attempt,
         signal: AbortSignal.any(signals),
-        results: () => this.queues.store.results(id),
+        results: () => this.queues.backend.results(id),
       }),
     );
     this.held.delete(id);
@@ -164,7 +162,7 @@ export class JobRunner<Data, Result> {
     }
     try {
       if (this.wasInterrupted(error)) {
-        await this.queues.store.release(this.queue, [job]);
+        await this.queues.backend.release(this.queue, [job]);
         this.log.info('Job interrupted by shutdown; returned to the queue');
         return 'interrupted';
       }
@@ -172,7 +170,7 @@ export class JobRunner<Data, Result> {
         !(error instanceof UnrecoverableError) && job.attempt < job.attempts;
       const retryIn = retry ? pauseBefore(job.attempt, job.backoff) : undefined;
       this.report(error, retryIn);
-      await this.queues.store.fail(job, { error: describe(error), retryIn });
+      await this.queues.backend.fail(job, { error: describe(error), retryIn });
     } catch (error_) {
       this.log.error('Could not record how a job ended; it will run again', {
         err: error_,
@@ -203,7 +201,7 @@ export class JobRunner<Data, Result> {
   }
 
   private async finish(jobs: readonly FinishedJob[]): Promise<void> {
-    const { done, awaited } = await this.queues.store.finish(jobs);
+    const { done, awaited } = await this.queues.backend.finish(jobs);
     for (const { id } of jobs) {
       if (!done.has(id)) {
         this.log.warn(LOST, { queue: this.queue, jobId: id });
@@ -217,7 +215,7 @@ export class JobRunner<Data, Result> {
       return;
     }
     try {
-      await this.queues.store.releaseAfter(jobs);
+      await this.queues.backend.releaseAfter(jobs);
     } catch (error) {
       this.log.warn('Could not start the jobs that waited; they start later', {
         err: error,
@@ -231,7 +229,7 @@ export class JobRunner<Data, Result> {
       return;
     }
     try {
-      const renewed = await this.queues.store.renew(jobs);
+      const renewed = await this.queues.backend.renew(jobs);
       for (const id of jobs) {
         const held = renewed.has(id) ? undefined : this.held.get(id);
         if (held !== undefined) {

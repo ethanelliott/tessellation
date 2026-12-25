@@ -284,6 +284,24 @@ export {
   tenantScope,
   withTenant,
 } from './lib/tenancy/tenancy.js';
+export { QueuesConfig, type QueuesSettings } from './lib/queues/config.js';
+export {
+  type JobOptions,
+  type JobState,
+  type RetryOptions,
+  type StoredJob,
+  UnrecoverableError,
+} from './lib/queues/job.js';
+export {
+  defineQueue,
+  Queue,
+  type QueueDefinition,
+} from './lib/queues/queue.js';
+export {
+  provideWorker,
+  type WorkerContext,
+  type WorkerDefinition,
+} from './lib/queues/worker.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
 
 export {

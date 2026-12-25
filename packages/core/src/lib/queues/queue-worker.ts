@@ -1,7 +1,8 @@
-import { inject, type Injector, Logger } from '@tessellation/core';
-
+import { inject } from '../di/inject.js';
+import type { Injector } from '../di/injector.js';
+import { Logger } from '../logging/logger.js';
 import { JobRunner } from './job-runner.js';
-import type { ClaimedJob } from './job-store.js';
+import type { ClaimedJob } from './queue-backend.js';
 import { Queues } from './queues.js';
 import type { WorkerDefinition } from './worker.js';
 
@@ -28,7 +29,7 @@ export class QueueWorker<Data, Result> {
   }
 
   start(): void {
-    this.unsubscribe = this.queues.onAdded(this.name, () => {
+    this.unsubscribe = this.queues.backend.onAdded(this.name, () => {
       this.lookAgain();
     });
     this.loop = this.work();
@@ -82,7 +83,7 @@ export class QueueWorker<Data, Result> {
       if (promote) {
         await this.promote();
       }
-      const jobs = await this.queues.store.claim(this.name, free);
+      const jobs = await this.queues.backend.claim(this.name, free);
       this.filled = jobs.length === free;
       await this.take(jobs);
       if (this.filled || !promote) {
@@ -102,14 +103,14 @@ export class QueueWorker<Data, Result> {
 
   private async promote(): Promise<void> {
     const { pollInterval } = this.queues.settings;
-    const wait = await this.queues.store.promote(this.name);
+    const wait = await this.queues.backend.promote(this.name);
     this.promoteAt = Date.now() + Math.min(wait ?? pollInterval, pollInterval);
   }
 
   private async take(jobs: readonly ClaimedJob[]): Promise<void> {
     if (this.closed) {
       if (jobs.length > 0) {
-        await this.queues.store.release(this.name, jobs);
+        await this.queues.backend.release(this.name, jobs);
       }
       return;
     }

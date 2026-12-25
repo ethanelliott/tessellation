@@ -1,7 +1,7 @@
 # @tessellation/core
 
 Dependency injection, configuration, lifecycle, logging, health probes,
-metrics, tracing, HTTP clients, topics and scheduled jobs. Needs Node.js 26 or
+metrics, tracing, HTTP clients, topics, scheduled jobs and queues. Needs Node.js 26 or
 later.
 
 ```sh
@@ -85,7 +85,7 @@ naming the `provide*` call.
 | `defineHttpClient('weather')`    | `provideHttpClient(Weather, defaults)`   |
 | `defineDatabase('reporting')`    | `provideDatabase(Reporting, defaults)`   |
 | `defineTopic('rides', options)`  | none                                     |
-| `defineQueue('emails', options)` | none; the queues share `provideBullMQ()` |
+| `defineQueue('emails', options)` | none; the queues share `provideQueues()` |
 
 `inject()` works in field initializers, constructors and provider factories,
 and in everything the framework runs for you: route handlers, middleware,
@@ -1046,6 +1046,119 @@ const small = await inject(Threads).run(resizeImage, { image, width: 200 });
 
 With `provideMetrics()`: `thread_task_duration_seconds` and
 `thread_tasks_waiting`.
+
+## Job queues
+
+Background jobs that survive a restart, are retried when they fail, and need no
+other service than the application's database. `provideQueues()` comes from
+[`@tessellation/postgres`](../postgres#job-queues) or
+[`@tessellation/sqlite`](../sqlite#job-queues), and nothing else depends on
+which:
+
+```ts
+export const Receipts = defineQueue<{ orderId: string }>('receipts');
+
+providers: [
+  provideDatabase(),
+  provideQueues(),
+  provideWorker({
+    queue: Receipts,
+    run: ({ data, signal }) =>
+      inject(Mailer).sendReceipt(data.orderId, { signal }),
+    concurrency: 5,
+  }),
+];
+```
+
+A job added in a transaction is added when it commits, and not at all when it
+rolls back. This makes the queue a transactional outbox: an order and its
+receipt cannot come apart.
+
+```ts
+await db.transaction(async () => {
+  await db.from(orders).insert(order);
+  await inject(Receipts).add({ orderId: order.id });
+});
+```
+
+`add(data, options)` returns the job's id. `addMany()` adds many in one query.
+
+| Option          | Default | Meaning                                                                         |
+| --------------- | ------- | ------------------------------------------------------------------------------- |
+| `attempts`      | `5`     | Times to run the job before it fails for good                                   |
+| `backoff`       | `5s`    | Pause before the second attempt; doubles before each later one, up to an hour   |
+| `delay`/`runAt` |         | Run it later                                                                    |
+| `priority`      | `0`     | Higher runs first; jobs with the same priority run in order                     |
+| `key`           |         | Add it only when no unfinished job has this key; `add()` then returns undefined |
+| `after`         |         | Run it once these jobs are done: see [below](#jobs-after-other-jobs)            |
+
+`defineQueue(name, { attempts, backoff })` sets both for the whole queue.
+
+### Workers
+
+- `run` runs in the injection context, with the job's `data`, `id`, `attempt`
+  (1 first) and a `signal`. Its logs and spans continue those of the code that
+  added the job.
+- Throw to fail the attempt; throw `UnrecoverableError` to skip retries.
+- On shutdown the `signal` aborts and running jobs are awaited. A job that
+  passes it on and stops goes back to the queue without using up an attempt.
+- When an instance dies, others take its jobs back after `lockDuration`. A job
+  can therefore run twice: make `run` safe to repeat, or, when all it does is
+  write to the same database, set `transaction: true`. The job then runs in a
+  transaction that also marks it done, so its writes happen exactly once.
+
+### Jobs after other jobs
+
+`after` names jobs, of any queue, that have to be done first. `results()` then
+gives what they returned:
+
+```ts
+await db.transaction(async () => {
+  const parts = await inject(Resizes).addMany(
+    sizes.map((size) => ({ data: { image, size } })),
+  );
+  await inject(Publishes).add({ image }, { after: parts });
+});
+
+provideWorker({
+  queue: Publishes,
+  run: async ({ data, results }) => publish(data.image, await results()),
+});
+```
+
+A chain is a job after a job after a job. When one fails for good, those after
+it stay `waiting`: `retry()` it to go on, or `remove()` it, which removes them
+too. Cleaning it up after `keepFailed` does the same.
+
+### Looking after a queue
+
+```ts
+const queue = inject(Receipts);
+await queue.counts(); // { waiting, ready, delayed, active, done, failed }
+await queue.failed(); // the latest failures, with their errors
+await queue.retry(id); // or retryFailed()
+await queue.remove(id);
+await queue.get(id); // state, attempt, result, error
+```
+
+With `provideMetrics()`: `queue_job_duration_seconds` and
+`queue_jobs`, by queue and state.
+
+### Queue settings
+
+| Setting        | Default | Meaning                                                       |
+| -------------- | ------- | ------------------------------------------------------------- |
+| `workers`      | `true`  | Run workers in this instance                                  |
+| `notify`       | `true`  | With PostgreSQL, learn of new jobs at once instead of polling |
+| `pollInterval` | `5s`    | How often an idle worker looks for jobs nothing announced     |
+| `lockDuration` | `30s`   | How long before others take back the jobs of a dead instance  |
+| `keepDone`     | `1d`    | How long to keep jobs that succeeded                          |
+| `keepFailed`   | `30d`   | How long to keep jobs that failed for good                    |
+
+They go under `queues`.
+
+For queues in Redis, with rate limits and more, there is
+[`@tessellation/bullmq`](../bullmq), which has a `defineQueue()` of its own.
 
 ## Testing
 

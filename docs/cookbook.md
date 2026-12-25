@@ -163,8 +163,9 @@ provideWorker({
 });
 ```
 
-`defineQueue()`, `provideWorker()` and the `provideQueues()` they need come from
-`@tessellation/postgres`. `@tessellation/bullmq` has the first two for Redis,
+`defineQueue()` and `provideWorker()` come from `@tessellation/core`, and the
+`provideQueues()` they need from `@tessellation/postgres` or
+`@tessellation/sqlite`. `@tessellation/bullmq` has the first two for Redis,
 without the transaction.
 
 ## Turn domain errors into HTTP errors

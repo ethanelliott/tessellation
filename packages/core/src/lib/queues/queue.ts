@@ -1,8 +1,6 @@
-import { inject, InjectionToken, Tracer } from '@tessellation/core';
-import { formatTraceparent } from '@tessellation/core/integration';
-
-import { sql } from '../sql.js';
-import type { JobStore } from './job-store.js';
+import { inject } from '../di/inject.js';
+import { InjectionToken } from '../di/token.js';
+import { formatTraceparent, Tracer } from '../tracing/tracing.js';
 import {
   JOB_ID,
   type JobOptions,
@@ -14,9 +12,9 @@ import {
 } from './job.js';
 import { Queues } from './queues.js';
 
-/** A queue of jobs with `Data` that return `Result`, in PostgreSQL. */
+/** A queue of jobs with `Data` that return `Result`, in the application's database. */
 export class Queue<Data = unknown, Result = unknown> {
-  private readonly store: JobStore = inject(Queues).store;
+  private readonly backend = inject(Queues).backend;
   private readonly tracer = inject(Tracer);
 
   constructor(
@@ -51,12 +49,12 @@ export class Queue<Data = unknown, Result = unknown> {
     return this.tracer.span(
       `queue add ${this.name}`,
       async (span) => {
-        span.setAttribute('messaging.system', 'postgresql');
+        span.setAttribute('messaging.system', this.backend.system);
         span.setAttribute('messaging.operation.type', 'send');
         span.setAttribute('messaging.destination.name', this.name);
         span.setAttribute('messaging.batch.message_count', jobs.length);
         const trace = this.tracer.enabled ? formatTraceparent(span) : undefined;
-        return this.store.insert(this.name, this.prepared(jobs, trace));
+        return this.backend.insert(this.name, this.prepared(jobs, trace));
       },
       { kind: 'producer' },
     );
@@ -65,7 +63,7 @@ export class Queue<Data = unknown, Result = unknown> {
   /** The job with this id, until it is cleaned up. */
   async get(id: string): Promise<StoredJob<Data, Result> | undefined> {
     const job = JOB_ID.test(id)
-      ? await this.store.find(this.name, id)
+      ? await this.backend.find(this.name, id)
       : undefined;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's own jobs hold the data they were added with and the results of its worker.
     return job as StoredJob<Data, Result> | undefined;
@@ -74,7 +72,7 @@ export class Queue<Data = unknown, Result = unknown> {
   /** The jobs that failed for good, latest first. */
   async failed({ limit = 100 } = {}): Promise<StoredJob<Data, Result>[]> {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- as in get().
-    return (await this.store.failed(this.name, limit)) as StoredJob<
+    return (await this.backend.failed(this.name, limit)) as StoredJob<
       Data,
       Result
     >[];
@@ -82,27 +80,17 @@ export class Queue<Data = unknown, Result = unknown> {
 
   /** Runs a failed job again, with all its attempts. Returns whether it does. */
   async retry(id: string): Promise<boolean> {
-    return (
-      JOB_ID.test(id) &&
-      (await this.store.retry(this.name, sql`id = ${id}`)) === 1
-    );
+    return JOB_ID.test(id) && (await this.backend.retry(this.name, id)) === 1;
   }
 
   /** Runs every failed job again, and returns how many. Of those with the same key, only the latest. */
   async retryFailed(): Promise<number> {
-    return this.store.retry(
-      this.name,
-      sql`not exists (
-        select 1 from tessellation_jobs as later
-        where later.queue = job.queue and later.key = job.key
-          and later.state = 'failed' and later.id > job.id
-      )`,
-    );
+    return this.backend.retry(this.name);
   }
 
   /** Removes a job, unless it is running, and the jobs still waiting for it. Returns whether it did. */
   async remove(id: string): Promise<boolean> {
-    return JOB_ID.test(id) && this.store.remove(this.name, id);
+    return JOB_ID.test(id) && this.backend.remove(this.name, id);
   }
 
   /** How many jobs the queue has in each state. */
@@ -115,7 +103,7 @@ export class Queue<Data = unknown, Result = unknown> {
       done: 0,
       failed: 0,
     };
-    for (const { state, count } of await this.store.counts(this.name)) {
+    for (const { state, count } of await this.backend.counts(this.name)) {
       counts[state] = count;
     }
     return counts;

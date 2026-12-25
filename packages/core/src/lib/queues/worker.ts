@@ -1,12 +1,9 @@
-import {
-  inject,
-  Injector,
-  Logger,
-  onStart,
-  type Provider,
-  type settings,
-} from '@tessellation/core';
-
+import { onStart } from '../application/hooks.js';
+import type { Duration } from '../config/settings-schema.js';
+import { inject } from '../di/inject.js';
+import { Injector } from '../di/injector.js';
+import type { Provider } from '../di/provider.js';
+import { Logger } from '../logging/logger.js';
 import { QueueWorker } from './queue-worker.js';
 import type { QueueDefinition } from './queue.js';
 import { Queues } from './queues.js';
@@ -38,7 +35,7 @@ export interface WorkerDefinition<Data, Result> {
   /** Jobs to run at once in this instance. Defaults to 1. */
   readonly concurrency?: number;
   /** Abort a job's signal after this long, such as `5m`. */
-  readonly timeout?: settings.Duration;
+  readonly timeout?: Duration;
   /**
    * Run each job in a transaction that also marks it done, so that what it
    * writes to the queue's database happens exactly once. Defaults to false.
