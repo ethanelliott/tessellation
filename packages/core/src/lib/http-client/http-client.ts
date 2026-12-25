@@ -5,8 +5,10 @@ import { MetricsRegistry } from '../metrics/registry.js';
 import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
 import { errorMessage } from '../util/errors.js';
 import { timerDelay } from '../util/timeout.js';
+import { backoff, pause } from '../util/timing.js';
 import { CircuitBreaker } from './circuit-breaker.js';
 import { type ConcurrencyLimit, concurrencyLimit } from './concurrency.js';
+import { durationOption } from './duration-option.js';
 import { failure, parseJson, statusError, validateBody } from './failures.js';
 import { HttpClientError } from './http-client-error.js';
 import {
@@ -18,7 +20,6 @@ import {
   type HttpClientRequestOptions,
   type PreparedRequest,
 } from './options.js';
-import { backoff, durationOption, pause } from './timing.js';
 
 const IDEMPOTENT = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']);
 
