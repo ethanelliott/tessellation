@@ -2,6 +2,7 @@ import type { Application } from '@tessellation/core';
 
 import { TestClient, type TestClientOptions } from './lib/test-client.js';
 
+export { totpCode } from './lib/auth/one-time-codes.js';
 export {
   type TestClient,
   type TestClientOptions,

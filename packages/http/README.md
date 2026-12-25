@@ -690,7 +690,46 @@ Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
 principal, and an optional `middleware` runs around the request, to change the
 reply.
 
+### Policies
+
+`requireRoles()` and `authorize()` look only at who is asking. When it also
+depends on what they ask for, keep the rules together in a policy:
+
+```ts
+export const projectPolicy = definePolicy(
+  {
+    create: (who) => who !== undefined,
+    read: (who, project: Project) =>
+      project.public || project.ownerId === who?.id,
+    delete: (who, project: Project) => project.ownerId === who?.id,
+  },
+  { visible: 'read' },
+);
+
+r.delete('/:id', {
+  handler: async ({ params }) => {
+    const project = await inject(Projects).byId(params.id);
+    await projectPolicy.check('delete', project);
+    await inject(Projects).delete(project);
+    return noContent();
+  },
+});
+```
+
+- `check()` throws 401 for a request without credentials and 403 for one that
+  may not do it. With `visible`, whoever can't `read` the project gets a 404
+  instead, so that the reply doesn't tell that it exists.
+- `allows()` returns a boolean. `actions(project)` returns one for every rule,
+  for a page to know which buttons to show.
+- Rules run in the injection context and can be async, such as to look up a
+  team. `projectPolicy.rules.read(who, project)` calls one in a test.
+- A list needs a condition in its query, so that the database leaves out what
+  the user can't read.
+
 ### Sessions and passwords
+
+[`@tessellation/accounts`](../accounts) builds sign-up, sign-in, password reset
+and two-factor codes on what follows. Use it, or write your own.
 
 `sessionAuth()` signs people in with a cookie. `signIn()` starts a session,
 and `signOut()` ends it:
@@ -936,23 +975,44 @@ events twice. To handle each once, add
 `x-github-delivery` for GitHub. Stripe and Slack put the event's id in the
 body, so remember the ids you have handled.
 
-To send your own, give each receiver a secret from `createWebhookSecret()` and
-sign the exact text you send:
+### Sending webhooks
+
+To send your own, give each receiver a secret from `createWebhookSecret()`, and
+deliver in a job, so that a receiver that is down gets the event later:
 
 ```ts
-const body = JSON.stringify({ type: 'order.paid', data: order });
-await fetch(endpoint.url, {
-  method: 'POST',
-  headers: {
-    'content-type': 'application/json',
-    ...signWebhook(body, { secret: endpoint.secret, id: event.id }),
-  },
-  body,
+export const Deliveries = defineQueue<Delivery>('deliveries', {
+  attempts: 12,
+  backoff: '10s',
 });
+
+provideWorker({
+  queue: Deliveries,
+  run: async ({ data, signal }) => {
+    const endpoint = await inject(Endpoints).byId(data.endpointId);
+    try {
+      await sendWebhook(endpoint, data.event, { signal });
+    } catch (error) {
+      if (error instanceof WebhookDeliveryError && error.gone) {
+        return inject(Endpoints).disable(endpoint);
+      }
+      throw error;
+    }
+  },
+});
+
+await inject(Deliveries).addMany(
+  endpoints.map(({ id }) => ({ data: { endpointId: id, event } })),
+);
 ```
 
-Both take several secrets, to change one without losing deliveries. Send
-webhooks from a job, so that failed deliveries are tried again.
+- An `event` has an `id`, a `type` such as `order.paid` and its `data`. Keep the
+  `id` the same for every attempt, so that receivers can tell they had it.
+- Any answer but a 2xx throws, as do redirects and no answer within `timeout`.
+- It refuses URLs that lead into your own network, since users choose them:
+  see [`publicFetch()`](../core#urls-from-users).
+- `secret` can be a list, to change one without losing deliveries.
+  `signWebhook()` returns only the headers, to send a body of another form.
 
 ## Rate limiting
 

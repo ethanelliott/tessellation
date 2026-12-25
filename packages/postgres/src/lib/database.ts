@@ -1,4 +1,5 @@
 import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
+import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
 import type {
   AnyTable,
   MigrationStatus,
@@ -33,25 +34,13 @@ import {
   sqlState,
   type Transaction,
   transactionOn,
+  type TransactionOptions,
 } from './transaction.js';
 
 export interface QueryResult<Row> {
   readonly rows: Row[];
   /** Rows inserted, updated, deleted or returned. */
   readonly rowCount: number;
-}
-
-export type IsolationLevel =
-  'read committed' | 'repeatable read' | 'serializable';
-
-export interface TransactionOptions {
-  isolation?: IsolationLevel;
-  readOnly?: boolean;
-  /**
-   * Times to rerun the transaction after a serialization failure or deadlock.
-   * Defaults to `postgres.transactionRetries`.
-   */
-  retries?: number;
 }
 
 /**
@@ -83,6 +72,7 @@ export class PostgresDatabase
     super(
       new AsyncContext<Transaction>(`${name} transaction`),
       postgresQueries,
+      inject(PROVIDED_ENCRYPTION, { optional: true }),
     );
     this.log = inject(Logger).child(name);
     this.prepared = new PreparedStatements(settings.preparedStatements);

@@ -58,4 +58,5 @@ export {
   type TransactionState,
 } from './lib/sql-database.js';
 export { createSqlTag, isSqlQuery } from './lib/sql.js';
+export { tableName } from './lib/table.js';
 export { vectorSize, vectorValue } from './lib/vector.js';

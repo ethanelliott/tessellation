@@ -92,6 +92,16 @@ Registered by `provideLocks()`.
 | `locks.ttl` | duration | `30s` | How long others wait for the lock of an instance that died. A running one renews its locks three times in that time. At least 1s. |
 | `locks.wait` | duration | `10s` | How long `run()` waits for a lock when no `wait` is given. |
 
+## threads
+
+Registered by `provideThreads()`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `threads.max` | integer, 1 to 1024 |  | The most threads to run tasks on. Defaults to one less than the machine's cores. |
+| `threads.queue` | integer, 0 to 10000000 | `1000` | How many tasks may wait for a thread before more fail at once. |
+| `threads.idleTimeout` | duration | `30s` | How long a thread without work stays. |
+
 ## jobs
 
 Registered by `provideJob()`.
