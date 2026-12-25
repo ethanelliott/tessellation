@@ -397,6 +397,40 @@ after redaction. Records logged in a span carry its trace and span ids, so a
 failed request's trace links to its log lines. `otel.logs.level` exports only
 records at or above it, while `LOG_SINK` still gets everything.
 
+## Error reporting
+
+`provideErrorReporting()` sends errors to [Sentry](https://sentry.io) or a
+compatible service such as GlitchTip, without its SDK:
+
+```yaml
+errorReporting:
+  dsn: ${env:SENTRY_DSN}
+  environment: production
+  release: ${env:GIT_SHA:-}
+```
+
+Everything logged at `error` or above is reported: requests that failed with a
+5xx, failed jobs, uncaught errors, and what you log yourself. A report has the
+error with its causes, the fields it was logged with, and up to `history` records
+logged before it in the same request, all redacted like the logs.
+
+To send errors elsewhere, or as well, pass `report`:
+
+```ts
+provideErrorReporting(
+  {},
+  {
+    report: ({ record }) => inject(Pager).page(record.message),
+    ignore: ({ record }) => record.logger === 'http-client',
+  },
+);
+```
+
+- Without a `dsn` or `report`, as in development, it does nothing.
+- `maxPerMinute`, 60 by default, keeps an outage from using up your quota.
+- A report that cannot be sent is a warning in the log. Those on their way are
+  waited for on shutdown.
+
 ## Async context
 
 ```ts
@@ -753,6 +787,70 @@ In tests, provide `FETCH` to answer for the upstream service:
 provide(FETCH, { useValue: async () => Response.json({ temperature: 21 }) });
 ```
 
+### URLs from users
+
+When users choose a URL, such as for a webhook or an image to import, they could
+name one inside your own network: a database, or the metadata service of your
+cloud provider. `publicFetch()` is a `fetch` that connects only to the public
+internet:
+
+```ts
+export const Imports = defineHttpClient('imports');
+
+provideHttpClient(Imports, { fetch: publicFetch(), retries: 1 });
+
+await inject(Imports).request(user.avatarUrl);
+```
+
+Others throw a `PrivateAddressError`. The address is checked as the connection
+is made, so a name that later resolves to another address doesn't get around
+it, and every redirect is checked too. `publicFetch({ allow: ['10.1.0.0/16'] })`
+makes an exception. It connects directly and ignores proxy settings.
+
+## Retries, limits and batches
+
+`retry()` runs something again when it fails, with a growing pause between
+attempts. An `HttpClient` does this by itself:
+
+```ts
+const page = await retry(({ signal }) => browser.open(url, { signal }), {
+  attempts: 5,
+  when: (error) => error instanceof ConnectionError,
+});
+```
+
+`concurrently()` works on many items, a few at a time, and gives the results in
+order. The items can be a stream, such as the rows of a table, which is then
+read no faster than the work goes:
+
+```ts
+await concurrently(
+  db.from(images).stream(),
+  { limit: 4 },
+  (image, { signal }) => inject(Thumbnails).make(image, { signal }),
+);
+```
+
+A `Loader` turns many lookups into one. Code asks for one key at a time, and
+the keys asked for in the same turn are loaded in a single call:
+
+```ts
+class UserLoader extends Loader<number, User> {
+  constructor(db = inject(Database)) {
+    super(async (ids) => {
+      const found = await db.from(users).find({ where: { id: anyOf(ids) } });
+      return new Map(found.map((user) => [user.id, user]));
+    });
+  }
+}
+
+const author = await inject(UserLoader).load(post.authorId);
+```
+
+It keeps what it loaded, so list it in the `providers` of a route group: each
+request then has its own. For the relations of a table, `with` does the same
+with less code.
+
 ## Topics
 
 A topic delivers values to subscribers in this process as they are
@@ -800,6 +898,44 @@ topics:
   else, such as dates.
 - Each replica keeps its own `replay` values, from what it has received.
 
+### Presence
+
+A presence knows who is where: in a chat room, on a page, editing a document.
+
+```ts
+export const RoomPresence = definePresence<{ name: string }>('rooms', {
+  grace: '5s',
+});
+
+const entry = inject(RoomPresence).join({
+  key: 'lobby',
+  id: user.id,
+  value: { name: user.name },
+});
+inject(RoomPresence).members('lobby'); // [{ id, value: { name }, since }]
+entry.update({ name: 'Ada (away)' });
+entry.leave();
+```
+
+`subscribe(listener, { key })` gives everyone there, and then each change:
+
+```ts
+{ type: 'members', key: 'lobby', members: [{ id, value, since }] }
+{ type: 'joined', key: 'lobby', member: { id, value, since } }
+{ type: 'updated', key: 'lobby', member: { id, value, since } }
+{ type: 'left', key: 'lobby', member: { id, value, since } }
+```
+
+- Someone who joins twice, such as in two tabs, is one member until both have
+  left. The latest `value` is the one shown.
+- `grace` keeps those who leave for a while, so that a reloaded page does not
+  show as leaving and joining again.
+- With a shared `topics.backend` it covers every instance. One that starts asks
+  the others who is there, one that missed a message catches up within 10
+  seconds, and those on one that crashed are gone within 45.
+- WebSockets and event streams have a `join()` that leaves when the connection
+  closes; see [`@tessellation/http`](../http#presence).
+
 ## Caching
 
 `Cache` stores JSON values with a time to live. `getOrSet()` returns the
@@ -844,6 +980,45 @@ never cached; return `null` to cache a missing value. Reads and writes that
 fail in the backend log a warning and fall through to `load`; `delete()` and
 `deleteByTag()` throw instead, so a failed invalidation is not silent.
 
+## Locks
+
+`Locks` runs work that only one caller at a time may do, such as charging an
+account or refreshing a token that works once:
+
+```ts
+await inject(Locks).run(`account:${id}`, async (signal) => {
+  await payments.charge(id, { signal });
+});
+```
+
+Add `provideLocks()`, and choose where locks live:
+
+```yaml
+locks:
+  backend: redis # or postgres; memory, the default, covers one process
+  ttl: 30s # how long others wait for the locks of an instance that died
+  wait: 10s # how long run() waits before it throws a LockTimeoutError
+```
+
+- `redis` comes with `provideRedis()` from `@tessellation/redis`, and `postgres`
+  with `provideLockTable()` from `@tessellation/postgres`.
+- `tryRun()` doesn't wait: it resolves undefined when the lock is taken.
+- A lock is renewed for as long as the work runs. If the instance loses it, such
+  as after a long pause or without its connection, `signal` aborts. Others may
+  then be at work already, so pass the signal on. For writes to one row of a
+  database, `forUpdate` or a `version()` column is safer than a lock.
+- A lock is not reentrant: taking it again inside the work waits for itself.
+
+`provideLeaderTask()` keeps one thing running on one instance, and moves it to
+another when that instance stops or dies:
+
+```ts
+provideLeaderTask({
+  name: 'price-feed',
+  run: ({ signal }) => inject(PriceFeed).follow({ signal }),
+});
+```
+
 ## Scheduled jobs
 
 ```ts
@@ -887,6 +1062,77 @@ jobs:
   disabled: [purge-sessions]
   schedules: { report: '*/10 * * * *', refresh: 1m }
 ```
+
+## Work on other threads
+
+JavaScript that computes for long, such as resizing an image or hashing a large
+file, keeps the application from answering anything else. `Threads` runs it on
+another thread:
+
+```ts
+// images.task.ts
+export function resize(input: { image: Uint8Array; width: number }): Uint8Array { ... }
+```
+
+```ts
+import type { resize } from './images.task.js';
+
+export const resizeImage = defineThreadTask<typeof resize>(
+  'resize',
+  new URL('./images.task.js', import.meta.url),
+);
+
+providers: [provideThreads()];
+
+const small = await inject(Threads).run(resizeImage, { image, width: 200 });
+```
+
+- The name is that of the exported function, which takes one argument. Input and
+  result are copied, so they have to be plain data. `transfer` hands a buffer
+  over instead of copying it.
+- The function runs without the application: it can import what it needs, but
+  not `inject()`, and logs go nowhere unless it writes them itself.
+- `signal` and `timeout` end the task even in the middle of a loop, by ending
+  its thread. The next task gets a new one.
+- There is a thread per core but one, started when needed and kept for
+  `threads.idleTimeout`. More tasks wait their turn, up to `threads.queue`;
+  after that `run()` throws a `ThreadsBusyError`.
+- Queries and requests don't need this. They wait elsewhere already.
+
+With `provideMetrics()`: `thread_task_duration_seconds` and
+`thread_tasks_waiting`.
+
+## CSV
+
+`readCsv()` reads text, or a file as it arrives, one row at a time. A schema
+checks and converts the rows:
+
+```ts
+const Product = z.object({
+  sku: z.string().min(1),
+  price: z.coerce.number().positive(),
+});
+
+const problems: string[] = [];
+for await (const product of readCsv(createReadStream('products.csv'), {
+  schema: Product,
+  invalid: (error) => problems.push(error.message), // Line 7: price: …
+})) {
+  await db.from(products).insert(product);
+}
+```
+
+- The names of the columns come from the first row, or from `columns`.
+  `separator: ';'` reads what Excel writes in much of Europe.
+- Without `invalid` the first bad row throws a `CsvError`, which has the `line`
+  and the `problem`. A file that cannot be read any further always does.
+- In a route, read an [`upload()`](../http#forms-and-uploads) body with it.
+
+`writeCsv()` turns objects into text to stream, with `columns` to choose, order
+and name them. For files people open in a spreadsheet set `spreadsheet: true`: it
+keeps Excel from garbling accents, and from running text that looks like a
+formula. `csv()` in [`@tessellation/http`](../http#streaming-and-server-sent-events)
+answers a request with it.
 
 ## Testing
 

@@ -1,6 +1,8 @@
 import type { ColumnConfig } from './columns.js';
+import { comparison, type Match } from './comparison.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
+import { limitOf } from './statements.js';
 import {
   type AnyTable,
   columnName,
@@ -9,7 +11,7 @@ import {
   type Row,
   tableName,
 } from './table.js';
-import { comparison, type Match, type Scope, type Where } from './where.js';
+import { compareColumn, type Scope, type Where } from './where.js';
 
 type AggregateFunction = 'count' | 'sum' | 'avg' | 'min' | 'max';
 
@@ -154,7 +156,7 @@ export class AggregateQuery<Q extends SqlFragment> {
     }
     return options.limit === undefined
       ? query
-      : sql`${query} limit ${wholeNumber(options.limit)}`;
+      : sql`${query} limit ${limitOf(this.dialect, options.limit)}`;
   }
 
   private having(options: AnyAggregateOptions): Q[] {
@@ -163,12 +165,10 @@ export class AggregateQuery<Q extends SqlFragment> {
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) => {
         if (options.groupBy?.includes(key) === true) {
-          const { config } = columnOf(this.table, key);
-          return comparison(this.column(key), value, {
+          return compareColumn(columnOf(this.table, key), value, {
             dialect,
             key,
-            kind: config.kind,
-            driver: (operand) => dialect.toDriver(config, operand),
+            name: this.column(key),
           });
         }
         if (!Object.hasOwn(options.select, key)) {
@@ -294,13 +294,4 @@ function toBigInt(value: unknown): bigint {
     return BigInt(value);
   }
   throw new TypeError('The database returned a sum that is not a number.');
-}
-
-function wholeNumber(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new TypeError(
-      `limit must be a whole number of 0 or more, not ${value}.`,
-    );
-  }
-  return value;
 }

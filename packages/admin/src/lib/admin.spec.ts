@@ -6,6 +6,8 @@ import {
   type AuditEvent,
   provide,
   provideEncryption,
+  tenantScope,
+  withTenant,
 } from '@tessellation/core';
 import { createTestApplication } from '@tessellation/core/testing';
 import {
@@ -40,6 +42,7 @@ import {
   updatedAt,
   uuid,
   version,
+  view,
 } from '@tessellation/orm';
 import { Database, provideDatabase, sql } from '@tessellation/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -529,6 +532,50 @@ describe('values', () => {
 });
 
 describe('options', () => {
+  it('leave what the database computes, and the tenant, to be filled in', async () => {
+    const lines = table('lines', {
+      id: id(),
+      tenantId: text().scopedTo(tenantScope),
+      price: integer(),
+      double: integer().generatedAs('price * 2'),
+    });
+    const totals = view(
+      'line_totals',
+      { tenantId: text().primaryKey(), total: integer() },
+      {
+        as: 'select tenant_id, sum(double) as total from lines group by tenant_id',
+      },
+    );
+    await app.stop();
+    await start({
+      tables: [lines, totals],
+      middleware: [
+        requireRoles('admin'),
+        (_context, next) => withTenant('acme', next),
+      ],
+    });
+    await db.query(
+      sql`create table lines (id integer primary key, tenant_id text not null, price integer not null, double integer generated always as (price * 2) stored)`,
+    );
+    await db.query(
+      sql`create view line_totals as select tenant_id, sum(double) as total from lines group by tenant_id`,
+    );
+
+    expect(await page('/lines/new')).not.toContain('to:double');
+    const added = await post('/lines/new', { 'to:price': '21' });
+    expect(added.status).toBe(303);
+    expect(await page('/lines/rows/1')).toContain('42');
+
+    const list = await page('/line_totals');
+    expect(list).toContain('42');
+    expect(list).not.toContain('line_totals/new');
+    expect((await get('/line_totals/new')).status).toBe(404);
+    const shown = await page('/line_totals/rows/acme');
+    expect(shown).toContain('42');
+    expect(shown).not.toContain('to:total');
+    expect(shown).not.toContain('/delete');
+  });
+
   it('limit what can be done', async () => {
     await app.stop();
     await start({

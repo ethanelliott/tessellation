@@ -11,8 +11,10 @@ import {
   gt,
   id,
   integer,
+  json,
   like,
   mapped,
+  matching,
   max,
   ne,
   table,
@@ -75,6 +77,33 @@ async function start(encrypting = true): Promise<Database> {
 }
 
 describe('mapped()', () => {
+  it('compares json the way it is stored', async () => {
+    const db = await start();
+    const places = table('places', {
+      id: id(),
+      spot: mapped(json<[number, number]>(), {
+        toDatabase: ({ x, y }: { x: number; y: number }) => [x, y],
+        fromDatabase: ([x, y]) => ({ x, y }),
+      }),
+    });
+    await db.query(
+      sql`create table places (id integer primary key, spot text not null)`,
+    );
+    await db
+      .from(places)
+      .insertMany([{ spot: { x: 1, y: 2 } }, { spot: { x: 3, y: 4 } }]);
+
+    expect(
+      await db.from(places).find({ where: { spot: { x: 1, y: 2 } } }),
+    ).toHaveLength(1);
+    expect(
+      await db.from(places).find({ where: { spot: ne({ x: 1, y: 2 }) } }),
+    ).toEqual([{ id: 2, spot: { x: 3, y: 4 } }]);
+    await expect(
+      db.from(places).find({ where: { spot: matching({ x: 1 }) } }),
+    ).rejects.toThrow('matching() is for json columns, not spot.');
+  });
+
   it('reads and writes values as another type', async () => {
     const db = await start();
     const ada = await db.from(customers).insert({ code: 'ada' });

@@ -2,9 +2,10 @@ import { inject } from '../di/inject.js';
 import type { Gauge } from '../metrics/metrics.js';
 import { MetricsRegistry } from '../metrics/registry.js';
 import { timerDelay } from '../util/timeout.js';
+import { abortReason } from '../util/timing.js';
+import { durationOption } from './duration-option.js';
 import { overloaded } from './failures.js';
 import type { ConcurrencyOptions, PreparedRequest } from './options.js';
-import { abortReason, durationOption } from './timing.js';
 
 interface ConcurrencyLimits {
   readonly client: string;

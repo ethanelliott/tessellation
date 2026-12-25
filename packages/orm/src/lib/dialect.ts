@@ -35,12 +35,23 @@ export interface TextEncryption {
   decrypt: (encrypted: string, purpose: string) => string;
 }
 
+/** What a value within a JSON column is compared as. `any` is for null, which is also what a missing key has. */
+export type JsonType = 'string' | 'number' | 'boolean' | 'any';
+
+/** A value within a JSON column: the keys that lead to it, none for all of it. */
+export interface JsonPlace<Q extends SqlFragment> {
+  readonly column: Q;
+  readonly path: readonly string[];
+}
+
 /** How a database writes queries and converts values. */
 export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly name: string;
   readonly sql: SqlTag<Q>;
   /** What `limit` takes to mean no limit. */
   readonly noLimit: string;
+  /** What `limit` takes for this many rows. Defaults to a parameter. */
+  limit?: (rows: number) => Q;
   /** The most parameters one statement may have. Defaults to no maximum. */
   readonly maxParameters?: number;
   /** Whether `for update` can lock rows. Defaults to true; where false, `forUpdate` relies on the transaction's own lock. */
@@ -53,6 +64,14 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly encryption?: TextEncryption | undefined;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
+  /** An expression for a value within a JSON column, null when it is not a `type`. */
+  jsonValue: (place: JsonPlace<Q>, type: JsonType) => Q;
+  /** Compares a list within a JSON column with `values`. */
+  compareJsonLists: (
+    operator: ListOperator,
+    place: JsonPlace<Q>,
+    values: readonly unknown[],
+  ) => Q;
   /** Compares text columns, the most telling first, with what someone searched for. */
   search: (columns: readonly Q[], search: TextSearch) => SearchTerms<Q>;
   /** How far a vector column's values are from `to`, already converted by `toDriver`. */

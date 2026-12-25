@@ -41,7 +41,7 @@ class Recipes {
   search(owner: string, limit: number) {
     const byOwner = sql`owner = ${owner}`;
     return this.db.many<Recipe>(
-      sql`select * from recipes where ${byOwner} limit ${limit}`,
+      sql`select * from recipes where ${byOwner} limit +${limit}`,
     );
   }
 }
@@ -56,6 +56,13 @@ Values in `sql` templates are always bound as parameters. Booleans become
 `value()` are shortcuts. `one()` and `value()` expect at most one row and throw
 on more; `first()` takes the first of several. Prepared statements are cached
 (`statementCache`, default 100).
+
+Integers are read as numbers, and those too large for one, beyond 2⁵³, as
+`bigint`s.
+
+SQLite plans a query again each time a value is bound to `limit`, which can take
+longer than the query. The ORM avoids that. In a query of your own that runs
+often, write `limit +${limit}`.
 
 ## Transactions
 

@@ -6,6 +6,7 @@ import {
   columnName,
   columnOf,
   metaOf,
+  type TableMeta,
   tableName,
 } from './table.js';
 import { ne, searchRank } from './where.js';
@@ -56,6 +57,46 @@ export function preciseAlias(key: string): string {
   return `precise:${key}`;
 }
 
+export function limitOf<Q extends SqlFragment>(
+  dialect: QueryDialect<Q>,
+  limit: number,
+): Q {
+  const rows = count(limit, 'limit');
+  return dialect.limit === undefined
+    ? dialect.sql`${rows}`
+    : dialect.limit(rows);
+}
+
+const columnTexts = new WeakMap<object, WeakMap<TableMeta, string>>();
+
+function allColumns<Q extends SqlFragment>(
+  table: AnyTable,
+  dialect: QueryDialect<Q>,
+): Q {
+  const meta = metaOf(table);
+  let texts = columnTexts.get(dialect);
+  if (texts === undefined) {
+    texts = new WeakMap();
+    columnTexts.set(dialect, texts);
+  }
+  let text = texts.get(meta);
+  if (text === undefined) {
+    ({ text } = listColumns(table, dialect, meta.keys));
+    texts.set(meta, text);
+  }
+  return dialect.sql.unsafe(text);
+}
+
+function listColumns<Q extends SqlFragment>(
+  table: AnyTable,
+  { sql }: QueryDialect<Q>,
+  keys: readonly string[],
+): Q {
+  return sql.join(
+    keys.map((key) => sql.identifier(columnName(columnOf(table, key)))),
+  );
+}
+
 export class Statements<Q extends SqlFragment> {
   private readonly name: Q;
 
@@ -68,7 +109,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   get columns(): Q {
-    return this.columnList(metaOf(this.table).keys);
+    return allColumns(this.table, this.dialect);
   }
 
   select(parts: SelectParts): Q {
@@ -94,7 +135,7 @@ export class Statements<Q extends SqlFragment> {
       const limit =
         parts.limit === undefined
           ? sql.unsafe(this.dialect.noLimit)
-          : sql`${count(parts.limit, 'limit')}`;
+          : limitOf(this.dialect, parts.limit);
       query = sql`${query} limit ${limit} offset ${count(parts.offset ?? 0, 'offset')}`;
     }
     return parts.forUpdate === undefined || this.dialect.rowLocks === false
@@ -113,6 +154,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   insert(rows: readonly (readonly [string, unknown][])[]): Q {
+    this.refuseView();
     const { sql } = this.dialect;
     const first = rows.at(0);
     if (first === undefined || first.length === 0) {
@@ -173,6 +215,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   update({ where, set, increments, withDeleted }: UpdateParts): Q {
+    this.refuseView();
     const { sql } = this.dialect;
     const assignments = [
       ...increments.map(([key, amount]) => {
@@ -184,7 +227,18 @@ export class Statements<Q extends SqlFragment> {
     return sql`update ${this.name} set ${sql.join(assignments)}${this.where(where, withDeleted)}`;
   }
 
+  refresh(concurrently: boolean): Q {
+    const { sql } = this.dialect;
+    if (metaOf(this.table).view?.materialized !== true) {
+      throw new TypeError(
+        `${tableName(this.table)} is not a materialized view, so it is never out of date.`,
+      );
+    }
+    return sql`refresh materialized view ${sql.unsafe(concurrently ? 'concurrently ' : '')}${this.name}`;
+  }
+
   delete(where: Readonly<Record<string, unknown>>): Q {
+    this.refuseView();
     return this.dialect.sql`delete from ${this.name}${this.where(where, true)}`;
   }
 
@@ -213,6 +267,14 @@ export class Statements<Q extends SqlFragment> {
       [key]: ne(null),
       ...(within === undefined ? {} : { sql: sql`${distance} <= ${within}` }),
     };
+  }
+
+  private refuseView(): void {
+    if (metaOf(this.table).view !== undefined) {
+      throw new TypeError(
+        `${tableName(this.table)} is a view, so it cannot be written.`,
+      );
+    }
   }
 
   private distanceColumn(nearest: Nearest | undefined): Q[] {
@@ -263,7 +325,7 @@ export class Statements<Q extends SqlFragment> {
   }
 
   private columnList(keys: readonly string[]): Q {
-    return this.dialect.sql.join(keys.map((key) => this.identifier(key)));
+    return listColumns(this.table, this.dialect, keys);
   }
 
   private identifier(key: string): Q {
