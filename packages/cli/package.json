@@ -12,7 +12,7 @@
     "create",
     "watch"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/cli#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/cli",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

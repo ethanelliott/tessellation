@@ -12,7 +12,7 @@
     "s3",
     "uploads"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/storage#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/storage",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

@@ -14,7 +14,7 @@
     "background-jobs",
     "cron"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/bullmq#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/bullmq",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

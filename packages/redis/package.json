@@ -12,7 +12,7 @@
     "cache",
     "rate-limit"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/redis#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/redis",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

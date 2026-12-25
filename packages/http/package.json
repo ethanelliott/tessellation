@@ -16,7 +16,7 @@
     "uwebsockets",
     "validation"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/http#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/http/",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

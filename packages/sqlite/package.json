@@ -12,7 +12,7 @@
     "migrations",
     "transactions"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/sqlite#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/sqlite",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

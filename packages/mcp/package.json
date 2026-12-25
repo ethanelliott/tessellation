@@ -12,7 +12,7 @@
     "llm",
     "tools"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/mcp#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/mcp",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",
