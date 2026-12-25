@@ -44,6 +44,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideLocks()`',
   },
   {
+    key: 'threads',
+    file: 'packages/core/src/lib/threads/threads.ts',
+    shape: 'threads',
+    provider: '`provideThreads()`',
+  },
+  {
     key: 'jobs',
     file: 'packages/core/src/lib/jobs/jobs.ts',
     shape: 'jobsShape',
