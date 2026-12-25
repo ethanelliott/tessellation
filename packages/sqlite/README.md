@@ -57,6 +57,9 @@ Values in `sql` templates are always bound as parameters. Booleans become
 on more; `first()` takes the first of several. Prepared statements are cached
 (`statementCache`, default 100).
 
+Integers are read as numbers, and those too large for one, beyond 2⁵³, as
+`bigint`s.
+
 ## Transactions
 
 ```ts

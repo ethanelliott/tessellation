@@ -12,6 +12,7 @@
   "references": [],
   "exclude": [
     "vite.config.ts",
+    "src/**/fixtures/**",
     "vite.config.mts",
     "vitest.config.ts",
     "vitest.config.mts",

@@ -284,7 +284,7 @@ describe('nearest()', () => {
     const describing = (columns: Parameters<typeof table>[1]) => () =>
       schemaChanges(
         [table('t', { id: id(), ...columns })],
-        { tables: [] },
+        { tables: [], views: [] },
         postgresSchema,
       );
     expect(describing({ v: vector(2001).index() })).toThrow('up to 2000');

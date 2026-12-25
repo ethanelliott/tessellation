@@ -4,6 +4,7 @@ import {
   type AggregateRow,
   type Aggregates,
 } from './aggregate.js';
+import { convertingDialect } from './converting-dialect.js';
 import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import type {
@@ -56,14 +57,16 @@ export class Repository<
   T extends AnyTable,
   Q extends SqlFragment = SqlFragment,
 > {
+  private readonly dialect: QueryDialect<Q>;
   private statements: Statements<Q>;
 
   constructor(
     readonly table: T,
-    private readonly dialect: QueryDialect<Q>,
+    dialect: QueryDialect<Q>,
     private readonly executor: Executor<Q>,
   ) {
-    this.statements = new Statements(table, dialect);
+    this.dialect = convertingDialect(dialect);
+    this.statements = new Statements(table, this.dialect);
   }
 
   /**
@@ -427,6 +430,14 @@ export class Repository<
     const repository = this.sibling(table);
     repository.statements = new Statements(table, this.dialect, withDeleted);
     return repository;
+  }
+
+  /**
+   * Runs the query of a materialized view again. Readers wait until it is
+   * done, unless `concurrently` is set, which needs a unique index on the view.
+   */
+  async refresh({ concurrently = false } = {}): Promise<void> {
+    await this.executor.query(this.statements.refresh(concurrently));
   }
 
   private async load(options: ReadOptions): Promise<Record<string, unknown>[]> {

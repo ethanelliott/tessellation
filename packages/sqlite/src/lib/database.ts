@@ -10,6 +10,7 @@ import {
   MetricsRegistry,
   Tracer,
 } from '@tessellation/core';
+import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
 import type {
   AnyTable,
   MigrationStatus,
@@ -32,6 +33,7 @@ import { sqliteQueries } from './orm/query-dialect.js';
 import { sqliteSchema } from './orm/schema-dialect.js';
 import { defineDistances } from './orm/vectors.js';
 import { toParameter } from './parameters.js';
+import { iterateRows, readRows } from './read-rows.js';
 import { sql } from './sql.js';
 
 export interface QueryResult<Row> {
@@ -79,6 +81,8 @@ function newTransaction(savepoints = { count: 0 }): Transaction {
   };
 }
 
+const RETURNING = /\breturning\b/i;
+
 /**
  * A SQLite database on `node:sqlite`, queried with `sql` templates. It holds
  * one connection: while a transaction runs, queries from outside it wait.
@@ -103,7 +107,11 @@ export class SqliteDatabase
     readonly name: string,
     private readonly settings: SqliteSettings,
   ) {
-    super(new AsyncContext<Transaction>(`${name} transaction`), sqliteQueries);
+    super(
+      new AsyncContext<Transaction>(`${name} transaction`),
+      sqliteQueries,
+      inject(PROVIDED_ENCRYPTION, { optional: true }),
+    );
     this.log = inject(Logger).child(name);
     this.durations = inject(MetricsRegistry).histogram(
       'db_query_duration_seconds',
@@ -202,7 +210,7 @@ export class SqliteDatabase
       return transaction === undefined ? this.exclusive(fn) : fn();
     };
     const statement = await turn(() => this.connection.prepare(query.text));
-    const rows = statement.iterate(...query.values.map(toParameter));
+    const rows = iterateRows(statement, query.values.map(toParameter));
     try {
       let full = true;
       while (full) {
@@ -211,7 +219,7 @@ export class SqliteDatabase
         yield await read(batch);
       }
     } finally {
-      rows.return?.();
+      rows.return();
     }
   }
 
@@ -434,7 +442,9 @@ export class SqliteDatabase
     const parameters = values.map(toParameter);
     if (statement.columns().length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with the driver itself.
-      const rows = statement.all(...parameters) as Row[];
+      const rows = readRows(statement, parameters, {
+        writes: RETURNING.test(text),
+      }) as Row[];
       return {
         rows,
         rowCount: rows.length,

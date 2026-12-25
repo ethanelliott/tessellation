@@ -11,8 +11,8 @@ import type {
 import pg from 'pg';
 
 import { postgresMigrator } from '../migrations.js';
+import { quote } from './columns.js';
 import { introspect } from './introspect.js';
-import { quote } from './schema-dialect.js';
 
 export const quiet: MigrationLog = {
   info: () => undefined,
