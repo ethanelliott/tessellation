@@ -212,6 +212,26 @@ routes('/assistant', { middleware: [requireFlag(flags, 'assistant')] }, (r) => [
 ]);
 ```
 
+## Tenants
+
+`tenancy()` runs routes for the customer that a request is for, so that
+[tables in scope](../orm#rows-in-scope) only show that customer's rows. It takes
+a function that returns the id, or undefined for a 404:
+
+```ts
+const tenant = tenancy(async ({ request }) => {
+  const name = subdomainOf(request, 'example.com'); // acme.example.com
+  return name === undefined
+    ? undefined
+    : inject(Memberships).tenantOf(principal().id, name);
+});
+
+routes('/projects', { middleware: [authenticated(), tenant] }, (r) => [...]);
+```
+
+Check in it that the client is one of the tenant's users: a host or a header
+says only what the client asks for. `currentTenant()` returns the id.
+
 ## Request-scoped providers
 
 Providers on a route or group are created once per request and can inject

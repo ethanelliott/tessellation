@@ -8,7 +8,7 @@ import {
   metaOf,
   tableName,
 } from './table.js';
-import { ne, searchRank } from './where.js';
+import { inScope, ne, searchRank } from './where.js';
 
 /** A vector column, and the vector to compare it with. */
 export interface Nearest {
@@ -169,7 +169,14 @@ export class Statements<Q extends SqlFragment> {
         return sql`${name} = ${this.name}.${name} + ${this.value(key, amount)}`;
       }),
     ];
-    return sql`${this.insert(rows)} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}`;
+    return sql`${this.insert(rows)} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}${this.ownRows()}`;
+  }
+
+  private ownRows(): Q {
+    const { sql } = this.dialect;
+    return metaOf(this.table).scoped.length === 0
+      ? sql.unsafe('')
+      : sql` where 1 = 1${inScope(this, this.name)}`;
   }
 
   update({ where, set, increments, withDeleted }: UpdateParts): Q {

@@ -278,7 +278,14 @@ export {
   ThreadsConfig,
   ThreadTask,
 } from './lib/threads/threads.js';
+export {
+  acrossTenants,
+  currentTenant,
+  tenantScope,
+  withTenant,
+} from './lib/tenancy/tenancy.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
+
 export {
   defineTopic,
   type SubscribeOptions,
@@ -288,7 +295,6 @@ export {
   TopicOverflowError,
   type WatchOptions,
 } from './lib/topics/topic.js';
-
 export {
   logSpanExporter,
   provideTracing,

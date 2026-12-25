@@ -1,7 +1,8 @@
 import { documentErrors } from './documented-errors.js';
 import { forbidden } from './errors.js';
 import { errorReply } from './problem-details.js';
-import { type HttpRequest, requestState } from './request.js';
+import { requestHost } from './request-host.js';
+import type { HttpRequest } from './request.js';
 import type { Middleware } from './routes.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -79,12 +80,7 @@ function isSameHost(request: HttpRequest, origin: string): boolean {
   if (origin === 'null' || !URL.canParse(origin)) {
     return false;
   }
-  const forwarded =
-    requestState(request).trustedProxies > 0
-      ? request.header('x-forwarded-host')?.split(',')[0]?.trim()
-      : undefined;
-  const host = forwarded ?? request.header('host');
-  return new URL(origin).host === host?.toLowerCase();
+  return new URL(origin).host === requestHost(request);
 }
 
 function normalizedOrigin(origin: string): string {
