@@ -165,6 +165,28 @@ the tables need ([commands](../orm#migrations)). With `provideDatabase({ tables 
 database is compared with them on start: differences are logged at warn, or
 fail the start with `checkSchema: fail`.
 
+## Job queues
+
+`provideQueues()` keeps the jobs of core's [`defineQueue()`](../core#job-queues)
+in this database, in the tables `tessellation_jobs` and
+`tessellation_job_waits`. It creates them on start:
+
+```ts
+providers: [
+  provideDatabase({ path: 'data/app.db' }),
+  provideQueues(),
+  provideWorker({
+    queue: Receipts,
+    run: ({ data }) => inject(Mailer).sendReceipt(data.orderId),
+  }),
+];
+```
+
+A worker in the process that adds a job runs it at once. Those in other
+processes that use the same file find it within `queues.pollInterval`. A worker
+with `transaction: true` keeps every other query waiting while a job runs, so
+use it only for short ones.
+
 ## Backups
 
 ```ts

@@ -45,7 +45,7 @@ may work.
 ## Send from a job
 
 A mail server can be slow or away, so send from a
-job queue, such as one from [`@tessellation/bullmq`](../bullmq), rather than while a request waits:
+[job queue](../core#job-queues) rather than while a request waits:
 
 ```ts
 provideWorker({

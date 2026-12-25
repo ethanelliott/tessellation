@@ -2,11 +2,11 @@ import { hash } from 'node:crypto';
 
 import { inject, Logger, type Provider } from '@tessellation/core';
 import {
+  Batcher,
   provideTopicBackend,
   type TopicBackend,
 } from '@tessellation/core/integration';
 
-import { Batcher } from './batcher.js';
 import { Database, type DatabaseDefinition } from './definition.js';
 import { type Listener, Listeners, type Notification } from './listener.js';
 

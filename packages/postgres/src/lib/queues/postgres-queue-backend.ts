@@ -1,41 +1,41 @@
+import {
+  inject,
+  Logger,
+  QueuesConfig,
+  type StoredJob,
+} from '@tessellation/core';
+import {
+  Batcher,
+  type ClaimedJob,
+  type FailedAttempt,
+  type Finished,
+  type FinishedJob,
+  type JobCount,
+  type NewJob,
+  type QueueBackend,
+  randomHex,
+  type RescuedJob,
+} from '@tessellation/core/integration';
 import type { SqlQuery } from '@tessellation/orm';
 import type pg from 'pg';
 
 import type { PostgresDatabase } from '../database.js';
+import type { DatabaseDefinition } from '../definition.js';
+import { type Listener, Listeners } from '../listener.js';
 import { sql } from '../sql.js';
-import type { JobState, NewJob, StoredJob } from './job.js';
+import { createJobsTable } from './schema.js';
 
-export const CHANNEL = 'tessellation_jobs';
-export const WAITING_CHANNEL = 'tessellation_jobs_waiting';
+const CHANNEL = 'tessellation_jobs';
+const WAITING_CHANNEL = 'tessellation_jobs_waiting';
 const CLEANED = 1000;
 
-export interface ClaimedJob {
-  readonly id: string;
-  readonly data: unknown;
-  readonly attempt: number;
-  readonly attempts: number;
-  readonly backoff: number;
-  readonly trace: string | null;
-}
-
-export interface FinishedJob {
-  readonly id: string;
-  readonly attempt: number;
-  readonly result: string | undefined;
-}
-
-export interface FailedAttempt {
-  readonly error: string;
-  readonly retryIn: number | undefined;
-}
-
-export interface JobCount {
-  readonly queue: string;
-  readonly state: JobState;
-  readonly count: number;
-}
-
 const UNFINISHED = sql`('waiting', 'ready', 'delayed', 'active')`;
+
+const LATEST_OF_KEY = sql`not exists (
+  select 1 from tessellation_jobs as later
+  where later.queue = job.queue and later.key = job.key
+    and later.state = 'failed' and later.id > job.id
+)`;
 
 const STORED = sql`id::text, key, data, state, priority, attempt,
   max_attempts as attempts, run_at as "runAt", result, error,
@@ -54,17 +54,64 @@ interface FinishedRow {
   readonly awaited: boolean;
 }
 
-export interface Finished {
-  readonly done: ReadonlySet<string>;
-  readonly awaited: readonly string[];
-}
+export class PostgresQueueBackend implements QueueBackend {
+  readonly system = 'postgresql';
+  private readonly db: PostgresDatabase;
+  private readonly options = inject(QueuesConfig);
+  private readonly listeners = inject(Listeners);
+  private readonly log = inject(Logger).child('queues');
+  private readonly worker = randomHex(16);
 
-export class JobStore {
-  constructor(
-    private readonly db: PostgresDatabase,
-    readonly worker: string,
-    private readonly options: { notify: boolean; lockDuration: number },
-  ) {}
+  constructor(private readonly database: DatabaseDefinition) {
+    this.db = inject(database);
+  }
+
+  async start(): Promise<void> {
+    await createJobsTable(this.db.pool);
+    if (this.options.workers && this.options.notify) {
+      this.watchWaiting();
+    }
+  }
+
+  transaction<R>(fn: () => Promise<R>): Promise<R> {
+    return this.db.transaction(fn);
+  }
+
+  onAdded(queue: string, wake: () => void): () => void {
+    if (!this.options.notify) {
+      return () => undefined;
+    }
+    return this.listener().subscribe({
+      channel: CHANNEL,
+      receive: (added) => {
+        if (added === queue) {
+          wake();
+        }
+      },
+      connected: wake,
+    });
+  }
+
+  private watchWaiting(): void {
+    const added = new Batcher<string>((jobs) =>
+      this.releaseWaiting(sql`id = any(${jobs}::bigint[])`),
+    );
+    this.listener().subscribe({
+      channel: WAITING_CHANNEL,
+      receive: (id) => {
+        added.add(id).catch((error: unknown) => {
+          this.log.warn('Could not look at a waiting job', {
+            jobId: id,
+            err: error,
+          });
+        });
+      },
+    });
+  }
+
+  private listener(): Listener {
+    return this.listeners.for(this.database, this.db.pool.options);
+  }
 
   async insert(queue: string, jobs: readonly NewJob[]): Promise<string[]> {
     const rows = await this.db.many<{ id: string }>(sql`
@@ -146,10 +193,6 @@ export class JobStore {
     )`);
   }
 
-  async releaseIfDone(jobs: readonly string[]): Promise<void> {
-    await this.releaseWaiting(sql`id = any(${jobs}::bigint[])`);
-  }
-
   async releaseEvery(): Promise<void> {
     await this.releaseWaiting(sql`true`);
   }
@@ -213,7 +256,7 @@ export class JobStore {
     );
   }
 
-  async rescue(): Promise<{ id: string; queue: string; state: JobState }[]> {
+  async rescue(): Promise<RescuedJob[]> {
     return this.rows(sql`
       with rescued as (
         update tessellation_jobs
@@ -244,7 +287,8 @@ export class JobStore {
     return removed.length >= CLEANED;
   }
 
-  async retry(queue: string, chosen: SqlQuery): Promise<number> {
+  async retry(queue: string, id?: string): Promise<number> {
+    const chosen = id === undefined ? LATEST_OF_KEY : sql`id = ${id}`;
     const rows = await this.db.many(sql`
       with retried as (
         update tessellation_jobs as job
