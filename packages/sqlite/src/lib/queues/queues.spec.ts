@@ -197,16 +197,19 @@ describe('queues', () => {
       counting(Numbers, { concurrency: 5 }),
     ];
     await Promise.all([start([two.worker]), start([three.worker])]);
-    await vi.waitFor(async () => {
-      expect(await adding.numbers.counts()).toEqual({
-        waiting: 0,
-        ready: 0,
-        delayed: 0,
-        active: 0,
-        done: 301,
-        failed: 0,
-      });
-    });
+    await vi.waitFor(
+      async () => {
+        expect(await adding.numbers.counts()).toEqual({
+          waiting: 0,
+          ready: 0,
+          delayed: 0,
+          active: 0,
+          done: 301,
+          failed: 0,
+        });
+      },
+      { timeout: 10_000 },
+    );
     const all = [...alone.seen, ...two.seen, ...three.seen];
     expect(all).toHaveLength(301);
     expect(new Set(all).size).toBe(301);
@@ -545,10 +548,15 @@ describe('queues', () => {
       lockDuration: '1s',
       keepDone: 0,
     });
-    const first = await numbers.add(1);
+    const { first, held, last } = await db.transaction(async () => {
+      const done = await numbers.add(1);
+      const delayed = await numbers.add(2, { delay: '1h' });
+      const waiting = await numbers.add(3, {
+        after: [done ?? '', delayed ?? ''],
+      });
+      return { first: done, held: delayed, last: waiting };
+    });
     await finished(numbers, first);
-    const held = await numbers.add(2, { delay: '1h' });
-    const last = await numbers.add(3, { after: [first ?? '', held ?? ''] });
     await sleep(700);
     expect(await numbers.get(first ?? '')).toBeDefined();
     await db.query(

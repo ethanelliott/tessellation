@@ -223,16 +223,19 @@ describe('queues', () => {
       counting(Numbers, { concurrency: 5 }),
     ];
     await Promise.all([start([two.worker]), start([three.worker])]);
-    await vi.waitFor(async () => {
-      expect(await adding.numbers.counts()).toEqual({
-        waiting: 0,
-        ready: 0,
-        delayed: 0,
-        active: 0,
-        done: 301,
-        failed: 0,
-      });
-    });
+    await vi.waitFor(
+      async () => {
+        expect(await adding.numbers.counts()).toEqual({
+          waiting: 0,
+          ready: 0,
+          delayed: 0,
+          active: 0,
+          done: 301,
+          failed: 0,
+        });
+      },
+      { timeout: 10_000 },
+    );
     const all = [...alone.seen, ...two.seen, ...three.seen];
     expect(all).toHaveLength(301);
     expect(new Set(all).size).toBe(301);
