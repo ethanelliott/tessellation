@@ -90,6 +90,7 @@ export {
   serializeCookie,
 } from './lib/cookies.js';
 export { csrf, type CsrfOptions } from './lib/csrf.js';
+export { csv, type CsvOptions } from './lib/csv.js';
 export type { Deprecation } from './lib/deprecation.js';
 export {
   type DocumentedError,

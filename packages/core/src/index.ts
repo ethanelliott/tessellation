@@ -93,6 +93,13 @@ export type {
   StandardSchemaV1,
 } from './lib/config/standard-schema.js';
 export { AsyncContext } from './lib/context/async-context.js';
+export { CsvError } from './lib/csv/csv-error.js';
+export {
+  type CsvSource,
+  readCsv,
+  type ReadCsvOptions,
+} from './lib/csv/read-csv.js';
+export { writeCsv, type WriteCsvOptions } from './lib/csv/write-csv.js';
 export {
   CircularDependencyError,
   InjectionContextError,
@@ -234,7 +241,9 @@ export {
   currentLogFields,
   withLogFields,
 } from './lib/logging/log-context.js';
+
 export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
+
 export {
   LoggingConfig,
   type LoggingSettings,
@@ -246,7 +255,6 @@ export {
   pinoSink,
   type PinoSinkOptions,
 } from './lib/logging/pino-sink.js';
-
 export {
   Counter,
   Gauge,
@@ -258,7 +266,6 @@ export {
   type MetricOptions,
   type MetricSeries,
 } from './lib/metrics/metrics.js';
-
 export {
   MetricsConfig,
   type MetricsSettings,
@@ -268,6 +275,7 @@ export {
   type CollectFailure,
   MetricsRegistry,
 } from './lib/metrics/registry.js';
+
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
 export {
   defineThreadTask,

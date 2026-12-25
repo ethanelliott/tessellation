@@ -61,9 +61,9 @@ export interface StreamOptions {
  * that fails mid-way closes the connection.
  *
  * ```ts
- * r.get('/export.csv', {
+ * r.get('/orders.ndjson', {
  *   handler: ({ signal }) =>
- *     stream(inject(Orders).csvRows({ signal }), { contentType: 'text/csv' }),
+ *     stream(inject(Orders).lines({ signal }), { contentType: 'application/x-ndjson' }),
  * });
  * ```
  */
