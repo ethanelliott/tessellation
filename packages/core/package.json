@@ -16,7 +16,7 @@
     "tracing",
     "jobs"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/core#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/core/",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

@@ -14,7 +14,7 @@
     "migrations",
     "transactions"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/oracle#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/oracle",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

@@ -11,7 +11,7 @@
     "back office",
     "crud"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/admin#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/admin",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

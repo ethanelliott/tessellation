@@ -28,7 +28,7 @@ describe('runCli', () => {
     expect(await runCli(['help'])).toBe(0);
     expect(await runCli([])).toBe(2);
 
-    expect(output.out()).toMatch(/^\d+\.\d+\.\d+\n/);
+    expect(output.out()).toMatch(/^\d+\.\d+\.\d+(-[\w.]+)?\n/);
     expect(output.out()).toContain('Usage: tessellation new <directory>');
   });
 

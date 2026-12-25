@@ -11,7 +11,7 @@
     "sqlite",
     "migrations"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/orm#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/orm/",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",

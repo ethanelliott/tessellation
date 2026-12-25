@@ -11,7 +11,7 @@
     "mail",
     "smtp"
   ],
-  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/mail#readme",
+  "homepage": "https://ethanelliott.github.io/tessellation/mail",
   "bugs": "https://github.com/ethanelliott/tessellation/issues",
   "repository": {
     "type": "git",
