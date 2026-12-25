@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { check, type CheckDefinition } from '../checks.js';
 import type { ColumnConfig, ReferentialAction } from '../columns.js';
 import type { IndexSpec } from '../indexes.js';
 import {
@@ -23,6 +24,15 @@ export interface ColumnSchema {
   readonly default: string | undefined;
   /** Whether the database assigns the value. */
   readonly identity: boolean;
+  /** What the database computes the value from. */
+  readonly generated?: GeneratedSchema;
+}
+
+export interface GeneratedSchema {
+  /** The expression, as written or as the database reports it. */
+  readonly expression: string;
+  /** Tells expressions apart; undefined for one written by hand in a migration. */
+  readonly hash: string | undefined;
 }
 
 export interface IndexSchema {
@@ -160,9 +170,13 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
   return {
     name,
     primaryKey,
-    columns: columns.map((column) =>
-      dialect.column(column.config, { name: columnName(column), primaryKey }),
-    ),
+    columns: columns.map((column) => ({
+      ...dialect.column(column.config, {
+        name: columnName(column),
+        primaryKey,
+      }),
+      ...generatedOf(column),
+    })),
     indexes: withRelationIndexes(
       table,
       [...primaryKey],
@@ -178,11 +192,32 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
         foreignKeyOf(table, relation),
       ),
     ),
-    checks: meta.checks.map(({ name: rule, condition }) => ({
-      name: constraintName([name, rule, digestOf(condition)], 'check'),
-      condition,
-    })),
+    checks: [...meta.checks, ...columns.flatMap(valueCheck)].map(
+      ({ name: rule, condition }) => ({
+        name: constraintName([name, rule, digestOf(condition)], 'check'),
+        condition,
+      }),
+    ),
   };
+}
+
+function generatedOf(column: AnyColumn): Pick<ColumnSchema, 'generated'> {
+  const { generated: expression } = column.config;
+  return expression === undefined
+    ? {}
+    : { generated: { expression, hash: digestOf(expression) } };
+}
+
+function valueCheck(column: AnyColumn): CheckDefinition[] {
+  const { values, checked } = column.config;
+  if (values === undefined || checked !== true) {
+    return [];
+  }
+  const name = columnName(column);
+  const allowed = values.map((value) => `'${value.replaceAll("'", "''")}'`);
+  return [
+    check(name, `"${name.replaceAll('"', '""')}" in (${allowed.join(', ')})`),
+  ];
 }
 
 function asVectorIndex(

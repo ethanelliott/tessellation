@@ -73,7 +73,7 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 | `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
-`onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`.
+`onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`, `generatedAs(sql)`.
 `updatedAt()` is a timestamp set on insert and on every update through the
 ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
 [version checks](#version-checks).
@@ -87,6 +87,30 @@ than the column throws rather than being rounded. Comparisons, sorting, `sum`,
 `array()` holds `text`, `oneOf`, `uuid`, `integer`, `bigint`, `real` or
 `boolean` values. `where` compares it with `contains([...])`, for lists that
 hold every value, and `overlaps([...])`, for any.
+
+`oneOf([...])` limits the values in TypeScript. `oneOf([...], { check: true })`
+has the database refuse others too, whatever writes them. `generate` changes
+the constraint with the list, which a PostgreSQL enum type makes hard.
+
+### Generated columns
+
+The database can compute a column from others in the row, and keep it up to
+date:
+
+```ts
+table('lines', {
+  id: id(),
+  price: integer(),
+  quantity: integer(),
+  total: integer().generatedAs('price * quantity'),
+});
+```
+
+The expression is SQL, with column names as the database has them. Queries,
+indexes and sorting treat the column like any other, but `Insert` and `Update`
+leave it out, so call `generatedAs()` last. Changing the expression computes
+every row again. In SQLite a `decimal()` is stored in its smallest unit, which
+an expression has to reckon with.
 
 ### Checks
 

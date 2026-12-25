@@ -1,5 +1,5 @@
 import type { CheckDefinition } from './checks.js';
-import type { Column, ReferentialAction } from './columns.js';
+import type { Column, GeneratedColumn, ReferentialAction } from './columns.js';
 import {
   indexColumn,
   type IndexColumns,
@@ -94,6 +94,10 @@ type OptionalKeys<C extends Columns> = {
   [K in keyof C]: C[K] extends Column<unknown, boolean, true> ? K : never;
 }[keyof C];
 
+type WritableKeys<C extends Columns> = {
+  [K in keyof C]: C[K] extends GeneratedColumn ? never : K;
+}[keyof C];
+
 /** A row of a table, as queries return it. */
 export type Row<T extends AnyTable> = Simplify<{
   -readonly [K in keyof ColumnsOf<T>]: ValueOf<ColumnsOf<T>[K]>;
@@ -103,16 +107,18 @@ export type Row<T extends AnyTable> = Simplify<{
 export type Insert<T extends AnyTable> = Simplify<
   {
     -readonly [
-      K in Exclude<keyof ColumnsOf<T>, OptionalKeys<ColumnsOf<T>>>
+      K in Exclude<WritableKeys<ColumnsOf<T>>, OptionalKeys<ColumnsOf<T>>>
     ]: ValueOf<ColumnsOf<T>[K]>;
   } & {
-    -readonly [K in OptionalKeys<ColumnsOf<T>>]?: ValueOf<ColumnsOf<T>[K]>;
+    -readonly [
+      K in Extract<OptionalKeys<ColumnsOf<T>>, WritableKeys<ColumnsOf<T>>>
+    ]?: ValueOf<ColumnsOf<T>[K]>;
   }
 >;
 
-/** The values for an update: any columns. */
+/** The values for an update: any columns but generated ones. */
 export type Update<T extends AnyTable> = Simplify<{
-  -readonly [K in keyof ColumnsOf<T>]?: ValueOf<ColumnsOf<T>[K]>;
+  -readonly [K in WritableKeys<ColumnsOf<T>>]?: ValueOf<ColumnsOf<T>[K]>;
 }>;
 
 export interface TableOptions<C extends Columns> {

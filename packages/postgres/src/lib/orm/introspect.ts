@@ -11,7 +11,7 @@ import {
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
-import { canonicalJson, quoteText } from './schema-dialect.js';
+import { canonicalJson, quoteText } from './columns.js';
 
 type Rows = readonly Record<string, unknown>[];
 
@@ -68,17 +68,24 @@ function grouped<T>(
 
 function readColumn(row: Record<string, unknown>): ColumnSchema {
   const type = text(row['type']);
-  const expression = row['default'];
+  const expression = typeof row['default'] === 'string' ? row['default'] : null;
+  const generated = row['generated'] === true && expression !== null;
   return {
     name: text(row['name']),
     type,
     nullable: row['nullable'] === true,
-    default: normalizeDefault(
-      typeof expression === 'string' ? expression : null,
-      type,
-    ),
+    default: generated ? undefined : normalizeDefault(expression, type),
     identity: row['identity'] === true,
+    ...(generated
+      ? { generated: { expression, hash: generatedHash(row['comment']) } }
+      : {}),
   };
+}
+
+function generatedHash(comment: unknown): string | undefined {
+  return typeof comment === 'string'
+    ? /^tessellation:generated:([0-9a-f]{8})$/.exec(comment)?.[1]
+    : undefined;
 }
 
 function readIndex(row: Record<string, unknown>): IndexSchema {
@@ -112,7 +119,8 @@ function readCheck(row: Record<string, unknown>): CheckSchema {
 
 function columnsQuery(schema: string | undefined): SqlQuery {
   return sql`select c.relname as "table", a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
-      not a.attnotnull as nullable, pg_get_expr(d.adbin, d.adrelid) as "default", a.attidentity <> '' as identity
+      not a.attnotnull as nullable, pg_get_expr(d.adbin, d.adrelid) as "default", a.attidentity <> '' as identity,
+      a.attgenerated <> '' as generated, col_description(c.oid, a.attnum) as comment
     from pg_attribute a
     join pg_class c on c.oid = a.attrelid
     join pg_namespace n on n.oid = c.relnamespace

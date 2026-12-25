@@ -22,6 +22,7 @@ export {
   date,
   decimal,
   deletedAt,
+  type GeneratedColumn,
   id,
   integer,
   json,

@@ -158,7 +158,8 @@ function sameColumn(a: ColumnSchema, b: ColumnSchema): boolean {
     a.type === b.type &&
     a.nullable === b.nullable &&
     a.default === b.default &&
-    a.identity === b.identity
+    a.identity === b.identity &&
+    a.generated?.hash === b.generated?.hash
   );
 }
 
@@ -238,6 +239,9 @@ function describeColumn(column: ColumnSchema): string {
   }
   if (column.default !== undefined) {
     parts.push(`default ${column.default}`);
+  }
+  if (column.generated !== undefined) {
+    parts.push(`computed as ${column.generated.expression}`);
   }
   return parts.join(' ');
 }
