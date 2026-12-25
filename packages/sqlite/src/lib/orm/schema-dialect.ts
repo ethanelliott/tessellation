@@ -1,5 +1,6 @@
 import type { SchemaChange } from '@tessellation/orm';
 import type {
+  ColumnSchema,
   ForeignKeySchema,
   IndexSchema,
   RenderedMigration,
@@ -52,13 +53,20 @@ function createIndex(table: string, index: IndexSchema): string {
 }
 
 function addsInPlace(change: TableChange): boolean {
+  if (change.kind === 'dropColumn') {
+    return !change.current.columns.some(isGenerated);
+  }
   if (change.kind !== 'addColumn') {
-    return ['dropColumn', 'createIndex', 'dropIndex'].includes(change.kind);
+    return ['createIndex', 'dropIndex'].includes(change.kind);
   }
   const added = change.column;
   const fixedDefault =
     added.default === undefined ? added.nullable : isLiteral(added.default);
-  return fixedDefault && !added.identity;
+  return fixedDefault && !added.identity && !isGenerated(added);
+}
+
+function isGenerated(column: ColumnSchema): boolean {
+  return column.generated !== undefined;
 }
 
 function inPlace(change: TableChange): string {
@@ -81,6 +89,7 @@ function rebuild(table: TableSchema, current: TableSchema): string[] {
   const name = quote(table.name);
   const temporary = `${table.name}__new`;
   const kept = table.columns
+    .filter((definition) => !isGenerated(definition))
     .map((definition) => definition.name)
     .filter((key) => current.columns.some((old) => old.name === key));
   return [
@@ -112,6 +121,24 @@ function dropTables(changes: readonly SchemaChange[]): string[] {
   return ordered;
 }
 
+function alterWarnings(
+  change: Extract<SchemaChange, { kind: 'alterColumn' }>,
+): string[] {
+  const table = change.table.name;
+  return [
+    ...(change.from.type === change.to.type
+      ? []
+      : [
+          `${table}.${change.to.name} changes type from ${change.from.type} to ${change.to.type}; values are copied as they are`,
+        ]),
+    ...(change.from.nullable && !change.to.nullable
+      ? [
+          `${table}.${change.to.name} becomes not null; this fails if it holds nulls`,
+        ]
+      : []),
+  ];
+}
+
 function warningsFor(change: SchemaChange): string[] {
   const table = change.table.name;
   switch (change.kind) {
@@ -122,24 +149,18 @@ function warningsFor(change: SchemaChange): string[] {
     case 'addColumn':
       return !change.column.nullable &&
         change.column.default === undefined &&
-        !change.column.identity
+        !change.column.identity &&
+        !isGenerated(change.column)
         ? [
             `${table}.${change.column.name} is not null with no default; adding it fails if ${table} has rows`,
           ]
         : [];
     case 'alterColumn':
-      return [
-        ...(change.from.type === change.to.type
-          ? []
-          : [
-              `${table}.${change.to.name} changes type from ${change.from.type} to ${change.to.type}; values are copied as they are`,
-            ]),
-        ...(change.from.nullable && !change.to.nullable
-          ? [
-              `${table}.${change.to.name} becomes not null; this fails if it holds nulls`,
-            ]
-          : []),
-      ];
+      return isGenerated(change.to) && !isGenerated(change.from)
+        ? [
+            `${table}.${change.to.name} is dropped with its data, and computed from now on`,
+          ]
+        : alterWarnings(change);
     case 'addCheck':
       return [
         `check ${change.check.name} is added to ${table}; this fails if a row breaks it`,

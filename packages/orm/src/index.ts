@@ -25,6 +25,7 @@ export {
   deletedAt,
   encrypted,
   type EncryptedOptions,
+  type GeneratedColumn,
   id,
   integer,
   json,

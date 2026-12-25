@@ -41,6 +41,7 @@ export {
   constraintName,
   type DatabaseSchema,
   type ForeignKeySchema,
+  type GeneratedSchema,
   type IndexSchema,
   isManagedCheck,
   type TableSchema,

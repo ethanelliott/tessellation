@@ -15,7 +15,12 @@ export class RowValues {
     const entries: Entries = [];
     const scope = scopeOf(this.table);
     for (const [key, value] of Object.entries(values)) {
-      columnOf(this.table, key);
+      const { generated } = columnOf(this.table, key).config;
+      if (value !== undefined && generated !== undefined) {
+        throw new TypeError(
+          `The database computes ${tableName(this.table)}.${key}, so it cannot be written.`,
+        );
+      }
       if (value !== undefined) {
         this.checkScope(key, value, scope[key]);
         entries.push([key, value]);
