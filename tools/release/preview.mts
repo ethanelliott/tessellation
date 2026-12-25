@@ -2,10 +2,16 @@ import { appendFileSync } from 'node:fs';
 
 import { ReleaseClient } from 'nx/release';
 
+import { planRelease } from './plan-release.mts';
+import { releaseTags } from './release-tags.mts';
+
 const client = new ReleaseClient({ version: { preVersionCommand: '' } });
 
 const { workspaceVersion, projectsVersionData, releaseGraph } =
-  await client.releaseVersion({ dryRun: true });
+  await client.releaseVersion({
+    dryRun: true,
+    ...planRelease('auto', releaseTags()),
+  });
 
 function isPresent(value: string | null | undefined): value is string {
   return value !== undefined && value !== null && value !== '';
