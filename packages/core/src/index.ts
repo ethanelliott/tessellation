@@ -143,6 +143,13 @@ export {
   TokenDefinition,
   type TokenOptions,
 } from './lib/encryption/token.js';
+export type { ErrorReport } from './lib/error-reporting/error-report.js';
+export {
+  ErrorReportingConfig,
+  type ErrorReportingOptions,
+  type ErrorReportingSettings,
+  provideErrorReporting,
+} from './lib/error-reporting/error-reporting.js';
 export type {
   FlagAudience,
   FlagRule,
@@ -250,6 +257,7 @@ export {
   type LogLevel,
   type LogThreshold,
 } from './lib/logging/logging-config.js';
+
 export {
   type PinoLike,
   pinoSink,

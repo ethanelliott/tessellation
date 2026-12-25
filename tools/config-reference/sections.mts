@@ -20,6 +20,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: 'every application',
   },
   {
+    key: 'errorReporting',
+    file: 'packages/core/src/lib/error-reporting/error-reporting.ts',
+    shape: 'errorReportingShape',
+    provider: '`provideErrorReporting()`',
+  },
+  {
     key: 'otel',
     file: 'packages/core/src/lib/otlp/otel-config.ts',
     shape: 'otelShape',
