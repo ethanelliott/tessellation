@@ -3,6 +3,8 @@ export { decimalSize, decimalText, decimalUnits } from './lib/decimal.js';
 export type {
   BatchOptions,
   Executor,
+  JsonPlace,
+  JsonType,
   ListOperator,
   QueryDialect,
   SearchTerms,

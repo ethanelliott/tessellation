@@ -411,6 +411,28 @@ const page = await db.from(recipes).page({
 return { items: page.items, next: page.next };
 ```
 
+### Within JSON
+
+`matching()` looks inside a `json()` column, at any depth, whatever else the
+value holds. Keys and values follow the column's type:
+
+```ts
+await db.from(users).find({
+  where: {
+    settings: matching({
+      theme: 'dark',
+      editor: { fontSize: gte(14) },
+      tags: contains(['beta']),
+    }),
+  },
+});
+```
+
+`null` matches a key that is null or missing. A condition on a string, number
+or boolean matches only values of that type. Lists take `contains()` and
+`overlaps()`, which also work on a column that is a list itself. A plain object
+in place of `matching()` compares the whole value.
+
 ### Search
 
 A table with the `search` option can be searched the way people type into a
