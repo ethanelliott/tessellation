@@ -1,3 +1,9 @@
+## 3.0.0-rc.1 (2026-12-25)
+
+### 🩹 Fixes
+
+- **cli:** turn on Swagger UI and the dashboard in new applications ([#212](https://github.com/ethanelliott/tessellation/pull/212))
+
 ## 3.0.0-rc.0 (2026-12-25)
 
 ### 🚀 Features
