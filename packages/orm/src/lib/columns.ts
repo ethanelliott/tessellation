@@ -49,6 +49,7 @@ export interface ColumnConfig {
   readonly decimal: DecimalSize | undefined;
   readonly element: ColumnConfig | undefined;
   readonly role?: ColumnRole;
+  readonly scopedTo?: () => unknown;
   readonly vector?: VectorSize;
   readonly mapping?: ColumnMapping<unknown, unknown>;
   readonly encryptedFor?: string;
@@ -132,6 +133,26 @@ export class Column<
   /** A value set on every update that does not set the column itself. */
   onUpdate(fn: () => T): Column<T, Null, Optional, Key> {
     return this.with({ onUpdate: fn });
+  }
+
+  /**
+   * Keeps every query of the table to rows with the value that `current`
+   * returns, such as the tenant that a request is for. Inserts get the value,
+   * and writing another one throws. Relations and filters over them are kept
+   * to it too, but queries written with `sql` are not. While `current`
+   * returns undefined, there is no limit; have it throw instead when it
+   * should know.
+   *
+   * ```ts
+   * const projects = table('projects', {
+   *   id: id(),
+   *   tenantId: text().scopedTo(tenantScope),
+   *   name: text(),
+   * });
+   * ```
+   */
+  scopedTo(current: () => T | undefined): Column<T, Null, true, Key> {
+    return this.with({ scopedTo: current });
   }
 
   /**

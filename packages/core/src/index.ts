@@ -286,6 +286,12 @@ export {
 
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
 export {
+  acrossTenants,
+  currentTenant,
+  tenantScope,
+  withTenant,
+} from './lib/tenancy/tenancy.js';
+export {
   defineThreadTask,
   provideThreads,
   type ThreadOptions,
@@ -303,6 +309,7 @@ export {
 } from './lib/topics/presence.js';
 export type { PresenceEvent, PresenceMember } from './lib/topics/roster.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
+
 export {
   defineTopic,
   type SubscribeOptions,

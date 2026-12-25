@@ -26,6 +26,7 @@ import { insertBatches, type PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowWrites } from './row-writes.js';
+import { allUpserted } from './scoped-upsert.js';
 import { StaleRowError } from './stale-row-error.js';
 import {
   checkDistinct,
@@ -87,9 +88,8 @@ export class Repository<
     const W extends WithOption<T> = NoRelations,
     const S extends KeyOf<T> = KeyOf<T>,
   >(options: FindOptions<T, W, S> = {}): Promise<Selected<T, W, S>[]> {
-    const { rows } = await this.read(options);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    return this.trimmed(rows, options) as Selected<T, W, S>[];
+    return (await this.load(options)) as Selected<T, W, S>[];
   }
 
   /** The first row matching, or undefined. */
@@ -343,10 +343,12 @@ export class Repository<
     values: readonly Insert<T>[],
     options: UpsertOptions<T>,
   ): Promise<Row<T>[]> {
-    const { writes } = this;
-    return this.write(writes.upserts(values, options), ({ rows, update }) =>
-      writes.upsert(rows, update, options.conflict),
-    );
+    const { writes, table, executor } = this;
+    const upsert = async (): Promise<Row<T>[]> =>
+      this.write(writes.upserts(values, options), ({ rows, update }) =>
+        writes.upsert(rows, update, options.conflict),
+      );
+    return allUpserted(upsert, { table, executor, count: values.length });
   }
 
   /** Updates the rows matching `where` and returns them as stored. */
