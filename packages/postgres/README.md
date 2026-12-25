@@ -107,7 +107,7 @@ relations in `with` load for each batch:
 
 ```ts
 for await (const order of db.from(orders).stream({ with: { lines: true } })) {
-  file.write(toCsv(order));
+  await index.add(order);
 }
 for await (const row of db.stream<Total>(sql`select ...`, { batch: 200 })) {
 }

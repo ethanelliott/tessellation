@@ -1009,6 +1009,38 @@ jobs:
   schedules: { report: '*/10 * * * *', refresh: 1m }
 ```
 
+## CSV
+
+`readCsv()` reads text, or a file as it arrives, one row at a time. A schema
+checks and converts the rows:
+
+```ts
+const Product = z.object({
+  sku: z.string().min(1),
+  price: z.coerce.number().positive(),
+});
+
+const problems: string[] = [];
+for await (const product of readCsv(createReadStream('products.csv'), {
+  schema: Product,
+  invalid: (error) => problems.push(error.message), // Line 7: price: …
+})) {
+  await db.from(products).insert(product);
+}
+```
+
+- The names of the columns come from the first row, or from `columns`.
+  `separator: ';'` reads what Excel writes in much of Europe.
+- Without `invalid` the first bad row throws a `CsvError`, which has the `line`
+  and the `problem`. A file that cannot be read any further always does.
+- In a route, read an [`upload()`](../http#forms-and-uploads) body with it.
+
+`writeCsv()` turns objects into text to stream, with `columns` to choose, order
+and name them. For files people open in a spreadsheet set `spreadsheet: true`: it
+keeps Excel from garbling accents, and from running text that looks like a
+formula. `csv()` in [`@tessellation/http`](../http#streaming-and-server-sent-events)
+answers a request with it.
+
 ## Testing
 
 `createTestApplication()` from `@tessellation/core/testing` starts an
