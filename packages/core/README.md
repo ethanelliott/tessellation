@@ -844,6 +844,45 @@ never cached; return `null` to cache a missing value. Reads and writes that
 fail in the backend log a warning and fall through to `load`; `delete()` and
 `deleteByTag()` throw instead, so a failed invalidation is not silent.
 
+## Locks
+
+`Locks` runs work that only one caller at a time may do, such as charging an
+account or refreshing a token that works once:
+
+```ts
+await inject(Locks).run(`account:${id}`, async (signal) => {
+  await payments.charge(id, { signal });
+});
+```
+
+Add `provideLocks()`, and choose where locks live:
+
+```yaml
+locks:
+  backend: redis # or postgres; memory, the default, covers one process
+  ttl: 30s # how long others wait for the locks of an instance that died
+  wait: 10s # how long run() waits before it throws a LockTimeoutError
+```
+
+- `redis` comes with `provideRedis()` from `@tessellation/redis`, and `postgres`
+  with `provideLockTable()` from `@tessellation/postgres`.
+- `tryRun()` doesn't wait: it resolves undefined when the lock is taken.
+- A lock is renewed for as long as the work runs. If the instance loses it, such
+  as after a long pause or without its connection, `signal` aborts. Others may
+  then be at work already, so pass the signal on. For writes to one row of a
+  database, `forUpdate` or a `version()` column is safer than a lock.
+- A lock is not reentrant: taking it again inside the work waits for itself.
+
+`provideLeaderTask()` keeps one thing running on one instance, and moves it to
+another when that instance stops or dies:
+
+```ts
+provideLeaderTask({
+  name: 'price-feed',
+  run: ({ signal }) => inject(PriceFeed).follow({ signal }),
+});
+```
+
 ## Scheduled jobs
 
 ```ts
