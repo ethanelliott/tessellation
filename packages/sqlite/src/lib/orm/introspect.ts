@@ -9,6 +9,7 @@ import {
   type IndexSchema,
   isManagedCheck,
   type TableSchema,
+  type ViewSchema,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
@@ -29,12 +30,13 @@ async function rows(
 
 async function columnsOf(
   executor: Executor<SqlQuery>,
-  table: string,
+  { name: table, definition }: { name: string; definition: string },
 ): Promise<{ columns: ColumnSchema[]; primaryKey: string[] }> {
   const info = await rows(
     executor,
-    sql`select name, type, "notnull", dflt_value, pk from pragma_table_info(${table}) order by cid`,
+    sql`select name, type, "notnull", dflt_value, pk from pragma_table_xinfo(${table}) where hidden <> 1 order by cid`,
   );
+  const generated = generatedIn(definition);
   const primaryKey = info
     .filter((row) => Number(row['pk']) > 0)
     .sort((a, b) => Number(a['pk']) - Number(b['pk']))
@@ -50,6 +52,7 @@ async function columnsOf(
         !identity && !primaryKey.includes(name) && Number(row['notnull']) === 0,
       default: row['dflt_value'] === null ? undefined : text(row['dflt_value']),
       identity,
+      ...generated.get(name),
     };
   });
   return { columns, primaryKey };
@@ -122,6 +125,25 @@ async function foreignKeysOf(
   });
 }
 
+function generatedIn(
+  definition: string,
+): Map<string, Pick<ColumnSchema, 'generated'>> {
+  const columns = definition.matchAll(
+    /"((?:[^"]|"")+)"\s+\w+\s+(?:constraint\s+"generated_([0-9a-f]{8})"\s+)?generated\s+always\s+as\s*\(/gi,
+  );
+  return new Map(
+    [...columns].map((match) => [
+      match[1].replaceAll('""', '"'),
+      {
+        generated: {
+          expression: enclosed(definition.slice(match.index + match[0].length)),
+          hash: match.at(2),
+        },
+      },
+    ]),
+  );
+}
+
 function checksIn(definition: string): CheckSchema[] {
   const constraints = definition.matchAll(
     /constraint\s+"((?:[^"]|"")+)"\s+check\s*\(/gi,
@@ -153,7 +175,10 @@ async function describeTable(
   executor: Executor<SqlQuery>,
   { name, definition }: { name: string; definition: string },
 ): Promise<TableSchema> {
-  const { columns, primaryKey } = await columnsOf(executor, name);
+  const { columns, primaryKey } = await columnsOf(executor, {
+    name,
+    definition,
+  });
   return {
     name,
     columns,
@@ -164,7 +189,30 @@ async function describeTable(
   };
 }
 
-/** The database's tables, as it has them. */
+async function viewsOf(executor: Executor<SqlQuery>): Promise<ViewSchema[]> {
+  const list = await rows(
+    executor,
+    sql`select name, sql from sqlite_schema where type = 'view' order by rowid`,
+  );
+  return list.flatMap((row): ViewSchema[] => {
+    const marked = /\/\* tessellation:view:([0-9a-f]{8}) \*\/([\s\S]+)$/.exec(
+      text(row['sql']),
+    );
+    return marked === null
+      ? []
+      : [
+          {
+            name: text(row['name']),
+            hash: marked[1],
+            query: marked[2].trim(),
+            materialized: false,
+            indexes: [],
+          },
+        ];
+  });
+}
+
+/** The database's tables and views, as it has them. */
 export async function introspect(
   executor: Executor<SqlQuery>,
 ): Promise<DatabaseSchema> {
@@ -181,5 +229,5 @@ export async function introspect(
       }),
     );
   }
-  return { tables };
+  return { tables, views: await viewsOf(executor) };
 }

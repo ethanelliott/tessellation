@@ -2,9 +2,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Readable } from 'node:stream';
 
 import {
+  type Presence,
+  type PresenceEntry,
+  type PresenceJoin,
   settings,
   type SubscribeOptions,
-  type Topic,
+  type TopicSource,
 } from '@tessellation/core';
 import { PerDelivery } from '@tessellation/core/integration';
 
@@ -117,9 +120,11 @@ export interface EventSink {
    * encoded once however many streams it goes to.
    */
   subscribe: <T, K>(
-    topic: Topic<T, K>,
+    topic: TopicSource<T, K>,
     options?: EventSubscribeOptions<T, K>,
   ) => () => void;
+  /** Adds someone to a presence, until the stream ends or the returned entry leaves. */
+  join: <T>(presence: Presence<T>, member: PresenceJoin<T>) => PresenceEntry<T>;
   /** Ends the stream. */
   close: () => void;
   /** Aborted when the stream ends, for whatever reason. */
@@ -366,6 +371,7 @@ class PushedEvents implements AsyncIterable<string> {
       signal: this.controller.signal,
       send: (event) => this.send(event),
       subscribe: (topic, options) => this.subscribe(topic, options),
+      join: (presence, member) => this.join(presence, member),
       close: this.end,
     };
     this.setUp = this.start(setup, sink).catch((error: unknown) => {
@@ -425,7 +431,7 @@ class PushedEvents implements AsyncIterable<string> {
   }
 
   private subscribe<T, K>(
-    topic: Topic<T, K>,
+    topic: TopicSource<T, K>,
     options: EventSubscribeOptions<T, K> = {},
   ): () => void {
     if (this.ended()) {
@@ -449,6 +455,20 @@ class PushedEvents implements AsyncIterable<string> {
     }
     this.controller.signal.addEventListener('abort', stop, { once: true });
     return stop;
+  }
+
+  private join<T>(
+    presence: Presence<T>,
+    member: PresenceJoin<T>,
+  ): PresenceEntry<T> {
+    if (this.ended()) {
+      return { update: () => undefined, leave: () => undefined };
+    }
+    const entry = presence.join(member);
+    this.controller.signal.addEventListener('abort', entry.leave, {
+      once: true,
+    });
+    return entry;
   }
 
   private ended(): boolean {
