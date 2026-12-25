@@ -54,12 +54,23 @@ jobs:
           --health-cmd "pg_isready --host 127.0.0.1"
           --health-interval 2s
           --health-retries 15
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_PASSWORD: oracle
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 5s
+          --health-retries 30
     env:
       DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
       BUMP: ${{ inputs.bump }}
       PREID: ${{ inputs.preid }}
       REDIS_URL: redis://localhost:6379
       POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+      ORACLE_URL: oracle://system:oracle@localhost:1521/FREEPDB1
     steps:
       - uses: actions/checkout@v5
         with:

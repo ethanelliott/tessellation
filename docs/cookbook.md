@@ -2,7 +2,7 @@
 
 Short recipes for things most applications need. Each one assumes an app set
 up as in [getting started](getting-started.md), with SQLite; swap
-`@tessellation/sqlite` for `@tessellation/postgres` and the code stays the
+`@tessellation/sqlite` for `@tessellation/postgres` or `@tessellation/oracle` and the code stays the
 same.
 
 - [Paginate a list](#paginate-a-list)
@@ -597,7 +597,8 @@ it('refuses other domains', async () => {
 
 `await using` stops the application, and closes the database, when the test
 ends. For PostgreSQL, point `postgres.url` at a test database, or at
-[PGlite](https://pglite.dev) as `apps/example` does.
+[PGlite](https://pglite.dev) as `apps/example` does. For Oracle, make a
+[user for the tests](../packages/oracle#testing).
 
 To share one migrated database between tests, open a `testTransaction()`
 before each test and roll it back after, so nothing a test writes outlives it.

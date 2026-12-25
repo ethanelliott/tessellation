@@ -166,6 +166,21 @@
         "zod": "^4.6.7",
       },
     },
+    "packages/oracle": {
+      "name": "@tessellation/oracle",
+      "version": "2.4.0",
+      "bin": {
+        "tessellation-oracle": "./dist/bin/tessellation-oracle.js",
+      },
+      "dependencies": {
+        "@tessellation/core": "workspace:*",
+        "@tessellation/orm": "workspace:*",
+        "oracledb": "^26.2.0",
+      },
+      "devDependencies": {
+        "@types/oracledb": "^26.1.0",
+      },
+    },
     "packages/orm": {
       "name": "@tessellation/orm",
       "version": "2.4.0",
@@ -776,6 +791,8 @@
 
     "@tessellation/mcp": ["@tessellation/mcp@workspace:packages/mcp"],
 
+    "@tessellation/oracle": ["@tessellation/oracle@workspace:packages/oracle"],
+
     "@tessellation/orm": ["@tessellation/orm@workspace:packages/orm"],
 
     "@tessellation/postgres": ["@tessellation/postgres@workspace:packages/postgres"],
@@ -803,6 +820,8 @@
     "@types/json-schema": ["@types/json-schema@7.0.15", "", {}, "sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA=="],
 
     "@types/node": ["@types/node@26.6.11", "", { "dependencies": { "undici-types": "8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
+
+    "@types/oracledb": ["@types/oracledb@26.1.0", "", { "dependencies": { "@types/node": "*" } }, "sha512-j6dlfNjv5gouJgDImf4T7CdiStjOsSilyN28cE0fB2LJYNOfZdP3Gsszt6KpkIEVIC9CLuHSshgmx/b0imMUuw=="],
 
     "@types/parse-json": ["@types/parse-json@4.0.2", "", {}, "sha512-dISoDXWWQwUquiKsyZ4Ng+HX2KsPL7LyHKHQwgGFEA3IaKac4Obd+h2a/a6waisAoepJlBcx9paWqjA8/HVjCw=="],
 
@@ -1683,6 +1702,8 @@
     "optionator": ["optionator@0.9.4", "", { "dependencies": { "deep-is": "0.1.4", "fast-levenshtein": "2.0.6", "levn": "0.4.1", "prelude-ls": "1.2.1", "type-check": "0.4.0", "word-wrap": "1.2.5" } }, "sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g=="],
 
     "ora": ["ora@5.4.1", "", { "dependencies": { "bl": "4.1.0", "chalk": "4.1.2", "cli-cursor": "3.1.0", "cli-spinners": "2.6.1", "is-interactive": "1.0.0", "is-unicode-supported": "0.1.0", "log-symbols": "4.1.0", "strip-ansi": "6.0.1", "wcwidth": "1.0.1" } }, "sha512-5b6Y85tPxZZ7QytO+BQzysW31HJku27cRIlkbAXaNx+BdcVi+LlRFmVXzeF6a7JCwJpyw5c4b+YSVImQIrBpuQ=="],
+
+    "oracledb": ["oracledb@26.2.0", "", { "hasInstallScript": true }, "sha512-IMGUQnv1KSRIsFLvOknWyzT7TwggmP5+d0qBjbJAOO77phOjhGPYAU3xEZ8p97okfSWfIH8+uRdNWk9hnPlQ1g=="],
 
     "oxc-parser": ["oxc-parser@0.161.0", "", { "dependencies": { "@oxc-project/types": "^0.161.0" }, "optionalDependencies": { "@oxc-parser/binding-android-arm-eabi": "0.161.0", "@oxc-parser/binding-android-arm64": "0.161.0", "@oxc-parser/binding-darwin-arm64": "0.161.0", "@oxc-parser/binding-darwin-x64": "0.161.0", "@oxc-parser/binding-freebsd-x64": "0.161.0", "@oxc-parser/binding-linux-arm-gnueabihf": "0.161.0", "@oxc-parser/binding-linux-arm-musleabihf": "0.161.0", "@oxc-parser/binding-linux-arm64-gnu": "0.161.0", "@oxc-parser/binding-linux-arm64-musl": "0.161.0", "@oxc-parser/binding-linux-ppc64-gnu": "0.161.0", "@oxc-parser/binding-linux-riscv64-gnu": "0.161.0", "@oxc-parser/binding-linux-riscv64-musl": "0.161.0", "@oxc-parser/binding-linux-s390x-gnu": "0.161.0", "@oxc-parser/binding-linux-x64-gnu": "0.161.0", "@oxc-parser/binding-linux-x64-musl": "0.161.0", "@oxc-parser/binding-openharmony-arm64": "0.161.0", "@oxc-parser/binding-win32-arm64-msvc": "0.161.0", "@oxc-parser/binding-win32-ia32-msvc": "0.161.0", "@oxc-parser/binding-win32-x64-msvc": "0.161.0" } }, "sha512-l1gf4O5aRXIAcrxqknUJMWH+qVTG9v2AeBNrHz7EDxn8ncoZa/1qy/6Wy8M8EGngcZrxK4Jt00kIH3yebLWiGA=="],
 

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 
 import { envFile, withProfile } from '../dev.js';
+import { type Dialect, DIALECTS } from '../templates/dialects.js';
 import { fill } from '../templates/fill.js';
 import {
   PLAIN_ROUTES,
@@ -12,11 +13,6 @@ import {
   RESOURCE_SPEC,
   TABLE,
 } from '../templates/resource.js';
-import {
-  POSTGRES_SPEC_DATABASE,
-  POSTGRES_SPEC_SKIP,
-  SQLITE_SPEC_DATABASE,
-} from '../templates/source.js';
 import { UsageError } from '../usage-error.js';
 import { addImport, addItem } from './edit-source.js';
 import { type Field, parseFields } from './fields.js';
@@ -47,8 +43,6 @@ export interface Generated {
   /** What is left to do by hand, such as registering routes where the providers have an unusual form. */
   readonly remaining: readonly string[];
 }
-
-type Dialect = 'postgres' | 'sqlite';
 
 interface Context {
   readonly cwd: string;
@@ -101,7 +95,7 @@ function contextOf(options: GenerateOptions): Context {
   const dialect = dialectOf(cwd);
   if (options.kind !== 'routes' && dialect === undefined) {
     throw new Error(
-      'The application has no database: add @tessellation/sqlite or @tessellation/postgres.',
+      'The application has no database: add @tessellation/sqlite, @tessellation/postgres or @tessellation/oracle.',
     );
   }
   return {
@@ -118,7 +112,7 @@ function dialectOf(cwd: string): Dialect | undefined {
   if (manifest === undefined) {
     throw new Error(`${cwd} has no package.json.`);
   }
-  const dialects = ['sqlite', 'postgres'] as const;
+  const dialects = ['sqlite', 'postgres', 'oracle'] as const;
   return dialects.find((name) => manifest.includes(`"@tessellation/${name}"`));
 }
 
@@ -315,10 +309,10 @@ function specDatabase(dialect: Dialect | undefined): Record<string, string> {
   if (dialect === undefined) {
     return { SPEC_DATABASE: '', SPEC_SKIP: '', SPEC_CONFIG: '' };
   }
-  const postgres = dialect === 'postgres';
+  const { specDatabase: database, specSkip } = DIALECTS[dialect];
   return {
-    SPEC_DATABASE: postgres ? POSTGRES_SPEC_DATABASE : SQLITE_SPEC_DATABASE,
-    SPEC_SKIP: postgres ? POSTGRES_SPEC_SKIP : '',
+    SPEC_DATABASE: database,
+    SPEC_SKIP: specSkip,
     SPEC_CONFIG: `\n      config: { ${dialect}: database },`,
   };
 }

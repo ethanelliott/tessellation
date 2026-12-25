@@ -54,6 +54,7 @@
       "orm",
       "postgres",
       "sqlite",
+      "oracle",
       "bullmq",
       "cli",
       "redis",
@@ -69,7 +70,7 @@
     },
     "version": {
       "conventionalCommits": true,
-      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite bullmq cli redis mail storage mcp accounts admin"
+      "preVersionCommand": "bun nx run-many -t build -p core http orm postgres sqlite oracle bullmq cli redis mail storage mcp accounts admin"
     },
     "changelog": {
       "workspaceChangelog": {

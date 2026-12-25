@@ -210,20 +210,46 @@ export function compareColumn<Q extends SqlFragment>(
     readonly name: Q;
   },
 ): Q {
+  const driver = (operand: unknown): unknown =>
+    dialect.toDriver(config, operand);
   if (
     config.kind === 'json' &&
     config.mapping === undefined &&
     value instanceof Condition
   ) {
-    return matchColumn(name, value, { dialect, key });
+    return matchColumn(name, value, { dialect, key, driver });
   }
-  const driver = (operand: unknown): unknown =>
-    dialect.toDriver(config, operand);
+  const apart = differences(value, (operand) =>
+    dialect.difference?.(config, name, driver(operand)),
+  );
+  if (apart !== undefined) {
+    const { sql } = dialect;
+    return value instanceof Condition && value.operator === '<>'
+      ? sql`${apart[0]} <> 0`
+      : sql`0 in (${sql.join(apart)})`;
+  }
   return config.kind === 'array' &&
     value instanceof Condition &&
     isListOperator(value.operator)
     ? dialect.compareLists(value.operator, name, driver(value.operands[0]))
     : comparison(name, value, { dialect, key, driver });
+}
+
+function differences<Q extends SqlFragment>(
+  value: unknown,
+  from: (operand: unknown) => Q | undefined,
+): Q[] | undefined {
+  const condition =
+    value instanceof Condition ? value : new Condition('=', [value]);
+  if (
+    condition.operands.length === 0 ||
+    !['=', '<>', 'in'].includes(condition.operator) ||
+    condition.operands.includes(null)
+  ) {
+    return undefined;
+  }
+  const apart = condition.operands.flatMap((operand) => from(operand) ?? []);
+  return apart.length === 0 ? undefined : apart;
 }
 
 function nameOf<Q extends SqlFragment>(context: Context<Q>, key: string): Q {
@@ -332,7 +358,7 @@ function existing<Q extends SqlFragment>(
   const inner = { ...context, table: target, depth: context.depth + 1 };
   const owner = qualified(context, identifierOf(context, from));
   const related = qualified(inner, identifierOf(inner, to));
-  const rows = sql`${sql.identifier(tableName(target))} as ${sql.identifier(aliasOf(inner))}`;
+  const rows = sql`${sql.identifier(tableName(target))} ${sql.identifier(aliasOf(inner))}`;
   const matches = condition(inner);
   const matching =
     matches === undefined ? sql.unsafe('') : sql` and ${matches}`;
@@ -346,7 +372,7 @@ function existing<Q extends SqlFragment>(
   }
   const linking = sql.identifier(`link_${inner.depth}`);
   const links = { ...context, table: link.table };
-  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} as ${linking} inner join ${rows} on ${related} = ${linking}.${identifierOf(links, link.to)} where ${linking}.${identifierOf(links, link.from)} = ${owner}${wanted}${kept(links, linking)})`;
+  return sql`exists (select 1 from ${sql.identifier(tableName(link.table))} ${linking} inner join ${rows} on ${related} = ${linking}.${identifierOf(links, link.to)} where ${linking}.${identifierOf(links, link.from)} = ${owner}${wanted}${kept(links, linking)})`;
 }
 
 function kept<Q extends SqlFragment>(context: Context<Q>, rows: Q): Q {

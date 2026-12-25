@@ -7,12 +7,12 @@ import {
   type ListOperator,
   type QueryDialect,
   vectorValue,
+  wordSearch,
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
 import { listJson } from './columns.js';
 import { compareJsonLists, jsonValue } from './json.js';
-import { search } from './search.js';
 import { distance, vectorBytes, vectorOf } from './vectors.js';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
@@ -98,7 +98,7 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   compareLists,
   jsonValue,
   compareJsonLists,
-  search,
+  search: (columns, { text }) => wordSearch(sql, columns, text),
   distance,
   averageUnits: (column) =>
     column.kind === 'decimal' ? 10 ** decimalSize(column).scale : 1,

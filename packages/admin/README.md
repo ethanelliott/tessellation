@@ -25,7 +25,7 @@ provideRoutes(
 );
 ```
 
-It works with `@tessellation/postgres` and `@tessellation/sqlite`. The pages are
+It works with `@tessellation/postgres`, `@tessellation/sqlite` and `@tessellation/oracle`. The pages are
 plain HTML with a strict content security policy: no scripts and no build step.
 
 ## What it shows

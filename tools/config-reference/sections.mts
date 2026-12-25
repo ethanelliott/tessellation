@@ -119,6 +119,13 @@ export const SECTIONS: readonly SectionSource[] = [
       '`provideDatabase()` from `@tessellation/sqlite`; a database from `defineDatabase(name)` reads the same settings under `name`',
   },
   {
+    key: 'oracle',
+    file: 'packages/oracle/src/lib/config.ts',
+    shape: 'oracleShape',
+    provider:
+      '`provideDatabase()` from `@tessellation/oracle`; a database from `defineDatabase(name)` reads the same settings under `name`',
+  },
+  {
     key: 'queues',
     file: 'packages/core/src/lib/queues/config.ts',
     shape: 'shape',

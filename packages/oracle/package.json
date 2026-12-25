@@ -1,0 +1,73 @@
+{
+  "name": "@tessellation/oracle",
+  "version": "2.4.0",
+  "description": "Oracle Database for Tessellation: a pooled client with safe SQL templates, transactions, migrations, readiness, metrics and tracing.",
+  "keywords": [
+    "tessellation",
+    "typescript",
+    "node",
+    "framework",
+    "oracle",
+    "oracle-database",
+    "oracledb",
+    "sql",
+    "migrations",
+    "transactions"
+  ],
+  "homepage": "https://github.com/ethanelliott/tessellation/tree/main/packages/oracle#readme",
+  "bugs": "https://github.com/ethanelliott/tessellation/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ethanelliott/tessellation.git",
+    "directory": "packages/oracle"
+  },
+  "license": "MIT",
+  "author": "Ethan Elliott",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@tessellation/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "CHANGELOG.md",
+    "dist",
+    "src",
+    "!**/*.tsbuildinfo",
+    "!src/**/*.spec.ts",
+    "!src/**/*.test.ts"
+  ],
+  "nx": {
+    "name": "oracle",
+    "tags": [
+      "scope:extension",
+      "type:lib"
+    ]
+  },
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "@tessellation/orm": "workspace:*",
+    "oracledb": "^26.2.0"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false,
+  "devDependencies": {
+    "@types/oracledb": "^26.1.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "bin": {
+    "tessellation-oracle": "./dist/bin/tessellation-oracle.js"
+  }
+}

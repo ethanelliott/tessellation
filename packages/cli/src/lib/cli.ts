@@ -8,7 +8,7 @@ import { type DatabaseChoice, scaffold } from './scaffold.js';
 import { UsageError } from './usage-error.js';
 import { CLI_VERSION } from './version.js';
 
-const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|none] [--name <name>] [--no-install]
+const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|oracle|none] [--name <name>] [--no-install]
        tessellation dev [<entry>] [--profile <profile>] [--typecheck] [-- <node options>]
        tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
        tessellation generate resource|table <plural> <field>[:<type>][?]... [--singular <name>] [--no-migration]
@@ -30,7 +30,12 @@ generate  adds a table with its migration, a group of routes with a test, or
      several values: status:open,done. A field with ? may be null.
 `;
 
-const DATABASES: readonly DatabaseChoice[] = ['sqlite', 'postgres', 'none'];
+const DATABASES: readonly DatabaseChoice[] = [
+  'sqlite',
+  'postgres',
+  'oracle',
+  'none',
+];
 const RUN_OPTIONS = {
   entry: { type: 'string' },
   profile: { type: 'string' },

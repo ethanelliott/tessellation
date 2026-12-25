@@ -48,6 +48,12 @@ postgres:
   migrations: migrations
 `;
 
+export const ORACLE_CONFIG = `
+oracle:
+  url: \${env:DATABASE_URL:-oracle://app:app@localhost:1521/FREEPDB1}
+  migrations: migrations
+`;
+
 export const DEV_YAML = `logging:
   format: pretty
   level: debug
@@ -87,6 +93,13 @@ Configuration is in \`config/\`: \`application.yaml\`, with
 profiles.
 __DATABASE_README__`;
 
+export const ORACLE_README = `
+It builds the migrations in a schema of their own to compare them with the
+tables. Make a user for that, with nothing in its schema, and set
+\`ORACLE_SCRATCH_URL\` to it, such as
+\`oracle://scratch:scratch@localhost:1521/FREEPDB1\`.
+`;
+
 export const DATABASE_README = `
 ## Database
 
@@ -96,4 +109,4 @@ starts. After changing the tables in \`src/schema.ts\`, generate the next one:
 \`\`\`sh
 __EXEC__ tessellation-__DIALECT__ generate <name> --schema src/schema.ts
 \`\`\`
-`;
+__SCRATCH_README__`;

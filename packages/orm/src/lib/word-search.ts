@@ -1,7 +1,4 @@
-import type { SqlQuery } from '@tessellation/orm';
-import type { SearchTerms, TextSearch } from '@tessellation/orm/dialect';
-
-import { sql } from '../sql.js';
+import type { SearchTerms, SqlFragment, SqlTag } from './dialect.js';
 
 interface Term {
   readonly text: string;
@@ -25,24 +22,27 @@ function termsOf(text: string): Term[][] {
   return groups.filter((group) => group.length > 0);
 }
 
-function holds(column: SqlQuery, text: string): SqlQuery {
-  const pattern = `%${text.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`;
-  return sql`coalesce(${column}, '') like ${pattern} escape '\\'`;
-}
-
-function joined(parts: readonly SqlQuery[], separator: string): SqlQuery {
-  return sql`(${sql.join(parts, sql.unsafe(separator))})`;
-}
-
-export function search(
-  columns: readonly SqlQuery[],
-  { text }: TextSearch,
-): SearchTerms<SqlQuery> {
+/**
+ * Searches columns for the words someone typed, wherever they are in a word
+ * and ignoring case, for databases without a text search of their own. Takes
+ * `"a phrase"`, `-without` and `or`.
+ */
+export function wordSearch<Q extends SqlFragment>(
+  sql: SqlTag<Q>,
+  columns: readonly Q[],
+  text: string,
+): SearchTerms<Q> {
+  const holds = (column: Q, words: string): Q => {
+    const pattern = `%${words.replaceAll(/[\\%_]/g, String.raw`\$&`)}%`;
+    return sql`(${column} is not null and lower(${column}) like lower(${pattern}) escape '\\')`;
+  };
+  const joined = (parts: readonly Q[], separator: string): Q =>
+    sql`(${sql.join(parts, sql.unsafe(separator))})`;
   const groups = termsOf(text);
   if (groups.length === 0) {
     return { matches: sql`1 = 0`, rank: sql`null` };
   }
-  const anywhere = (term: Term): SqlQuery => {
+  const anywhere = (term: Term): Q => {
     const found = joined(
       columns.map((column) => holds(column, term.text)),
       ' or ',
@@ -55,7 +55,7 @@ export function search(
     .flatMap((term) =>
       columns.map(
         (column, index) =>
-          sql`(${holds(column, term.text)}) * ${sql.unsafe(String(2 ** (columns.length - index)))}`,
+          sql`case when ${holds(column, term.text)} then ${sql.unsafe(String(2 ** (columns.length - index)))} else 0 end`,
       ),
     );
   return {

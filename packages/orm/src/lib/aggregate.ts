@@ -2,7 +2,7 @@ import type { ColumnConfig } from './columns.js';
 import { comparison, type Match } from './comparison.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
-import { limitOf } from './statements.js';
+import { sliced } from './sliced.js';
 import {
   type AnyTable,
   columnName,
@@ -130,7 +130,7 @@ export class AggregateQuery<Q extends SqlFragment> {
           throw new TypeError(`aggregate() selects ${alias} twice.`);
         }
         aliases.add(alias);
-        return sql`${this.expression(aggregate)} as ${sql.identifier(alias)}`;
+        return sql`${this.selected(aggregate)} as ${sql.identifier(alias)}`;
       }),
     ];
     if (selected.length === 0) {
@@ -156,7 +156,18 @@ export class AggregateQuery<Q extends SqlFragment> {
     }
     return options.limit === undefined
       ? query
-      : sql`${query} limit ${limitOf(this.dialect, options.limit)}`;
+      : sliced(this.dialect, query, { limit: options.limit });
+  }
+
+  private selected(aggregate: Aggregate): Q {
+    const expression = this.expression(aggregate);
+    const { fn, column } = aggregate;
+    return column === undefined || fn === 'count' || fn === 'avg'
+      ? expression
+      : (this.dialect.exactNumber?.(
+          columnOf(this.table, column).config,
+          expression,
+        ) ?? expression);
   }
 
   private having(options: AnyAggregateOptions): Q[] {

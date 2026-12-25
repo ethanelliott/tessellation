@@ -58,7 +58,8 @@
               "http",
               "orm",
               "sqlite",
-              "postgres"
+              "postgres",
+              "oracle"
             ],
             "target": "build"
           }
