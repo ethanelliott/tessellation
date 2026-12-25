@@ -80,6 +80,7 @@ await bootstrapApplication({
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is
   also the route's OpenAPI `operationId` unless one is set.
+- `publicUrl(path)` puts `http.publicUrl` before a path, for a link in a mail.
 - With a `response` schema, only declared properties are sent, and the
   handler may only return the statuses it declares: a single schema is the
   200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
@@ -211,6 +212,26 @@ routes('/assistant', { middleware: [requireFlag(flags, 'assistant')] }, (r) => [
 ]);
 ```
 
+## Tenants
+
+`tenancy()` runs routes for the customer that a request is for, so that
+[tables in scope](../orm#rows-in-scope) only show that customer's rows. It takes
+a function that returns the id, or undefined for a 404:
+
+```ts
+const tenant = tenancy(async ({ request }) => {
+  const name = subdomainOf(request, 'example.com'); // acme.example.com
+  return name === undefined
+    ? undefined
+    : inject(Memberships).tenantOf(principal().id, name);
+});
+
+routes('/projects', { middleware: [authenticated(), tenant] }, (r) => [...]);
+```
+
+Check in it that the client is one of the tenant's users: a host or a header
+says only what the client asks for. `currentTenant()` returns the id.
+
 ## Request-scoped providers
 
 Providers on a route or group are created once per request and can inject
@@ -291,12 +312,69 @@ past the limit. A malformed body answers 400, and a body that is not
 `multipart/form-data` answers 415. Never use `part.filename` as a path: it is
 whatever the client sent.
 
+### Resumable uploads
+
+A large file on a poor connection rarely arrives in one go.
+`resumableUploads()` adds routes for uploads that go on where they stopped, by
+the [tus](https://tus.io) protocol, for clients such as `tus-js-client` and
+Uppy:
+
+```ts
+provideRoutes(
+  resumableUploads('/uploads', {
+    storage: () => inject(Storage), // from @tessellation/storage
+    limit: '5gb',
+    middleware: [authenticated()],
+    accept: ({ size, metadata }) => {
+      if (!metadata.filetype?.startsWith('video/')) {
+        throw forbidden('Only videos.');
+      }
+    },
+    finished: async ({ id, metadata, stream }) => {
+      await inject(Storage).put(`videos/${id}`, stream(), {
+        contentType: metadata.filetype,
+      });
+    },
+  }),
+);
+```
+
+```ts
+new tus.Upload(file, {
+  endpoint: '/uploads',
+  metadata: { filename: file.name, filetype: file.type },
+}).start();
+```
+
+- What arrives is stored in parts of `partSize`, `8mb` by default, so any
+  instance can take the next request. Each upload in progress holds up to one
+  part in memory.
+- `finished` runs in the request that brings the last bytes. If it throws, the
+  client sees the error, and it runs again when the client retries, so make it
+  safe to repeat. The parts are deleted afterwards.
+- An upload that has not finished within `expires`, `24h` by default, is
+  deleted, by the next one to start.
+- The metadata is whatever the client sent. Never use `filename` as a path.
+- For a page on another origin, let it read the headers:
+  `cors.exposedHeaders: [Location, Upload-Offset, Upload-Length, Tus-Resumable]`.
+
 ## Streaming and server-sent events
 
 ```ts
-r.get('/export.csv', {
+r.get('/backup.tar', {
   handler: ({ signal }) =>
-    stream(inject(Orders).csvRows({ signal }), { contentType: 'text/csv' }),
+    stream(inject(Backups).read({ signal }), {
+      contentType: 'application/x-tar',
+    }),
+});
+
+r.get('/orders.csv', {
+  handler: () =>
+    csv(inject(Database).from(orders).stream(), {
+      filename: 'orders.csv',
+      columns: { id: 'Order', total: 'Total' },
+      spreadsheet: true,
+    }),
 });
 
 r.get('/orders/events', {
@@ -382,6 +460,65 @@ Compress them once in the build instead, and set `precompressed`: `app.js.br`,
 `app.js.zst` or `app.js.gz` is then sent for `app.js` to clients that accept
 it. Rebuild them with the file they stand for, as their contents aren't
 checked against it.
+
+## Web apps with Vite
+
+`provideVite()` serves a web app made with [Vite](https://vite.dev), such as one
+in React, Vue or Svelte, beside the API and on the same port:
+
+```sh
+npm create vite@latest web
+npm install --save-dev vite
+```
+
+```ts
+import { provideVite } from '@tessellation/http/vite';
+
+providers: [
+  provideRoutes(orders, customers),
+  provideVite(), // web/, or provideVite({ root: 'client' })
+  provideHttp({ prefix: '/api' }),
+];
+```
+
+```yaml
+# config/application-dev.yaml
+vite:
+  dev: true
+```
+
+- With `vite.dev` on, the application starts Vite's development server and passes
+  requests on to it. Changes show in the browser as you save them. There is no
+  second command to run, no proxy to set up and no CORS.
+- Otherwise it serves what `vite build web` made, in `web/dist`. Files in
+  `assets/` have a hash in their name, so browsers keep them for a year. Vite is
+  not needed then, only the built files.
+- Paths that match no route or file get `index.html`, so the app can route in the
+  browser. It is outside the server's `prefix`.
+- To serve it elsewhere than `/`, set `path` here and `base` in the Vite config.
+- A content security policy has to allow inline scripts and WebSockets to
+  `localhost` in development.
+
+For pages made on the server, `viteTags()` gives the tags that load an entry with
+its styles, and hot reloading in development:
+
+```ts
+import { viteTags } from '@tessellation/http/vite';
+
+r.get('/checkout', {
+  handler: async () =>
+    html`<!doctype html>
+      <head>
+        ${await viteTags('src/checkout.ts')}
+      </head>
+      <body>
+        ...
+      </body>`,
+});
+```
+
+It needs `build: { manifest: true, rolldownOptions: { input: ['src/checkout.ts'] } }`
+in the Vite config. Rendering components on the server is up to your framework.
 
 ## Reverse proxy
 
@@ -527,6 +664,32 @@ neither the server's own host nor listed in `http.websocket.origins` (which
 defaults to `cors.origins`). Requests without an `Origin`, from clients that
 are not browsers, are let through. `origins: ['*']` turns the check off.
 
+### Presence
+
+`socket.join()` adds someone to a
+[presence](../core#presence) until the socket closes, and `socket.subscribe()`
+follows who comes and goes:
+
+```ts
+const RoomPresence = definePresence<{ name: string }>('rooms', { grace: '5s' });
+
+r.websocket('/rooms/:room', {
+  middleware: [authenticated()],
+  upgrade: ({ params }) => ({ room: params.room, user: principal() }),
+  open: (socket) => {
+    const { room: key, user } = socket.data;
+    socket.join(inject(RoomPresence), {
+      key,
+      id: user.id,
+      value: { name: user.name },
+    });
+    socket.subscribe(inject(RoomPresence), { key });
+  },
+});
+```
+
+The push form of `sse()` and `r.events()` have the same `events.join()`.
+
 ## Cookies
 
 ```ts
@@ -606,7 +769,46 @@ Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
 principal, and an optional `middleware` runs around the request, to change the
 reply.
 
+### Policies
+
+`requireRoles()` and `authorize()` look only at who is asking. When it also
+depends on what they ask for, keep the rules together in a policy:
+
+```ts
+export const projectPolicy = definePolicy(
+  {
+    create: (who) => who !== undefined,
+    read: (who, project: Project) =>
+      project.public || project.ownerId === who?.id,
+    delete: (who, project: Project) => project.ownerId === who?.id,
+  },
+  { visible: 'read' },
+);
+
+r.delete('/:id', {
+  handler: async ({ params }) => {
+    const project = await inject(Projects).byId(params.id);
+    await projectPolicy.check('delete', project);
+    await inject(Projects).delete(project);
+    return noContent();
+  },
+});
+```
+
+- `check()` throws 401 for a request without credentials and 403 for one that
+  may not do it. With `visible`, whoever can't `read` the project gets a 404
+  instead, so that the reply doesn't tell that it exists.
+- `allows()` returns a boolean. `actions(project)` returns one for every rule,
+  for a page to know which buttons to show.
+- Rules run in the injection context and can be async, such as to look up a
+  team. `projectPolicy.rules.read(who, project)` calls one in a test.
+- A list needs a condition in its query, so that the database leaves out what
+  the user can't read.
+
 ### Sessions and passwords
+
+[`@tessellation/accounts`](../accounts) builds sign-up, sign-in, password reset
+and two-factor codes on what follows. Use it, or write your own.
 
 `sessionAuth()` signs people in with a cookie. `signIn()` starts a session,
 and `signOut()` ends it:
@@ -809,6 +1011,29 @@ secret. `createRecoveryCodes()` returns codes for a lost phone, with the
 from `jwtSigner()` that lasts a few minutes and has an `audience` of its own.
 Six digits can be guessed, so limit attempts per user with `rateLimit()`.
 
+## Signed URLs
+
+`signedUrl()` makes a link that opens one route for a while, for someone who
+isn't signed in. It needs `provideEncryption()` from `@tessellation/core`.
+`signed()` guards the route:
+
+```ts
+r.get('/:id', { name: 'invoice', middleware: [signed()], handler });
+
+const path = signedUrl('invoice', {
+  params: { id },
+  query: { format: 'pdf' },
+  expiresIn: '7d',
+});
+await inject(Mailer).send(invoiceMail(publicUrl(path)));
+```
+
+The signature covers the method, the path and the query, so nobody can turn
+the link into one for another invoice. A changed link gets a 403 with the code
+`invalid_link`, and an old one `expired_link`. Anyone who has the link can use
+it until then. The server's `http.prefix` is part of the path: a proxy that
+rewrites paths breaks the signature.
+
 ## Webhooks
 
 `verifyWebhook()` lets through only webhooks signed by their sender, and
@@ -829,23 +1054,44 @@ events twice. To handle each once, add
 `x-github-delivery` for GitHub. Stripe and Slack put the event's id in the
 body, so remember the ids you have handled.
 
-To send your own, give each receiver a secret from `createWebhookSecret()` and
-sign the exact text you send:
+### Sending webhooks
+
+To send your own, give each receiver a secret from `createWebhookSecret()`, and
+deliver in a job, so that a receiver that is down gets the event later:
 
 ```ts
-const body = JSON.stringify({ type: 'order.paid', data: order });
-await fetch(endpoint.url, {
-  method: 'POST',
-  headers: {
-    'content-type': 'application/json',
-    ...signWebhook(body, { secret: endpoint.secret, id: event.id }),
-  },
-  body,
+export const Deliveries = defineQueue<Delivery>('deliveries', {
+  attempts: 12,
+  backoff: '10s',
 });
+
+provideWorker({
+  queue: Deliveries,
+  run: async ({ data, signal }) => {
+    const endpoint = await inject(Endpoints).byId(data.endpointId);
+    try {
+      await sendWebhook(endpoint, data.event, { signal });
+    } catch (error) {
+      if (error instanceof WebhookDeliveryError && error.gone) {
+        return inject(Endpoints).disable(endpoint);
+      }
+      throw error;
+    }
+  },
+});
+
+await inject(Deliveries).addMany(
+  endpoints.map(({ id }) => ({ data: { endpointId: id, event } })),
+);
 ```
 
-Both take several secrets, to change one without losing deliveries. Send
-webhooks from a job, so that failed deliveries are tried again.
+- An `event` has an `id`, a `type` such as `order.paid` and its `data`. Keep the
+  `id` the same for every attempt, so that receivers can tell they had it.
+- Any answer but a 2xx throws, as do redirects and no answer within `timeout`.
+- It refuses URLs that lead into your own network, since users choose them:
+  see [`publicFetch()`](../core#urls-from-users).
+- `secret` can be a list, to change one without losing deliveries.
+  `signWebhook()` returns only the headers, to send a body of another form.
 
 ## Rate limiting
 

@@ -25,6 +25,16 @@ export {
   type StopHook,
 } from './lib/application/hooks.js';
 export {
+  concurrently,
+  type ConcurrentlyOptions,
+} from './lib/async/concurrently.js';
+export { Loader, type LoaderOptions } from './lib/async/loader.js';
+export {
+  retry,
+  type RetryAttempt,
+  type RetryPolicy,
+} from './lib/async/retry.js';
+export {
   type Actor,
   audit,
   AUDIT_STORE,
@@ -83,6 +93,13 @@ export type {
   StandardSchemaV1,
 } from './lib/config/standard-schema.js';
 export { AsyncContext } from './lib/context/async-context.js';
+export { CsvError } from './lib/csv/csv-error.js';
+export {
+  type CsvSource,
+  readCsv,
+  type ReadCsvOptions,
+} from './lib/csv/read-csv.js';
+export { writeCsv, type WriteCsvOptions } from './lib/csv/write-csv.js';
 export {
   CircularDependencyError,
   InjectionContextError,
@@ -115,6 +132,24 @@ export {
   type ProviderToken,
   type Type,
 } from './lib/di/token.js';
+export {
+  DecryptionError,
+  Encryption,
+  EncryptionConfig,
+  provideEncryption,
+} from './lib/encryption/encryption.js';
+export {
+  defineToken,
+  TokenDefinition,
+  type TokenOptions,
+} from './lib/encryption/token.js';
+export type { ErrorReport } from './lib/error-reporting/error-report.js';
+export {
+  ErrorReportingConfig,
+  type ErrorReportingOptions,
+  type ErrorReportingSettings,
+  provideErrorReporting,
+} from './lib/error-reporting/error-reporting.js';
 export type {
   FlagAudience,
   FlagRule,
@@ -164,6 +199,11 @@ export {
   type HttpClientRequestOptions,
   type QueryValue,
 } from './lib/http-client/options.js';
+export { PrivateAddressError } from './lib/http-client/public-address.js';
+export {
+  publicFetch,
+  type PublicFetchOptions,
+} from './lib/http-client/public-fetch.js';
 export { Jobs, type JobStatus, provideJob } from './lib/jobs/jobs-service.js';
 export {
   JOB_LOCK,
@@ -194,25 +234,35 @@ export {
   type Messages,
   type MessagesOptions,
 } from './lib/locales/messages.js';
+export { type LeaderTask, provideLeaderTask } from './lib/locks/leader-task.js';
+export { LocksConfig, provideLocks } from './lib/locks/lock-backend.js';
+export {
+  type LockedWork,
+  type LockOptions,
+  Locks,
+  LockTimeoutError,
+} from './lib/locks/locks.js';
 export { type LogFields, type LogRecord } from './lib/logging/format.js';
 export {
   addLogFields,
   currentLogFields,
   withLogFields,
 } from './lib/logging/log-context.js';
+
 export { LOG_SINK, Logger, type LogSink } from './lib/logging/logger.js';
+
 export {
   LoggingConfig,
   type LoggingSettings,
   type LogLevel,
   type LogThreshold,
 } from './lib/logging/logging-config.js';
+
 export {
   type PinoLike,
   pinoSink,
   type PinoSinkOptions,
 } from './lib/logging/pino-sink.js';
-
 export {
   Counter,
   Gauge,
@@ -224,7 +274,6 @@ export {
   type MetricOptions,
   type MetricSeries,
 } from './lib/metrics/metrics.js';
-
 export {
   MetricsConfig,
   type MetricsSettings,
@@ -234,6 +283,7 @@ export {
   type CollectFailure,
   MetricsRegistry,
 } from './lib/metrics/registry.js';
+
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
 export { QueuesConfig, type QueuesSettings } from './lib/queues/config.js';
 export { defineJobEvent, type JobEvent } from './lib/queues/job-event.js';
@@ -260,7 +310,31 @@ export {
   type WorkerContext,
   type WorkerDefinition,
 } from './lib/queues/worker.js';
+export {
+  acrossTenants,
+  currentTenant,
+  tenantScope,
+  withTenant,
+} from './lib/tenancy/tenancy.js';
+export {
+  defineThreadTask,
+  provideThreads,
+  type ThreadOptions,
+  Threads,
+  ThreadsBusyError,
+  ThreadsConfig,
+  ThreadTask,
+} from './lib/threads/threads.js';
+export {
+  definePresence,
+  Presence,
+  type PresenceEntry,
+  type PresenceJoin,
+  type PresenceOptions,
+} from './lib/topics/presence.js';
+export type { PresenceEvent, PresenceMember } from './lib/topics/roster.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
+
 export {
   defineTopic,
   type SubscribeOptions,
@@ -268,9 +342,9 @@ export {
   type TopicListener,
   type TopicOptions,
   TopicOverflowError,
+  type TopicSource,
   type WatchOptions,
 } from './lib/topics/topic.js';
-
 export {
   logSpanExporter,
   provideTracing,

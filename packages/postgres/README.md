@@ -107,7 +107,7 @@ relations in `with` load for each batch:
 
 ```ts
 for await (const order of db.from(orders).stream({ with: { lines: true } })) {
-  file.write(toCsv(order));
+  await index.add(order);
 }
 for await (const row of db.stream<Total>(sql`select ...`, { batch: 200 })) {
 }
@@ -239,6 +239,24 @@ providers: [
   }),
 ];
 ```
+
+## Locks
+
+`provideLockTable()` provides the `postgres` backend for core's
+[`Locks`](../core#locks) and `provideLeaderTask()`:
+
+```ts
+providers: [provideDatabase(), provideLocks(), provideLockTable()];
+```
+
+```yaml
+locks:
+  backend: postgres
+```
+
+Locks are rows of the table `tessellation_locks`, made when first used. Unlike
+advisory locks they hold no connection, and they work behind PgBouncer. They
+don't take part in transactions.
 
 ## Job queues
 

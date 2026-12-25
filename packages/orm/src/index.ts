@@ -18,13 +18,18 @@ export {
   boolean,
   bytes,
   Column,
+  type ColumnMapping,
   createdAt,
   date,
   decimal,
   deletedAt,
+  encrypted,
+  type EncryptedOptions,
+  type GeneratedColumn,
   id,
   integer,
   json,
+  mapped,
   oneOf,
   real,
   type ReferentialAction,
@@ -35,6 +40,11 @@ export {
   vector,
   version,
 } from './lib/columns.js';
+export type { Match } from './lib/comparison.js';
+export {
+  type ConstraintViolation,
+  constraintViolation,
+} from './lib/constraint-violation.js';
 export { CursorError } from './lib/cursor.js';
 export type {
   FindOptions,
@@ -51,6 +61,7 @@ export type {
   WithOption,
 } from './lib/find-options.js';
 export { index, type IndexDefinition, unique } from './lib/indexes.js';
+export { type JsonPattern, matching } from './lib/json-where.js';
 export type {
   MigrationContext,
   MigrationModule,
@@ -58,7 +69,11 @@ export type {
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
 export { Repository } from './lib/repository.js';
-export type { SchemaChange } from './lib/schema/diff.js';
+export type {
+  SchemaChange,
+  TableChange,
+  ViewChange,
+} from './lib/schema/diff.js';
 export type { SearchOptions } from './lib/search.js';
 export type { SqlQuery } from './lib/sql.js';
 export { StaleRowError } from './lib/stale-row-error.js';
@@ -81,6 +96,7 @@ export {
   type TestTransaction,
 } from './lib/testing.js';
 export type { VectorDistance } from './lib/vector.js';
+export { type View, view, type ViewOptions } from './lib/view.js';
 export {
   anyOf,
   between,
@@ -93,7 +109,6 @@ export {
   lt,
   lte,
   type ManyWhere,
-  type Match,
   ne,
   overlaps,
   type Where,

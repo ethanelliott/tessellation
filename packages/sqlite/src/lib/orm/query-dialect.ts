@@ -11,6 +11,7 @@ import {
 
 import { sql } from '../sql.js';
 import { listJson } from './columns.js';
+import { compareJsonLists, jsonValue } from './json.js';
 import { search } from './search.js';
 import { distance, vectorBytes, vectorOf } from './vectors.js';
 
@@ -89,11 +90,14 @@ export const sqliteQueries: QueryDialect<SqlQuery> = {
   name: 'sqlite',
   sql,
   noLimit: '-1',
+  limit: (rows) => sql`+${rows}`,
   maxParameters: 32_766,
   rowLocks: false,
   toDriver,
   fromDriver,
   compareLists,
+  jsonValue,
+  compareJsonLists,
   search,
   distance,
   averageUnits: (column) =>

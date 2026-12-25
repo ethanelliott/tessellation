@@ -437,6 +437,8 @@ export function appProviders(): Provider[] {
   several instances. [Job queues](../packages/core#job-queues) work with both.
 - [`@tessellation/bullmq`](../packages/bullmq) for background jobs on Redis.
 - [`@tessellation/mail`](../packages/mail) for email.
+- [`@tessellation/accounts`](../packages/accounts) for users who sign up, sign in
+  and reset their password.
 - A [development dashboard](../packages/http#development-dashboard) of requests,
   queries, logs and jobs.
 - [`@tessellation/storage`](../packages/storage) for files, locally or in S3.

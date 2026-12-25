@@ -3,6 +3,8 @@ export { decimalSize, decimalText, decimalUnits } from './lib/decimal.js';
 export type {
   BatchOptions,
   Executor,
+  JsonPlace,
+  JsonType,
   ListOperator,
   QueryDialect,
   SearchTerms,
@@ -41,9 +43,11 @@ export {
   constraintName,
   type DatabaseSchema,
   type ForeignKeySchema,
+  type GeneratedSchema,
   type IndexSchema,
   isManagedCheck,
   type TableSchema,
+  type ViewSchema,
 } from './lib/schema/schema.js';
 export {
   type SavepointStep,
@@ -54,4 +58,5 @@ export {
   type TransactionState,
 } from './lib/sql-database.js';
 export { createSqlTag, isSqlQuery } from './lib/sql.js';
+export { tableName } from './lib/table.js';
 export { vectorSize, vectorValue } from './lib/vector.js';

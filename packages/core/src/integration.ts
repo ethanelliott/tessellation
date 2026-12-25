@@ -13,6 +13,7 @@ export {
 } from './lib/config/config-section.js';
 export { CONFIG_FORMATS } from './lib/config/formats.js';
 export { readConfigSection } from './lib/config/read-config-section.js';
+export { PROVIDED_ENCRYPTION } from './lib/encryption/encryption.js';
 export {
   HEALTH_SERVER_ROUTES,
   type HealthServerResponse,
@@ -25,6 +26,11 @@ export {
   provideJobBackend,
   type ScheduledJob,
 } from './lib/jobs/jobs.js';
+export {
+  type LockBackend,
+  type LockClaim,
+  provideLockBackend,
+} from './lib/locks/lock-backend.js';
 export {
   formatJson,
   formatPretty,

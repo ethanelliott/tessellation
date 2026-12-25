@@ -73,7 +73,7 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 | `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
-`onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`.
+`onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`, `generatedAs(sql)`.
 `updatedAt()` is a timestamp set on insert and on every update through the
 ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
 [version checks](#version-checks).
@@ -87,6 +87,72 @@ than the column throws rather than being rounded. Comparisons, sorting, `sum`,
 `array()` holds `text`, `oneOf`, `uuid`, `integer`, `bigint`, `real` or
 `boolean` values. `where` compares it with `contains([...])`, for lists that
 hold every value, and `overlaps([...])`, for any.
+
+`oneOf([...])` limits the values in TypeScript. `oneOf([...], { check: true })`
+has the database refuse others too, whatever writes them. `generate` changes
+the constraint with the list, which a PostgreSQL enum type makes hard.
+
+`mapped()` gives a column another type in the application than in the
+database, for rows as well as for queries:
+
+```ts
+const products = table('products', {
+  id: id(),
+  price: mapped(integer(), {
+    toDatabase: (money: Money) => money.cents,
+    fromDatabase: (cents) => new Money(cents),
+  }),
+});
+
+await db.from(products).find({ where: { price: lt(new Money(500)) } });
+```
+
+The database compares and sorts what is stored, here the cents.
+
+### Encrypted columns
+
+`encrypted()` stores a value that only the application can read, with the keys
+of [`provideEncryption()`](../core#encryption-and-tokens):
+
+```ts
+const customers = table('customers', {
+  id: id(),
+  taxNumber: encrypted(),
+  address: encrypted<Address>().nullable(), // any JSON value
+});
+```
+
+- The column is `text`. The database can't compare or sort it, so queries only
+  take `null` and `ne(null)` for it, and it can't have a default in the schema.
+- To find rows by the value, keep a signature beside it, which is the same for
+  the same text: `taxNumberKey: encryption.sign(taxNumber, 'tax-number')`.
+- A value can only be read in the column it was written for. Before you rename
+  the table or the column, keep the old names with
+  `encrypted({ purpose: 'customers.tax_number' })`.
+- Existing plain text isn't encrypted by a migration. Add a new column, copy
+  the values over in the application, and drop the old one.
+- After a change of key, update each row with its own values before you remove
+  the old key.
+
+### Generated columns
+
+The database can compute a column from others in the row, and keep it up to
+date:
+
+```ts
+table('lines', {
+  id: id(),
+  price: integer(),
+  quantity: integer(),
+  total: integer().generatedAs('price * quantity'),
+});
+```
+
+The expression is SQL, with column names as the database has them. Queries,
+indexes and sorting treat the column like any other, but `Insert` and `Update`
+leave it out, so call `generatedAs()` last. Changing the expression computes
+every row again. In SQLite a `decimal()` is stored in its smallest unit, which
+an expression has to reckon with.
 
 ### Checks
 
@@ -194,6 +260,42 @@ await db.from(recipeTags).insertOrIgnore([{ recipeId, tagId }]);
 Declaring foreign keys here rather than on the column means a table can point
 at one defined later, or at itself, without a callback, and the keys are
 typed by both tables.
+
+## Views
+
+A view is a query to read as if it were a table. `generate` creates it with
+the tables:
+
+```ts
+export const customerTotals = view(
+  'customer_totals',
+  { customerId: integer().primaryKey(), orders: integer(), total: integer() },
+  {
+    as: `select customer_id, count(*) as orders, sum(price) as total
+      from orders group by customer_id`,
+  },
+);
+
+await db.from(customerTotals).find({
+  where: { total: gt(100) },
+  orderBy: { total: 'desc' },
+});
+```
+
+- The query is SQL, and names its columns as the view's are named in the
+  database.
+- `primaryKey()` marks what tells the rows apart. The database does not check
+  it, but `page()` and relations need it. A view can have relations and be the
+  target of them, with no foreign keys.
+- Changing the query replaces the view, along with those created after it,
+  which may read it. So does changing a table in a way the database refuses
+  while views read it.
+- Writing to a view throws.
+
+PostgreSQL can keep the rows on disk, with `materialized: true` and `indexes`.
+They stay as they are until `await db.from(customerTotals).refresh()`, for
+example in a [scheduled job](../core#scheduled-jobs). With a unique index,
+`refresh({ concurrently: true })` lets others read in the meantime.
 
 ## Type checking
 
@@ -345,6 +447,28 @@ const page = await db.from(recipes).page({
 return { items: page.items, next: page.next };
 ```
 
+### Within JSON
+
+`matching()` looks inside a `json()` column, at any depth, whatever else the
+value holds. Keys and values follow the column's type:
+
+```ts
+await db.from(users).find({
+  where: {
+    settings: matching({
+      theme: 'dark',
+      editor: { fontSize: gte(14) },
+      tags: contains(['beta']),
+    }),
+  },
+});
+```
+
+`null` matches a key that is null or missing. A condition on a string, number
+or boolean matches only values of that type. Lists take `contains()` and
+`overlaps()`, which also work on a column that is a list itself. A plain object
+in place of `matching()` compares the whole value.
+
 ### Search
 
 A table with the `search` option can be searched the way people type into a
@@ -414,7 +538,7 @@ from the database in batches, for results too large to hold in memory:
 for await (const recipe of db
   .from(recipes)
   .stream({ with: { author: true } })) {
-  file.write(toCsv(recipe));
+  await index.add(recipe);
 }
 ```
 
@@ -509,6 +633,70 @@ await db.from(recipes).find({
   where: { authorId, sql: sql`length(${sql.identifier('name')}) > ${40}` },
 });
 ```
+
+### Rows in scope
+
+`scopedTo()` keeps a table to the rows with one value, such as those of the
+customer that a request is for. It takes a function that returns the current
+one. `tenantScope` from `@tessellation/core` returns the
+[tenant](../core#tenants):
+
+```ts
+const projects = table(
+  'projects',
+  { id: id(), tenantId: text().scopedTo(tenantScope), slug: text() },
+  { indexes: (c) => [unique(c.tenantId, c.slug)] },
+);
+
+await withTenant('acme', async () => {
+  await db.from(projects).insert({ slug: 'launch' }); // tenantId is 'acme'
+  await db.from(projects).find(); // only those of 'acme'
+});
+```
+
+- **Reads, updates and deletes** find no other rows, whatever `where` says. That
+  goes for related rows in `with`, for filters over relations, and for
+  `withDeleted()` too.
+- **Inserts** get the value. Writing another one throws.
+- **Unique indexes** need the column too, or one customer's `launch` keeps the
+  others from having one. An `upsert()` that meets a row outside the scope
+  throws, and changes nothing.
+- **Queries written with `sql`** are not limited: compare the column yourself.
+- **No value:** when the function returns undefined there is no limit, as inside
+  `acrossTenants()`. Without a tenant `tenantScope` throws.
+
+## Broken constraints
+
+`constraintViolation()` tells which rule of the database an error is about, the
+same way for PostgreSQL and SQLite: `unique`, `reference`, `required` or
+`check`, with the columns or the constraint where the database names them. Let
+the database decide, rather than looking first, since another request can insert
+the same value in between:
+
+```ts
+try {
+  await db.from(users).insert({ email });
+} catch (error) {
+  if (constraintViolation(error)?.kind === 'unique') {
+    throw conflict('This address has an account already.');
+  }
+  throw error;
+}
+```
+
+Or answer 409 to all of them, in one place:
+
+```ts
+provideErrorMappers((error) => {
+  const broken = constraintViolation(error);
+  return broken?.kind === 'unique'
+    ? conflict(`Another row has this ${broken.columns.join(' and ')}.`)
+    : undefined;
+});
+```
+
+In a PostgreSQL transaction a failed query ends it. To carry on, put the query
+in a `transaction()` of its own, which is a savepoint.
 
 ## Audit log
 

@@ -1,5 +1,5 @@
 import type { SqlFragment } from './dialect.js';
-import { columnName, columnOf, metaOf } from './table.js';
+import { columnName, columnOf, metaOf, scopeOf } from './table.js';
 import { compileWhere, type Scope } from './where.js';
 
 export function compileRows<Q extends SqlFragment>(
@@ -8,8 +8,10 @@ export function compileRows<Q extends SqlFragment>(
 ): Q | undefined {
   const { sql } = scope.dialect;
   const { deletedAt } = metaOf(scope.table);
+  const limits = metaOf(scope.table).scoped.length > 0;
+  const wanted = limits ? { and: [where ?? {}, scopeOf(scope.table)] } : where;
   const condition =
-    where === undefined ? undefined : compileWhere(where, scope);
+    wanted === undefined ? undefined : compileWhere(wanted, scope);
   if (deletedAt === undefined || scope.withDeleted) {
     return condition;
   }
