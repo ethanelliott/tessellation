@@ -39,6 +39,7 @@ export function scheduledJob(
   override: string | undefined,
   timezone: string,
 ): ScheduledJob {
+  assertSchedule(job.name, job.schedule);
   const source = override === undefined ? job.schedule : fromText(override);
   if ('every' in source) {
     const every = intervalOf(job.name, source.every);
@@ -67,6 +68,14 @@ export function describeSchedule(job: ScheduledJob): string {
   return schedule.timezone === 'UTC'
     ? schedule.cron
     : `${schedule.cron} (${schedule.timezone})`;
+}
+
+function assertSchedule(name: string, schedule: unknown): void {
+  if (typeof schedule !== 'object' || schedule === null) {
+    throw new TypeError(
+      `Job "${name}" needs a schedule such as { cron: '0 3 * * *' } or { every: '30s' }, not ${JSON.stringify(schedule)}.`,
+    );
+  }
 }
 
 function fromText(text: string): JobSchedule {
