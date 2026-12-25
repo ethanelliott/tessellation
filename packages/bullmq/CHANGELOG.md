@@ -1,3 +1,40 @@
+## 3.0.0-rc.0 (2026-12-25)
+
+### 🚀 Features
+
+- **core:** run commands with the application ([#172](https://github.com/ethanelliott/tessellation/pull/172))
+- ⚠️  **core:** add settings.secret() and redact connection strings, JWTs and URL passwords in logs ([#118](https://github.com/ethanelliott/tessellation/pull/118))
+- **core:** name the provide function when a framework config section is missing ([#102](https://github.com/ethanelliott/tessellation/pull/102))
+- ⚠️  **core:** create classes in root without providedIn; refuse abstract ones ([#99](https://github.com/ethanelliott/tessellation/pull/99))
+- **core:** topics.backend picks local or redis, chosen by config ([#90](https://github.com/ethanelliott/tessellation/pull/90))
+- ⚠️  **bullmq:** provideWorker takes one object; stop re-exporting Job ([#72](https://github.com/ethanelliott/tessellation/pull/72))
+- ⚠️  **core:** inject(MetricsRegistry) and inject(Tracer) are the one way in ([#58](https://github.com/ethanelliott/tessellation/pull/58))
+- ⚠️  **core:** start hooks return their stop hook; onShutdown is gone ([#55](https://github.com/ethanelliott/tessellation/pull/55))
+- ⚠️  **core:** classes are created in root only with providedIn = 'root' ([#51](https://github.com/ethanelliott/tessellation/pull/51))
+- ⚠️  one jobs API; jobs.backend picks local timers or BullMQ ([#42](https://github.com/ethanelliott/tessellation/pull/42))
+- ⚠️  defineConfig takes settings directly; missing sections validate as {} ([#40](https://github.com/ethanelliott/tessellation/pull/40))
+- ⚠️  defaults live in config schemas; code settings are the lowest config layer ([#39](https://github.com/ethanelliott/tessellation/pull/39))
+- **bullmq:** add @tessellation/bullmq for background jobs ([#10](https://github.com/ethanelliott/tessellation/pull/10))
+
+### 🩹 Fixes
+
+- ⚠️  **bullmq:** give each application its own queue of scheduled jobs ([#141](https://github.com/ethanelliott/tessellation/pull/141))
+- ⚠️  **bullmq:** abort jobs on shutdown and keep other applications' schedules ([#136](https://github.com/ethanelliott/tessellation/pull/136))
+
+### ⚠️  Breaking Changes
+
+- **bullmq:** give each application its own queue of scheduled jobs  ([#141](https://github.com/ethanelliott/tessellation/pull/141))
+- **bullmq:** abort jobs on shutdown and keep other applications' schedules  ([#136](https://github.com/ethanelliott/tessellation/pull/136))
+- **core:** add settings.secret() and redact connection strings, JWTs and URL passwords in logs  ([#118](https://github.com/ethanelliott/tessellation/pull/118))
+- **core:** create classes in root without providedIn; refuse abstract ones  ([#99](https://github.com/ethanelliott/tessellation/pull/99))
+- **bullmq:** provideWorker takes one object; stop re-exporting Job  ([#72](https://github.com/ethanelliott/tessellation/pull/72))
+- **core:** inject(MetricsRegistry) and inject(Tracer) are the one way in  ([#58](https://github.com/ethanelliott/tessellation/pull/58))
+- **core:** start hooks return their stop hook; onShutdown is gone  ([#55](https://github.com/ethanelliott/tessellation/pull/55))
+- **core:** classes are created in root only with providedIn = 'root'  ([#51](https://github.com/ethanelliott/tessellation/pull/51))
+- one jobs API; jobs.backend picks local timers or BullMQ  ([#42](https://github.com/ethanelliott/tessellation/pull/42))
+- defineConfig takes settings directly; missing sections validate as {}  ([#40](https://github.com/ethanelliott/tessellation/pull/40))
+- defaults live in config schemas; code settings are the lowest config layer  ([#39](https://github.com/ethanelliott/tessellation/pull/39))
+
 ## Before 3.0.0
 
 The packages share one version. `@tessellation/bullmq` was not released before

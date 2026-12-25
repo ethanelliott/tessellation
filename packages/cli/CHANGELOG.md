@@ -1,3 +1,10 @@
+## 3.0.0-rc.0 (2026-12-25)
+
+### 🚀 Features
+
+- **oracle:** add @tessellation/oracle, for Oracle Database ([#207](https://github.com/ethanelliott/tessellation/pull/207))
+- **core:** run commands with the application ([#172](https://github.com/ethanelliott/tessellation/pull/172))
+
 ## Before its first release
 
 The packages share one version. `@tessellation/cli` is new; releases of the

@@ -1,3 +1,9 @@
+## 3.0.0-rc.0 (2026-12-25)
+
+### 🚀 Features
+
+- **accounts:** add @tessellation/accounts for users and their passwords ([#188](https://github.com/ethanelliott/tessellation/pull/188))
+
 ## Before its first release
 
 The packages share one version. `@tessellation/accounts` is new; releases of the

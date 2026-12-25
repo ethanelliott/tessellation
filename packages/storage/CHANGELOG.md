@@ -1,3 +1,7 @@
+## 3.0.0-rc.0 (2026-12-25)
+
+This was a version bump only for storage to align it with other projects, there were no code changes.
+
 ## Before its first release
 
 The packages share one version. `@tessellation/storage` is new; releases of the

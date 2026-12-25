@@ -1,3 +1,13 @@
+## 3.0.0-rc.0 (2026-12-25)
+
+### 🚀 Features
+
+- ⚠️  **sqlite:** job queues, with the queue API in core ([#190](https://github.com/ethanelliott/tessellation/pull/190))
+
+### ⚠️  Breaking Changes
+
+- **sqlite:** job queues, with the queue API in core  ([#190](https://github.com/ethanelliott/tessellation/pull/190))
+
 ## Before its first release
 
 The packages share one version. `@tessellation/mail` is new; releases of the

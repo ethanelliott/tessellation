@@ -84,7 +84,7 @@
     },
     "packages/accounts": {
       "name": "@tessellation/accounts",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "@tessellation/http": "workspace:*",
@@ -98,7 +98,7 @@
     },
     "packages/admin": {
       "name": "@tessellation/admin",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "@tessellation/http": "workspace:*",
@@ -111,7 +111,7 @@
     },
     "packages/bullmq": {
       "name": "@tessellation/bullmq",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "bullmq": "^6.7.10",
@@ -120,7 +120,7 @@
     },
     "packages/cli": {
       "name": "@tessellation/cli",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "bin": {
         "tessellation": "./dist/bin/tessellation.js",
       },
@@ -130,14 +130,14 @@
     },
     "packages/core": {
       "name": "@tessellation/core",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "yaml": "^2.9.1",
       },
     },
     "packages/http": {
       "name": "@tessellation/http",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "swagger-ui-dist": "^5.36.0",
@@ -160,7 +160,7 @@
     },
     "packages/mail": {
       "name": "@tessellation/mail",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "nodemailer": "^11.1.0",
@@ -171,7 +171,7 @@
     },
     "packages/mcp": {
       "name": "@tessellation/mcp",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@modelcontextprotocol/server": "^2.6.0",
         "@tessellation/core": "workspace:*",
@@ -184,7 +184,7 @@
     },
     "packages/oracle": {
       "name": "@tessellation/oracle",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "bin": {
         "tessellation-oracle": "./dist/bin/tessellation-oracle.js",
       },
@@ -199,11 +199,11 @@
     },
     "packages/orm": {
       "name": "@tessellation/orm",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
     },
     "packages/postgres": {
       "name": "@tessellation/postgres",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "bin": {
         "tessellation-postgres": "./dist/bin/tessellation-postgres.js",
       },
@@ -231,7 +231,7 @@
     },
     "packages/redis": {
       "name": "@tessellation/redis",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "ioredis": "^6.1.0",
@@ -239,7 +239,7 @@
     },
     "packages/sqlite": {
       "name": "@tessellation/sqlite",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "bin": {
         "tessellation-sqlite": "./dist/bin/tessellation-sqlite.js",
       },
@@ -250,7 +250,7 @@
     },
     "packages/storage": {
       "name": "@tessellation/storage",
-      "version": "2.4.0",
+      "version": "3.0.0-rc.0",
       "dependencies": {
         "@tessellation/core": "workspace:*",
       },
