@@ -10,6 +10,7 @@ import {
   MetricsRegistry,
   Tracer,
 } from '@tessellation/core';
+import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
 import type {
   AnyTable,
   MigrationStatus,
@@ -106,7 +107,11 @@ export class SqliteDatabase
     readonly name: string,
     private readonly settings: SqliteSettings,
   ) {
-    super(new AsyncContext<Transaction>(`${name} transaction`), sqliteQueries);
+    super(
+      new AsyncContext<Transaction>(`${name} transaction`),
+      sqliteQueries,
+      inject(PROVIDED_ENCRYPTION, { optional: true }),
+    );
     this.log = inject(Logger).child(name);
     this.durations = inject(MetricsRegistry).histogram(
       'db_query_duration_seconds',

@@ -92,6 +92,48 @@ hold every value, and `overlaps([...])`, for any.
 has the database refuse others too, whatever writes them. `generate` changes
 the constraint with the list, which a PostgreSQL enum type makes hard.
 
+`mapped()` gives a column another type in the application than in the
+database, for rows as well as for queries:
+
+```ts
+const products = table('products', {
+  id: id(),
+  price: mapped(integer(), {
+    toDatabase: (money: Money) => money.cents,
+    fromDatabase: (cents) => new Money(cents),
+  }),
+});
+
+await db.from(products).find({ where: { price: lt(new Money(500)) } });
+```
+
+The database compares and sorts what is stored, here the cents.
+
+### Encrypted columns
+
+`encrypted()` stores a value that only the application can read, with the keys
+of [`provideEncryption()`](../core#encryption-and-tokens):
+
+```ts
+const customers = table('customers', {
+  id: id(),
+  taxNumber: encrypted(),
+  address: encrypted<Address>().nullable(), // any JSON value
+});
+```
+
+- The column is `text`. The database can't compare or sort it, so queries only
+  take `null` and `ne(null)` for it, and it can't have a default in the schema.
+- To find rows by the value, keep a signature beside it, which is the same for
+  the same text: `taxNumberKey: encryption.sign(taxNumber, 'tax-number')`.
+- A value can only be read in the column it was written for. Before you rename
+  the table or the column, keep the old names with
+  `encrypted({ purpose: 'customers.tax_number' })`.
+- Existing plain text isn't encrypted by a migration. Add a new column, copy
+  the values over in the application, and drop the old one.
+- After a change of key, update each row with its own values before you remove
+  the old key.
+
 ### Generated columns
 
 The database can compute a column from others in the row, and keep it up to

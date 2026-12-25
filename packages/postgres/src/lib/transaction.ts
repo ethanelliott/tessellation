@@ -1,5 +1,18 @@
 import type { Connection } from './replicas.js';
 
+export type IsolationLevel =
+  'read committed' | 'repeatable read' | 'serializable';
+
+export interface TransactionOptions {
+  isolation?: IsolationLevel;
+  readOnly?: boolean;
+  /**
+   * Times to rerun the transaction after a serialization failure or deadlock.
+   * Defaults to `postgres.transactionRetries`.
+   */
+  retries?: number;
+}
+
 export const ABORTED = '25P02';
 export const RETRYABLE = new Set(['40001', '40P01']);
 

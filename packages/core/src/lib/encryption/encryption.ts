@@ -17,7 +17,9 @@ import {
 import { type Secret, secret } from '../config/secret.js';
 import { field, list } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
+import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
+import { InjectionToken } from '../di/token.js';
 
 const VERSION = 1;
 const ID_BYTES = 4;
@@ -56,6 +58,11 @@ export const EncryptionConfig = defineConfig(
 export class DecryptionError extends Error {
   override readonly name = 'DecryptionError';
 }
+
+/** The application's `Encryption`, for packages that use it only when `provideEncryption()` is there. */
+export const PROVIDED_ENCRYPTION = new InjectionToken<Encryption>(
+  'PROVIDED_ENCRYPTION',
+);
 
 interface RootKey {
   readonly id: Buffer;
@@ -227,6 +234,7 @@ export function provideEncryption(
     ...provideConfig(EncryptionConfig, values),
     provideTestConfig(EncryptionConfig, { keys: ['test'.repeat(8)] }),
     Encryption,
+    provide(PROVIDED_ENCRYPTION, { useFactory: () => inject(Encryption) }),
     onStart(() => {
       inject(Encryption);
       return undefined;
