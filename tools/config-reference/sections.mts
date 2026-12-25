@@ -93,6 +93,12 @@ export const SECTIONS: readonly SectionSource[] = [
     provider: '`provideHttp()` from `@tessellation/http`',
   },
   {
+    key: 'webPush',
+    file: 'packages/http/src/lib/push/web-push.ts',
+    shape: 'shape',
+    provider: '`provideWebPush()`',
+  },
+  {
     key: 'postgres',
     file: 'packages/postgres/src/lib/config.ts',
     shape: 'postgresShape',
