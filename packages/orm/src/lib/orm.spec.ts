@@ -707,14 +707,14 @@ describe('conditions on related rows', () => {
 
   it('matches the row a relation points to', async () => {
     expect(await whereOf({ name: 'Soup', author: { role: 'admin' } })).toEqual({
-      text: '"name" = ? and exists (select 1 from "users" as "related_1" where "related_1"."id" = "recipes"."author_id" and "related_1"."role" = ?)',
+      text: '"name" = ? and exists (select 1 from "users" "related_1" where "related_1"."id" = "recipes"."author_id" and "related_1"."role" = ?)',
       values: ['Soup', 'admin'],
     });
   });
 
   it('matches some, none or every one of many rows', async () => {
     const link =
-      'exists (select 1 from "steps" as "related_1" where "related_1"."recipe_id" = "recipes"."id"';
+      'exists (select 1 from "steps" "related_1" where "related_1"."recipe_id" = "recipes"."id"';
 
     expect(
       await whereOf({ steps: { some: { text: like('boil%') }, none: {} } }),
@@ -743,7 +743,7 @@ describe('conditions on related rows', () => {
 
     expect(queries[0]).toEqual(
       new Fragment(
-        'select count(*) as count from "notes" where ("id" = ? or not (exists (select 1 from "recipes" as "related_1" where "related_1"."id" = "notes"."recipe_id" and exists (select 1 from "users" as "related_2" where "related_2"."id" = "related_1"."author_id" and "related_2"."display_name" = ?))))',
+        'select count(*) as count from "notes" where ("id" = ? or not (exists (select 1 from "recipes" "related_1" where "related_1"."id" = "notes"."recipe_id" and exists (select 1 from "users" "related_2" where "related_2"."id" = "related_1"."author_id" and "related_2"."display_name" = ?))))',
         [1, 'Ada'],
       ),
     );

@@ -1,0 +1,298 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  type Application,
+  createApplication,
+  provideConfigValues,
+} from '@tessellation/core';
+import {
+  anyOf,
+  count,
+  deletedAt,
+  gt,
+  id,
+  index,
+  integer,
+  lt,
+  relations,
+  type Row,
+  StaleRowError,
+  table,
+  text,
+  updatedAt,
+  version,
+} from '@tessellation/orm';
+import { generateMigration } from '@tessellation/orm/dialect';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { TestSchemas } from '../../../test-schemas.js';
+import { Database, provideDatabase } from '../../index.js';
+import { oracleSchema } from './schema-dialect.js';
+import { migratedSchema } from './scratch.js';
+
+const authors = table('authors', {
+  id: id(),
+  name: text(),
+  deletedAt: deletedAt(),
+});
+
+const noteTable = table(
+  'notes',
+  {
+    id: id(),
+    slug: text().unique(),
+    body: text(),
+    views: integer().default(0),
+    authorId: integer(),
+    version: version(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  { indexes: (c) => [index(c.authorId).where(`${c.deletedAt.sql} is null`)] },
+);
+
+const tags = table('tags', { id: id(), name: text(), deletedAt: deletedAt() });
+
+const noteTags = table(
+  'note_tags',
+  { noteId: integer(), tagId: integer(), deletedAt: deletedAt() },
+  { primaryKey: (c) => [c.noteId, c.tagId] },
+);
+
+const notes = relations(noteTable, (r) => ({
+  author: r.one(authors, 'authorId'),
+  tags: r.manyToMany(tags, noteTags, { from: 'noteId', to: 'tagId' }),
+}));
+
+const writers = relations(authors, (r) => ({
+  notes: r.many(notes, 'authorId'),
+}));
+
+const tables = [writers, notes, tags, noteTags];
+
+const apps: Application[] = [];
+const directories: string[] = [];
+const schemas = new TestSchemas();
+let scratchUrl: string;
+
+beforeAll(async () => {
+  scratchUrl = await schemas.create();
+});
+
+afterAll(() => schemas.drop());
+
+afterEach(async () => {
+  await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+async function start(): Promise<Database> {
+  const directory = mkdtempSync(join(tmpdir(), 'orm-lifecycle-'));
+  directories.push(directory);
+  await generateMigration({
+    tables,
+    current: await migratedSchema(directory, scratchUrl),
+    dialect: oracleSchema,
+    directory,
+    name: 'create notes',
+  });
+  const app = createApplication({
+    providers: [
+      provideConfigValues({
+        logging: { level: 'silent' },
+        oracle: {
+          url: await schemas.create(),
+          migrations: directory,
+          checkSchema: 'fail',
+        },
+      }),
+      provideDatabase({ tables }),
+    ],
+  });
+  apps.push(app);
+  await app.start();
+  return app.injector.get(Database);
+}
+
+async function seeded(db: Database): Promise<Row<typeof noteTable>[]> {
+  const [ada] = await db.from(authors).insertMany([{ name: 'Ada' }]);
+  return db.from(notes).insertMany(
+    ['one', 'two', 'three'].map((slug) => ({
+      slug,
+      body: slug,
+      authorId: ada.id,
+    })),
+  );
+}
+
+describe('deletedAt()', () => {
+  it('marks rows as deleted and leaves them out until they are restored', async () => {
+    const db = await start();
+    const [one, two] = await seeded(db);
+    const repository = db.from(notes);
+    const old = new Date('2020-01-01T00:00:00.000Z');
+    await repository.update({ slug: 'one' }, { updatedAt: old });
+
+    expect(await repository.delete({ slug: anyOf(['one', 'two']) })).toBe(2);
+    expect(await repository.delete({ slug: 'one' })).toBe(0);
+
+    const slugs = await repository.find({ select: ['slug'] });
+    expect(slugs).toEqual([{ slug: 'three' }]);
+    expect(await repository.count()).toBe(1);
+    expect(await repository.count({ or: [{ id: one.id }, { id: 3 }] })).toBe(1);
+    expect(await repository.exists({ slug: 'one' })).toBe(false);
+    expect((await repository.page({ limit: 5 })).items).toHaveLength(1);
+    expect(await repository.aggregate({ select: { all: count() } })).toEqual([
+      { all: 1 },
+    ]);
+    const streamed: string[] = [];
+    for await (const { slug } of repository.stream()) {
+      streamed.push(slug);
+    }
+    expect(streamed).toEqual(['three']);
+    expect(await repository.update({ slug: 'one' }, { body: 'x' })).toEqual([]);
+    expect(await repository.increment({ slug: 'one' }, { views: 1 })).toEqual(
+      [],
+    );
+
+    const everything = repository.withDeleted();
+    expect(await everything.count()).toBe(3);
+    const deleted = await everything.findOne({ where: { slug: 'one' } });
+    expect(deleted?.deletedAt).toBeInstanceOf(Date);
+    expect(deleted?.updatedAt.getTime()).toBeGreaterThan(old.getTime());
+    expect(await everything.delete({ slug: 'one' })).toBe(0);
+    expect(await everything.findOne({ where: { slug: 'one' } })).toEqual(
+      deleted,
+    );
+
+    const restored = await repository.restore({
+      slug: anyOf(['one', 'three']),
+    });
+    expect(restored).toMatchObject([{ slug: 'one', deletedAt: null }]);
+    expect(await repository.count()).toBe(2);
+
+    const later = new Date(Date.now() + 60_000);
+    expect(await repository.purge({ deletedAt: lt(later) })).toBe(1);
+    expect(await everything.exists({ id: two.id })).toBe(false);
+    await expect(repository.purge({})).rejects.toThrow('names the rows');
+    await expect(repository.restore({})).rejects.toThrow('names the rows');
+  });
+
+  it('leaves deleted rows out of relations to many, but not to one', async () => {
+    const db = await start();
+    await seeded(db);
+    const labels = await db
+      .from(tags)
+      .insertMany([{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+    await db
+      .from(noteTags)
+      .insertMany(labels.map((tag) => ({ noteId: 3, tagId: tag.id })));
+    await db.from(notes).delete({ slug: 'one' });
+    await db.from(tags).delete({ name: 'a' });
+    await db.from(noteTags).delete({ tagId: labels[1].id });
+
+    const writer = await db.from(writers).findOne({
+      with: { notes: { select: ['slug'], with: { tags: true } } },
+    });
+    expect(writer?.notes).toMatchObject([
+      { slug: 'two', tags: [] },
+      { slug: 'three', tags: [{ name: 'c' }] },
+    ]);
+    const some = (name: string): Promise<number> =>
+      db.from(notes).count({ tags: { some: { name } } });
+    expect(await Promise.all([some('a'), some('b'), some('c')])).toEqual([
+      0, 0, 1,
+    ]);
+    const written = db.from(writers);
+    expect(await written.count({ notes: { some: { slug: 'one' } } })).toBe(0);
+    expect(await written.count({ notes: { every: { id: gt(1) } } })).toBe(1);
+
+    const everything = await db
+      .from(writers)
+      .withDeleted()
+      .findOne({
+        where: { notes: { some: { slug: 'one' } } },
+        with: { notes: { with: { tags: true } } },
+      });
+    expect(everything?.notes.map((note) => note.tags.length)).toEqual([
+      0, 0, 3,
+    ]);
+
+    await db.from(authors).delete({ name: 'Ada' });
+    const orphan = await db.from(notes).findOne({
+      where: { author: { name: 'Ada' } },
+      with: { author: true },
+    });
+    expect(orphan?.author.name).toBe('Ada');
+    expect(await db.from(notes).count({ author: { deletedAt: null } })).toBe(0);
+  });
+
+  it('restores a deleted row that an upsert writes', async () => {
+    const db = await start();
+    await seeded(db);
+    const repository = db.from(notes);
+    await repository.delete({ slug: 'one' });
+    const row = { slug: 'one', body: 'again', authorId: 1 };
+    const stored = await repository.upsert(row, { conflict: ['slug'] });
+    expect(stored).toMatchObject({ id: 1, body: 'again', deletedAt: null });
+    await repository.delete({ slug: 'one' });
+    const kept = await repository.upsert(
+      { ...row, body: 'ignored' },
+      { conflict: ['slug'], update: [] },
+    );
+    expect(kept).toMatchObject({ body: 'again', deletedAt: null });
+  });
+});
+
+describe('version()', () => {
+  it('counts every write, whatever value it is given', async () => {
+    const db = await start();
+    const [note] = await seeded(db);
+    const repository = db.from(notes);
+    expect(note.version).toBe(1);
+    const where = { slug: 'one' };
+    const versions = [
+      await repository.update(where, { body: 'x', version: 1 }),
+      await repository.increment(where, { views: 1, version: 7 }),
+      [
+        await repository.upsert(
+          { slug: 'one', body: 'y', authorId: 1, version: 1 },
+          { conflict: ['slug'] },
+        ),
+      ],
+      (await repository.delete(where), await repository.restore(where)),
+    ].map(([row]) => row.version);
+    expect(versions).toEqual([2, 3, 4, 6]);
+    await expect(repository.update(where, { version: 9 })).rejects.toThrow(
+      'at least one column',
+    );
+  });
+
+  it('updates a row only as it was read', async () => {
+    const db = await start();
+    await seeded(db);
+    const repository = db.from(notes);
+    const read = await repository.findOne({ where: { slug: 'one' } });
+    const mine = { ...read, body: 'mine' };
+    const stored = await repository.updateUnchanged(mine, mine);
+    expect(stored).toMatchObject({ body: 'mine', version: 2 });
+
+    const late = repository.updateUnchanged(mine, { body: 'late' });
+    await expect(late).rejects.toBeInstanceOf(StaleRowError);
+    await expect(late).rejects.toThrow('The notes row was changed');
+    const results = await Promise.allSettled(
+      ['a', 'b', 'c'].map((body) =>
+        repository.updateUnchanged(stored, { body }),
+      ),
+    );
+    const updated = results.filter(({ status }) => status === 'fulfilled');
+    expect(updated).toHaveLength(1);
+    await expect(
+      repository.updateUnchanged({ id: 1 }, { body: 'x' }),
+    ).rejects.toThrow("needs the row's version");
+  });
+});

@@ -22,6 +22,9 @@
       "path": "./packages/sqlite"
     },
     {
+      "path": "./packages/oracle"
+    },
+    {
       "path": "./packages/orm"
     },
     {

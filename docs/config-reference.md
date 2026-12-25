@@ -287,6 +287,32 @@ Registered by `provideDatabase()` from `@tessellation/sqlite`; a database from `
 | `sqlite.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
 | `sqlite.checkSchema` | one of `off`, `warn`, `fail` | `warn` | What to do on start when the database differs from `tables`: `warn`, `fail` or `off`. |
 
+## oracle
+
+Registered by `provideDatabase()` from `@tessellation/oracle`; a database from `defineDatabase(name)` reads the same settings under `name`.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `oracle.url` | secret: an oracle:// URL |  | Connection URL, such as `oracle://user:pass@host:1521/service`. |
+| `oracle.connectString` | string: a connect string |  | Where the database is, when not given in `url`: `host:port/service`, a connect descriptor, or a name in `tnsnames.ora`. |
+| `oracle.user` | string: a user name |  | User name, when not given in `url`. |
+| `oracle.password` | secret string |  | Password, when not given in `url`; read it from a file with `${file:...}`. |
+| `oracle.schema` | string: a schema name in lower case |  | The schema that names without one are in, when it is not the user's own. |
+| `oracle.configDirectory` | string: a directory |  | Directory of `tnsnames.ora`. |
+| `oracle.walletDirectory` | string: a directory |  | Directory of the wallet, `ewallet.pem`, for mutual TLS as with Autonomous Database. |
+| `oracle.walletPassword` | secret string |  | Password of the wallet. |
+| `oracle.max` | integer, 1 to 1000 | `10` | Pool size. |
+| `oracle.idleTimeout` | duration | `30s` | Close idle connections after this long. |
+| `oracle.connectionTimeout` | duration | `5s` | Give up connecting after this long. |
+| `oracle.connectAttempts` | integer, 1 to 100 | `5` | Connection attempts on start, with backoff. |
+| `oracle.statementTimeout` | duration |  | Cancel statements running longer than this. Migrations are not limited. |
+| `oracle.slowQuery` | duration | `1s` | Log queries slower than this at warn level. |
+| `oracle.preparedStatements` | integer, 0 to 10000 | `100` | How many statements each connection keeps ready to run again. |
+| `oracle.transactionRetries` | integer, 0 to 10 | `0` | Default for `transaction()`'s `retries`. |
+| `oracle.migrations` | string: a directory |  | Directory of migrations, applied in name order on start. |
+| `oracle.migrationLockTimeout` | duration | `5m` | How long to wait for another instance's migrations. |
+| `oracle.checkSchema` | one of `off`, `warn`, `fail` | `warn` | What to do on start when the database differs from `tables`: `warn`, `fail` or `off`. |
+
 ## queues
 
 Registered by `provideQueues()` from `@tessellation/postgres` or `@tessellation/sqlite`.

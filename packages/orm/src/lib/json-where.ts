@@ -43,16 +43,20 @@ interface Place<Q extends SqlFragment> {
 export function matchColumn<Q extends SqlFragment>(
   column: Q,
   condition: Condition<unknown>,
-  { dialect, key }: { dialect: QueryDialect<Q>; key: string },
+  {
+    dialect,
+    key,
+    driver,
+  }: {
+    readonly dialect: QueryDialect<Q>;
+    readonly key: string;
+    readonly driver: (operand: unknown) => unknown;
+  },
 ): Q {
   const { operator } = condition;
   return operator === 'matching' || isListOperator(operator)
     ? matchValue(condition, { dialect, column, path: [] })
-    : comparison(column, condition, {
-        dialect,
-        key,
-        driver: (operand) => JSON.stringify(operand),
-      });
+    : comparison(column, condition, { dialect, key, driver });
 }
 
 function matchJson<Q extends SqlFragment>(

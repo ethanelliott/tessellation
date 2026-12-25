@@ -20,6 +20,7 @@ const PACKAGES = [
   'orm',
   'postgres',
   'sqlite',
+  'oracle',
   'bullmq',
   'cli',
   'redis',

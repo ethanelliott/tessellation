@@ -7,6 +7,7 @@ import {
   type ColumnDialect,
   type DatabaseSchema,
   describeTables,
+  quoted,
 } from './schema.js';
 
 export interface RenderedMigration {
@@ -69,7 +70,7 @@ export async function generateMigration(
     reverse.filter((change) => change.kind !== 'dropTable'),
   );
   const warnings = [
-    ...renameHints(changes),
+    ...renameHints(changes, options.dialect),
     ...up.warnings,
     ...undoing.warnings.map((warning) => `down: ${warning}`),
   ];
@@ -162,7 +163,10 @@ function template(text: string): string {
   return `\`${escaped}\``;
 }
 
-function renameHints(changes: readonly SchemaChange[]): string[] {
+function renameHints(
+  changes: readonly SchemaChange[],
+  dialect: SchemaDialect,
+): string[] {
   const hints: string[] = [];
   for (const dropped of changes) {
     if (dropped.kind !== 'dropColumn') {
@@ -174,7 +178,7 @@ function renameHints(changes: readonly SchemaChange[]): string[] {
     );
     if (added?.kind === 'addColumn') {
       hints.push(
-        `${dropped.table.name}.${dropped.column.name} is dropped and ${added.column.name} added. If it was renamed, replace both with: alter table "${dropped.table.name}" rename column "${dropped.column.name}" to "${added.column.name}"`,
+        `${dropped.table.name}.${dropped.column.name} is dropped and ${added.column.name} added. If it was renamed, replace both with: alter table ${quoted(dialect, dropped.table.name)} rename column ${quoted(dialect, dropped.column.name)} to ${quoted(dialect, added.column.name)}`,
       );
     }
   }

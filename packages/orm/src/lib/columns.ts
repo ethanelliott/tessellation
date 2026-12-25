@@ -55,6 +55,7 @@ export interface ColumnConfig {
   readonly encryptedFor?: string;
   readonly checked?: boolean;
   readonly generated?: string;
+  readonly long?: boolean;
 }
 
 declare const GENERATED: unique symbol;
@@ -312,8 +313,23 @@ export function array<T extends string | number | bigint | boolean>(
   return column('array', { element: of.config });
 }
 
-export function text(): Column<string, false, false, false> {
-  return column('text');
+export interface TextOptions {
+  /**
+   * Whether values may be longer than 4000 bytes, which matters on Oracle
+   * alone: it keeps them as a `clob`, which it can search with `like()` and
+   * compare with `eq()`, but neither sort nor index.
+   */
+  long?: boolean;
+}
+
+/** Text. */
+export function text({ long = false }: TextOptions = {}): Column<
+  string,
+  false,
+  false,
+  false
+> {
+  return column('text', { long });
 }
 
 /**

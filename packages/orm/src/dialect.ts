@@ -7,9 +7,13 @@ export type {
   JsonType,
   ListOperator,
   QueryDialect,
+  ReturnedColumn,
+  RowSlice,
   SearchTerms,
   SqlTag,
   TextSearch,
+  UpsertQuery,
+  WriteDialect,
 } from './lib/dialect.js';
 export { checkSchema, type SchemaCheck } from './lib/migrations/check.js';
 export {
@@ -60,3 +64,4 @@ export {
 export { createSqlTag, isSqlQuery } from './lib/sql.js';
 export { isTable, metaOf, type TableMeta, tableName } from './lib/table.js';
 export { vectorSize, vectorValue } from './lib/vector.js';
+export { wordSearch } from './lib/word-search.js';

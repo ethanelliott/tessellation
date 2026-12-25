@@ -2,8 +2,8 @@
 
 Tables defined in TypeScript, with typed rows, queries and relations, and
 migrations generated from the definitions. It runs on
-[`@tessellation/postgres`](../postgres) or [`@tessellation/sqlite`](../sqlite)
-through their `Database`, so its queries join the ambient transaction and are
+[`@tessellation/postgres`](../postgres), [`@tessellation/sqlite`](../sqlite) or
+[`@tessellation/oracle`](../oracle) through their `Database`, so its queries join the ambient transaction and are
 traced like any other. Needs Node.js 26 or later.
 
 ```sh
@@ -55,22 +55,22 @@ export type NewRecipe = Insert<typeof recipes>;
 and `Update` makes every column optional. Keys become `snake_case` column
 names; `.named()` overrides one, and `casing: 'preserve'` a table.
 
-| Column                       | PostgreSQL                 | SQLite                   | TypeScript   |
-| ---------------------------- | -------------------------- | ------------------------ | ------------ |
-| `id()`                       | `integer` identity         | `integer primary key`    | `number`     |
-| `integer()`                  | `integer`                  | `integer`                | `number`     |
-| `bigint()`                   | `bigint`                   | `integer`                | `bigint`     |
-| `real()`                     | `double precision`         | `real`                   | `number`     |
-| `text()`, `oneOf([...])`     | `text`                     | `text`                   | `string`     |
-| `uuid()`                     | `uuid`                     | `text`                   | `string`     |
-| `boolean()`                  | `boolean`                  | `integer`, 0 or 1        | `boolean`    |
-| `timestamp()`, `createdAt()` | `timestamp with time zone` | `text`, ISO 8601         | `Date`       |
-| `date()`                     | `date`                     | `text`                   | `YYYY-MM-DD` |
-| `json<T>()`                  | `jsonb`                    | `text`                   | `T`          |
-| `bytes()`                    | `bytea`                    | `blob`                   | `Uint8Array` |
-| `decimal(12, 2)`             | `numeric(12,2)`            | `integer`, in hundredths | `string`     |
-| `array(text())`              | `text[]`                   | `text`, as JSON          | `string[]`   |
-| `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `number[]`   |
+| Column                       | PostgreSQL                 | SQLite                   | Oracle                              | TypeScript   |
+| ---------------------------- | -------------------------- | ------------------------ | ----------------------------------- | ------------ |
+| `id()`                       | `integer` identity         | `integer primary key`    | `number(10)` identity               | `number`     |
+| `integer()`                  | `integer`                  | `integer`                | `number(10)`                        | `number`     |
+| `bigint()`                   | `bigint`                   | `integer`                | `number(19)`                        | `bigint`     |
+| `real()`                     | `double precision`         | `real`                   | `binary_double`                     | `number`     |
+| `text()`, `oneOf([...])`     | `text`                     | `text`                   | `varchar2(4000)`, or `clob`         | `string`     |
+| `uuid()`                     | `uuid`                     | `text`                   | `varchar2(36)`                      | `string`     |
+| `boolean()`                  | `boolean`                  | `integer`, 0 or 1        | `boolean`                           | `boolean`    |
+| `timestamp()`, `createdAt()` | `timestamp with time zone` | `text`, ISO 8601         | `timestamp(3) with local time zone` | `Date`       |
+| `date()`                     | `date`                     | `text`                   | `date`                              | `YYYY-MM-DD` |
+| `json<T>()`                  | `jsonb`                    | `text`                   | `json`                              | `T`          |
+| `bytes()`                    | `bytea`                    | `blob`                   | `blob`                              | `Uint8Array` |
+| `decimal(12, 2)`             | `numeric(12,2)`            | `integer`, in hundredths | `number(12,2)`                      | `string`     |
+| `array(text())`              | `text[]`                   | `text`, as JSON          | `json`                              | `string[]`   |
+| `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `vector(1536,float32)`              | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
 `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`, `generatedAs(sql)`.
@@ -83,6 +83,9 @@ ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
 than the column throws rather than being rounded. Comparisons, sorting, `sum`,
 `min` and `max` are exact too, and `increment()` takes text:
 `increment({ id }, { balance: '-4.99' })`. SQLite holds up to 18 digits.
+
+`text({ long: true })` holds more than 4000 bytes on Oracle, and is the same as
+`text()` elsewhere. Oracle neither sorts nor indexes it.
 
 `array()` holds `text`, `oneOf`, `uuid`, `integer`, `bigint`, `real` or
 `boolean` values. `where` compares it with `contains([...])`, for lists that
@@ -208,7 +211,8 @@ table(
   from `c.<key>.sql`. The index's name carries a hash of the condition, so
   changing it drops the old index and creates the new one.
 - `.using()` picks the method: `btree` (the default), `hash`, `gin`, `gist` or
-  `brin`. SQLite only has `btree`, and `generate` refuses anything else there.
+  `brin`. SQLite and Oracle only have `btree`, and `generate` refuses anything
+  else there.
 
 Indexes are named `<table>_<columns>_idx`, or `_key` when unique.
 
@@ -292,10 +296,11 @@ await db.from(customerTotals).find({
   while views read it.
 - Writing to a view throws.
 
-PostgreSQL can keep the rows on disk, with `materialized: true` and `indexes`.
+PostgreSQL and Oracle can keep the rows on disk, with `materialized: true` and `indexes`.
 They stay as they are until `await db.from(customerTotals).refresh()`, for
 example in a [scheduled job](../core#scheduled-jobs). With a unique index,
-`refresh({ concurrently: true })` lets others read in the meantime.
+`refresh({ concurrently: true })` lets others read in the meantime, as they always
+can on Oracle.
 
 ## Type checking
 
@@ -494,8 +499,8 @@ words together and `-` leaves out rows with a word.
 - **PostgreSQL** finds other forms of a word, such as `tomatoes`, by the rules of
   `language`: `english` by default, or `simple` for none. `generate` adds an
   index. It holds up to 1 MB of words per row, and longer text fails to insert.
-- **SQLite** looks for the text itself, also inside words, and reads every row.
-  That suits development and small tables.
+- **SQLite** and **Oracle** look for the text itself, also inside words, and read
+  every row. That suits development and small tables.
 
 ### Nearest vectors
 
@@ -530,6 +535,8 @@ product.
   can return fewer than `limit`. Leave the index out for exact results.
 - **SQLite** compares every row that matches `where`, so results are exact, and
   slow on large tables. It has no index for vectors and `.index()` does nothing.
+- **Oracle** also compares every row, unless a migration of your own makes a
+  vector index. `.index()` does nothing.
 
 `stream()` takes the options of `find()` and yields one row at a time, read
 from the database in batches, for results too large to hold in memory:
@@ -668,7 +675,7 @@ await withTenant('acme', async () => {
 ## Broken constraints
 
 `constraintViolation()` tells which rule of the database an error is about, the
-same way for PostgreSQL and SQLite: `unique`, `reference`, `required` or
+same way for PostgreSQL, SQLite and Oracle: `unique`, `reference`, `required` or
 `check`, with the columns or the constraint where the database names them. Let
 the database decide, rather than looking first, since another request can insert
 the same value in between:
@@ -743,10 +750,10 @@ application with `bootstrapApplication()` and calls them inside
 
 ## Migrations
 
-Each database package has a command, `tessellation-postgres` or
-`tessellation-sqlite`. It reads the migrations directory and the database
+Each database package has a command: `tessellation-postgres`,
+`tessellation-sqlite` or `tessellation-oracle`. It reads the migrations directory and the database
 from the application's config files, as the application would: the
-`postgres` or `sqlite` section, or another with `--config <section>`.
+`postgres`, `sqlite` or `oracle` section, or another with `--config <section>`.
 `--migrations` and `--database` override them.
 
 ```sh
@@ -797,7 +804,8 @@ PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `vector()` columns), or with `--url`, in a temporary schema of a scratch
 database. That schema doesn't see an extension installed among other tables, so
 for vectors give `--url` an empty database. SQLite migrations are built in memory; changes SQLite cannot
-make in place rebuild the table and keep its rows.
+make in place rebuild the table and keep its rows. Oracle migrations are built in
+the schema of [a user made for it](../oracle#tables), named with `--url`.
 
 Pass the tables to `provideDatabase({ tables })` to compare them with the
 database after migrations run on start. Differences are logged at warn, or fail
@@ -805,7 +813,7 @@ the start with `checkSchema: fail`.
 
 ## Database packages
 
-`@tessellation/postgres` and `@tessellation/sqlite` share their SQL layer
+`@tessellation/postgres`, `@tessellation/sqlite` and `@tessellation/oracle` share their SQL layer
 through `@tessellation/orm/dialect`: the `sql` tag (`createSqlTag`), the
 migration runner (`Migrator` over a `MigrationStore`), migration files, the
 startup schema check, schema introspection types and the `generate`/`check`

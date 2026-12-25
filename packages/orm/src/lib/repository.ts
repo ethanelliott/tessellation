@@ -22,7 +22,7 @@ import type {
   VectorKeyOf,
   WithOption,
 } from './find-options.js';
-import { insertBatches, type PlannedRow } from './insert-batches.js';
+import type { PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowWrites } from './row-writes.js';
@@ -37,6 +37,8 @@ import {
 import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import {
   type AnyTable,
+  columnName,
+  columnOf,
   type Insert,
   metaOf,
   type Row,
@@ -49,6 +51,7 @@ import type {
   InsertOrIgnoreOptions,
   UpsertOptions,
 } from './write-options.js';
+import { type RowWriter, writtenRows } from './written-rows.js';
 
 /**
  * Typed queries on one table: `db.from(recipes)`. Queries go through the
@@ -310,8 +313,12 @@ export class Repository<
     values: readonly Insert<T>[],
     { conflict }: InsertOrIgnoreOptions<T> = {},
   ): Promise<Row<T>[]> {
-    return this.write(this.writes.insert(values), ({ rows }) =>
-      this.statements.insertOrIgnore(rows, conflict),
+    return this.write(
+      this.writes.insert(values),
+      ({ rows }) => this.statements.insertOrIgnore(rows, conflict),
+      {
+        conflict: conflict?.map((key) => columnName(columnOf(this.table, key))),
+      },
     );
   }
 
@@ -452,34 +459,20 @@ export class Repository<
 
   private async write(
     planned: readonly PlannedRow[],
-    statement: (batch: {
-      rows: PlannedRow['values'][];
-      update: readonly string[];
-    }) => Q,
+    statement: RowWriter<Q>['statement'],
+    ignoring?: RowWriter<Q>['ignoring'],
   ): Promise<Row<T>[]> {
-    const batches = insertBatches(
-      planned,
-      (this.dialect.maxParameters ?? Number.POSITIVE_INFINITY) -
-        metaOf(this.table).keys.length,
+    const { statements, executor } = this;
+    return this.asRows(
+      await writtenRows(planned, { statements, executor, statement, ignoring }),
     );
-    const run = async (): Promise<Row<T>[]> => {
-      const written: Row<T>[][] = [];
-      for (const batch of batches) {
-        const query = statement({
-          rows: batch.map((row) => row.values),
-          update: batch[0]?.update ?? [],
-        });
-        written.push(await this.rows(this.statements.returning(query)));
-      }
-      return written.flat();
-    };
-    return batches.length > 1 && this.executor.transaction !== undefined
-      ? this.executor.transaction(run)
-      : run();
   }
 
   async rows(query: Q): Promise<Row<T>[]> {
-    const { rows } = await this.executor.query(query);
+    return this.asRows((await this.executor.query(query)).rows);
+  }
+
+  private asRows(rows: readonly Values[]): Row<T>[] {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reader reads and converts every column.
     return rows.map(wholeRowReader(this.table, this.dialect)) as Row<T>[];
   }

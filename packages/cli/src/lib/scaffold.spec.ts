@@ -17,7 +17,7 @@ import { type DatabaseChoice, scaffold } from '../index.js';
 
 const WORKSPACE = resolve(import.meta.dirname, '../../../..');
 const SCRATCH = resolve(import.meta.dirname, '../../out-tsc/scaffold');
-const PACKAGES = ['core', 'http', 'orm', 'sqlite', 'postgres'];
+const PACKAGES = ['core', 'http', 'orm', 'sqlite', 'postgres', 'oracle'];
 
 const Manifest = z.object({
   name: z.string(),
@@ -125,7 +125,7 @@ describe('scaffold', () => {
     );
   });
 
-  it.each<DatabaseChoice>(['sqlite', 'postgres', 'none'])(
+  it.each<DatabaseChoice>(['sqlite', 'postgres', 'oracle', 'none'])(
     'writes a %s application that type-checks and passes its tests',
     (database) => {
       const directory = join(SCRATCH, database);
@@ -137,7 +137,9 @@ describe('scaffold', () => {
       const output = run(directory, 'vitest/vitest.mjs', ['run']);
 
       expect(output).toMatch(
-        database === 'postgres' ? /2 skipped/ : /Tests\s+\d+ passed/,
+        database === 'postgres' || database === 'oracle'
+          ? /2 skipped/
+          : /Tests\s+\d+ passed/,
       );
     },
   );

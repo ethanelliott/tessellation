@@ -1,5 +1,6 @@
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
+import { sliced } from './sliced.js';
 import {
   type AnyTable,
   checkComparable,
@@ -55,16 +56,6 @@ export interface UpsertParts {
 
 export function preciseAlias(key: string): string {
   return `precise:${key}`;
-}
-
-export function limitOf<Q extends SqlFragment>(
-  dialect: QueryDialect<Q>,
-  limit: number,
-): Q {
-  const rows = count(limit, 'limit');
-  return dialect.limit === undefined
-    ? dialect.sql`${rows}`
-    : dialect.limit(rows);
 }
 
 const columnTexts = new WeakMap<object, WeakMap<TableMeta, string>>();
@@ -132,11 +123,11 @@ export class Statements<Q extends SqlFragment> {
       query = sql`${query} order by ${sql.join(terms)}`;
     }
     if (parts.limit !== undefined || parts.offset !== undefined) {
-      const limit =
-        parts.limit === undefined
-          ? sql.unsafe(this.dialect.noLimit)
-          : limitOf(this.dialect, parts.limit);
-      query = sql`${query} limit ${limit} offset ${count(parts.offset ?? 0, 'offset')}`;
+      query = sliced(this.dialect, query, {
+        limit: parts.limit,
+        offset: parts.offset ?? 0,
+        nearest: parts.nearest !== undefined,
+      });
     }
     return parts.forUpdate === undefined || this.dialect.rowLocks === false
       ? query
@@ -149,16 +140,21 @@ export class Statements<Q extends SqlFragment> {
   }
 
   exists(where: Readonly<Record<string, unknown>>): Q {
-    return this.dialect
-      .sql`select 1 as found from ${this.name}${this.where(where)} limit 1`;
+    const { sql, slice } = this.dialect;
+    const query = sql`select 1 as found from ${this.name}${this.where(where)}`;
+    return slice === undefined
+      ? sql`${query} limit 1`
+      : slice(query, { limit: 1 });
   }
 
   insert(rows: readonly (readonly [string, unknown][])[]): Q {
     this.refuseView();
-    const { sql } = this.dialect;
+    const { sql, writes } = this.dialect;
     const first = rows.at(0);
     if (first === undefined || first.length === 0) {
-      return sql`insert into ${this.name} default values`;
+      return writes === undefined
+        ? sql`insert into ${this.name} default values`
+        : writes.insertDefaults(this.name, this.identifier(this.writable()));
     }
     const names = sql.join(
       first.map(([key]) =>
@@ -174,8 +170,27 @@ export class Statements<Q extends SqlFragment> {
     return sql`insert into ${this.name} (${names}) values ${values}`;
   }
 
+  private writable(): string {
+    const { keys } = metaOf(this.table);
+    return (
+      keys.find(
+        (key) => columnOf(this.table, key).config.generated === undefined,
+      ) ?? keys[0]
+    );
+  }
+
   returning(query: Q): Q {
-    return this.dialect.sql`${query} returning ${this.columns}`;
+    const { sql, writes } = this.dialect;
+    return writes === undefined
+      ? sql`${query} returning ${this.columns}`
+      : writes.returning(
+          query,
+          metaOf(this.table).keys.map((key) => {
+            const { config } = columnOf(this.table, key);
+            const name = columnName(columnOf(this.table, key));
+            return { name, identifier: sql.identifier(name), config };
+          }),
+        );
   }
 
   insertOrIgnore(
@@ -184,7 +199,7 @@ export class Statements<Q extends SqlFragment> {
   ): Q {
     const { sql } = this.dialect;
     const insert = this.insert(rows);
-    if (rows[0]?.length === 0) {
+    if (rows[0]?.length === 0 || this.dialect.writes !== undefined) {
       return insert;
     }
     const target =
@@ -198,7 +213,7 @@ export class Statements<Q extends SqlFragment> {
     rows: readonly (readonly [string, unknown][])[],
     { conflict, update, set, increments }: UpsertParts,
   ): Q {
-    const { sql } = this.dialect;
+    const { sql, writes } = this.dialect;
     const overwritten = update.length > 0 ? update : conflict.slice(0, 1);
     const assignments = [
       ...overwritten.map((key) => {
@@ -211,14 +226,27 @@ export class Statements<Q extends SqlFragment> {
         return sql`${name} = ${this.name}.${name} + ${this.value(key, amount)}`;
       }),
     ];
-    return sql`${this.insert(rows)} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}${this.ownRows()}`;
-  }
-
-  private ownRows(): Q {
-    const { sql } = this.dialect;
-    return metaOf(this.table).scoped.length === 0
-      ? sql.unsafe('')
-      : sql` where 1 = 1${inScope(this, this.name)}`;
+    const condition =
+      metaOf(this.table).scoped.length === 0
+        ? undefined
+        : sql`1 = 1${inScope(this, this.name)}`;
+    if (writes === undefined) {
+      const where =
+        condition === undefined ? sql.unsafe('') : sql` where ${condition}`;
+      return sql`${this.insert(rows)} on conflict (${this.columnList(conflict)}) do update set ${sql.join(assignments)}${where}`;
+    }
+    this.refuseView();
+    return writes.upsert({
+      table: this.name,
+      columns: (rows[0] ?? []).map(([key, value]) => ({
+        name: this.identifier(key),
+        value: this.value(key, value),
+      })),
+      conflict: conflict.map((key) => this.identifier(key)),
+      setsConflict: overwritten.some((key) => conflict.includes(key)),
+      assignments,
+      condition,
+    });
   }
 
   update({ where, set, increments, withDeleted }: UpdateParts): Q {
@@ -241,7 +269,9 @@ export class Statements<Q extends SqlFragment> {
         `${tableName(this.table)} is not a materialized view, so it is never out of date.`,
       );
     }
-    return sql`refresh materialized view ${sql.unsafe(concurrently ? 'concurrently ' : '')}${this.name}`;
+    return this.dialect.writes === undefined
+      ? sql`refresh materialized view ${sql.unsafe(concurrently ? 'concurrently ' : '')}${this.name}`
+      : this.dialect.writes.refresh(this.name, concurrently);
   }
 
   delete(where: Readonly<Record<string, unknown>>): Q {
@@ -353,15 +383,6 @@ export class Statements<Q extends SqlFragment> {
     const condition = compileRows(where, { table, dialect, withDeleted });
     return condition === undefined ? sql.unsafe('') : sql` where ${condition}`;
   }
-}
-
-function count(value: number, name: string): number {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new TypeError(
-      `${name} must be a whole number of 0 or more, not ${value}.`,
-    );
-  }
-  return value;
 }
 
 export function checkDistinct(

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { type Dialect, DIALECTS } from './templates/dialects.js';
 import { fill } from './templates/fill.js';
 import {
   APPLICATION_YAML,
@@ -8,10 +9,9 @@ import {
   DEV_YAML,
   GITIGNORE,
   MAIN,
-  POSTGRES_CONFIG,
+  ORACLE_README,
   PROD_YAML,
   README,
-  SQLITE_CONFIG,
   TSCONFIG,
 } from './templates/project.js';
 import {
@@ -22,16 +22,11 @@ import {
   NOTES_ROUTES,
   NOTES_SCHEMA,
   NOTES_SPEC,
-  POSTGRES_MIGRATION,
-  POSTGRES_SPEC_DATABASE,
-  POSTGRES_SPEC_SKIP,
-  SQLITE_MIGRATION,
-  SQLITE_SPEC_DATABASE,
 } from './templates/source.js';
 import { CLI_VERSION } from './version.js';
 
 /** The database a new application starts with. */
-export type DatabaseChoice = 'sqlite' | 'postgres' | 'none';
+export type DatabaseChoice = 'sqlite' | 'postgres' | 'oracle' | 'none';
 
 /** What `scaffold()` creates. */
 export interface ScaffoldOptions {
@@ -89,22 +84,19 @@ function packageJson(name: string, database: DatabaseChoice): string {
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
-function sourceFiles(dialect: 'sqlite' | 'postgres'): Files {
-  const postgres = dialect === 'postgres';
+function sourceFiles(dialect: Dialect): Files {
+  const { migration, specDatabase, specSkip } = DIALECTS[dialect];
   const values = {
     DIALECT: dialect,
-    SPEC_DATABASE: postgres ? POSTGRES_SPEC_DATABASE : SQLITE_SPEC_DATABASE,
-    SPEC_SKIP: postgres ? POSTGRES_SPEC_SKIP : '',
+    SPEC_DATABASE: specDatabase,
+    SPEC_SKIP: specSkip,
   };
   return {
     'src/app.ts': fill(NOTES_APP, values),
     'src/schema.ts': NOTES_SCHEMA,
     'src/note-routes.ts': fill(NOTES_ROUTES, values),
     'src/app.spec.ts': fill(NOTES_SPEC, values),
-    'migrations/0001_create_notes.ts': fill(
-      postgres ? POSTGRES_MIGRATION : SQLITE_MIGRATION,
-      values,
-    ),
+    'migrations/0001_create_notes.ts': fill(migration, values),
   };
 }
 
@@ -114,13 +106,6 @@ const HELLO_FILES: Files = {
   'src/app.spec.ts': HELLO_SPEC,
 };
 
-function databaseConfig(database: DatabaseChoice): string {
-  if (database === 'none') {
-    return '';
-  }
-  return database === 'sqlite' ? SQLITE_CONFIG : POSTGRES_CONFIG;
-}
-
 function projectFiles(
   name: string,
   database: DatabaseChoice,
@@ -129,6 +114,7 @@ function projectFiles(
   const values = {
     NAME: name,
     DIALECT: database,
+    SCRATCH_README: database === 'oracle' ? ORACLE_README : '',
     RUN: packageManager === 'npm' ? 'npm run' : packageManager,
     EXEC: packageManager === 'npm' ? 'npx' : `${packageManager} exec`,
   };
@@ -143,7 +129,10 @@ function projectFiles(
     'README.md': fill(README, readme),
     'config/application.yaml': fill(APPLICATION_YAML, {
       ...values,
-      DATABASE_CONFIG: fill(databaseConfig(database), values),
+      DATABASE_CONFIG: fill(
+        database === 'none' ? '' : DIALECTS[database].config,
+        values,
+      ),
     }),
     'config/application-dev.yaml': DEV_YAML,
     'config/application-prod.yaml': PROD_YAML,

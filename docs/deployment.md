@@ -124,7 +124,7 @@ Set the platform's grace period above the sum, such as
 `provideDatabase()` applies pending migrations when the app starts, before
 it is ready.
 
-- With PostgreSQL, a lock makes concurrent instances take turns. The first
+- With PostgreSQL and Oracle, a lock makes concurrent instances take turns. The first
   applies the migrations and the others find nothing left to do. A rolling
   deploy needs no separate migration step.
 - Each migration runs in a transaction, so a failing one leaves nothing
@@ -132,6 +132,9 @@ it is ready.
   as `create index concurrently`, opts out with `export const transaction =
 false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
   file.
+- Oracle commits at every statement that changes the schema, so there a
+  migration that fails keeps what came before
+  ([more](../packages/oracle#migrations)).
 - During a rolling deploy, old and new versions run together. Make changes in
   steps that both can live with: add a column, deploy code that writes it,
   then deploy code that needs it.

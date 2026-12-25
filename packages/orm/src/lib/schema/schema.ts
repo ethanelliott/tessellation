@@ -99,6 +99,10 @@ export interface ColumnContext {
 
 /** How a database describes columns, for comparing definitions with what it has. */
 export interface ColumnDialect {
+  /** A name as SQL has it. Defaults to double quotes around it. */
+  quote?: (name: string) => string;
+  /** What the database does for an action on delete that it has under another name. */
+  referentialAction?: (action: ReferentialAction) => ReferentialAction;
   column: (config: ColumnConfig, context: ColumnContext) => ColumnSchema;
   /** What to index for searches of columns, by name; left out where the database keeps no such index. */
   searchIndex?: (
@@ -133,6 +137,11 @@ function digestOf(text: string): string {
 /** Whether a check constraint's name is one `check()` gives, rather than one written by hand. */
 export function isManagedCheck(name: string): boolean {
   return /_[0-9a-f]{8}_check$/.test(name);
+}
+
+/** A name as the dialect's SQL has it. */
+export function quoted(dialect: ColumnDialect, name: string): string {
+  return dialect.quote?.(name) ?? `"${name.replaceAll('"', '""')}"`;
 }
 
 /** The schema that table definitions describe. */
@@ -223,15 +232,16 @@ function describeTable(table: AnyTable, dialect: ColumnDialect): TableSchema {
     ),
     foreignKeys: uniqueForeignKeys(
       Object.values(meta.relations).flatMap((relation) =>
-        foreignKeyOf(table, relation),
+        foreignKeyOf(table, relation, dialect),
       ),
     ),
-    checks: [...meta.checks, ...columns.flatMap(valueCheck)].map(
-      ({ name: rule, condition }) => ({
-        name: constraintName([name, rule, digestOf(condition)], 'check'),
-        condition,
-      }),
-    ),
+    checks: [
+      ...meta.checks,
+      ...columns.flatMap((column) => valueCheck(column, dialect)),
+    ].map(({ name: rule, condition }) => ({
+      name: constraintName([name, rule, digestOf(condition)], 'check'),
+      condition,
+    })),
   };
 }
 
@@ -242,16 +252,17 @@ function generatedOf(column: AnyColumn): Pick<ColumnSchema, 'generated'> {
     : { generated: { expression, hash: digestOf(expression) } };
 }
 
-function valueCheck(column: AnyColumn): CheckDefinition[] {
+function valueCheck(
+  column: AnyColumn,
+  dialect: ColumnDialect,
+): CheckDefinition[] {
   const { values, checked } = column.config;
   if (values === undefined || checked !== true) {
     return [];
   }
   const name = columnName(column);
   const allowed = values.map((value) => `'${value.replaceAll("'", "''")}'`);
-  return [
-    check(name, `"${name.replaceAll('"', '""')}" in (${allowed.join(', ')})`),
-  ];
+  return [check(name, `${quoted(dialect, name)} in (${allowed.join(', ')})`)];
 }
 
 function asVectorIndex(
@@ -381,6 +392,7 @@ function isFull(index: IndexSchema): boolean {
 function foreignKeyOf(
   table: AnyTable,
   relation: AnyRelation,
+  { referentialAction }: ColumnDialect,
 ): ForeignKeySchema[] {
   if (relation.kind !== 'one' || relation.onDelete === undefined) {
     return [];
@@ -392,7 +404,7 @@ function foreignKeyOf(
       columns: [from],
       table: tableName(relation.target),
       references: [columnName(columnOf(relation.target, relation.to))],
-      onDelete: relation.onDelete,
+      onDelete: referentialAction?.(relation.onDelete) ?? relation.onDelete,
     },
   ];
 }

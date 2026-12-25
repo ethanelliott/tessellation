@@ -1,0 +1,443 @@
+import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
+import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
+import type {
+  AnyTable,
+  MigrationStatus,
+  SchemaChange,
+  SqlQuery,
+} from '@tessellation/orm';
+import {
+  type BatchOptions,
+  isSqlQuery,
+  type Migrator,
+  type SavepointStep,
+  schemaChanges,
+  SqlDatabase,
+  transactionEnded,
+} from '@tessellation/orm/dialect';
+import type oracledb from 'oracledb';
+
+import { bindOf } from './binds.js';
+import type { OracleSettings } from './config.js';
+import { Connections } from './connections.js';
+import { oracleMigrator } from './migrations.js';
+import { introspect } from './orm/introspect.js';
+import { oracleQueries } from './orm/query-dialect.js';
+import { oracleSchema } from './orm/schema-dialect.js';
+import { POOLS } from './pools.js';
+import { QueryLog } from './query-log.js';
+import {
+  type AnyRow,
+  fetchTypeOf,
+  type QueryResult,
+  resultOf,
+} from './results.js';
+import { rowBatches } from './row-batches.js';
+import {
+  againAfterConflict,
+  type Ignoring,
+  isMerge,
+  writeMany,
+} from './row-writes.js';
+import { sql } from './sql.js';
+import { TransactionRetries } from './transaction-retries.js';
+import {
+  commitsAnyway,
+  type Transaction,
+  transactionMode,
+  transactionOn,
+  type TransactionOptions,
+} from './transaction.js';
+import { checkVersion, OldDatabase } from './version.js';
+
+const FETCHED_AT_ONCE = 500;
+
+/**
+ * An Oracle Database connection pool, queried with `sql` templates.
+ *
+ * ```ts
+ * inject(Database).one<Project>(sql`select * from projects where id = ${id}`);
+ * ```
+ */
+export class OracleDatabase
+  extends SqlDatabase<Transaction>
+  implements AsyncDisposable
+{
+  private readonly connections: Connections;
+  private readonly log: Logger;
+  private readonly tracer = inject(Tracer);
+  private readonly queries: QueryLog;
+  private readonly retries: TransactionRetries;
+
+  constructor(
+    /** The database's config section, such as `oracle`. */
+    readonly name: string,
+    private readonly settings: OracleSettings,
+  ) {
+    super(
+      new AsyncContext<Transaction>(`${name} transaction`),
+      oracleQueries,
+      inject(PROVIDED_ENCRYPTION, { optional: true }),
+    );
+    this.log = inject(Logger).child(name);
+    this.queries = new QueryLog(this.log, settings.slowQuery);
+    this.retries = new TransactionRetries(name, this.log);
+    this.connections = new Connections(settings);
+    inject(POOLS).add({ name, connections: this.connections });
+  }
+
+  /**
+   * Runs a query and returns its rows and row count. Rows have Oracle's
+   * upper-case column names in lower case, and those quoted in the query as
+   * they are: `select id, created_at as "createdAt" from orders`.
+   */
+  override async query<Row = Record<string, unknown>>(
+    query: SqlQuery,
+  ): Promise<QueryResult<Row>> {
+    if (!isSqlQuery(query)) {
+      throw new TypeError('Database queries must be sql`...` templates.');
+    }
+    const run = async (): Promise<QueryResult<AnyRow>> =>
+      this.observed(query.text, (connection, autoCommit) =>
+        this.send(query, connection, autoCommit),
+      );
+    const result = isMerge(query.text)
+      ? await againAfterConflict(run)
+      : await run();
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with the driver itself.
+    return result as QueryResult<Row>;
+  }
+
+  /**
+   * Runs statements that write one row each and have the same text, all or
+   * none of them, in one round trip. With `ignoring`, skips the rows that
+   * another has the values of, in its `conflict` columns or in any unique ones.
+   */
+  async writeRows(
+    queries: readonly SqlQuery[],
+    ignoring?: Ignoring,
+  ): Promise<QueryResult<AnyRow>> {
+    const [first] = queries;
+    if (queries.length === 0) {
+      return { rows: [], rowCount: 0 };
+    }
+    if (queries.length === 1 && ignoring === undefined) {
+      return this.query<AnyRow>(first);
+    }
+    const write = async (): Promise<QueryResult<AnyRow>> =>
+      this.transaction(() =>
+        this.observed(first.text, (connection) =>
+          writeMany(connection, queries, ignoring),
+        ),
+      );
+    return isMerge(first.text) ? againAfterConflict(write) : write();
+  }
+
+  private async send(
+    query: SqlQuery,
+    connection: oracledb.Connection,
+    autoCommit: boolean,
+  ): Promise<QueryResult<AnyRow>> {
+    return resultOf(
+      query,
+      await connection.execute(query.text, query.values.map(bindOf), {
+        autoCommit,
+        fetchArraySize: FETCHED_AT_ONCE,
+        fetchTypeHandler: fetchTypeOf,
+      }),
+    );
+  }
+
+  private async observed<R>(
+    text: string,
+    run: (connection: oracledb.Connection, autoCommit: boolean) => Promise<R>,
+  ): Promise<R> {
+    const operation = /^\s*(\w+)/.exec(text)?.[1]?.toUpperCase() ?? 'UNKNOWN';
+    const started = performance.now();
+    return this.tracer.span(
+      `db ${operation}`,
+      async (span) => {
+        span.setAttribute('db.system', 'oracle');
+        span.setAttribute('db.operation.name', operation);
+        span.setAttribute('db.query.text', text);
+        let outcome: 'success' | 'error' = 'success';
+        try {
+          return await this.connected(text, run);
+        } catch (error) {
+          outcome = 'error';
+          throw error;
+        } finally {
+          this.queries.finished({
+            database: this.name,
+            operation,
+            text,
+            outcome,
+            durationMs: performance.now() - started,
+          });
+        }
+      },
+      { kind: 'client' },
+    );
+  }
+
+  private async connected<R>(
+    text: string,
+    run: (connection: oracledb.Connection, autoCommit: boolean) => Promise<R>,
+  ): Promise<R> {
+    const transaction = this.ambient();
+    if (transaction?.done === true) {
+      throw transactionEnded();
+    }
+    if (transaction !== undefined) {
+      if (commitsAnyway(text)) {
+        throw new Error(
+          'Oracle commits the transaction at a statement that changes the schema, so run it outside transaction().',
+        );
+      }
+      return run(transaction.connection, false);
+    }
+    const connection = await this.connections.connect();
+    try {
+      return await run(connection, true);
+    } finally {
+      await connection.close();
+    }
+  }
+
+  /**
+   * The query's rows as `read` makes them, `size` at a time. Outside a
+   * transaction, it holds a connection and a serializable transaction of its own
+   * until the last batch, so queries `read` makes see the same moment.
+   */
+  override async *batches<R>(
+    query: SqlQuery,
+    options: BatchOptions<R>,
+  ): AsyncGenerator<R[], void, undefined> {
+    const ambient = this.ambient();
+    const transaction =
+      ambient ?? (await this.begin({ isolation: 'serializable' }));
+    try {
+      yield* rowBatches(
+        {
+          connection: transaction.connection,
+          inside: (fn) => this.transactions.run(transaction, fn),
+        },
+        query,
+        options,
+      );
+    } finally {
+      if (ambient === undefined) {
+        transaction.done = true;
+        await this.rollbackTest(transaction);
+      }
+    }
+  }
+
+  protected afterCommitFailed(error: unknown): void {
+    this.log.error('A function given to afterCommit() failed', { err: error });
+  }
+
+  /** How the current schema differs from the tables' definitions; empty when it matches. */
+  async schemaChanges(tables: readonly AnyTable[]): Promise<SchemaChange[]> {
+    return schemaChanges(tables, await introspect(this), oracleSchema);
+  }
+
+  /**
+   * Runs `fn` in a transaction, committed if it resolves and rolled back if
+   * it throws. Every query inside uses it; nested calls create savepoints.
+   * Statements that change the schema throw, since Oracle would commit what
+   * came before them.
+   */
+  async transaction<R>(
+    fn: () => Promise<R>,
+    options: TransactionOptions = {},
+  ): Promise<R> {
+    const outer = this.transactions.get();
+    if (outer !== undefined) {
+      return this.savepoint(outer, fn);
+    }
+    const { pinned } = this;
+    if (pinned !== undefined) {
+      const result = await this.savepoint(pinned, fn);
+      await this.runAfterCommit(pinned.afterCommit.splice(0));
+      return result;
+    }
+    return this.retries.run(
+      () => this.attempt(fn, options),
+      options.retries ?? this.settings.transactionRetries,
+    );
+  }
+
+  private async attempt<R>(
+    fn: () => Promise<R>,
+    options: TransactionOptions,
+  ): Promise<R> {
+    const transaction = await this.begin(options);
+    const { connection } = transaction;
+    let result: R;
+    try {
+      result = await this.transactions.run(transaction, fn);
+      await connection.commit();
+    } catch (error) {
+      await this.undo(connection);
+      throw error;
+    } finally {
+      transaction.done = true;
+      await connection.close();
+    }
+    await this.runAfterCommit(transaction.afterCommit);
+    return result;
+  }
+
+  private async undo(connection: oracledb.Connection): Promise<void> {
+    try {
+      await connection.rollback();
+    } catch (error) {
+      this.log.warn('Rollback failed', { err: error });
+    }
+  }
+
+  private async begin(options: TransactionOptions): Promise<Transaction> {
+    const mode = transactionMode(options);
+    const connection = await this.connections.connect();
+    try {
+      if (mode !== undefined) {
+        await connection.execute(mode);
+      }
+    } catch (error) {
+      await connection.close();
+      throw error;
+    }
+    return transactionOn(connection);
+  }
+
+  protected async beginTest(): Promise<Transaction> {
+    return this.begin({});
+  }
+
+  protected async rollbackTest({ connection }: Transaction): Promise<void> {
+    try {
+      await connection.rollback();
+    } finally {
+      await connection.close();
+    }
+  }
+
+  protected nested(outer: Transaction): Transaction {
+    return transactionOn(outer.connection, outer.savepoints);
+  }
+
+  protected async savepointStep(
+    step: SavepointStep,
+    name: SqlQuery,
+  ): Promise<void> {
+    if (step !== 'release') {
+      await this.query(
+        step === 'savepoint'
+          ? sql`savepoint ${name}`
+          : sql`rollback to savepoint ${name}`,
+      );
+    }
+  }
+
+  async connect(log: Logger): Promise<void> {
+    const attempts = this.settings.connectAttempts;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const version = await this.version();
+        checkVersion(version);
+        log.info('Connected', { attempt, version });
+        return;
+      } catch (error) {
+        if (error instanceof OldDatabase) {
+          throw error;
+        }
+        if (attempt >= attempts) {
+          throw new Error('Could not connect to Oracle Database.', {
+            cause: error,
+          });
+        }
+        const delay = Math.min(200 * 2 ** (attempt - 1), 3000);
+        log.warn('Could not connect; retrying', {
+          attempt,
+          delayMs: delay,
+          err: error,
+        });
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  private async version(): Promise<string> {
+    const connection = await this.connections.connect();
+    try {
+      return connection.oracleServerVersionString;
+    } finally {
+      await connection.close();
+    }
+  }
+
+  /** Whether the database answers. */
+  async ping(): Promise<boolean> {
+    if (this.pinned !== undefined) {
+      await this.pinned.connection.ping();
+      return true;
+    }
+    const connection = await this.connections.connect();
+    try {
+      await connection.ping();
+      return true;
+    } finally {
+      await connection.close();
+    }
+  }
+
+  /**
+   * Applies pending migrations from the `migrations` directory in name
+   * order: `.sql` files, or modules that export `up(db)` and may export
+   * `down(db)`. Oracle commits at every statement that changes the schema, so
+   * a migration that fails keeps what came before the statement that did.
+   */
+  async migrate(): Promise<string[]> {
+    return this.migrator().migrate(this.migrationsDirectory());
+  }
+
+  /**
+   * Undoes the last `steps` applied migrations, newest first, with their
+   * `down` steps. Refuses one without a `down`, or changed since it was applied.
+   */
+  async rollback(steps = 1): Promise<string[]> {
+    return this.migrator().rollback(this.migrationsDirectory(), steps);
+  }
+
+  /** The state of each migration in the `migrations` directory, without applying any. */
+  async migrationStatus(): Promise<MigrationStatus[]> {
+    return this.migrator().status(this.migrationsDirectory());
+  }
+
+  private migrationsDirectory(): string {
+    const directory = this.settings.migrations;
+    if (directory === undefined) {
+      throw new Error(
+        `The ${this.name} database has no migrations directory: set ${this.name}.migrations.`,
+      );
+    }
+    return directory;
+  }
+
+  private migrator(): Migrator {
+    return oracleMigrator({
+      connect: () => this.connections.separate(),
+      log: this.log,
+      lockTimeout: this.settings.migrationLockTimeout,
+    });
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.connections.close();
+  }
+
+  get schemaCheck(): 'off' | 'warn' | 'fail' {
+    return this.settings.checkSchema;
+  }
+}

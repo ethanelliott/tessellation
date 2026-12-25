@@ -13,7 +13,7 @@ pnpm dev
 ## `tessellation new`
 
 ```sh
-tessellation new <directory> [--database sqlite|postgres|none] [--name <name>] [--no-install]
+tessellation new <directory> [--database sqlite|postgres|oracle|none] [--name <name>] [--no-install]
 ```
 
 Creates the application that [getting started](../../docs/getting-started.md)
@@ -32,7 +32,7 @@ builds, ready to run:
 - `package.json` scripts: `dev`, `start`, `test` and `typecheck`.
 
 `--database` defaults to `sqlite`, which needs nothing installed. With
-`postgres`, the app reads `DATABASE_URL` and its tests run when
+`postgres` or `oracle`, the app reads `DATABASE_URL` and its tests run when
 `DATABASE_URL` is set. The dependencies are installed with the package manager
 that ran the command (npm, pnpm, Yarn or Bun) unless `--no-install` is given.
 The directory must be missing or empty.

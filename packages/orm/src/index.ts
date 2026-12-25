@@ -34,6 +34,7 @@ export {
   real,
   type ReferentialAction,
   text,
+  type TextOptions,
   timestamp,
   updatedAt,
   uuid,

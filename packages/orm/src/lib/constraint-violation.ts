@@ -36,12 +36,21 @@ const SQLITE = new Map<unknown, Kind>([
   [275, 'check'],
 ]);
 
+const ORACLE = new Map<unknown, Kind>([
+  [1, 'unique'],
+  [2291, 'reference'],
+  [2292, 'reference'],
+  [1400, 'required'],
+  [1407, 'required'],
+  [2290, 'check'],
+]);
+
 const DEEPEST_CAUSE = 10;
 
 /**
  * Which rule of the database an error is about, or undefined for any other
- * error. It reads the errors of PostgreSQL and SQLite, also as the `cause` of
- * another.
+ * error. It reads the errors of PostgreSQL, SQLite and Oracle, also as the
+ * `cause` of another.
  *
  * ```ts
  * try {
@@ -62,7 +71,8 @@ export function constraintViolation(
     if (!(current instanceof Error)) {
       return undefined;
     }
-    const found = fromPostgres(current) ?? fromSqlite(current);
+    const found =
+      fromPostgres(current) ?? fromSqlite(current) ?? fromOracle(current);
     if (found !== undefined) {
       return found;
     }
@@ -101,6 +111,24 @@ function fromSqlite(error: Error): ConstraintViolation | undefined {
           : names(about).map((name) => name.replace(/^.*\./, '')),
         constraint: undefined,
       };
+}
+
+function fromOracle(error: Error): ConstraintViolation | undefined {
+  const code = /^ORA-(\d{5}):/.exec(error.message)?.[1];
+  const kind = code === undefined ? undefined : ORACLE.get(Number(code));
+  if (kind === undefined) {
+    return undefined;
+  }
+  const [, about = ''] = /\((.+?)\)/.exec(error.message) ?? [];
+  const name = about.split('.').at(-1)?.replaceAll('"', '') ?? '';
+  const [, columns = ''] = / columns \((.+?)\)/.exec(error.message) ?? [];
+  return kind === 'required'
+    ? { kind, columns: [folded(name)], constraint: undefined }
+    : { kind, columns: names(columns).map(folded), constraint: folded(name) };
+}
+
+function folded(name: string): string {
+  return /^[A-Z][A-Z0-9_$#]*$/.test(name) ? name.toLowerCase() : name;
 }
 
 function names(list: string): string[] {

@@ -44,6 +44,45 @@ export interface JsonPlace<Q extends SqlFragment> {
   readonly path: readonly string[];
 }
 
+/** A column whose value a write returns. */
+export interface ReturnedColumn<Q extends SqlFragment> {
+  readonly name: string;
+  readonly identifier: Q;
+  readonly config: ColumnConfig;
+}
+
+/** Which of a query's rows to take. */
+export interface RowSlice {
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+  /** Whether the rows are ordered by the distance to a vector. */
+  readonly nearest?: boolean;
+}
+
+/** A row to insert, or to update where one like it exists. */
+export interface UpsertQuery<Q extends SqlFragment> {
+  readonly table: Q;
+  readonly columns: readonly { readonly name: Q; readonly value: Q }[];
+  /** The columns that tell whether the row exists. */
+  readonly conflict: readonly Q[];
+  /** Whether `assignments` set one of the `conflict` columns. */
+  readonly setsConflict: boolean;
+  /** Each a `name = value`, in which `excluded` has the row's values. */
+  readonly assignments: readonly Q[];
+  /** What an existing row has to meet to be updated. */
+  readonly condition: Q | undefined;
+}
+
+/** How a database that has neither `on conflict` nor a plain `returning` writes rows, one per statement. */
+export interface WriteDialect<Q extends SqlFragment> {
+  /** Inserts a row that has only defaults. `column` is any of the table's. */
+  insertDefaults: (table: Q, column: Q) => Q;
+  upsert: (row: UpsertQuery<Q>) => Q;
+  returning: (query: Q, columns: readonly ReturnedColumn<Q>[]) => Q;
+  /** Reads a materialized view's rows again. */
+  refresh: (view: Q, concurrently: boolean) => Q;
+}
+
 /** How a database writes queries and converts values. */
 export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly name: string;
@@ -52,6 +91,12 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly noLimit: string;
   /** What `limit` takes for this many rows. Defaults to a parameter. */
   limit?: (rows: number) => Q;
+  /** Takes some of a query's rows, where the database has no `limit`. */
+  slice?: (query: Q, rows: RowSlice) => Q;
+  /** Writes rows, where the database has no `on conflict`. Needs an `Executor` with `writeRows()`. */
+  readonly writes?: WriteDialect<Q>;
+  /** Reads a sum, minimum or maximum of a column without losing digits, where the driver would. */
+  exactNumber?: (column: ColumnConfig, expression: Q) => Q;
   /** The most parameters one statement may have. Defaults to no maximum. */
   readonly maxParameters?: number;
   /** Whether `for update` can lock rows. Defaults to true; where false, `forUpdate` relies on the transaction's own lock. */
@@ -62,6 +107,11 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   fromDriver: (column: ColumnConfig, value: unknown) => unknown;
   /** What `encrypted()` columns use. Without it they can't be read or written. */
   readonly encryption?: TextEncryption | undefined;
+  /**
+   * An expression that is 0 where a column holds `value`, already converted
+   * by `toDriver`, for columns the database can't compare with `=`.
+   */
+  difference?: (column: ColumnConfig, name: Q, value: unknown) => Q | undefined;
   /** Compares an array column with a list already converted by `toDriver`. */
   compareLists: (operator: ListOperator, column: Q, list: unknown) => Q;
   /** An expression for a value within a JSON column, null when it is not a `type`. */
@@ -113,6 +163,15 @@ export interface Executor<Q extends SqlFragment = SqlFragment> {
     query: Q,
     options: BatchOptions<R>,
   ) => AsyncGenerator<R[], void, undefined>;
+  /**
+   * Runs statements that write one row each, of the same shape, all or none
+   * of them. With `ignoring`, skips the rows that another has the values of,
+   * in its `conflict` columns or in any unique ones.
+   */
+  writeRows?: (
+    queries: readonly Q[],
+    ignoring?: { readonly conflict: readonly string[] | undefined },
+  ) => Promise<{ readonly rows: readonly Record<string, unknown>[] }>;
   /** Whether the running code is in a transaction, where the database can tell. */
   readonly inTransaction?: boolean;
   /** Runs `fn` in a transaction, joining the one already open if any. */

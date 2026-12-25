@@ -14,6 +14,7 @@ const RELEASED_PROJECTS = new Set([
   'orm',
   'postgres',
   'sqlite',
+  'oracle',
   'bullmq',
 ]);
 const UNPUBLISHED_SCOPES = new Set([
