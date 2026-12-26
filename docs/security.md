@@ -132,6 +132,9 @@ routes(
   your services is accepted here. Prefer `jwksUrl` to a shared `secret`:
   keys then rotate without a deploy. Tokens without `exp` are refused; set
   `maxAge` to also refuse tokens issued too long ago.
+- Set `type: 'at+jwt'` when your identity provider marks its access tokens with
+  that `typ` header. Otherwise its id tokens, signed with the same key, are
+  accepted too wherever `audience` is the client id.
 - Record sign-ins, changes of roles and other sensitive actions with
   [`audit()`](../packages/core/README.md#audit-log).
 - Keep API keys in secret files (see [Secrets](#secrets)), and give each client
@@ -233,7 +236,8 @@ the network does not separate them.
       instance.
 - [ ] Every route that changes data requires authentication; ownership is
       checked in the handler or the query.
-- [ ] `jwtAuth()` has `audience` (and `issuer`).
+- [ ] `jwtAuth()` has `audience` (and `issuer`), and `type` if the identity
+      provider marks its access tokens.
 - [ ] CORS origins listed exactly; `csrf()` for cookie sessions; other sites
       that open sockets listed in `http.websocket.origins`.
 - [ ] `http.errors.exposeInternal` and `http.errors.stack` off, and `http.docs.enabled` off unless the
