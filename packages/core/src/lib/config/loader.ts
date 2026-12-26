@@ -87,7 +87,7 @@ function loadFiles(
     return;
   }
 
-  const entries = readdirSync(directory);
+  const entries = readdirSync(directory).sort();
   const names = [
     'application',
     ...options.profiles.map((profile) => `application-${profile}`),
