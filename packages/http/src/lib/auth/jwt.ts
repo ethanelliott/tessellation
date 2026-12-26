@@ -17,6 +17,7 @@ import {
   verifySignature,
 } from './jwt-keys.js';
 import { secureUrl } from './secure-url.js';
+import { withReview } from './strategy-review.js';
 import type { AuthStrategy, Principal } from './strategy.js';
 
 export type JwtClaims = Readonly<Record<string, unknown>>;
@@ -79,7 +80,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
   const verifier = createVerifier(options);
   const toPrincipal = options.principal ?? defaultPrincipal;
 
-  return {
+  const strategy: AuthStrategy = {
     name,
     scheme: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     async authenticate(request) {
@@ -91,6 +92,17 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
       return { ...toPrincipal(claims), strategy: name };
     },
   };
+  return withReview(strategy, () =>
+    verifier.audiences === undefined
+      ? [
+          {
+            level: 'advice',
+            message: `jwtAuth() takes tokens that the issuer made for other applications too, because it has no audience (${name}).`,
+            fix: 'Set audience to the one your tokens are issued for.',
+          },
+        ]
+      : [],
+  );
 }
 
 /**

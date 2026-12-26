@@ -1,17 +1,24 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { AsyncContext, inject, settings } from '@tessellation/core';
+import {
+  AsyncContext,
+  type DoctorFinding,
+  inject,
+  settings,
+} from '@tessellation/core';
 
 import type { CookieOptions } from '../cookies.js';
 import { csrf, type CsrfOptions } from '../csrf.js';
 import type { Reply } from '../reply.js';
 import type { Middleware } from '../routes.js';
 import {
+  MemorySessionStore,
   SESSION_STORE,
   type SessionPrincipal,
   type SessionStore,
   type StoredSession,
 } from './session-store.js';
+import { withReview } from './strategy-review.js';
 import type { AuthStrategy, Principal } from './strategy.js';
 
 /** The cookie a session's token travels in. */
@@ -93,7 +100,7 @@ export function sessionAuth(options: SessionAuthOptions = {}): AuthStrategy {
   const policy = policyOf(options);
   const guard = options.csrf === false ? undefined : csrf(options.csrf);
 
-  return {
+  const strategy: AuthStrategy = {
     name,
     scheme: { type: 'apiKey', in: 'cookie', name: policy.cookieName },
     middleware: sessionMiddleware(policy, guard),
@@ -118,6 +125,7 @@ export function sessionAuth(options: SessionAuthOptions = {}): AuthStrategy {
       return { ...found, strategy: name };
     },
   };
+  return withReview(strategy, () => reviewStore());
 }
 
 function policyOf(options: SessionAuthOptions): Policy {
@@ -144,6 +152,19 @@ function policyOf(options: SessionAuthOptions): Policy {
       ...(domain === undefined ? {} : { domain }),
     },
   };
+}
+
+function reviewStore(): DoctorFinding[] {
+  return inject(SESSION_STORE) instanceof MemorySessionStore
+    ? [
+        {
+          level: 'advice',
+          message:
+            'Sessions are kept in memory, so a restart signs everyone out, and instances do not share them.',
+          fix: 'Provide a SESSION_STORE, such as RedisSessionStore from @tessellation/redis.',
+        },
+      ]
+    : [];
 }
 
 function sessionMiddleware(

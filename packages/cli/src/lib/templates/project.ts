@@ -91,6 +91,7 @@ A [Tessellation](https://github.com/ethanelliott/tessellation) application.
 - \`__RUN__ test\` runs the tests.
 - \`__RUN__ typecheck\` type-checks the project.
 - \`__RUN__ start\` runs the app. Set \`TESSELLATION_PROFILES=prod\` in production.
+- \`__EXEC__ tessellation doctor\` looks for mistakes before that.
 
 The API listens on http://localhost:3000/api. Health probes and metrics are on
 port 8081. Set \`PORT\` and \`HEALTH_PORT\` to change them.

@@ -18,6 +18,7 @@ import {
   provideMetrics,
   type Provider,
   provideTracing,
+  runCommand,
 } from '@tessellation/core';
 import {
   afterAll,
@@ -657,6 +658,23 @@ describe('Database', () => {
       expect(
         await db.value(sql`select count(*)::int from tessellation_migrations`),
       ).toBe(2);
+    });
+
+    it('tells doctor what the migrations would do', async () => {
+      const directory = migrations({});
+      const { app } = await start({ migrations: directory });
+      writeFileSync(join(directory, '001_items.sql'), 'select 1;');
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+      try {
+        expect(await runCommand(app, ['doctor', '--connect'])).toBe(0);
+        expect(write.mock.calls.join('')).toContain(
+          'Starting the application will change postgres with these migrations: 001_items.sql.',
+        );
+      } finally {
+        write.mockRestore();
+      }
     });
   });
 

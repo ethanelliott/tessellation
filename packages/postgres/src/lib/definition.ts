@@ -8,12 +8,13 @@ import {
   onStart,
   provide,
   provideConfig,
+  provideDoctorCheck,
   type Provider,
   readinessCheck,
   type settings,
 } from '@tessellation/core';
 import type { AnyTable } from '@tessellation/orm';
-import { checkSchema } from '@tessellation/orm/dialect';
+import { checkSchema, examineDatabase } from '@tessellation/orm/dialect';
 
 import { type PostgresSettings, postgresShape } from './config.js';
 import { PostgresDatabase } from './database.js';
@@ -104,6 +105,20 @@ export function provideDatabase(
         log,
         program: 'tessellation-postgres',
       });
+    }),
+    provideDoctorCheck({
+      name: `the database ${database.name}`,
+      connects: true,
+      run: async () => {
+        const db = inject(database);
+        const { migrations } = inject(database.config);
+        await db.ping();
+        return examineDatabase(db, {
+          tables,
+          migrates: migrations !== undefined,
+          program: 'tessellation-postgres',
+        });
+      },
     }),
     readinessCheck(database.name, () => inject(database).ping(), {
       timeout: 2000,

@@ -6,6 +6,7 @@ import type { ConfigTree } from './loader.js';
 interface TemplateIssue {
   path: ConfigPath;
   message: string;
+  missing: boolean;
 }
 
 export interface ResolvedTemplates {
@@ -146,7 +147,7 @@ class TemplateResolver {
     if (fallback !== undefined) {
       return this.resolveString(fallback, path);
     }
-    return this.fail(path, value.message);
+    return this.fail(path, value.message, true);
   }
 
   private evaluateBody(body: string, path: ConfigPath): unknown {
@@ -239,8 +240,12 @@ class TemplateResolver {
     this.sources.set(key, existing);
   }
 
-  private fail(path: ConfigPath, message: string): typeof FAILED {
-    this.issues.push({ path, message });
+  private fail(
+    path: ConfigPath,
+    message: string,
+    missing = false,
+  ): typeof FAILED {
+    this.issues.push({ path, message, missing });
     return FAILED;
   }
 }

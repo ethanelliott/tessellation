@@ -3,6 +3,7 @@ import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { dev, runInApplication } from './dev.js';
+import { doctor } from './doctor/doctor.js';
 import { runGenerate } from './generate/command.js';
 import { type DatabaseChoice, scaffold } from './scaffold.js';
 import { UsageError } from './usage-error.js';
@@ -11,6 +12,7 @@ import { CLI_VERSION } from './version.js';
 const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|oracle|none] [--name <name>] [--no-install]
        tessellation dev [<entry>] [--profile <profile>] [--typecheck] [-- <node options>]
        tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
+       tessellation doctor [<entry>] [--profile <profile>] [--connect]
        tessellation generate resource|table <plural> <field>[:<type>][?]... [--singular <name>] [--no-migration]
        tessellation generate routes <plural> [--singular <name>]
 
@@ -24,6 +26,10 @@ dev  runs the application (src/main.ts by default) with node --watch,
      also runs tsc --watch.
 run  runs a command the application adds with provideCommand(). Without one
      it lists them. It loads .env and selects the profile as dev does.
+doctor  looks for mistakes to fix before going to production, in the project,
+     its configuration and its routes, without starting the application. It
+     selects the prod config profile unless TESSELLATION_PROFILES is set.
+     --connect also looks in the databases for migrations to apply.
 generate  adds a table with its migration, a group of routes with a test, or
      both as a resource, and registers them in src/app.ts. A field is text,
      integer, number, decimal, boolean, date, timestamp or uuid, or one of
@@ -143,6 +149,26 @@ function runRun(args: readonly string[]): Promise<number> {
   });
 }
 
+function runDoctor(args: readonly string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    options: {
+      profile: { type: 'string' },
+      connect: { type: 'boolean', default: false },
+    },
+  });
+  if (positionals.length > 1) {
+    throw new UsageError('doctor takes at most one entry file.');
+  }
+  const entry = positionals.at(0);
+  return doctor({
+    connect: values.connect,
+    ...(entry === undefined ? {} : { entry }),
+    ...(values.profile === undefined ? {} : { profile: values.profile }),
+  });
+}
+
 function isParseError(error: Error): boolean {
   return (
     'code' in error &&
@@ -162,6 +188,8 @@ async function dispatch(
       return runDev(args);
     case 'run':
       return runRun(args);
+    case 'doctor':
+      return runDoctor(args);
     case 'generate':
     case 'g':
       return runGenerate(args);

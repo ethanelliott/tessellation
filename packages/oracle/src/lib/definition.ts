@@ -8,12 +8,13 @@ import {
   onStart,
   provide,
   provideConfig,
+  provideDoctorCheck,
   type Provider,
   readinessCheck,
   type settings,
 } from '@tessellation/core';
 import type { AnyTable } from '@tessellation/orm';
-import { checkSchema } from '@tessellation/orm/dialect';
+import { checkSchema, examineDatabase } from '@tessellation/orm/dialect';
 
 import { type OracleSettings, oracleShape } from './config.js';
 import { OracleDatabase } from './database.js';
@@ -104,6 +105,20 @@ export function provideDatabase(
         log,
         program: 'tessellation-oracle',
       });
+    }),
+    provideDoctorCheck({
+      name: `the database ${database.name}`,
+      connects: true,
+      run: async () => {
+        const db = inject(database);
+        const { migrations } = inject(database.config);
+        await db.ping();
+        return examineDatabase(db, {
+          tables,
+          migrates: migrations !== undefined,
+          program: 'tessellation-oracle',
+        });
+      },
     }),
     readinessCheck(database.name, () => inject(database).ping(), {
       timeout: 2000,

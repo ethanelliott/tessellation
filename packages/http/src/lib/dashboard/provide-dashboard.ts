@@ -6,6 +6,7 @@ import {
   onStart,
   provide,
   provideConfig,
+  provideDoctorCheck,
   type Provider,
 } from '@tessellation/core';
 import { provideRecorder } from '@tessellation/core/integration';
@@ -74,6 +75,22 @@ export function provideDashboard(options: DashboardOptions = {}): Provider[] {
         return enabled
           ? { name: 'dashboard', path, tree: pages(path, middleware) }
           : undefined;
+      },
+    }),
+    provideDoctorCheck({
+      name: 'the dashboard',
+      run: () => {
+        const { enabled, localOnly, path } = inject(DashboardConfig);
+        const open = !localOnly && middleware.length === 0;
+        return enabled
+          ? [
+              {
+                level: open ? 'problem' : 'advice',
+                message: `The dashboard is on at ${path}, and shows queries, logs and configuration${open ? ' to anyone' : ''} (dashboard.enabled).`,
+                fix: 'Turn it off, or let only people you trust sign in to it with middleware.',
+              },
+            ]
+          : [];
       },
     }),
     onStart(() => {

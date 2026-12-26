@@ -38,6 +38,9 @@ export interface LoadedConfig {
   issues: ConfigIssue[];
 }
 
+export const ORIGIN_CODE = 'code';
+export const ORIGIN_VALUES = 'provided values';
+
 export function loadConfig(options: LoadOptions): LoadedConfig {
   const loaded: LoadedConfig = {
     tree: {},
@@ -50,7 +53,7 @@ export function loadConfig(options: LoadOptions): LoadedConfig {
     merge(
       loaded.tree,
       { [layer.key]: layer.values },
-      { path: [], origin: 'code', loaded },
+      { path: [], origin: ORIGIN_CODE, loaded },
     );
   }
 
@@ -61,7 +64,7 @@ export function loadConfig(options: LoadOptions): LoadedConfig {
   if (options.values !== undefined) {
     merge(loaded.tree, options.values, {
       path: [],
-      origin: 'provided values',
+      origin: ORIGIN_VALUES,
       loaded,
     });
   }
