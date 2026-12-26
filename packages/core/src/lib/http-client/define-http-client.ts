@@ -3,6 +3,7 @@ import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
+import { isPlainObject } from '../util/objects.js';
 import { HttpClientsConfig, type HttpClientSettings } from './config.js';
 import { HttpClient } from './http-client.js';
 import type {
@@ -43,7 +44,8 @@ export function defineHttpClient(name: string): HttpClientDefinition {
 
 /**
  * Provides a client defined with {@link defineHttpClient}. `options` are
- * defaults that `httpClients.<name>` in the configuration overrides.
+ * defaults for `httpClients.<name>`: they may contain placeholders, are
+ * validated on start, and are overridden by the configuration.
  *
  * ```ts
  * provideHttpClient(Weather, {
@@ -58,7 +60,7 @@ export function provideHttpClient(
 ): Provider[] {
   const name = client.clientName;
   return [
-    provideConfig(HttpClientsConfig),
+    provideConfig(HttpClientsConfig, { [name]: configurable(options) }),
     provide(client, {
       useFactory: () =>
         new HttpClient(
@@ -66,6 +68,21 @@ export function provideHttpClient(
         ),
     }),
   ];
+}
+
+function configurable(options: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(options)
+      .filter(([, value]) => !isCodeOnly(value))
+      .map(([key, value]: [string, unknown]) => [
+        key,
+        isPlainObject(value) ? configurable(value) : value,
+      ]),
+  );
+}
+
+function isCodeOnly(value: unknown): boolean {
+  return typeof value === 'function' || value === Number.POSITIVE_INFINITY;
 }
 
 function withSettings(
