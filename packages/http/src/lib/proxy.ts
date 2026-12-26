@@ -65,7 +65,8 @@ export interface ForwardContext {
 /**
  * Sends the request on to `url` and streams back the answer, server-sent
  * events included. Only listed headers cross in either direction; the
- * upstream request is aborted when the client goes away. Rejects with a 502
+ * upstream request is aborted when the client goes away. A redirect is passed
+ * back to the client, not followed. Rejects with a 502
  * if the upstream cannot be reached, or a 504 if it does not answer in time.
  *
  * ```ts
@@ -135,6 +136,7 @@ async function send(
   try {
     return await (options.fetch ?? fetch)(target, {
       ...init,
+      redirect: 'manual',
       signal: controller.signal,
     });
   } catch (error) {
