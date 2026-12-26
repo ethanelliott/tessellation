@@ -61,6 +61,7 @@ export type {
 } from './lib/queues/queue-backend.js';
 export { provideQueueBackend } from './lib/queues/queues.js';
 export { provideRecorder, type Recorder } from './lib/recording/recorder.js';
+export { tenantKey } from './lib/tenancy/tenancy.js';
 export { PerDelivery } from './lib/topics/per-delivery.js';
 export {
   provideTopicBackend,
