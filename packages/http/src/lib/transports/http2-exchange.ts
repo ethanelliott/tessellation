@@ -1,11 +1,11 @@
 import { constants, type ServerHttp2Stream } from 'node:http2';
-import type { Socket } from 'node:net';
 
 import type {
   OutgoingResponse,
   ResponseSink,
   ResponseStream,
 } from '../request.js';
+import type { Http2Connections } from './http2-connections.js';
 import type { NodeRequest } from './node-request.js';
 
 const { NGHTTP2_CANCEL, NGHTTP2_NO_ERROR } = constants;
@@ -24,7 +24,7 @@ type StreamHeaders = Record<string, number | string | string[]>;
 
 interface Sending {
   readonly timeout: number;
-  readonly connection: Socket | undefined;
+  readonly connections: Http2Connections;
 }
 
 export class Http2Sink implements ResponseSink {
@@ -136,12 +136,11 @@ export class Http2Sink implements ResponseSink {
 
   private cancel(): void {
     const { raw: stream, sending } = this;
-    const timer = setTimeout(
-      () => sending.connection?.destroy(),
-      sending.timeout,
-    );
-    stream.once('close', () => clearTimeout(timer));
+    const { session } = stream;
     stream.close(NGHTTP2_CANCEL);
+    if (session !== undefined) {
+      sending.connections.closeUnlessAnswered(session, sending.timeout);
+    }
   }
 
   private respond(headers: StreamHeaders, endStream: boolean): boolean {

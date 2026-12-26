@@ -2,10 +2,8 @@ import cluster from 'node:cluster';
 import { createServer, type IncomingMessage } from 'node:http';
 import {
   createSecureServer,
-  type Http2SecureServer,
   Http2ServerRequest,
   Http2ServerResponse,
-  type Http2Session,
 } from 'node:http2';
 import { createServer as createHttpsServer } from 'node:https';
 import type {
@@ -16,6 +14,7 @@ import type {
 } from 'node:net';
 
 import type { Certificate } from './certificate.js';
+import { Http2Connections } from './http2-connections.js';
 import { Http2Sink, limitReceiving } from './http2-exchange.js';
 import { NodeRequest } from './node-request.js';
 import { NodeSink } from './node-sink.js';
@@ -116,44 +115,20 @@ function createHttp2Server(
         response instanceof Http2ServerResponse
       ) {
         limitReceiving(raw.stream, receiveTimeout);
-        handler(
-          request,
-          new Http2Sink(request, raw.stream, {
-            timeout: sendTimeout,
-            connection: connections.of(raw.stream.session),
-          }),
-        );
+        handler(request, new Http2Sink(request, raw.stream, sending));
       } else {
         handler(request, new NodeSink(request, response, sendTimeout));
       }
     },
   );
-  const connections = new SessionConnections(server);
+  const sending = {
+    timeout: sendTimeout,
+    connections: new Http2Connections(server),
+  };
   server.on('session', (session) => {
     session.setTimeout(keepAliveTimeout, () => session.close());
   });
   return server;
-}
-
-class SessionConnections {
-  private readonly sockets = new WeakMap<Http2Session, Socket>();
-  private accepted: Socket | undefined;
-
-  constructor(server: Http2SecureServer) {
-    server.prependListener('secureConnection', (socket) => {
-      this.accepted = socket;
-    });
-    server.on('session', (session) => {
-      if (this.accepted !== undefined) {
-        this.sockets.set(session, this.accepted);
-        this.accepted = undefined;
-      }
-    });
-  }
-
-  of(session: Http2Session | undefined): Socket | undefined {
-    return session === undefined ? undefined : this.sockets.get(session);
-  }
 }
 
 function applyTimeouts(server: AnyServer, options: TransportOptions): void {
