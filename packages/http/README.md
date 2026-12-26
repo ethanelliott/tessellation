@@ -1284,7 +1284,9 @@ byte for byte, apart from the boundary of a multipart form; set
 timestamp. Bodies streamed with `upload()` are not compared. Responses are kept exactly
 as sent, with their headers and cookies. Responses that ask for another try
 (408, 425, 429 and 5xx), streams and files are not kept, so those requests
-run again. Keys live in memory; to share them
+run again. Keys live in memory: the newest 10,000, with up to 100 MB of
+responses. For more, provide `IDEMPOTENCY_STORE` with a
+`new MemoryIdempotencyStore({ maxKeys, maxSize })`. To share them
 between instances, provide `IDEMPOTENCY_STORE` with `RedisIdempotencyStore`
 from `@tessellation/redis`.
 

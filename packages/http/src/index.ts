@@ -135,6 +135,7 @@ export {
   type IdempotencyStore,
   idempotent,
   type IdempotentResponse,
+  type MemoryIdempotencyOptions,
   MemoryIdempotencyStore,
 } from './lib/idempotency.js';
 export { localized, type LocalizedOptions } from './lib/localized.js';
