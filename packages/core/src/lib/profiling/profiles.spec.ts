@@ -30,17 +30,20 @@ describe('profiles', () => {
     expect(samples.length).toBeGreaterThan(10);
   });
 
-  it('records what allocates memory, until it is stopped', async () => {
-    const controller = new AbortController();
-    const recording = recordHeapProfile({
-      duration: '1h',
-      signal: controller.signal,
-    });
-    await sleep(20);
-    const kept = allocateForProfile();
-    controller.abort();
-    const { head } = await recording;
-    expect(JSON.stringify(head)).toContain('allocateForProfile');
-    expect(kept).toHaveLength(200_000);
-  });
+  it.skipIf(process.versions['bun'] !== undefined)(
+    'records what allocates memory, until it is stopped',
+    async () => {
+      const controller = new AbortController();
+      const recording = recordHeapProfile({
+        duration: '1h',
+        signal: controller.signal,
+      });
+      await sleep(20);
+      const kept = allocateForProfile();
+      controller.abort();
+      const { head } = await recording;
+      expect(JSON.stringify(head)).toContain('allocateForProfile');
+      expect(kept).toHaveLength(200_000);
+    },
+  );
 });

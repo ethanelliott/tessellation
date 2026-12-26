@@ -1563,7 +1563,7 @@ http:
 ```
 
 `transport: auto` uses uWebSockets.js when it loads and falls back to
-`node:http`. With `tls` it uses Node's server.
+`node:http`. With `tls`, or on Bun, it uses Node's server from the start.
 
 ### HTTPS and HTTP/2
 
