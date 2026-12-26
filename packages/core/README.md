@@ -670,6 +670,18 @@ tracing:
 
 Once the `otel` section has an endpoint, sampled spans are exported over OTLP.
 
+Some work isn't worth a trace each time, such as a query that polls a table.
+Spans made in `untraced()` are not exported, and services called from it are
+told not to record the trace either:
+
+```ts
+await untraced(async () => inject(Outbox).sendPending());
+```
+
+The `collect` hooks of metrics run like that. In HTTP, `trace: false` does it
+for a [route or a group](../http#tracing). Logs keep their `traceId`, and the
+development dashboard still shows these spans.
+
 ## OpenTelemetry export
 
 Logs, metrics and traces go to one OTLP/HTTP collector, configured once in

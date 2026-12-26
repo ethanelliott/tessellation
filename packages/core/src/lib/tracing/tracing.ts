@@ -55,6 +55,21 @@ export const TRACING = new InjectionToken<{ sampleRate: number }>('TRACING');
 /** The span the current code runs in. */
 export const ActiveSpan = new AsyncContext<Span>('span');
 
+const Untraced = new AsyncContext<true>('untraced');
+
+/**
+ * Runs `fn` without exporting the spans made in it, such as for a query that
+ * polls a table every second. Services it calls are told not to record the
+ * trace either.
+ *
+ * ```ts
+ * await untraced(async () => inject(Outbox).sendPending());
+ * ```
+ */
+export function untraced<R>(fn: () => R): R {
+  return Untraced.run(true, fn);
+}
+
 interface SpanIds {
   readonly traceId: string;
   readonly spanId: string;
@@ -72,7 +87,7 @@ class SpanRecord implements Span {
   readonly traceId: string;
   readonly spanId: string;
   readonly parentSpanId: string | undefined;
-  readonly sampled: boolean;
+  sampled: boolean;
 
   constructor(
     public name: string,
@@ -148,7 +163,9 @@ export class Tracer {
       traceId: parent?.traceId ?? randomHex(16),
       spanId: randomHex(8),
       parentSpanId: parent?.spanId,
-      sampled: parent?.sampled ?? Math.random() < sampleRate,
+      sampled:
+        Untraced.get() !== true &&
+        (parent?.sampled ?? Math.random() < sampleRate),
     });
     if (options.attributes !== undefined) {
       Object.assign(span.attributes, options.attributes);
@@ -214,6 +231,12 @@ export class Tracer {
   }
 }
 
+export function dropSpan(span: Span): void {
+  if (span instanceof SpanRecord) {
+    span.sampled = false;
+  }
+}
+
 function noopSpan(): Span {
   return {
     name: '',
@@ -261,5 +284,10 @@ export function currentSpan(): Span | undefined {
 /** Headers continuing the current trace in an outgoing request. */
 export function traceHeaders(): Record<string, string> {
   const span = ActiveSpan.get();
-  return span === undefined ? {} : { traceparent: formatTraceparent(span) };
+  if (span === undefined) {
+    return {};
+  }
+  const { traceId, spanId } = span;
+  const sampled = span.sampled && Untraced.get() !== true;
+  return { traceparent: formatTraceparent({ traceId, spanId, sampled }) };
 }

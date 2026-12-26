@@ -73,7 +73,7 @@ export const CONTENTS: readonly PageGroup[] = [
       ['http/', '@tessellation/http', INTRO],
       ['http/routes', 'Routes'],
       ['http/errors', 'Errors'],
-      ['http/middleware', 'Middleware'],
+      ['http/middleware', 'Middleware', 'Middleware', 'Tracing'],
       ['http/request-scope', 'Request-scoped providers'],
       ['http/uploads', 'Forms and uploads'],
       ['http/files', 'Files and static assets'],

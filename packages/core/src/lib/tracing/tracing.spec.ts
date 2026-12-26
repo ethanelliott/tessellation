@@ -9,11 +9,13 @@ import {
   LOG_SINK,
   Logger,
   type LogRecord,
+  MetricsRegistry,
   provide,
   provideConfigValues,
   provideTracing,
   traceHeaders,
   Tracer,
+  untraced,
 } from '../../index.js';
 import {
   formatTraceparent,
@@ -307,5 +309,56 @@ describe('Tracer failures', () => {
     expect(() => setup('' as unknown as number).tracer).toThrow(
       'Expected a number from 0 to 1.',
     );
+  });
+});
+
+describe('untraced()', () => {
+  it('exports no span made in it, and tells others not to', async () => {
+    const { tracer, spans } = setup();
+
+    const headers = await untraced(async () =>
+      tracer.span('poll', async () => {
+        await Promise.resolve();
+        return tracer.span('query', () => traceHeaders());
+      }),
+    );
+
+    expect(spans).toEqual([]);
+    expect(parseTraceparent(headers['traceparent'])?.sampled).toBe(false);
+  });
+
+  it('leaves a part out of a trace that is recorded', () => {
+    const { tracer, spans } = setup();
+
+    tracer.span('request', (request) => {
+      const headers = untraced(() => {
+        tracer.span('hidden', () => undefined);
+        return traceHeaders();
+      });
+      expect(headers['traceparent']).toBe(
+        `00-${request.traceId}-${request.spanId}-00`,
+      );
+      tracer.span('shown', () => undefined);
+    });
+
+    expect(spans.map(({ name }) => name)).toEqual(['shown', 'request']);
+  });
+
+  it('is how the collect hooks of metrics run', async () => {
+    const { tracer, spans, injector } = setup();
+    const registry = injector.get(MetricsRegistry);
+    registry.gauge('users', 'Users.', {
+      collect: async (metric) => {
+        metric.set(await tracer.span('count', async () => Promise.resolve(3)));
+      },
+    });
+
+    expect(await registry.render()).toContain('users 3');
+    expect(spans).toEqual([]);
+  });
+
+  it('returns what the function returns, without tracing too', () => {
+    expect(untraced(() => 42)).toBe(42);
+    expect(untraced(() => traceHeaders())).toEqual({});
   });
 });

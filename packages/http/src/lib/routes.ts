@@ -5,7 +5,6 @@ import type {
 } from '@tessellation/core';
 
 import type { VersionRange } from './api-versions.js';
-import type { Deprecation } from './deprecation.js';
 import type { Endpoint, EndpointsUnder, SocketEndpoint } from './endpoints.js';
 import {
   eventRoute,
@@ -15,8 +14,9 @@ import {
 import { messageCodec } from './message-codec.js';
 import type { RedirectStatus, Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
+import type { RouteDocs } from './route-docs.js';
 import type { SseOptions, StreamCleanup } from './streaming.js';
-import type { ToolOptions } from './tool-options.js';
+import type { TraceOption } from './trace-option.js';
 import type { Upload, UploadBody } from './upload.js';
 import {
   captureContext,
@@ -98,27 +98,6 @@ export type Middleware = (
   next: () => Promise<Reply>,
 ) => MaybePromise<Reply>;
 
-/** A route's name, and its OpenAPI documentation. */
-export interface RouteDocs {
-  /** Names the route, to build its URL with `urlFor()`. */
-  name?: string;
-  summary?: string;
-  description?: string;
-  /** Added to the tags of enclosing groups. */
-  tags?: readonly string[];
-  /** Defaults to the route's `name`. */
-  operationId?: string;
-  /** Marks the route as deprecated in OpenAPI. With a date, responses tell clients too. */
-  deprecated?: boolean | Deprecation;
-  /** Leave the route out of the OpenAPI document. */
-  hidden?: boolean;
-  /**
-   * Offer the route as a tool for language models, with `provideMcp()` from
-   * `@tessellation/mcp`. Defaults to what the enclosing group says.
-   */
-  tool?: boolean | ToolOptions;
-}
-
 export interface RouteOptions<
   Parent,
   Path extends string,
@@ -126,7 +105,8 @@ export interface RouteOptions<
   QuerySchema,
   BodySchema,
   Response,
-> extends RouteDocs {
+>
+  extends RouteDocs, TraceOption {
   /** Validates (and may convert) this route's own path parameters. */
   params?: ParamsSchema;
   query?: QuerySchema;
@@ -157,7 +137,7 @@ export interface RouteOptions<
   ) => MaybePromise<HandlerResult<Response>>;
 }
 
-export interface GroupOptions<ParamsSchema> {
+export interface GroupOptions<ParamsSchema> extends TraceOption {
   /** Validates the group's own path parameters, for every route inside. */
   params?: ParamsSchema;
   /** The API versions the routes inside are in, narrowed by their own. */
@@ -197,7 +177,7 @@ export interface EventRouteOptions<
   QuerySchema,
   Events extends EventSchemas,
 >
-  extends RouteDocs, SseOptions {
+  extends RouteDocs, SseOptions, TraceOption {
   params?: ParamsSchema;
   query?: QuerySchema;
   /** The types of event it sends, each with a schema for its data. Only declared properties are sent. */
@@ -226,7 +206,10 @@ export interface WebSocketRouteOptions<
   Data,
   Received,
   Sent,
-> extends WebSocketHandlers<Data, MessageOf<Received>, MessageOf<Sent>> {
+>
+  extends
+    WebSocketHandlers<Data, MessageOf<Received>, MessageOf<Sent>>,
+    TraceOption {
   params?: ParamsSchema;
   query?: QuerySchema;
   /** The API versions the route is in. Browsers can't set a header here, so ask for the default. */
@@ -261,7 +244,7 @@ export interface WebSocketRouteOptions<
   ) => Data | Promise<Data>;
 }
 
-interface ErasedRouteOptions extends RouteDocs {
+interface ErasedRouteOptions extends RouteDocs, TraceOption {
   readonly params?: Schema;
   readonly query?: Schema;
   readonly body?: Schema | UploadBody;

@@ -72,5 +72,9 @@ export {
   OtlpExporter,
   type OtlpExporterOptions,
 } from './lib/tracing/otlp-exporter.js';
-export { formatTraceparent, parseTraceparent } from './lib/tracing/tracing.js';
+export {
+  dropSpan,
+  formatTraceparent,
+  parseTraceparent,
+} from './lib/tracing/tracing.js';
 export { Batcher } from './lib/util/batcher.js';

@@ -1314,6 +1314,23 @@ http:
 
 `provideHealthServer()` answers probes on its own port, so they are never shed.
 
+## Tracing
+
+With [`provideTracing()`](../core#tracing) every request has a span, named after
+its method and route. `trace: false` leaves out a route, or every route of a
+group, with all that its handlers do: queries, calls and other spans. It suits
+what a monitor or a probe requests every few seconds:
+
+```ts
+r.get('/', { trace: false, handler: () => ({ status: 'ok' }) });
+r.group('/internal', { trace: false }, (r) => [
+  r.get('/poll', { handler: poll }),
+  r.post('/import', { trace: true, handler: importOrders }),
+]);
+```
+
+The access log and the metrics still have these requests.
+
 ## API versions
 
 `provideApiVersions()` serves several versions of an API at the same paths.

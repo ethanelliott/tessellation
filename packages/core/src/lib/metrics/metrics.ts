@@ -18,7 +18,7 @@ export interface MetricSeries<V> {
 export interface MetricOptions<M> {
   /** Label names every observation must provide. */
   labels?: readonly string[];
-  /** Called before each scrape, to update the metric from elsewhere. */
+  /** Called before each scrape, to update the metric from elsewhere. Its queries and requests are not traced. */
   collect?: (metric: M) => void | Promise<void>;
 }
 

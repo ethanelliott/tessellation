@@ -5,7 +5,7 @@ import {
   type Tracer,
   withLogFields,
 } from '@tessellation/core';
-import { parseTraceparent } from '@tessellation/core/integration';
+import { dropSpan, parseTraceparent } from '@tessellation/core/integration';
 
 import type { ApiVersions } from './api-versions.js';
 import type { CompiledRoute } from './compile.js';
@@ -329,6 +329,9 @@ export class HttpEngine {
     if (span !== undefined) {
       span.name = `${request.method} ${route.path}`;
       span.setAttribute('http.route', route.path);
+      if (!route.traced) {
+        dropSpan(span);
+      }
     }
     try {
       if (route.websocket !== undefined) {
