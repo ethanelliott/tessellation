@@ -6,7 +6,14 @@ import {
 import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from 'vitest';
 import { z } from 'zod';
 
 import {
@@ -429,6 +436,78 @@ describe('HttpClient', () => {
     expect(server.requests[0]?.headers.authorization).toBe('Bearer secret');
     expect(other.requests[0]?.headers.authorization).toBeUndefined();
     expect(other.requests[0]?.headers['x-own']).toBe('1');
+  });
+
+  it('keeps its headers from another origin that a redirect leads to', async () => {
+    const other = await upstream();
+    onTestFinished(() => other.close());
+    server.respond((request, response) => {
+      const to = request.url === '/away' ? `${other.url}/there` : '/there';
+      response.writeHead(request.url === '/there' ? 204 : 302, {
+        location: to,
+      });
+      response.end();
+    });
+    const { client } = setup();
+    const api = client({ headers: { 'x-api-key': 'secret' } });
+    const headers = { authorization: 'Bearer secret', 'x-page': '1' };
+
+    await api.get('/near', { headers });
+    await api.get('/away', { headers });
+
+    expect(server.requests[1].headers).toMatchObject({
+      'x-api-key': 'secret',
+      ...headers,
+    });
+    expect(other.requests[0].headers['x-page']).toBe('1');
+    expect(other.requests[0].headers).not.toHaveProperty('x-api-key');
+    expect(other.requests[0].headers).not.toHaveProperty('authorization');
+  });
+
+  it.each([
+    [301, 'GET', ''],
+    [302, 'GET', ''],
+    [303, 'GET', ''],
+    [307, 'POST', '{"id":1}'],
+    [308, 'POST', '{"id":1}'],
+  ])('follows a %i after a POST with a %s', async (status, method, body) => {
+    server.respond(
+      (_, response) => {
+        response.writeHead(status, { location: '/there' }).end();
+      },
+      json(200, { ok: true }),
+    );
+
+    const answer = await setup()
+      .client()
+      .post('/', { json: { id: 1 } });
+
+    expect(answer).toEqual({ ok: true });
+    expect(server.requests[1]).toMatchObject({ method, body, url: '/there' });
+  });
+
+  it('does not follow a redirect out of HTTP', async () => {
+    server.respond((_, response) => {
+      response.writeHead(302, { location: 'data:text/plain,made-up' }).end();
+    });
+
+    await expect(setup().client({ retries: 0 }).get('/')).rejects.toMatchObject(
+      { kind: 'network' },
+    );
+  });
+
+  it('gives up on redirects that never end', async () => {
+    server.respond((_, response) => {
+      response.writeHead(302, { location: '/' }).end();
+    });
+
+    await expect(setup().client({ retries: 0 }).get('/')).rejects.toMatchObject(
+      {
+        kind: 'network',
+        cause: { message: expect.stringContaining('too often') as unknown },
+      },
+    );
+    expect(server.requests).toHaveLength(21);
   });
 
   it('throws what a headers function throws, without retrying', async () => {
