@@ -1274,7 +1274,8 @@ r.post('/payments', {
 });
 ```
 
-Keys are scoped to the route and the authenticated principal. A retry that
+Keys are scoped to the route, the authenticated principal and the tenant of
+`tenancy()`: list `idempotent()` after it. A retry that
 arrives while the first request still runs gets 409 with `retry-after`, and
 a key reused with another path, query or body gets 422. Bodies are compared
 byte for byte, apart from the boundary of a multipart form; set

@@ -65,3 +65,8 @@ export function tenantScope(): string | undefined {
   }
   return tenant === ACROSS ? undefined : tenant;
 }
+
+export function tenantKey(): string | boolean {
+  const tenant = CurrentTenant.get();
+  return tenant === ACROSS || (tenant ?? false);
+}
