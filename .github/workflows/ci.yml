@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - claude/inspiring-cannon-bof3tr
   pull_request:
 
 concurrency:

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - claude/inspiring-cannon-bof3tr
     paths:
       - 'apps/example/**'
       - 'packages/**'
