@@ -650,6 +650,18 @@ metrics:
 Once the `otel` section has an endpoint, every metric is also pushed over
 OTLP, every `otel.metrics.interval` and once more on shutdown.
 
+The process metrics have the names that Prometheus sets for client libraries,
+such as `process_cpu_seconds_total` and `process_resident_memory_bytes`.
+`process_open_fds` and `process_max_fds` are there on Linux only. Dashboards
+made for `prom-client` or `fastify-metrics` need these changes:
+
+| There                                                | Here                                                            |
+| ---------------------------------------------------- | --------------------------------------------------------------- |
+| `nodejs_eventloop_lag_p50_seconds`, `_p90_`, `_p99_` | `nodejs_eventloop_delay_seconds{quantile="0.5"}`, `0.9`, `0.99` |
+| `nodejs_eventloop_lag_max_seconds`                   | `nodejs_eventloop_delay_seconds{quantile="1"}`                  |
+| `nodejs_gc_duration_seconds`                         | none                                                            |
+| `status_code` on `http_request_duration_seconds`     | `status`                                                        |
+
 ## Tracing
 
 `provideTracing()` turns on W3C Trace Context tracing for HTTP requests, jobs
