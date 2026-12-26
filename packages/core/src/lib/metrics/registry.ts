@@ -1,5 +1,6 @@
 import { untraced } from '../tracing/tracing.js';
 import {
+  COLLECTED_TOGETHER,
   Counter,
   Gauge,
   Histogram,
@@ -15,6 +16,11 @@ interface MetricIdentity<M extends Metric<unknown>> {
   readonly labels: readonly string[] | undefined;
 }
 
+interface Collection {
+  readonly metrics: readonly Metric<unknown>[];
+  readonly run: () => void | Promise<void>;
+}
+
 /** Told the name of a metric whose collect hook failed, and the error. */
 export type CollectFailure = (metric: string, error: unknown) => void;
 
@@ -28,6 +34,7 @@ export type CollectFailure = (metric: string, error: unknown) => void;
  */
 export class MetricsRegistry {
   private readonly metrics = new Map<string, Metric<unknown>>();
+  private readonly together: Collection[] = [];
   private defaults: Labels = {};
 
   counter(
@@ -68,6 +75,40 @@ export class MetricsRegistry {
     return histogram;
   }
 
+  /**
+   * Updates several metrics from one computation: `update` runs once before
+   * each scrape or export, like the `collect` hook of a metric. If it throws,
+   * all of `metrics` are left out.
+   *
+   * ```ts
+   * const settled = registry.gauge('groups_settled', 'Settled groups.');
+   * const owed = registry.gauge('outstanding_amount', 'Money owed.', { labels: ['currency'] });
+   *
+   * registry.collectTogether([settled, owed], async () => {
+   *   const all = await inject(Balances).all();
+   *   settled.set(all.filter((balance) => balance.settled).length);
+   *   owed.reset();
+   *   for (const { currency, amount } of totals(all)) {
+   *     owed.set(amount, { currency });
+   *   }
+   * });
+   * ```
+   */
+  collectTogether(
+    metrics: readonly Metric<unknown>[],
+    update: () => void | Promise<void>,
+  ): void {
+    for (const metric of metrics) {
+      if (this.metrics.get(metric.name) !== metric) {
+        throw new Error(
+          `collectTogether() takes metrics of its own registry, and "${metric.name}" is not one.`,
+        );
+      }
+      COLLECTED_TOGETHER.add(metric);
+    }
+    this.together.push({ metrics: [...metrics], run: update });
+  }
+
   /** Labels added to every series, such as `{ service: 'orders' }`. */
   setDefaultLabels(labels: Labels): void {
     this.defaults = { ...labels };
@@ -79,26 +120,36 @@ export class MetricsRegistry {
   }
 
   /**
-   * Runs every metric's collect hook, untraced, and returns the metrics. With `failed`,
+   * Runs every collect hook, untraced, and returns the metrics. With `failed`,
    * a metric whose hook throws is reported to it and left out; without it,
    * the error is thrown.
    */
   async collect(failed?: CollectFailure): Promise<Metric<unknown>[]> {
-    const metrics = await Promise.all(
-      [...this.metrics.values()].map(async (metric) => {
+    const metrics = [...this.metrics.values()];
+    const left = new Set(metrics);
+    const collections: readonly Collection[] = [
+      ...metrics.map((metric) => ({
+        metrics: [metric],
+        run: () => metric.collect(),
+      })),
+      ...this.together,
+    ];
+    await Promise.all(
+      collections.map(async (collection) => {
         try {
-          await untraced(() => metric.collect());
-          return metric;
+          await untraced(() => collection.run());
         } catch (error) {
           if (failed === undefined) {
             throw error;
           }
-          failed(metric.name, error);
-          return undefined;
+          for (const metric of collection.metrics) {
+            left.delete(metric);
+            failed(metric.name, error);
+          }
         }
       }),
     );
-    return metrics.filter((metric) => metric !== undefined);
+    return [...left];
   }
 
   /** All metrics in the Prometheus text format. `failed` is as in `collect()`. */

@@ -13,10 +13,13 @@ import {
   readinessCheck,
   type settings,
 } from '@tessellation/core';
+import { provideMigratedDatabase } from '@tessellation/core/integration';
 import type { AnyTable, Migrations } from '@tessellation/orm';
 import {
   checkSchema,
   examineDatabase,
+  examineMigrationList,
+  warnOfUnlisted,
   withoutMigrations,
 } from '@tessellation/orm/dialect';
 
@@ -110,18 +113,9 @@ export function provideDatabase(
         ),
     }),
     onStart(async () => {
-      const db = inject(database);
-      const log = inject(Logger).child(database.name);
-      await db.connect(log);
-      if (db.hasMigrations) {
-        await db.migrate();
-      }
-      await checkSchema(db, tables, {
-        mode: db.schemaCheck,
-        log,
-        program: 'tessellation-postgres',
-      });
+      await open(database, tables);
     }),
+    provideMigratedDatabase(database.name, () => inject(database)),
     provideDoctorCheck({
       name: `the database ${database.name}`,
       connects: true,
@@ -134,9 +128,44 @@ export function provideDatabase(
         });
       },
     }),
+    ...checkMigrationList(database, migrations),
     readinessCheck(database.name, () => inject(database).ping(), {
       timeout: 2000,
       cache: 1000,
+    }),
+  ];
+}
+
+async function open(
+  database: DatabaseDefinition,
+  tables: NonNullable<DatabaseOptions['tables']>,
+): Promise<void> {
+  const db = inject(database);
+  const log = inject(Logger).child(database.name);
+  await db.connect(log);
+  if (db.hasMigrations) {
+    await db.migrate();
+  }
+  await checkSchema(db, tables, {
+    mode: db.schemaCheck,
+    log,
+    program: 'tessellation-postgres',
+  });
+}
+
+function checkMigrationList(
+  { name, config }: DatabaseDefinition,
+  migrations: Migrations | undefined,
+): Provider[] {
+  return [
+    onStart(async () => {
+      const log = inject(Logger).child(name);
+      await warnOfUnlisted(migrations, inject(config).migrations, log);
+    }),
+    provideDoctorCheck({
+      name: `the migrations of ${name}`,
+      run: async () =>
+        examineMigrationList(name, migrations, inject(config).migrations),
     }),
   ];
 }

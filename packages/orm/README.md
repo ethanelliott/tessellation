@@ -242,11 +242,15 @@ loads rows and where the schema's foreign keys come from:
 - `r.many(target, to)` is the other side: rows of the target whose `to` column
   holds this table's primary key. It adds nothing to the schema, since the
   `r.one()` on the target already does.
-
 - `r.manyToMany(target, link, { from, to })` reaches rows of the target through a
   third table: `from` is its column holding this table's primary key and `to`
   its column holding the target's. It adds nothing to the schema either; give
   the linking table a `r.one()` for each column.
+- Both take the order of the rows, which a query can override:
+  `r.many(steps, 'recipeId', { orderBy: { position: 'asc' } })`, and next to
+  `from` and `to` for `r.manyToMany()`. Without one, rows are in the order of
+  their primary key. For `id()` that is the order they were inserted in. For a
+  random `uuid()` it's an arbitrary one, so say which you want.
 
 ```ts
 export const recipeTags = relations(
@@ -261,7 +265,11 @@ export const recipeTags = relations(
   }),
 );
 export const recipes = relations(recipeTable, (r) => ({
-  tags: r.manyToMany(tags, recipeTags, { from: 'recipeId', to: 'tagId' }),
+  tags: r.manyToMany(tags, recipeTags, {
+    from: 'recipeId',
+    to: 'tagId',
+    orderBy: { name: 'asc' },
+  }),
 }));
 
 await db.from(recipeTags).insertOrIgnore([{ recipeId, tagId }]);
@@ -348,6 +356,9 @@ await db.from(recipes).update({ id: recipe.id }, { servings: 4 });
 await db.from(users).upsert({ email, name }, { conflict: ['email'] });
 await db.from(recipes).delete({ id: recipe.id });
 ```
+
+Without `orderBy`, `find()` returns rows in whatever order the database reads
+them, which can change from one query to the next.
 
 A value in `where` matches by equality, `null` by `is null`. The operators are
 `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `anyOf`, `like` and `ilike`,
@@ -776,6 +787,11 @@ TESSELLATION_PROFILES=prod bun tessellation-postgres migrate --config reporting
 Set `migrations` in the config files rather than only in
 `provideDatabase()`, so the command finds it.
 
+For a program that is bundled or compiled, `index` writes `index.ts` in the
+migrations directory, which exports all of them for
+[`provideDatabase({ migrations })`](../postgres#migrations). `generate` then keeps
+it up to date, and `check` fails when it isn't.
+
 `generate` applies the existing migrations to a scratch database, compares it
 with the tables `--schema` exports, and writes the next numbered module, with
 an `up` that makes the change and a `down` that reverses it:
@@ -801,6 +817,10 @@ ships: a renamed column shows up as a drop and an add, and can be rewritten as
 a rename. It is an ordinary module, so it can be edited, or written by hand.
 `check` exits 1 when a migration is missing, for CI.
 
+For a PostgreSQL database that another tool made, `generate <name> --baseline`
+writes the first migration from its tables. See
+[adopting an existing database](../../docs/existing-database.md).
+
 A PostgreSQL column that is `timestamp` in the database and `timestamp()` in the
 table, which has a zone, is converted `at time zone 'UTC'`. The warning asks you
 to change that where the times were stored in another zone. Oracle takes such
@@ -813,6 +833,10 @@ on start, and `status` lists each one and whether it is applied. `rollback`
 runs the newest migration's `down` and forgets it; `--steps` rolls back more
 than one. It refuses a migration whose file changed after it was applied or
 that has no `down`. `.sql` migrations still work and are forward only.
+
+Where this command isn't installed, such as in a production image, the
+application has two of its own: `run migrations` and `run rollback`
+([more](../../docs/deployment.md#undo-a-migration)).
 
 PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `@electric-sql/pglite-socket`, and `@electric-sql/pglite-pgvector` for

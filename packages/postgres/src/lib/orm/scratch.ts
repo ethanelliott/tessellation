@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Extensions, PGlite } from '@electric-sql/pglite';
-import type { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import type { SqlQuery } from '@tessellation/orm';
 import type {
   DatabaseSchema,
   Executor,
+  ExistingDatabase,
   MigrationLog,
 } from '@tessellation/orm/dialect';
 import pg from 'pg';
 
 import { postgresMigrator } from '../migrations.js';
-import { quote } from './columns.js';
+import { extensionsFor, startPglite } from '../pglite.js';
+import { quote, quoteText } from './columns.js';
+import { existingTables } from './existing-tables.js';
 import { introspect } from './introspect.js';
 
 export const quiet: MigrationLog = {
@@ -39,20 +40,15 @@ async function extensionSchemas(pool: pg.Pool): Promise<string[]> {
   return rows.map(({ name }) => quote(name));
 }
 
-/** Applies the migrations in a temporary schema at `url` and reads back the tables they make. */
-export async function migratedSchemaAt(
+async function afterMigrations<T>(
   url: string,
   directory: string,
-): Promise<DatabaseSchema> {
+  read: (executor: Executor<SqlQuery>) => Promise<T>,
+): Promise<T> {
   const schema = quote(
     `tessellation_scratch_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
   );
-  const pool = new pg.Pool({
-    connectionString: url,
-    max: 1,
-    idleTimeoutMillis: 0,
-  });
-  try {
+  return connected(url, async (pool) => {
     await pool.query(`create schema ${schema}`);
     await pool.query(
       `set search_path to ${[schema, ...(await extensionSchemas(pool))].join(', ')}`,
@@ -61,57 +57,35 @@ export async function migratedSchemaAt(
       await postgresMigrator({ pool, log: quiet, lockTimeout: 60_000 }).migrate(
         directory,
       );
-      return await introspect(poolExecutor(pool));
+      return await read(poolExecutor(pool));
     } finally {
       await pool.query(`drop schema ${schema} cascade`);
       await pool.query('reset search_path');
     }
+  });
+}
+
+async function connected<T>(
+  url: string,
+  use: (pool: pg.Pool) => Promise<T>,
+): Promise<T> {
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: 1,
+    idleTimeoutMillis: 0,
+  });
+  try {
+    return await use(pool);
   } finally {
     await pool.end();
   }
 }
 
-async function pgliteExtensions(): Promise<Extensions> {
-  try {
-    const { vector } = await import('@electric-sql/pglite-pgvector');
-    return { vector };
-  } catch (error) {
-    if (isMissingModule(error)) {
-      return {};
-    }
-    throw error;
-  }
-}
-
-function isMissingModule(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    error.code === 'ERR_MODULE_NOT_FOUND'
-  );
-}
-
-interface PgliteModules {
-  readonly PGlite: typeof PGlite;
-  readonly PGLiteSocketServer: typeof PGLiteSocketServer;
-}
-
-async function pgliteModules(): Promise<PgliteModules> {
-  try {
-    const [core, socket] = await Promise.all([
-      import('@electric-sql/pglite'),
-      import('@electric-sql/pglite-socket'),
-    ]);
-    return {
-      PGlite: core.PGlite,
-      PGLiteSocketServer: socket.PGLiteSocketServer,
-    };
-  } catch (error) {
-    throw new Error(
-      'Pass --url to a scratch database, or install @electric-sql/pglite and @electric-sql/pglite-socket to use an in-memory one.',
-      { cause: error },
-    );
-  }
+export async function migratedSchemaAt(
+  url: string,
+  directory: string,
+): Promise<DatabaseSchema> {
+  return afterMigrations(url, directory, introspect);
 }
 
 /** The tables the migrations make, built at `url` or, without one, in an in-memory PGlite. */
@@ -119,26 +93,32 @@ export async function migratedSchema(
   directory: string,
   url: string | undefined,
 ): Promise<DatabaseSchema> {
-  if (url !== undefined) {
-    return migratedSchemaAt(url, directory);
-  }
-  const { PGlite, PGLiteSocketServer } = await pgliteModules();
-  const db = await PGlite.create({ extensions: await pgliteExtensions() });
-  const server = new PGLiteSocketServer({
-    db,
-    port: 0,
-    host: '127.0.0.1',
-    maxConnections: 4,
-  });
-  await server.start();
-  try {
-    const port = server.getServerConn().split(':').at(-1) ?? '';
-    return await migratedSchemaAt(
-      `postgres://postgres@127.0.0.1:${port}/postgres`,
-      directory,
-    );
-  } finally {
-    await server.stop();
-    await db.close();
-  }
+  return url === undefined
+    ? inPglite(directory, introspect)
+    : migratedSchemaAt(url, directory);
 }
+
+async function inPglite<T>(
+  directory: string,
+  read: (executor: Executor<SqlQuery>) => Promise<T>,
+): Promise<T> {
+  await using database = await startPglite(
+    'Pass --url to a scratch database, or install @electric-sql/pglite and @electric-sql/pglite-socket to use an in-memory one.',
+    await extensionsFor(directory),
+  );
+  return await afterMigrations(database.url, directory, read);
+}
+
+export const existingDatabase: ExistingDatabase = {
+  probe: (table) =>
+    `select to_regclass(${quoteText(quote(table))}) is not null as exists`,
+  read: async (url, wanted) =>
+    connected(url, async (pool) => {
+      await pool.query('begin transaction read only');
+      const found = await existingTables(poolExecutor(pool), wanted);
+      await pool.query('rollback');
+      return found;
+    }),
+  rebuild: async (directory, wanted) =>
+    inPglite(directory, async (executor) => existingTables(executor, wanted)),
+};

@@ -340,6 +340,60 @@ describe('Repository', () => {
       [1, 2],
     ]);
   });
+
+  it('orders related rows as the query says, or else the relation, and then by the whole primary key', async () => {
+    const places = table(
+      'places',
+      { recipeId: integer(), shelf: integer(), box: text(), rank: integer() },
+      { primaryKey: (c) => [c.shelf, c.box] },
+    );
+    const placeOwners = table('place_owners', {
+      id: id(),
+      recipeId: integer(),
+      userId: uuid(),
+    });
+    const stocked = relations(recipeTable, (r) => ({
+      ranked: r.many(places, 'recipeId', { orderBy: { rank: 'desc' } }),
+      boxed: r.many(places, 'recipeId', 'servings', {
+        orderBy: { box: 'desc' },
+      }),
+      plain: r.many(places, 'recipeId'),
+      people: r.manyToMany(users, placeOwners, {
+        from: 'recipeId',
+        to: 'userId',
+        orderBy: { displayName: 'asc' },
+      }),
+    }));
+    const { executor, queries } = recording(({ text: query }) => {
+      if (query.includes('from "recipes"')) {
+        return [{ id: 1, servings: 2 }];
+      }
+      return query.startsWith('select "recipe_id", "user_id" from')
+        ? [{ recipe_id: 1, user_id: 'u1' }]
+        : [];
+    });
+    const repository = new Repository(stocked, dialect, executor);
+
+    await repository.find({ with: { ranked: true, boxed: true, plain: true } });
+    await repository.find({ with: { people: true } });
+    await repository.find({ with: { ranked: { orderBy: { rank: 'asc' } } } });
+
+    expect(
+      queries.flatMap(({ text: query }) => query.split(' order by ')[1] ?? []),
+    ).toEqual([
+      '"rank" desc, "shelf" asc, "box" asc',
+      '"box" desc, "shelf" asc',
+      '"shelf" asc, "box" asc',
+      '"display_name" asc, "id" asc',
+      '"rank" asc, "shelf" asc, "box" asc',
+    ]);
+    expect(() =>
+      relations(recipeTable, (r) => ({
+        // @ts-expect-error places has no column nope.
+        nope: r.many(places, 'recipeId', { orderBy: { nope: 'asc' } }),
+      })),
+    ).toThrow('nope');
+  });
 });
 
 describe('loading several relations', () => {

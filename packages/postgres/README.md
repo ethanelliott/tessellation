@@ -151,30 +151,40 @@ create index concurrently if not exists projects_owner on projects (owner);
 ```
 
 A program that is bundled or compiled, such as with `bun compile`, has no
-directory to read. Give it the migrations themselves, each under the name of its
-file:
+directory to read. `tessellation-postgres index` writes `migrations/index.ts`, which
+exports all of them:
 
 ```ts
-import * as createProjects from '../migrations/0001_create_projects.ts';
+import { migrations } from '../migrations/index.ts';
 
-provideDatabase({
-  migrations: { '0001_create_projects.ts': createProjects },
-  tables,
-});
+provideDatabase({ migrations, tables });
 ```
 
-A `.sql` file is given as its text. The names are those that the directory would
-give, so a database can go from one to the other, and the
-`tessellation-postgres` command keeps working on the directory in the config files.
-The text of a module isn't known to the program, so it can't tell when an
-applied one has changed. Pass `tables` too, to be told on start when a migration
-is missing from the list.
+- `generate` adds each new migration to it. After writing or changing a file by
+  hand, run `index` again. `check` exits 1 when you forgot, so run it in CI.
+- You can also list them yourself, each under the name of its file:
+  `{ '0001_create_projects.ts': createProjects }`, with the text of the file for
+  `.sql`.
+- Keep `postgres.migrations` in the config files: the `tessellation-postgres` command
+  works on that directory. Where it's there, the application warns on start about
+  migrations that the list leaves out, and `doctor` reports them.
+- A database can go from the directory to the list and back. The program doesn't
+  know the text of a module, though, so it can't tell when an applied one has
+  changed.
 
 `db.rollback(steps)` runs the `down` of the last `steps` migrations
 applied, newest first, and forgets them. It refuses one whose file changed or
 that has no `down`.
 
 `db.migrationStatus()` reports each migration without applying any.
+
+The application has a command for each, which also works in a compiled program
+and doesn't apply what is pending first ([more](../../docs/deployment.md#undo-a-migration)):
+
+```sh
+node src/main.ts run migrations
+node src/main.ts run rollback --steps 1
+```
 
 ## Tables
 
@@ -332,6 +342,45 @@ topics:
   thousands of values a second.
 
 ## Testing
+
+`testDatabase()` starts an empty PostgreSQL database inside the test process,
+with [PGlite](https://pglite.dev), so tests need no server and no Docker:
+
+```sh
+npm install --save-dev @electric-sql/pglite @electric-sql/pglite-socket
+```
+
+```ts
+import {
+  type TestDatabase,
+  testDatabase,
+} from '@tessellation/postgres/testing';
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+}, 60_000);
+afterAll(() => database[Symbol.asyncDispose]());
+
+it('lists projects', async () => {
+  await using app = await createTestApplication({
+    providers: appProviders(),
+    config: { postgres: { ...database.settings, migrations: 'migrations' } },
+  });
+  // ...
+  await database.exec('truncate projects cascade');
+});
+```
+
+- It takes a second or two to start, and more than five on a busy CI server.
+  Start one for a whole file, and give the hook more time than its default, as
+  here.
+- `settings` has the `url`, one connection (`max: 1`), and
+  `checkSchema: 'fail'`, so a test fails when a table has no migration.
+- All connections share one session. What depends on several of them, such as
+  two transactions that wait for each other, needs a real server.
+- `testDatabase({ extensions })` takes
+  [extensions of PGlite](https://pglite.dev/extensions/).
 
 `testTransaction()` opens a transaction that every query joins, so a test
 can write freely and `rollback()` undoes it all. Tests then share one

@@ -46,38 +46,39 @@ Tables and columns that you leave out are treated differently:
 ## 2. Write the existing schema as the first migration
 
 It has to build the old schema in an empty database, for tests and new
-environments, and do nothing in the one that has it. Start from what `pg_dump`
-writes, without its settings and the schema's name:
+environments, and do nothing in the one that has it. `generate --baseline` writes
+it from the database, which it only reads:
 
 ```sh
-pg_dump --schema-only --no-owner --no-privileges "$DATABASE_URL" |
-  sed -E '/^(SET|SELECT pg_catalog|\\|--)/d; /^$/d; s/public\.//g'
+bun add --dev @electric-sql/pglite @electric-sql/pglite-socket
+bun tessellation-postgres generate existing --baseline \
+  --url postgres://localhost/app_copy --schema src/schema.ts
 ```
-
-Put that in a module that looks for one of the tables first:
 
 ```ts
 // migrations/0001_existing.ts
-import type { MigrationContext } from '@tessellation/postgres';
-
 export async function up(db: MigrationContext): Promise<void> {
   const [{ exists }] = await db.query(
-    `select to_regclass('"user"') is not null as exists`,
+    `select to_regclass('"post"') is not null as exists`,
   );
-  if (exists !== true) {
-    await db.query(schema);
+  if (exists === true) {
+    return;
   }
-}
-
-const schema = String.raw`
-CREATE TABLE "user" (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    ...
-`;
+  await db.query(`create extension if not exists "uuid-ossp"`);
+  await db.query(`create table "post" (
+      "id" integer default nextval('post_id_seq'::regclass) not null,
+      ...
 ```
 
-Keep the names of the constraints and indexes. They don't have to be the ones
-Tessellation gives, since a comparison ignores them.
+- It has the tables that `--schema` exports, with the names of their constraints
+  and indexes, and the sequences, enums, domains and extensions they use.
+- It leaves out the other tables, such as the old ORM's record of migrations, and
+  prints their names.
+- It builds the result in PGlite and compares it with the original. A warning
+  names each difference.
+- Triggers, row security, functions, partitions and foreign keys to tables that
+  you left out aren't written. A warning names each of these too, so that you can
+  add what an empty database needs.
 
 It has no `down`, so a rollback stops before it would drop your tables.
 
@@ -88,8 +89,8 @@ bun tessellation-postgres generate adopt --schema src/schema.ts
 ```
 
 This builds the first migration in a scratch database and writes a second one
-with what is left. If the schema needs an extension that PGlite doesn't have,
-name an empty database with `--url`. Read the file before you apply it. These
+with what is left. PGlite has most of the extensions that come with PostgreSQL. If
+the schema needs another, name an empty database with `--url`. Read the file before you apply it. These
 changes are usual:
 
 | In the database               | In the migration                                                                                                                                                         |

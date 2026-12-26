@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import { inject, Logger } from '@tessellation/core';
 import type { MailMessage } from '@tessellation/mail';
 
@@ -27,6 +29,7 @@ export class Outbox implements AsyncDisposable {
     compose: () => Promise<MailMessage> | MailMessage,
   ): Promise<void> {
     try {
+      await nextTurn();
       await this.deliver(await compose());
     } catch (error) {
       this.log.error('Could not send a mail about an account', { err: error });
