@@ -39,6 +39,11 @@ export const CONTENTS: readonly PageGroup[] = [
       whole('getting-started', 'Getting started', 'docs/getting-started.md'),
       whole('cookbook', 'Cookbook', 'docs/cookbook.md'),
       whole(
+        'existing-database',
+        'Adopting an existing database',
+        'docs/existing-database.md',
+      ),
+      whole(
         'upgrading-to-3',
         'Upgrading from 2.4 to 3.0',
         'docs/upgrading-to-3.md',

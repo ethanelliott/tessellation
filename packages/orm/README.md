@@ -73,10 +73,16 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 | `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `vector(1536,float32)`              | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
-`onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`, `generatedAs(sql)`.
+`defaultSql(sql)`, `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`,
+`generatedAs(sql)`.
 `updatedAt()` is a timestamp set on insert and on every update through the
 ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
 [version checks](#version-checks).
+
+`defaultSql()` has the database compute a default, such as
+`uuid().defaultSql('gen_random_uuid()')`. Write it the way the database reports
+it, or `check` keeps finding a difference, and shows both: PostgreSQL reports
+`now() + interval '1 day'` as `(now() + '1 day'::interval)`.
 
 `decimal()` is exact, for money and the like, and read as text such as
 `'12.50'`, since a `number` would round it. A value with more decimal places

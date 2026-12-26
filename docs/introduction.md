@@ -61,6 +61,7 @@ and rate limits.
 ## Where to go next
 
 [Getting started](getting-started.md) builds a small API step by step, from the
-first route to tests. The [cookbook](cookbook.md) has recipes for common tasks,
+first route to tests. If you already have a database,
+[adopt it](existing-database.md). The [cookbook](cookbook.md) has recipes for common tasks,
 and the [security](security.md) and [deployment](deployment.md) guides cover going
 to production.

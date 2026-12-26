@@ -70,6 +70,9 @@ function defaultOf(config: ColumnConfig): string | undefined {
   if (value.kind === 'now') {
     return 'now()';
   }
+  if (value.kind === 'sql') {
+    return value.expression;
+  }
   return literal(config, value.value);
 }
 
