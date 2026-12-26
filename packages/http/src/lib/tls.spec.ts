@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { type ClientHttp2Session, connect } from 'node:http2';
+import { type ClientHttp2Session, connect, constants } from 'node:http2';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -467,6 +467,32 @@ describe('HTTP/2', () => {
     await vi.waitFor(() => expect(client.closed).toBe(true));
   });
 
+  it('closes the connection of a client that keeps cancelling requests', async () => {
+    const { url, aborted } = await serve();
+    const client = session(url);
+    client.on('error', () => undefined);
+    const closed = new Promise((resolve) => client.once('close', resolve));
+    while (!client.closed && !client.destroyed) {
+      await cancel(client, 50);
+    }
+    await closed;
+    await vi.waitFor(() => expect(aborted.length).toBeGreaterThan(256));
+    expect(aborted.length).toBeLessThanOrEqual(512);
+  });
+
+  it('lets a client cancel as often as it waits for an answer', async () => {
+    const { url, aborted } = await serve();
+    const client = session(url);
+    for (let round = 0; round < 14; round += 1) {
+      await cancel(client, 50);
+      await Promise.all(
+        Array.from({ length: 50 }, () => ask(client, 'GET /empty')),
+      );
+    }
+    await vi.waitFor(() => expect(aborted).toHaveLength(700));
+    expect(client.destroyed).toBe(false);
+  });
+
   it('sends all of a long response to a client that reads', async () => {
     const { url } = await serve();
     const answer = await ask(session(url), 'GET /text');
@@ -534,6 +560,22 @@ describe('HTTP/2', () => {
     expect(received).toBeLessThan(4 * LONG_TEXT.length);
   });
 });
+
+async function cancel(
+  client: ClientHttp2Session,
+  count: number,
+): Promise<void> {
+  await Promise.all(
+    Array.from({ length: count }, async () => {
+      const request = client.request({ ':path': '/slow' });
+      request.on('error', () => undefined);
+      const closed = new Promise((resolve) => request.once('close', resolve));
+      await sleep(5);
+      request.close(constants.NGHTTP2_CANCEL);
+      await closed;
+    }),
+  );
+}
 
 function frame(type: number, stream: number, payload: Uint8Array): Buffer {
   const head = Buffer.alloc(9);

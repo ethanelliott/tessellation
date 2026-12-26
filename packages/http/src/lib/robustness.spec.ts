@@ -324,6 +324,44 @@ describe('over a socket', () => {
     staying.destroy();
   });
 
+  it('answers 256 requests at once on a connection, and closes it at more', async () => {
+    let started = 0;
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+    const tree = routes('/', (r) => [
+      r.get('/health', { handler: () => 'ok' }),
+      r.get('/slow', {
+        handler: async () => {
+          started += 1;
+          await gate.promise;
+          return 'done';
+        },
+      }),
+    ]);
+    const { base } = await listen(tree);
+    const ask = async (count: number): Promise<Socket> => {
+      const socket = await keepAlive(base);
+      socket.on('error', () => undefined);
+      socket.write('GET /slow HTTP/1.1\r\nhost: x\r\n\r\n'.repeat(count));
+      return socket;
+    };
+
+    const greedy = await ask(1000);
+    await once(greedy.resume(), 'close');
+    expect(started).toBeLessThanOrEqual(256);
+
+    started = 0;
+    const patient = await ask(256);
+    await expect.poll(() => started).toBe(256);
+    let answers = '';
+    patient.on('data', (chunk) => (answers += String(chunk)));
+    gate.resolve();
+    await expect.poll(() => answers.split('done').length - 1).toBe(256);
+    expect(patient.destroyed).toBe(false);
+    patient.write('GET /health HTTP/1.1\r\nhost: x\r\n\r\n');
+    await expect.poll(() => answers.endsWith('ok')).toBe(true);
+    patient.destroy();
+  });
+
   it('closes the connection of a client that stops reading, after http.sendTimeout', async () => {
     const size = 30_000_000;
     const tree = routes('/', (r) => [

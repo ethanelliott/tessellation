@@ -1,5 +1,9 @@
 import cluster from 'node:cluster';
-import { createServer, type IncomingMessage } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import {
   createSecureServer,
   Http2ServerRequest,
@@ -19,6 +23,7 @@ import { Http2Sink, limitReceiving } from './http2-exchange.js';
 import { NodeRequest } from './node-request.js';
 import { NodeSink } from './node-sink.js';
 import { NodeWebSockets } from './node-websocket.js';
+import { RequestLimit } from './request-limit.js';
 import type {
   ListeningServer,
   RequestHandler,
@@ -26,7 +31,8 @@ import type {
   TransportOptions,
 } from './transport.js';
 
-const MAX_STREAMS = 256;
+const MAX_CONCURRENT = 256;
+const MAX_CANCELLED = 256;
 const FLUSH_GRACE = 500;
 
 type AnyServer = NetServer & {
@@ -81,43 +87,64 @@ function createAnyServer(
   options: TransportOptions,
   handler: RequestHandler,
 ): AnyServer {
-  const { tls, sendTimeout } = options;
+  const { tls } = options;
+  const answer = http1Listener(options, handler);
   if (tls === undefined) {
-    return createServer((raw, response) => {
+    return createServer(answer);
+  }
+  return tls.http2
+    ? createHttp2Server(tls.certificate, options, handler)
+    : createHttpsServer(tls.certificate, answer);
+}
+
+type Http1Listener = (
+  raw: IncomingMessage | Http2ServerRequest,
+  response: ServerResponse | Http2ServerResponse,
+) => void;
+
+function http1Listener(
+  { sendTimeout }: TransportOptions,
+  handler: RequestHandler,
+): Http1Listener {
+  const limit = new RequestLimit(MAX_CONCURRENT);
+  return (raw, response) => {
+    if (limit.admits(raw.socket, response)) {
       const request = new NodeRequest(raw);
       handler(request, new NodeSink(request, response, sendTimeout));
-    });
-  }
-  if (!tls.http2) {
-    return createHttpsServer(tls.certificate, (raw, response) => {
-      const request = new NodeRequest(raw);
-      handler(request, new NodeSink(request, response, sendTimeout));
-    });
-  }
-  return createHttp2Server(tls.certificate, options, handler);
+    }
+  };
 }
 
 function createHttp2Server(
   certificate: Certificate,
-  { keepAliveTimeout, receiveTimeout, sendTimeout }: TransportOptions,
+  options: TransportOptions,
   handler: RequestHandler,
 ): AnyServer {
+  const { keepAliveTimeout, receiveTimeout, sendTimeout } = options;
+  const answerHttp1 = http1Listener(options, handler);
+  const limit = new RequestLimit(MAX_CONCURRENT + MAX_CANCELLED);
   const server = createSecureServer(
     {
       ...certificate,
       allowHTTP1: true,
-      settings: { maxConcurrentStreams: MAX_STREAMS },
+      settings: { maxConcurrentStreams: MAX_CONCURRENT },
     },
     (raw, response) => {
-      const request = new NodeRequest(raw);
       if (
         raw instanceof Http2ServerRequest &&
         response instanceof Http2ServerResponse
       ) {
-        limitReceiving(raw.stream, receiveTimeout);
-        handler(request, new Http2Sink(request, raw.stream, sending));
+        const { stream } = raw;
+        if (
+          stream.session !== undefined &&
+          limit.admits(stream.session, stream)
+        ) {
+          const request = new NodeRequest(raw);
+          limitReceiving(stream, receiveTimeout);
+          handler(request, new Http2Sink(request, stream, sending));
+        }
       } else {
-        handler(request, new NodeSink(request, response, sendTimeout));
+        answerHttp1(raw, response);
       }
     },
   );
