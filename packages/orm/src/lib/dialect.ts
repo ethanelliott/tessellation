@@ -87,6 +87,8 @@ export interface WriteDialect<Q extends SqlFragment> {
 export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly name: string;
   readonly sql: SqlTag<Q>;
+  /** An expression for the time of a statement, whatever transaction it is in. */
+  readonly now: string;
   /** What `limit` takes to mean no limit. */
   readonly noLimit: string;
   /** What `limit` takes for this many rows. Defaults to a parameter. */

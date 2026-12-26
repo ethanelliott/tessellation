@@ -4,6 +4,7 @@ export {
   provideApiVersions,
   type VersionRange,
 } from './lib/api-versions.js';
+export { acceptAuth } from './lib/auth/accept-auth.js';
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
 export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {

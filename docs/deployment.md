@@ -8,6 +8,9 @@ run it behind a load balancer with probes, graceful shutdown and telemetry.
 
 ## The image
 
+[`tessellation new`](../packages/cli#tessellation-new) writes a Dockerfile like this one, for
+your package manager.
+
 Node 26 runs TypeScript directly, so the image holds the sources and the
 production dependencies. There is no build step:
 
@@ -238,6 +241,10 @@ To hear about errors, add
 Sentry project or a compatible service.
 
 ## Before the first deploy
+
+Run [`tessellation doctor`](../packages/cli#tessellation-doctor), with
+`--connect` where it reaches the database. It exits with 1 when it finds a
+problem, so CI can run it too. Then:
 
 - [ ] `TESSELLATION_PROFILES=prod` is set, and the production profile turns
       docs and internal error details off.

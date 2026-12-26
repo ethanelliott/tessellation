@@ -1,5 +1,7 @@
 import { Encryption, inject, settings } from '@tessellation/core';
 
+import { annotate } from './annotate.js';
+import { VERIFIES_SENDER } from './auth/provide-auth.js';
 import { documentErrors } from './documented-errors.js';
 import { forbidden } from './errors.js';
 import type { HttpRequest } from './request.js';
@@ -74,13 +76,16 @@ function signedText(
  * ```
  */
 export function signed(): Middleware {
-  return documentErrors(
+  const check = annotate(
     ({ request }, next) => {
       checkSignature(request);
       return next();
     },
-    { 403: 'The link is not valid, or has expired.' },
+    { [VERIFIES_SENDER]: true },
   );
+  return documentErrors(check, {
+    403: 'The link is not valid, or has expired.',
+  });
 }
 
 function checkSignature(request: HttpRequest): void {

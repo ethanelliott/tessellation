@@ -1,19 +1,35 @@
 import type { Logger } from '../logging/logger.js';
 import { nanos, otlpAttributes, postOtlp, resource } from '../otlp/otlp.js';
-import { Histogram, type Labels, type Metric } from './metrics.js';
+import { DeltaReports } from './delta.js';
+import {
+  Histogram,
+  type HistogramValue,
+  type Metric,
+  type MetricSeries,
+} from './metrics.js';
 import type { MetricsRegistry } from './registry.js';
 
 export interface OtlpMetricSettings {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly interval: number;
+  readonly temporality: MetricTemporality;
   readonly resource: Readonly<Record<string, string>>;
 }
 
+export type MetricTemporality = 'cumulative' | 'delta' | 'lowmemory';
+
+interface Collected {
+  readonly metric: Metric<unknown>;
+  readonly series: readonly MetricSeries<unknown>[];
+}
+
+const DELTA = 1;
 const CUMULATIVE = 2;
 
 export class OtlpMetricExporter {
   private readonly startTime = Date.now();
+  private readonly deltas = new DeltaReports(this.startTime);
   private timer: NodeJS.Timeout | undefined;
   private sending: Promise<void> = Promise.resolve();
 
@@ -46,7 +62,10 @@ export class OtlpMetricExporter {
       this.log.warn('Could not collect a metric', { metric, err: error }),
     );
     const now = Date.now();
-    const defaults = this.registry.defaultLabels;
+    const collected = metrics.map((metric) => ({
+      metric,
+      series: metric.seriesValues(),
+    }));
     const failure = await postOtlp(this.settings, () => ({
       resourceMetrics: [
         {
@@ -54,9 +73,7 @@ export class OtlpMetricExporter {
           scopeMetrics: [
             {
               scope: { name: 'tessellation' },
-              metrics: metrics.map((metric) =>
-                this.metric(metric, defaults, now),
-              ),
+              metrics: collected.map((one) => this.metric(one, now)),
             },
           ],
         },
@@ -67,49 +84,72 @@ export class OtlpMetricExporter {
         reason: failure,
         metrics: metrics.length,
       });
+      return;
+    }
+    for (const { metric, series } of collected) {
+      if (this.isDelta(metric)) {
+        this.deltas.delivered(metric.name, series, now);
+      }
     }
   }
 
-  private metric(
-    metric: Metric<unknown>,
-    defaults: Labels,
-    now: number,
-  ): unknown {
-    const times = {
-      startTimeUnixNano: nanos(this.startTime),
+  private metric({ metric, series }: Collected, now: number): unknown {
+    const isDelta = this.isDelta(metric);
+    const report = isDelta
+      ? this.deltas.report(metric.name, series)
+      : { since: this.startTime, series };
+    const defaults = this.registry.defaultLabels;
+    const dataPoints = report.series.map(({ labels, value }) => ({
+      startTimeUnixNano: nanos(report.since),
       timeUnixNano: nanos(now),
-    };
-    const described = { name: metric.name, description: metric.help };
-    if (metric instanceof Histogram) {
-      return {
-        ...described,
-        histogram: {
-          aggregationTemporality: CUMULATIVE,
-          dataPoints: metric.seriesValues().map(({ labels, value }) => ({
-            ...times,
-            attributes: otlpAttributes({ ...defaults, ...labels }),
-            count: String(value.count),
-            sum: value.sum,
-            bucketCounts: value.counts.map(String),
-            explicitBounds: metric.buckets,
-          })),
-        },
-      };
-    }
-    const dataPoints = metric.seriesValues().map(({ labels, value }) => ({
-      ...times,
       attributes: otlpAttributes({ ...defaults, ...labels }),
-      asDouble: Number(value),
+      ...(metric instanceof Histogram
+        ? histogramPoint(metric, value)
+        : { asDouble: Number(value) }),
     }));
-    return metric.type === 'counter'
-      ? {
-          ...described,
-          sum: {
-            aggregationTemporality: CUMULATIVE,
-            isMonotonic: true,
-            dataPoints,
-          },
-        }
-      : { ...described, gauge: { dataPoints } };
+    return {
+      name: metric.name,
+      description: metric.help,
+      unit: metric.unit,
+      ...typedPoints(metric, isDelta ? DELTA : CUMULATIVE, dataPoints),
+    };
+  }
+
+  private isDelta(metric: Metric<unknown>): boolean {
+    const { temporality } = this.settings;
+    return (
+      metric.type !== 'gauge' &&
+      (temporality === 'delta' ||
+        (temporality === 'lowmemory' && !metric.isObserved))
+    );
+  }
+}
+
+function histogramPoint(metric: Histogram, value: unknown): object {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the values of a Histogram.
+  const { count, sum, counts } = value as HistogramValue;
+  return {
+    count: String(count),
+    sum,
+    bucketCounts: counts.map(String),
+    explicitBounds: metric.buckets,
+  };
+}
+
+function typedPoints(
+  { type }: Metric<unknown>,
+  aggregationTemporality: number,
+  dataPoints: readonly unknown[],
+): Record<string, unknown> {
+  switch (type) {
+    case 'histogram': {
+      return { histogram: { aggregationTemporality, dataPoints } };
+    }
+    case 'counter': {
+      return { sum: { aggregationTemporality, isMonotonic: true, dataPoints } };
+    }
+    case 'gauge': {
+      return { gauge: { dataPoints } };
+    }
   }
 }

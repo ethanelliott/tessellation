@@ -17,9 +17,10 @@ import {
   provideConfigValues,
   type Provider,
   provideTracing,
+  runCommand,
 } from '@tessellation/core';
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   Mailer,
@@ -306,6 +307,21 @@ describe('Mailer', () => {
     ).toMatchObject({
       fields: { to: ['ada@example.com'], text: 'Hello Ada.' },
     });
+  });
+
+  it('has doctor refuse to go to production with the log', async () => {
+    const { app } = await start({ transport: 'log' });
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(() => true);
+    try {
+      expect(await runCommand(app, ['doctor'])).toBe(1);
+      expect(write.mock.calls.join('')).toContain(
+        'Mails are written to the log, not sent',
+      );
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('keeps messages for tests', async () => {

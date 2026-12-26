@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { backup, DatabaseSync, type StatementSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 
 import {
   AsyncContext,
@@ -13,6 +13,7 @@ import {
 import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
 import type {
   AnyTable,
+  Migrations,
   MigrationStatus,
   SchemaChange,
   SqlQuery,
@@ -35,6 +36,7 @@ import { defineDistances } from './orm/vectors.js';
 import { toParameter } from './parameters.js';
 import { iterateRows, readRows, returnsRows } from './read-rows.js';
 import { sql } from './sql.js';
+import { StatementCache } from './statement-cache.js';
 
 export interface QueryResult<Row> {
   readonly rows: Row[];
@@ -98,7 +100,7 @@ export class SqliteDatabase
   private readonly log: Logger;
   private readonly tracer = inject(Tracer);
   private readonly durations: Histogram;
-  private readonly statements = new Map<string, StatementSync>();
+  private readonly statements: StatementCache;
   private db: DatabaseSync | undefined;
   private gate: Promise<void> = Promise.resolve();
 
@@ -106,17 +108,19 @@ export class SqliteDatabase
     /** The database's config section, such as `sqlite`. */
     readonly name: string,
     private readonly settings: SqliteSettings,
+    private readonly migrations?: Migrations,
   ) {
     super(
       new AsyncContext<Transaction>(`${name} transaction`),
       sqliteQueries,
       inject(PROVIDED_ENCRYPTION, { optional: true }),
     );
+    this.statements = new StatementCache(settings.statementCache);
     this.log = inject(Logger).child(name);
     this.durations = inject(MetricsRegistry).histogram(
       'db_query_duration_seconds',
       'Database query duration in seconds, by operation.',
-      { labels: ['database', 'operation', 'outcome'] },
+      { labels: ['database', 'operation', 'outcome'], unit: 's' },
     );
   }
 
@@ -263,15 +267,15 @@ export class SqliteDatabase
   }
 
   /**
-   * Applies pending migrations from the `migrations` directory in name
+   * Applies the pending `migrations`, of a directory or in code, in name
    * order, each in a transaction unless it opts out: `.sql` files starting
    * with `-- tessellation: no-transaction`, or modules exporting
    * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
   async migrate(): Promise<string[]> {
-    const directory = this.migrationsDirectory();
+    const source = this.migrationSource();
     return this.exclusive(async () =>
-      sqliteMigrator(this.connection, this.log).migrate(directory),
+      sqliteMigrator(this.connection, this.log).migrate(source),
     );
   }
 
@@ -280,28 +284,33 @@ export class SqliteDatabase
    * `down` steps. Refuses one without a `down`, or changed since it was applied.
    */
   async rollback(steps = 1): Promise<string[]> {
-    const directory = this.migrationsDirectory();
+    const source = this.migrationSource();
     return this.exclusive(async () =>
-      sqliteMigrator(this.connection, this.log).rollback(directory, steps),
+      sqliteMigrator(this.connection, this.log).rollback(source, steps),
     );
   }
 
-  /** The state of each migration in the `migrations` directory, without applying any. */
+  /** The state of each of the `migrations`, without applying any. */
   async migrationStatus(): Promise<MigrationStatus[]> {
-    const directory = this.migrationsDirectory();
+    const source = this.migrationSource();
     return this.exclusive(async () =>
-      sqliteMigrator(this.connection, this.log).status(directory),
+      sqliteMigrator(this.connection, this.log).status(source),
     );
   }
 
-  private migrationsDirectory(): string {
-    const directory = this.settings.migrations;
-    if (directory === undefined) {
+  /** Whether there is a `migrations` directory, or migrations in code. */
+  get hasMigrations(): boolean {
+    return (this.migrations ?? this.settings.migrations) !== undefined;
+  }
+
+  private migrationSource(): string | Migrations {
+    const source = this.migrations ?? this.settings.migrations;
+    if (source === undefined) {
       throw new Error(
         `The ${this.name} database has no migrations directory: set ${this.name}.migrations.`,
       );
     }
-    return directory;
+    return source;
   }
 
   get schemaCheck(): 'off' | 'warn' | 'fail' {
@@ -438,7 +447,9 @@ export class SqliteDatabase
   }
 
   private run<Row>(text: string, values: readonly unknown[]): QueryResult<Row> {
-    const statement = this.prepare(text);
+    const statement = this.statements.get(text, () =>
+      this.connection.prepare(text),
+    );
     const parameters = values.map(toParameter);
     if (returnsRows(statement)) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the caller names the row type, as with the driver itself.
@@ -457,24 +468,5 @@ export class SqliteDatabase
       rowCount: Number(result.changes),
       lastInsertRowid: result.lastInsertRowid,
     };
-  }
-
-  private prepare(text: string): StatementSync {
-    const limit = this.settings.statementCache;
-    const cached = this.statements.get(text);
-    if (cached !== undefined) {
-      this.statements.delete(text);
-      this.statements.set(text, cached);
-      return cached;
-    }
-    const statement = this.connection.prepare(text);
-    if (limit > 0) {
-      this.statements.set(text, statement);
-      if (this.statements.size > limit) {
-        const [oldest] = this.statements.keys();
-        this.statements.delete(oldest);
-      }
-    }
-    return statement;
   }
 }

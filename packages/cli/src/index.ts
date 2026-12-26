@@ -5,6 +5,7 @@ export {
   runInApplication,
   type RunOptions,
 } from './lib/dev.js';
+export { doctor, type DoctorOptions } from './lib/doctor/doctor.js';
 export {
   generate,
   type Generated,

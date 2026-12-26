@@ -15,11 +15,28 @@ import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { type DatabaseChoice, scaffold } from '../index.js';
+import {
+  type DatabaseChoice,
+  scaffold,
+  type ScaffoldOptions,
+} from '../index.js';
 
 const WORKSPACE = resolve(import.meta.dirname, '../../../..');
 const SCRATCH = resolve(import.meta.dirname, '../../out-tsc/scaffold');
-const PACKAGES = ['core', 'http', 'orm', 'sqlite', 'postgres', 'oracle'];
+const PACKAGES = [
+  'accounts',
+  'admin',
+  'core',
+  'http',
+  'mail',
+  'orm',
+  'sqlite',
+  'postgres',
+  'oracle',
+];
+const DEV = { TESSELLATION_PROFILES: 'dev' };
+const PROD = { TESSELLATION_PROFILES: 'prod' };
+const POSTGRES_URL = process.env['POSTGRES_URL'];
 
 const Manifest = z.object({
   name: z.string(),
@@ -68,8 +85,8 @@ async function freePort(): Promise<number> {
 
 async function startedStatuses(
   directory: string,
-  profile: string,
   paths: string[],
+  env: Record<string, string>,
 ): Promise<Record<string, number>> {
   const port = await freePort();
   const app = spawn(process.execPath, ['src/main.ts'], {
@@ -79,7 +96,7 @@ async function startedStatuses(
       ...process.env,
       PORT: String(port),
       HEALTH_PORT: String(await freePort()),
-      TESSELLATION_PROFILES: profile,
+      ...env,
     },
   });
   try {
@@ -160,6 +177,82 @@ describe('scaffold', () => {
     expect(readme).toContain('pnpm exec tessellation-sqlite generate');
   });
 
+  it('adds the packages and modules of the options chosen', () => {
+    const directory = temporary();
+
+    const files = scaffold({ directory, admin: true, jobs: true });
+
+    expect(files).toEqual(
+      expect.arrayContaining([
+        '.env',
+        'src/account-pages.ts',
+        'src/accounts.ts',
+        'src/admin.ts',
+        'src/jobs.ts',
+        'migrations/0001_create_users.ts',
+        'migrations/0002_create_notes.ts',
+      ]),
+    );
+    expect(Object.keys(manifest(directory).dependencies)).toEqual([
+      '@tessellation/accounts',
+      '@tessellation/admin',
+      '@tessellation/core',
+      '@tessellation/http',
+      '@tessellation/mail',
+      '@tessellation/orm',
+      '@tessellation/sqlite',
+      'zod',
+    ]);
+    const env = readFileSync(join(directory, '.env'), 'utf8');
+    expect(env).toMatch(/^ENCRYPTION_KEY=[\w+/]{43}=\n$/);
+    expect(readFileSync(join(directory, '.gitignore'), 'utf8')).toContain(
+      '\n.env\n',
+    );
+  });
+
+  it('refuses options that need a database or accounts', () => {
+    const directory = temporary();
+    expect(() =>
+      scaffold({ directory, database: 'none', accounts: true }),
+    ).toThrow('Accounts need a database.');
+    expect(() => scaffold({ directory, database: 'none', jobs: true })).toThrow(
+      'Jobs need a database.',
+    );
+    expect(() => scaffold({ directory, admin: true, accounts: false })).toThrow(
+      'needs accounts',
+    );
+  });
+
+  it.each([
+    ['npm', 'RUN npm ci --omit=dev', 'npx', 'npm run test'],
+    ['pnpm', 'pnpm-workspace.yaml ./', 'pnpm exec', 'pnpm test'],
+    ['yarn', 'COPY package.json yarn.lock', 'yarn exec', 'yarn test'],
+    ['bun', 'FROM oven/bun', 'bunx', 'bun run test'],
+  ])('writes an image and a workflow for %s', (...row) => {
+    const [manager, image, execute, test] = row;
+    const directory = temporary();
+
+    const files = scaffold({
+      directory,
+      database: 'postgres',
+      name: '@acme/notes',
+      packageManager: manager,
+    });
+
+    const text = (path: string): string =>
+      readFileSync(join(directory, path), 'utf8');
+    expect(text('Dockerfile')).toContain(image);
+    const workflow = text('.github/workflows/ci.yml');
+    expect(workflow).toContain(`run: ${execute} tessellation-postgres check`);
+    expect(workflow).toContain(`run: ${test}\n`);
+    expect(workflow).toContain('image: postgres:');
+    expect(text('README.md')).toContain('docker build -t notes .');
+    expect(files.includes('pnpm-workspace.yaml')).toBe(manager === 'pnpm');
+    for (const path of files) {
+      expect(text(path)).not.toMatch(/__[A-Z_]+__/);
+    }
+  });
+
   it('refuses a directory that is not empty, and invalid names', () => {
     const directory = temporary();
     mkdirSync(directory);
@@ -171,12 +264,22 @@ describe('scaffold', () => {
     );
   });
 
-  it.each<DatabaseChoice>(['sqlite', 'postgres', 'oracle', 'none'])(
-    'writes a %s application that type-checks and passes its tests',
-    (database) => {
-      const directory = join(SCRATCH, database);
+  it.each<[string, DatabaseChoice, Partial<ScaffoldOptions>]>([
+    ['sqlite', 'sqlite', {}],
+    ['postgres', 'postgres', {}],
+    ['oracle', 'oracle', {}],
+    ['none', 'none', {}],
+    ['sqlite with accounts', 'sqlite', { accounts: true }],
+    ['sqlite with jobs', 'sqlite', { jobs: true }],
+    ['sqlite with everything', 'sqlite', { admin: true, jobs: true }],
+    ['postgres with everything', 'postgres', { admin: true, jobs: true }],
+    ['oracle with everything', 'oracle', { admin: true, jobs: true }],
+  ])(
+    'writes an application for %s that type-checks and passes its tests',
+    (label, database, options) => {
+      const directory = join(SCRATCH, label.replaceAll(' ', '-'));
       rmSync(directory, { recursive: true, force: true });
-      scaffold({ directory, database, name: `app-${database}` });
+      scaffold({ directory, database, name: 'app', ...options });
       linkWorkspacePackages(directory);
 
       run(directory, 'typescript/bin/tsc', ['-p', '.']);
@@ -190,6 +293,64 @@ describe('scaffold', () => {
     },
   );
 
+  it.each<[DatabaseChoice, boolean, string[]]>([
+    ['sqlite', false, []],
+    ['sqlite', true, []],
+    ['postgres', false, ['--url', POSTGRES_URL ?? '']],
+    ['postgres', true, ['--url', POSTGRES_URL ?? '']],
+  ])(
+    'writes migrations that produce the tables on %s, with accounts: %s',
+    (database, accounts, options) => {
+      if (database === 'postgres' && POSTGRES_URL === undefined) {
+        return;
+      }
+      const directory = join(SCRATCH, `migrated-${database}-${accounts}`);
+      rmSync(directory, { recursive: true, force: true });
+      scaffold({ directory, database, accounts });
+      linkWorkspacePackages(directory);
+      const program = `packages/${database}/dist/bin/tessellation-${database}.js`;
+
+      const output = execFileSync(
+        process.execPath,
+        [
+          join(WORKSPACE, program),
+          'check',
+          ...['--schema', 'src/schema.ts'],
+          ...options,
+        ],
+        {
+          cwd: directory,
+          encoding: 'utf8',
+          env: { ...process.env, ENCRYPTION_KEY: 'unused' },
+        },
+      );
+
+      expect(output).toContain('The migrations produce the tables.');
+    },
+  );
+
+  it('lets people sign in to an application with accounts', async () => {
+    const directory = join(SCRATCH, 'started-accounts');
+    rmSync(directory, { recursive: true, force: true });
+    scaffold({ directory, admin: true, jobs: true });
+    linkWorkspacePackages(directory);
+    const key = Buffer.alloc(32, 1).toString('base64');
+
+    expect(
+      await startedStatuses(
+        directory,
+        ['/', '/sign-in', '/sign-up', '/assets/account.js', '/api/notes'],
+        { ...DEV, ENCRYPTION_KEY: key },
+      ),
+    ).toEqual({
+      '/': 200,
+      '/sign-in': 200,
+      '/sign-up': 200,
+      '/assets/account.js': 200,
+      '/api/notes': 401,
+    });
+  });
+
   it.each<[DatabaseChoice, string]>([
     ['sqlite', '/api/notes'],
     ['none', '/api/hello'],
@@ -202,13 +363,13 @@ describe('scaffold', () => {
       linkWorkspacePackages(directory);
       const paths = [route, '/docs', '/docs/openapi.json', '/dashboard'];
 
-      expect(await startedStatuses(directory, 'dev', paths)).toEqual({
+      expect(await startedStatuses(directory, paths, DEV)).toEqual({
         [route]: 200,
         '/docs': 200,
         '/docs/openapi.json': 200,
         '/dashboard': 200,
       });
-      expect(await startedStatuses(directory, 'prod', paths)).toEqual({
+      expect(await startedStatuses(directory, paths, PROD)).toEqual({
         [route]: 200,
         '/docs': 404,
         '/docs/openapi.json': 404,

@@ -42,7 +42,8 @@ export async function recordCpuProfile(
 /**
  * Records which functions allocate memory that is still in use when it ends,
  * by sampling, which costs little. Save the result as JSON in a `.heapprofile`
- * file, and open it in the Memory panel of Chrome DevTools or in VS Code.
+ * file, and open it in the Memory panel of Chrome DevTools or in VS Code. Bun
+ * can't record one.
  */
 export async function recordHeapProfile(
   options: ProfileOptions = {},

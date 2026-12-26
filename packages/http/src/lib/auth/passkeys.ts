@@ -1,4 +1,4 @@
-import { createPublicKey, type KeyObject, verify } from 'node:crypto';
+import { type KeyObject, verify } from 'node:crypto';
 
 import { inject, settings } from '@tessellation/core';
 
@@ -13,6 +13,7 @@ import {
   bytesOf,
   clientDataOf,
   PasskeyError,
+  publicKeyFrom,
   reading,
   sha256,
   textOf,
@@ -53,9 +54,12 @@ export interface Passkey {
   /** Unique among all passkeys. */
   readonly id: string;
   readonly userId: string;
+  /** In base64url: as `register()` returned it, or the COSE key that another library stored. */
   readonly publicKey: string;
   /** How often it was used, as far as the device tells. */
   readonly counter: number;
+  /** For a passkey that another library made: the user id it gave the browser, in base64url. */
+  readonly userHandle?: string | null;
 }
 
 /** A passkey just made, by `register()`. */
@@ -265,7 +269,7 @@ async function login<P extends Passkey>(
     throw new PasskeyError('No passkey is stored under this id.');
   }
   const handle = response['userHandle'];
-  if (typeof handle === 'string' && handle !== userHandle(passkey.userId)) {
+  if (typeof handle === 'string' && !isHandleOf(passkey, handle)) {
     throw new PasskeyError('The passkey belongs to another user.');
   }
   const signed = Buffer.concat([signedData, sha256(clientData)]);
@@ -318,14 +322,28 @@ async function spend(challenge: string, { timeout }: Policy): Promise<void> {
   }
 }
 
+function isHandleOf(passkey: Passkey, handle: string): boolean {
+  const expected = passkey.userHandle ?? userHandle(passkey.userId);
+  return Buffer.from(handle, 'base64url').equals(
+    Buffer.from(expected, 'base64url'),
+  );
+}
+
 function isSigned(passkey: Passkey, data: Buffer, signature: Buffer): boolean {
-  const key: KeyObject = createPublicKey({
-    key: Buffer.from(passkey.publicKey, 'base64url'),
-    format: 'der',
-    type: 'spki',
-  });
+  const key = storedKeyOf(passkey);
   const hash = key.asymmetricKeyType === 'ed25519' ? null : 'sha256';
   return verify(hash, data, key, signature);
+}
+
+function storedKeyOf({ id, publicKey }: Passkey): KeyObject {
+  try {
+    return publicKeyFrom(Buffer.from(publicKey, 'base64url'));
+  } catch (error) {
+    throw new Error(
+      `The public key stored for the passkey ${id} could not be read: it has to be what register() returned, or a COSE key, in base64url.`,
+      { cause: error },
+    );
+  }
 }
 
 function answerOf(credential: unknown): Answer {

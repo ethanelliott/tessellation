@@ -11,7 +11,7 @@ import {
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
-import { listJson } from './columns.js';
+import { listJson, NOW } from './columns.js';
 import { compareJsonLists, jsonValue } from './json.js';
 import { distance, vectorBytes, vectorOf } from './vectors.js';
 
@@ -89,6 +89,7 @@ function compareLists(
 export const sqliteQueries: QueryDialect<SqlQuery> = {
   name: 'sqlite',
   sql,
+  now: NOW,
   noLimit: '-1',
   limit: (rows) => sql`+${rows}`,
   maxParameters: 32_766,

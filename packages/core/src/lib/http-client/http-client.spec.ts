@@ -4,12 +4,14 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
   createApplication,
+  defineConfig,
   defineHttpClient,
   FETCH,
   type FinishedSpan,
@@ -21,11 +23,14 @@ import {
   type LogRecord,
   MetricsRegistry,
   provide,
+  provideConfig,
+  provideConfigOptions,
   provideConfigValues,
   provideHttpClient,
   provideMetrics,
   provideTracing,
   runInInjectionContext,
+  settings,
   Tracer,
 } from '../../index.js';
 
@@ -719,6 +724,86 @@ describe('defineHttpClient', () => {
     await expect(app.start()).rejects.toThrow(
       /httpClients\.weather\.baseUrl[\s\S]*httpClients\.weather\.retries/,
     );
+  });
+
+  it('resolves placeholders in the options given in code', async () => {
+    server.respond(json(200, { ok: true }));
+    const Upstream = defineConfig('upstream', { url: settings.string() });
+    const Weather = defineHttpClient('weather');
+    const app = createApplication({
+      providers: [
+        provideConfigOptions({
+          directory: null,
+          env: { WEATHER_KEY: 'secret' },
+        }),
+        provideConfig(Upstream, { url: server.url }),
+        provideHttpClient(Weather, {
+          baseUrl: '${upstream.url}',
+          headers: { 'X-Key': '${env:WEATHER_KEY}' },
+        }),
+      ],
+    });
+    await app.start();
+
+    await app.injector.get(Weather).get('/today');
+    expect(server.requests[0]).toMatchObject({
+      url: '/today',
+      headers: { 'x-key': 'secret' },
+    });
+    await app.stop();
+  });
+
+  it('validates the options given in code at startup', async () => {
+    const app = createApplication({
+      providers: [
+        provideHttpClient(defineHttpClient('weather'), {
+          baseUrl: 'weather.example',
+          retries: -1,
+          circuitBreaker: { failures: 0 },
+        }),
+      ],
+    });
+
+    await expect(app.start()).rejects.toThrow(
+      /weather\.baseUrl[\s\S]*weather\.retries[\s\S]*weather\.circuitBreaker\.failures/,
+    );
+  });
+
+  it('keeps options that only code can give', async () => {
+    const calls: Headers[] = [];
+    const start = async (
+      weather: Record<string, unknown>,
+    ): Promise<HttpClient> => {
+      const Weather = defineHttpClient('weather');
+      const app = createApplication({
+        providers: [
+          provideHttpClient(Weather, {
+            baseUrl: 'http://weather.invalid',
+            timeout: Infinity,
+            retries: 0,
+            headers: () => ({ 'X-Key': 'from code', 'x-other': 'kept' }),
+            fetch: async (_input, init) => {
+              calls.push(new Headers(init?.headers));
+              await delay(50, undefined, {
+                signal: init?.signal ?? undefined,
+              });
+              return Response.json({ ok: true });
+            },
+          }),
+          provideConfigValues({ httpClients: { weather } }),
+        ],
+      });
+      await app.start();
+      return app.injector.get(Weather);
+    };
+
+    const client = await start({ headers: { 'x-key': 'configured' } });
+    await expect(client.get('/')).resolves.toEqual({ ok: true });
+    expect(calls[0].get('x-key')).toBe('configured');
+    expect(calls[0].get('x-other')).toBe('kept');
+
+    const limited = await start({ timeout: '5ms' });
+    await expect(limited.get('/')).rejects.toMatchObject({ kind: 'timeout' });
   });
 
   it('uses the provided FETCH, to fake upstream services', async () => {

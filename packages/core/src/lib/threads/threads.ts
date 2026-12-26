@@ -82,7 +82,7 @@ export class Threads implements AsyncDisposable {
   private readonly duration = inject(MetricsRegistry).histogram(
     'thread_task_duration_seconds',
     'Time a task ran on its thread, in seconds.',
-    { labels: ['task', 'outcome'] },
+    { labels: ['task', 'outcome'], unit: 's' },
   );
   private closed = false;
 
