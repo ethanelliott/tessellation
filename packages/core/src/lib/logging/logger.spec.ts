@@ -419,6 +419,89 @@ describe('redaction', () => {
     });
   });
 
+  it('redacts at any depth, in class instances and in circular values', () => {
+    class Login {
+      readonly user = 'ada';
+      readonly password = 'hunter2';
+
+      get label(): string {
+        return `login of ${this.user}`;
+      }
+    }
+    const { logger, records } = setup();
+    let deep: object = { password: 'hunter2' };
+    for (let depth = 0; depth < 20; depth += 1) {
+      deep = depth % 2 === 0 ? [deep] : { deep };
+    }
+    const circular: Record<string, unknown> = { password: 'hunter2' };
+    circular['self'] = circular;
+    const login = new Login();
+    const at = new Date(0);
+    const bytes = new Uint8Array(2);
+
+    logger.info('Values', {
+      deep,
+      circular,
+      login,
+      again: login,
+      url: new URL('postgres://app:hunter2@db/app'),
+      json: { toJSON: () => ({ token: 'hunter2', ok: true }) },
+      at,
+      bytes,
+    });
+
+    const [logged] = records;
+    expect(formatJson(logged)).not.toContain('hunter2');
+    expect(formatPretty(logged)).not.toContain('hunter2');
+    expect(logged.fields).toMatchObject({
+      circular: { password: REDACTED, self: '[Circular]' },
+      login: { user: 'ada', password: REDACTED, label: 'login of ada' },
+      again: { password: REDACTED },
+      url: `postgres://app:${REDACTED}@db/app`,
+      json: { token: REDACTED, ok: true },
+    });
+    expect(logged.fields['login']).toBeInstanceOf(Login);
+    expect(logged.fields['at']).toBe(at);
+    expect(logged.fields['bytes']).toBe(bytes);
+    expect(login.password).toBe('hunter2');
+  });
+
+  it('redacts what toJSON() gives when that has a toJSON() of its own', () => {
+    class Inner {
+      readonly #name = 'ada';
+      readonly token = 'hunter2';
+
+      toJSON(): object {
+        return { name: this.#name, token: this.token };
+      }
+    }
+    const { logger, records } = setup();
+
+    logger.info('Value', { outer: { toJSON: () => new Inner() } });
+
+    expect(formatJson(records[0])).toContain(`"outer":{"token":"${REDACTED}"}`);
+  });
+
+  it('cuts off values nested too deep to walk, and keeps logging', () => {
+    const { logger, records } = setup();
+    const depth = 20_000;
+    const deep: unknown = JSON.parse(
+      `${'{"a":'.repeat(depth)}{"password":"hunter2"}${'}'.repeat(depth)}`,
+    );
+    const broken = {
+      toJSON: () => {
+        throw new Error('no JSON');
+      },
+    };
+
+    logger.info('Deep', { deep });
+    logger.info('Broken', { broken });
+
+    expect(formatJson(records[0])).toContain('"[Too deep]"');
+    expect(formatJson(records[0])).not.toContain('hunter2');
+    expect(formatJson(records[1])).toContain('"message":"no JSON"');
+  });
+
   it('prints secrets from config as redacted', () => {
     const { logger, records } = setup();
     const password = new settings.Secret('hunter2');
