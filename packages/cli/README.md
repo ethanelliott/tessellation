@@ -34,9 +34,9 @@ builds, ready to run:
   `migrations/`, applied when the application starts.
 - `package.json` scripts: `dev`, `start`, `test` and `typecheck`.
 - `Dockerfile`, for an image of the application with the `prod` profile, and
-  `.github/workflows/ci.yml`, which checks and tests it on GitHub. Both use the
-  package manager that ran the command. Delete them if you deploy or test
-  another way.
+  `.github/workflows/ci.yml`, which checks it, tests it and runs
+  [`doctor`](#tessellation-doctor) on GitHub. Both use the package manager that
+  ran the command. Delete them if you deploy or test another way.
 
 Three options add more, all for the database chosen:
 

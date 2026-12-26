@@ -179,6 +179,7 @@ function deploymentFiles(app: Application): Files {
     ...manager.files,
     '.github/workflows/ci.yml': fill(CI, {
       RUN,
+      EXEC,
       SERVICES: dialect === undefined ? '' : DIALECTS[dialect].services,
       SETUP: manager.setup,
       CACHE: manager.cache,
