@@ -133,6 +133,18 @@ describe('Upload.parts()', () => {
     expect(names).toEqual(['title', 'photo', 'notes']);
   });
 
+  it('drops endless padding after a boundary as it arrives', async () => {
+    const padding = ' \t'.repeat(100_000);
+    const form = FORM.replaceAll(
+      `--${BOUNDARY}\r\n`,
+      `--${BOUNDARY}${padding}\r\n`,
+    );
+
+    const parts = await readAll(uploadOf(form, 1), {}, ['notes']);
+
+    expect(parts.map(({ name }) => name)).toEqual(['title', 'photo', 'notes']);
+  });
+
   it('streams large files without changing a byte', async () => {
     const file = Buffer.alloc(3 * 1024 * 1024);
     for (let index = 0; index < file.length; index += 1) {

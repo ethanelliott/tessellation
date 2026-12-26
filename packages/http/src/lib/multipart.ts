@@ -206,9 +206,12 @@ export class MultipartReader {
       const padding = this.buffer.findIndex(
         (byte) => byte !== 0x20 && byte !== 0x09,
       );
-      if (padding !== -1 && this.buffer.length - padding >= 2) {
-        const next = this.buffer.subarray(padding, padding + 2);
-        this.buffer = this.buffer.subarray(padding + 2);
+      this.buffer = this.buffer.subarray(
+        padding === -1 ? this.buffer.length : padding,
+      );
+      if (this.buffer.length >= 2) {
+        const next = this.buffer.subarray(0, 2);
+        this.buffer = this.buffer.subarray(2);
         if (next.toString('latin1') === '--') {
           return true;
         }
