@@ -380,6 +380,24 @@ describe('redaction', () => {
     });
   });
 
+  it('redacts JWTs, in messages and values of any name', () => {
+    const { logger, records } = setup();
+    const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZGEifQ.c2ln-bmF0_dXJl';
+
+    logger.warn(`Refused Bearer ${token}.`, {
+      sent: token,
+      url: `https://example.com/?t=Bearer%20${token}&page=2`,
+      plain: 'eyJ is how the header starts',
+    });
+
+    expect(records[0]?.message).toBe(`Refused Bearer ${REDACTED}.`);
+    expect(records[0]?.fields).toEqual({
+      sent: REDACTED,
+      url: `https://example.com/?t=Bearer%20${REDACTED}&page=2`,
+      plain: 'eyJ is how the header starts',
+    });
+  });
+
   it('redacts passwords in URLs, in messages and values', () => {
     const { logger, records } = setup();
 

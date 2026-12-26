@@ -33,10 +33,16 @@ export const DEFAULT_REDACTED_KEYS: readonly string[] = [
 
 const URL_CREDENTIALS = /(?<![\w+.-])([\w+.-]+:\/\/[^\s:/@]*:)[^\s/@]+@/g;
 
-export function scrubUrlCredentials(text: string): string {
-  return text.includes('://')
-    ? text.replace(URL_CREDENTIALS, `$1${REDACTED}@`)
+const JSON_WEB_TOKEN =
+  /(?<=^|[^\w-]|%[\dA-Fa-f]{2})eyJ[\w-]*\.eyJ[\w-]*\.[\w-]*/g;
+
+export function scrubText(text: string): string {
+  const withoutTokens = text.includes('eyJ')
+    ? text.replace(JSON_WEB_TOKEN, REDACTED)
     : text;
+  return withoutTokens.includes('://')
+    ? withoutTokens.replace(URL_CREDENTIALS, `$1${REDACTED}@`)
+    : withoutTokens;
 }
 
 const MAX_DEPTH = 8;
@@ -64,7 +70,7 @@ export function redactFields(
   return redactObject(fields, keys, 0);
 }
 
-/** Masks what the default redacted keys and `keys` name, however deep, and passwords in URLs. */
+/** Masks what the default redacted keys and `keys` name, however deep, passwords in URLs and JWTs. */
 export function redactSecrets(
   fields: LogFields,
   keys: readonly string[] = [],
@@ -82,7 +88,7 @@ function redactValue(
   depth: number,
 ): unknown {
   if (typeof value === 'string') {
-    return scrubUrlCredentials(value);
+    return scrubText(value);
   }
   if (typeof value !== 'object' || value === null || depth >= MAX_DEPTH) {
     return value;

@@ -13,7 +13,7 @@ import { currentLogFields } from './log-context.js';
 import { loggingSettings, LogLevels, SEVERITY } from './log-levels.js';
 import type { LogLevel } from './logging-config.js';
 import { otlpLogSink } from './otlp-log-sink.js';
-import { redactedKeys, redactFields, scrubUrlCredentials } from './redact.js';
+import { redactedKeys, redactFields, scrubText } from './redact.js';
 import { stdoutLines } from './stdout-lines.js';
 
 /** Receives every log record that passes the level threshold. */
@@ -154,8 +154,7 @@ export class Logger {
       time: new Date(),
       level,
       logger: state.name,
-      message:
-        state.redact === undefined ? message : scrubUrlCredentials(message),
+      message: state.redact === undefined ? message : scrubText(message),
       fields:
         fields === undefined
           ? base
