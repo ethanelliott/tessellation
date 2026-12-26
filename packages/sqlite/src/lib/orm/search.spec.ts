@@ -118,6 +118,17 @@ describe('search()', () => {
     expect(await search("it's")).toEqual(['Apple pie']);
   });
 
+  it('looks for the first words of a long search only', async () => {
+    const db = await seeded();
+    const search = async (query: string): Promise<string[]> =>
+      (await db.from(recipes).search(query)).map(({ title }) => title);
+    expect(await search(`${'zz or '.repeat(31)}pie`)).toEqual(['Apple pie']);
+    expect(await search(`${'zz or '.repeat(32)}pie`)).toEqual([]);
+    expect(await search(`${'z'.repeat(249)} or pie`)).toEqual(['Apple pie']);
+    expect(await search(`${'z'.repeat(256)} or pie`)).toEqual([]);
+    expect(await search('zz or '.repeat(1000))).toEqual([]);
+  });
+
   it('takes conditions, columns, relations and pages, and skips deleted rows', async () => {
     const db = await seeded();
     const repository = db.from(recipes);
