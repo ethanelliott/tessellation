@@ -10,7 +10,7 @@ export interface PgliteServer extends AsyncDisposable {
 
 export async function startPglite(
   whenMissing: string,
-  extensions: Extensions = {},
+  extensions: object = {},
 ): Promise<PgliteServer> {
   const { PGlite, PGLiteSocketServer } = await pgliteModules(whenMissing);
   const db = await PGlite.create({

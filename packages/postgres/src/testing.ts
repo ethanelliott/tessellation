@@ -1,6 +1,10 @@
-import type { Extensions } from '@electric-sql/pglite';
-
 import { startPglite } from './lib/pglite.js';
+
+/** An extension of PGlite, as its packages export it. */
+export interface TestExtension {
+  readonly name: string;
+  readonly setup: (...given: never[]) => Promise<unknown>;
+}
 
 /** How `testDatabase()` makes its database. */
 export interface TestDatabaseOptions {
@@ -9,7 +13,7 @@ export interface TestDatabaseOptions {
    * `@electric-sql/pglite/contrib/citext`. `vector` is there when
    * `@electric-sql/pglite-pgvector` is installed.
    */
-  extensions?: Extensions;
+  extensions?: Readonly<Record<string, TestExtension>>;
 }
 
 /** An empty PostgreSQL database for tests, in this process. */
