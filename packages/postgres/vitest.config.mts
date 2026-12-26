@@ -9,6 +9,7 @@ export default defineConfig(() => ({
     globals: true,
     environment: 'node',
     testTimeout: 15_000,
+    hookTimeout: 30_000,
     globalSetup: ['./vitest.global-setup.ts'],
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     reporters: ['default'],
