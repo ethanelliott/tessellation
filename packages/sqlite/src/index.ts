@@ -17,6 +17,7 @@ export { sql } from './lib/sql.js';
 export type {
   MigrationContext,
   MigrationModule,
+  Migrations,
   MigrationStatus,
   SqlQuery,
 } from '@tessellation/orm';

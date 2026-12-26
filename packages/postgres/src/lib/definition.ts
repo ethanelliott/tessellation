@@ -12,8 +12,8 @@ import {
   readinessCheck,
   type settings,
 } from '@tessellation/core';
-import type { AnyTable } from '@tessellation/orm';
-import { checkSchema } from '@tessellation/orm/dialect';
+import type { AnyTable, Migrations } from '@tessellation/orm';
+import { checkSchema, withoutMigrations } from '@tessellation/orm/dialect';
 
 import { type PostgresSettings, postgresShape } from './config.js';
 import { PostgresDatabase } from './database.js';
@@ -56,9 +56,16 @@ export const Database = defineDatabase('postgres');
 /** The main database's type: a `PostgresDatabase`. */
 export type Database = PostgresDatabase;
 
-export interface DatabaseOptions extends ConfigValues<
-  DatabaseDefinition['config']
+export interface DatabaseOptions extends Omit<
+  ConfigValues<DatabaseDefinition['config']>,
+  'migrations'
 > {
+  /**
+   * Directory of migrations, applied in name order on start. Give the
+   * migrations themselves for a program that is bundled or compiled; then the
+   * directory in the config section is only for the command.
+   */
+  migrations?: string | Migrations;
   /** Table definitions to compare with the database on start, per `checkSchema`. */
   tables?: readonly AnyTable[];
 }
@@ -86,17 +93,22 @@ export function provideDatabase(
   const database = first instanceof DatabaseDefinition ? first : Database;
   const options = first instanceof DatabaseDefinition ? second : first;
   const { tables = [], ...values } = options;
+  const { migrations, settings } = withoutMigrations(values);
   return [
-    provideConfig(database.config, values),
+    provideConfig(database.config, settings),
     provide(database, {
       useFactory: () =>
-        new PostgresDatabase(database.name, inject(database.config)),
+        new PostgresDatabase(
+          database.name,
+          inject(database.config),
+          migrations,
+        ),
     }),
     onStart(async () => {
       const db = inject(database);
       const log = inject(Logger).child(database.name);
       await db.connect(log);
-      if (inject(database.config).migrations !== undefined) {
+      if (db.hasMigrations) {
         await db.migrate();
       }
       await checkSchema(db, tables, {
