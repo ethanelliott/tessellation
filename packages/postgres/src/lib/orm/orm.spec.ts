@@ -1195,7 +1195,7 @@ describe('postgres repository', () => {
     }));
     const posts = relations(postTable, (r) => ({
       author: r.one(people, 'authorId'),
-      notes: r.many(notes, 'postId'),
+      notes: r.many(notes, 'postId', { orderBy: { rank: 'asc' } }),
     }));
     const migrations = scratch();
     await generate([people, posts, notes], migrations, 'create posts');
@@ -1219,7 +1219,6 @@ describe('postgres repository', () => {
         notes: {
           select: ['body'],
           where: { rank: gte(1) },
-          orderBy: { rank: 'asc' },
           with: { writer: true },
         },
       },
@@ -1236,6 +1235,12 @@ describe('postgres repository', () => {
       },
       { title: 'Two', author: { name: 'Bo' }, notes: [] },
     ]);
+
+    const [first] = await db.from(posts).find({
+      where: { id: 1 },
+      with: { notes: { orderBy: { rank: 'desc' } } },
+    });
+    expect(first.notes.map(({ body }) => body)).toEqual(['b', 'a', 'hidden']);
   });
 
   it('locks rows for update, only in a transaction', async () => {

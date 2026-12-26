@@ -127,7 +127,7 @@ async function fetch(
       where: {
         and: [{ [relation.to]: condition }, options.where ?? {}],
       },
-      orderBy: { ...options.orderBy, ...primaryOrder(relation, options) },
+      orderBy: orderOf(relation, options),
     });
     for (const row of found) {
       const owners = ownersOf(identity(row[relation.to]));
@@ -175,14 +175,18 @@ async function linksOf(
   };
 }
 
-function primaryOrder(
-  { target }: AnyRelation,
-  { orderBy = {} }: RelatedOptions,
-): Record<string, 'asc'> {
-  const primary = metaOf(target).primaryKey.at(0);
-  return primary === undefined || orderBy[primary] !== undefined
-    ? {}
-    : { [primary]: 'asc' };
+function orderOf(
+  relation: AnyRelation,
+  options: RelatedOptions,
+): Record<string, unknown> {
+  const declared = relation.kind === 'many' ? relation.orderBy : undefined;
+  const order: Record<string, unknown> = {
+    ...(options.orderBy ?? declared),
+  };
+  for (const key of metaOf(relation.target).primaryKey) {
+    order[key] ??= 'asc';
+  }
+  return order;
 }
 
 function identity(key: unknown): unknown {

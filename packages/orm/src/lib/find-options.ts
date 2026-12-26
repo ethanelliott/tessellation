@@ -30,7 +30,7 @@ export interface ManyRelationOptions<
 > extends OneRelationOptions<T> {
   /** Loads only the related rows that match. */
   where?: Where<T>;
-  /** The order of each row's related rows. Defaults to the primary key. */
+  /** The order of each row's related rows. Defaults to that of the relation, or else to the primary key. */
   orderBy?: OrderBy<T>;
 }
 
