@@ -121,9 +121,9 @@ export class Accounts<
   /** Mails a link that signs in, if the address has an account. */
   async requestSignInLink(email: string): Promise<void> {
     const account = await this.context.store.byEmail(email);
-    if (account !== undefined) {
-      await this.context.mailSignIn(account);
-    }
+    await (account === undefined
+      ? this.context.mailNobody(email)
+      : this.context.mailSignIn(account));
   }
 
   /** Signs in the user that a link from `requestSignInLink()` is for. */
@@ -136,9 +136,9 @@ export class Accounts<
   /** Mails a link to set a new password, if the address has an account. */
   async requestPasswordReset(email: string): Promise<void> {
     const account = await this.context.store.byEmail(email);
-    if (account !== undefined) {
-      await this.context.mailPasswordReset(account);
-    }
+    await (account === undefined
+      ? this.context.mailNobody(email)
+      : this.context.mailPasswordReset(account));
   }
 
   /** Sets the password with a link from `requestPasswordReset()`, and ends every session. */
