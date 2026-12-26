@@ -845,7 +845,9 @@ PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `vector()` columns), or with `--url`, in a temporary schema of a scratch
 database. That schema doesn't see an extension installed among other tables, so
 for vectors give `--url` an empty database. SQLite migrations are built in memory; changes SQLite cannot
-make in place rebuild the table and keep its rows. Oracle migrations are built in
+make in place rebuild the table and keep its rows, its next id, and the checks,
+unique constraints, collations, triggers and indexes on expressions that were
+written by hand. Oracle migrations are built in
 the schema of [a user made for it](../oracle#tables), named with `--url`.
 
 Pass the tables to `provideDatabase({ tables })` to compare them with the
