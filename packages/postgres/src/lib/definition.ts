@@ -113,17 +113,7 @@ export function provideDatabase(
         ),
     }),
     onStart(async () => {
-      const db = inject(database);
-      const log = inject(Logger).child(database.name);
-      await db.connect(log);
-      if (db.hasMigrations) {
-        await db.migrate();
-      }
-      await checkSchema(db, tables, {
-        mode: db.schemaCheck,
-        log,
-        program: 'tessellation-postgres',
-      });
+      await open(database, tables);
     }),
     provideMigratedDatabase(database.name, () => inject(database)),
     provideDoctorCheck({
@@ -144,6 +134,23 @@ export function provideDatabase(
       cache: 1000,
     }),
   ];
+}
+
+async function open(
+  database: DatabaseDefinition,
+  tables: NonNullable<DatabaseOptions['tables']>,
+): Promise<void> {
+  const db = inject(database);
+  const log = inject(Logger).child(database.name);
+  await db.connect(log);
+  if (db.hasMigrations) {
+    await db.migrate();
+  }
+  await checkSchema(db, tables, {
+    mode: db.schemaCheck,
+    log,
+    program: 'tessellation-postgres',
+  });
 }
 
 function checkMigrationList(
