@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/storage",
-  "version": "3.0.0-rc.2",
+  "version": "3.0.0-rc.3",
   "description": "File storage for Tessellation: one API over S3 and compatible services, a local directory, or memory.",
   "keywords": [
     "tessellation",

@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/sqlite",
-  "version": "3.0.0-rc.2",
+  "version": "3.0.0-rc.3",
   "description": "SQLite for Tessellation on node:sqlite: safe SQL templates, transactions, migrations, backups, readiness, metrics and tracing.",
   "keywords": [
     "tessellation",

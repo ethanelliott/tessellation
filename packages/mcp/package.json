@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/mcp",
-  "version": "3.0.0-rc.2",
+  "version": "3.0.0-rc.3",
   "description": "An MCP server for Tessellation: offers HTTP routes to language models as tools, with their auth, validation and limits.",
   "keywords": [
     "tessellation",
