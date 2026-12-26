@@ -419,6 +419,33 @@ describe('redaction', () => {
     });
   });
 
+  it.each(['hun@ter2', '@hun@@ter2', 'hun/ter2', 'hun?t#er2'])(
+    'redacts all of the password %s in a URL',
+    (password) => {
+      const { logger, records } = setup();
+      logger.info(`postgres://app:${password}@db:5432/app`, {
+        text: `{"url":"redis://:${password}@cache:6379","to":"a@b.co"}`,
+      });
+      expect(records[0]?.message).toBe(
+        `postgres://app:${REDACTED}@db:5432/app`,
+      );
+      expect(records[0]?.fields).toEqual({
+        text: `{"url":"redis://:${REDACTED}@cache:6379","to":"a@b.co"}`,
+      });
+    },
+  );
+
+  it('keeps an @ in the path of a URL without a password', () => {
+    const { logger, records } = setup();
+    const urls = [
+      'http://localhost:3000/users/bob@example.com',
+      'http://[::1]:3000/users/bob@example.com',
+      'https://example.com/a:b/@scope/name',
+    ].join(' ');
+    logger.info(urls);
+    expect(records[0]?.message).toBe(urls);
+  });
+
   it('redacts at any depth, in class instances and in circular values', () => {
     class Login {
       readonly user = 'ada';
