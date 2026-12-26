@@ -1,5 +1,17 @@
 export { Accounts, type SignInResult } from './lib/accounts.js';
 export {
+  type ApiKey,
+  ApiKeys,
+  type NewApiKey,
+} from './lib/api-keys/api-keys.js';
+export { ApiKeysToken, defineApiKeys } from './lib/api-keys/define.js';
+export type { ApiKeyOptions, ApiKeyOwner } from './lib/api-keys/options.js';
+export {
+  apiKeyRoutes,
+  type ApiKeyRoutesOptions,
+} from './lib/api-keys/routes.js';
+export { apiKeyTable } from './lib/api-keys/table.js';
+export {
   type AccountColumns,
   accountColumns,
   type SignUpFields,

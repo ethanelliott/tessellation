@@ -59,6 +59,7 @@ Registered by every application.
 | `otel.logs.exporter` | one of `otlp`, `none` | `otlp` | `otlp` exports the signal; `none` does not. |
 | `otel.logs.endpoint` | string: an http(s) URL |  | The signal's full URL. Defaults to `endpoint` with `/v1/<signal>`. |
 | `otel.metrics.interval` | duration | `30s` | How often to push metrics. |
+| `otel.metrics.temporality` | `'cumulative' \| 'delta' \| 'lowmemory'` | `cumulative` | `cumulative` sends the totals since the start, `delta` what was added since the last export, and `lowmemory` deltas except for counters read from elsewhere. |
 | `otel.metrics.exporter` | one of `otlp`, `none` | `otlp` | `otlp` exports the signal; `none` does not. |
 | `otel.metrics.endpoint` | string: an http(s) URL |  | The signal's full URL. Defaults to `endpoint` with `/v1/<signal>`. |
 | `otel.traces.exporter` | one of `otlp`, `none` | `otlp` | `otlp` exports the signal; `none` does not. |
@@ -132,7 +133,7 @@ Registered by `provideMetrics()`.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `metrics.path` | string: a path starting with "/" | `/metrics` | Path on the health server. |
-| `metrics.processMetrics` | boolean | `true` | Collect CPU, memory, heap and event loop metrics. |
+| `metrics.processMetrics` | boolean | `true` | Collect CPU, memory, file descriptor, heap and event loop metrics. |
 | `metrics.defaultLabels` | map of string | `{}` | Labels added to every series, such as service or region. |
 
 ## tracing
@@ -178,7 +179,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | --- | --- | --- | --- |
 | `http.port` | integer, 0 to 65535 | `8080` | Port to listen on; 0 picks a free port. |
 | `http.host` | string: a host name or address |  | Interface to bind. Defaults to all interfaces. |
-| `http.transport` | one of `auto`, `uws`, `node`, `none` | `auto` | `auto` (`node` with `tls`, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). |
+| `http.transport` | one of `auto`, `uws`, `node`, `none` | `auto` | `auto` (`node` with `tls` or on Bun, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). |
 | `http.tls.certFile` | string: a file path |  | PEM file with the certificate, followed by any intermediate ones. |
 | `http.tls.keyFile` | string: a file path |  | PEM file with the certificate's private key. |
 | `http.tls.passphrase` | secret string |  | Decrypts the private key, if it is encrypted. |

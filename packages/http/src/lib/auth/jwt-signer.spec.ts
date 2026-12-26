@@ -39,6 +39,17 @@ describe('jwtSigner()', () => {
     expect(other.aud).toBe('invites');
   });
 
+  it('signs tokens of the type it is given', async () => {
+    const verify = jwtVerifier({ secret, type: 'at+jwt' });
+    const token = jwtSigner({ secret, type: 'at+jwt' }).sign({ sub: 'ada' });
+
+    expect(part(token, 0)).toEqual({ alg: 'HS256', typ: 'at+jwt' });
+    await expect(verify(token)).resolves.toMatchObject({ sub: 'ada' });
+    await expect(
+      verify(jwtSigner({ secret }).sign({ sub: 'ada' })),
+    ).rejects.toThrow('The token type is not accepted.');
+  });
+
   const pairs: [string, { privateKey: KeyObject }][] = [
     ['RS256', generateKeyPairSync('rsa', { modulusLength: 2048 })],
     ['ES256', generateKeyPairSync('ec', { namedCurve: 'P-256' })],

@@ -10,6 +10,7 @@ import {
   countDistinct,
   createdAt,
   CursorError,
+  deletedAt,
   encrypted,
   factory,
   gt,
@@ -33,6 +34,7 @@ import {
   text,
   timestamp,
   type Update,
+  updatedAt,
   uuid,
   type Where,
 } from '../index.js';
@@ -77,6 +79,7 @@ const sql: SqlTag<Fragment> = Object.assign(
 const dialect: QueryDialect<Fragment> = {
   name: 'test',
   sql,
+  now: 'clock()',
   noLimit: '-1',
   toDriver: (_, value) => value,
   fromDriver: (_, value) => value,
@@ -639,6 +642,38 @@ describe('Repository queries', () => {
     expect(() => id().defaultSql('1')).toThrow('already assigns an id()');
     expect(() => encrypted().defaultSql("'secret'")).toThrow(
       'An encrypted column takes defaultFn(), not defaultSql()',
+    );
+  });
+
+  it("sets updatedAt() and deletedAt() to the database's time", async () => {
+    const posts = table('posts', {
+      id: id(),
+      body: text(),
+      updatedAt: updatedAt(),
+      deletedAt: deletedAt(),
+    });
+    const { executor, queries } = recording();
+    const repository = new Repository(posts, dialect, executor);
+
+    await repository.update({ id: 1 }, { body: 'x' });
+    await repository.delete({ id: 1 });
+    await repository.update({ id: 1 }, { updatedAt: new Date(5) });
+
+    expect(queries.map(({ text, values }) => [text, values])).toEqual([
+      [
+        expect.stringContaining('set "body" = ?, "updated_at" = clock() where'),
+        ['x', 1],
+      ],
+      [
+        expect.stringContaining(
+          'set "deleted_at" = clock(), "updated_at" = clock() where',
+        ),
+        [1],
+      ],
+      [expect.stringContaining('set "updated_at" = ? where'), [new Date(5), 1]],
+    ]);
+    expect(() => text().onUpdateNow()).toThrow(
+      'onUpdateNow() is for timestamp columns.',
     );
   });
 

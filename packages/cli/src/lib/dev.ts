@@ -161,13 +161,21 @@ export async function dev(options: DevOptions = {}): Promise<number> {
  * ```
  */
 export async function runInApplication(options: RunOptions): Promise<number> {
+  return runWith(options, withProfile(process.env, options.profile), 'run');
+}
+
+export async function runWith(
+  options: RunOptions,
+  env: NodeJS.ProcessEnv,
+  command: string,
+): Promise<number> {
   const cwd = resolve(options.cwd ?? process.cwd());
-  if (!entryExists('run', cwd, options.entry)) {
+  if (!entryExists(command, cwd, options.entry)) {
     return 1;
   }
   const child = spawn(process.execPath, runArguments({ ...options, cwd }), {
     cwd,
-    env: withProfile(process.env, options.profile),
+    env,
     stdio: 'inherit',
   });
   return finished(child, [child]);

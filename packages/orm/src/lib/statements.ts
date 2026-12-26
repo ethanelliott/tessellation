@@ -1,5 +1,6 @@
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
+import { DATABASE_TIME } from './row-values.js';
 import { sliced } from './sliced.js';
 import {
   type AnyTable,
@@ -370,6 +371,9 @@ export class Statements<Q extends SqlFragment> {
   }
 
   private value(key: string, value: unknown): Q {
+    if (value === DATABASE_TIME) {
+      return this.dialect.sql.unsafe(this.dialect.now);
+    }
     const column = columnOf(this.table, key);
     return this.dialect.sql`${this.dialect.toDriver(column.config, value)}`;
   }

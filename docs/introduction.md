@@ -49,9 +49,14 @@ run in that database too, so background work needs no other service. Add
 [Redis](../packages/redis) when several instances should share caches, sessions
 and rate limits.
 
+The core, HTTP, ORM, PostgreSQL and SQLite packages also run on Bun 1.5 or later,
+and CI runs their tests on it. HTTP then uses `node:http`, since Bun can't load
+uWebSockets.js, and there are no heap profiles. The other packages and the
+`tessellation` command are tested on Node.js alone.
+
 ## When something else fits better
 
-- **You need an older Node.js version**, or Bun, Deno or an edge runtime.
+- **You need an older Node.js version**, or Deno or an edge runtime.
 - **You want a front-end framework.** Tessellation
   [serves web apps built with Vite](../packages/http#web-apps-with-vite) and
   renders [HTML on the server](../packages/http#server-rendered-html), but it does

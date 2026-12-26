@@ -18,6 +18,7 @@ import {
   provideMetrics,
   type Provider,
   provideTracing,
+  runCommand,
 } from '@tessellation/core';
 import {
   afterAll,
@@ -31,7 +32,9 @@ import {
 
 import {
   Database,
+  type DatabaseOptions,
   defineDatabase,
+  type MigrationModule,
   PostgresDatabase,
   provideDatabase,
   type QueryResult,
@@ -70,6 +73,7 @@ afterEach(async () => {
 async function start(
   postgres: Record<string, unknown> = {},
   extra: Provider[] = [],
+  options: DatabaseOptions = {},
 ): Promise<{ app: Application; db: Database; logs: LogRecord[] }> {
   const logs: LogRecord[] = [];
   const app = createApplication({
@@ -82,7 +86,7 @@ async function start(
         },
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
-      provideDatabase(),
+      provideDatabase(options),
       ...extra,
     ],
   });
@@ -404,6 +408,52 @@ describe('Database', () => {
     expect(await db.value(sql`select count(*)::int from items`)).toBe(1);
   });
 
+  it('runs migrations given in code, and knows their files as the same ones', async () => {
+    const items = 'create table items (name text);';
+    const source = 'export async function up() { throw new Error("again"); }';
+    const seed: MigrationModule = {
+      up: async (db) => {
+        await db.query(sql`insert into items values (${'a'})`);
+      },
+      down: async (db) => {
+        await db.query('delete from items where 1 = 1');
+      },
+    };
+    const inCode = {
+      migrations: { '002_seed.mjs': seed, '001_items.sql': items },
+    };
+    const directory = mkdtempSync(join(tmpdir(), 'migrations-'));
+    directories.push(directory);
+    writeFileSync(join(directory, '001_items.sql'), items);
+    writeFileSync(join(directory, '002_seed.mjs'), source);
+
+    const first = await start({ migrations: 'not/there' }, [], inCode);
+    expect(await first.db.many(sql`select name from items`)).toEqual([
+      { name: 'a' },
+    ]);
+    await first.app.stop();
+
+    const files = await start({ migrations: directory });
+    await expect(files.db.migrationStatus()).resolves.toMatchObject([
+      { name: '001_items.sql', state: 'applied' },
+      { name: '002_seed.mjs', state: 'applied' },
+    ]);
+    await files.app.stop();
+
+    const last = await start({}, [], inCode);
+    await expect(last.db.rollback()).resolves.toEqual(['002_seed.mjs']);
+    expect(await last.db.value(sql`select count(*)::int from items`)).toBe(0);
+    await last.app.stop();
+
+    await expect(
+      start({}, [], {
+        migrations: { ...inCode.migrations, '001_items.sql': `${items} ` },
+      }),
+    ).rejects.toThrow(
+      'Migration 001_items.sql was changed after it was applied',
+    );
+  });
+
   it('runs module migrations with parameters, rows and down', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'migrations-'));
     directories.push(directory);
@@ -657,6 +707,23 @@ describe('Database', () => {
       expect(
         await db.value(sql`select count(*)::int from tessellation_migrations`),
       ).toBe(2);
+    });
+
+    it('tells doctor what the migrations would do', async () => {
+      const directory = migrations({});
+      const { app } = await start({ migrations: directory });
+      writeFileSync(join(directory, '001_items.sql'), 'select 1;');
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+      try {
+        expect(await runCommand(app, ['doctor', '--connect'])).toBe(0);
+        expect(write.mock.calls.join('')).toContain(
+          'Starting the application will change postgres with these migrations: 001_items.sql.',
+        );
+      } finally {
+        write.mockRestore();
+      }
     });
   });
 

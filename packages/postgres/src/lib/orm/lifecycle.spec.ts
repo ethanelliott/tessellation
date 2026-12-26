@@ -139,6 +139,41 @@ async function seeded(db: Database): Promise<Row<typeof noteTable>[]> {
   );
 }
 
+it("takes every time from the database, whatever the application's clock says", async () => {
+  const db = await start();
+  const [inserted] = await seeded(db);
+  const repository = db.from(notes);
+  const databaseTime = new Date('2001-01-01T00:00:00.000Z');
+  await pglite.exec(`
+    create function public.clock_timestamp() returns timestamptz
+      language sql as $$ select timestamptz '${databaseTime.toISOString()}' $$;
+    set search_path = public, pg_catalog;
+  `);
+
+  try {
+    const [updated] = await repository.update({ slug: 'one' }, { body: 'x' });
+    const upserted = await repository.upsert(
+      { slug: 'one', body: 'y', authorId: inserted.authorId },
+      { conflict: ['slug'] },
+    );
+    await repository.delete({ slug: 'one' });
+    const [deleted] = await repository
+      .withDeleted()
+      .find({ where: { slug: 'one' } });
+    const [restored] = await repository.restore({ slug: 'one' });
+
+    expect([
+      updated.updatedAt,
+      upserted.updatedAt,
+      deleted.deletedAt,
+      deleted.updatedAt,
+      restored.updatedAt,
+    ]).toEqual(Array.from({ length: 5 }, () => databaseTime));
+  } finally {
+    await pglite.exec('reset search_path');
+  }
+});
+
 describe('deletedAt()', () => {
   it('marks rows as deleted and leaves them out until they are restored', async () => {
     const db = await start();

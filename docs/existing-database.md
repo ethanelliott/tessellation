@@ -101,10 +101,9 @@ changes are usual:
 | A default that isn't defined  | Is dropped. Keep it with `default()`, `defaultNow()` or [`defaultSql()`](../packages/orm#tables), above all while the old version of the application still inserts rows. |
 
 **Check how times are converted.** A `timestamp without time zone` doesn't say
-which zone it is in. The conversion has to: `using "createdAt" at time zone 'UTC'`
-if the times are in UTC. A plain `"createdAt"::timestamp with time zone` takes
-them for the time zone of the connection, so they are only right if that is the
-zone they were written in.
+which zone it is in, so `generate` takes the times for UTC, with
+`using "createdAt" at time zone 'UTC'`. If the old application stored them in
+another zone, put that one there.
 
 Changing a column's type can rewrite the table, and locks it meanwhile. On a
 large table, plan for that.

@@ -170,8 +170,11 @@ function retype(change: AlterColumn, prefix: string, output: Output): boolean {
   output.main.push(
     `${prefix} type ${to.type} using ${conversion(quote(to.name), from.type, to.type)}`,
   );
+  const caution = crossesZones(from.type, to.type)
+    ? `times without a zone are taken to be UTC, so change "at time zone 'UTC'" if they are not`
+    : 'the cast fails on values it cannot convert';
   output.warnings.push(
-    `${change.table.name}.${to.name} changes type from ${from.type} to ${to.type}; the cast fails on values it cannot convert`,
+    `${change.table.name}.${to.name} changes type from ${from.type} to ${to.type}; ${caution}`,
   );
   return dropsDefault;
 }
@@ -194,7 +197,24 @@ function conversion(column: string, from: string, to: string): string {
   if (from.endsWith('[]') && (to === 'jsonb' || to === 'json')) {
     return `to_${to}(${column})`;
   }
-  return `${column}::${to}`;
+  if (!crossesZones(from, to)) {
+    return `${column}::${to}`;
+  }
+  if (from === 'date') {
+    return `${column}::timestamp at time zone 'UTC'`;
+  }
+  const converted = `${column} at time zone 'UTC'`;
+  return to === 'date' ? `(${converted})::date` : converted;
+}
+
+const ZONED = /^timestamp(?:\(\d\))? with time zone$/;
+const ZONELESS = /^(?:date|timestamp(?:\(\d\))? without time zone)$/;
+
+function crossesZones(from: string, to: string): boolean {
+  return (
+    (ZONED.test(from) && ZONELESS.test(to)) ||
+    (ZONELESS.test(from) && ZONED.test(to))
+  );
 }
 
 function setPrimaryKey(

@@ -24,6 +24,7 @@ const ASSETS: Record<string, string> = {
 
 export interface ApiOptions extends OpenApiInfo {
   securitySchemes?: Readonly<Record<string, unknown>>;
+  optInSchemes?: ReadonlySet<string>;
   versions?: ApiVersions | undefined;
 }
 
@@ -88,7 +89,7 @@ export function docsRoutes(
 
 export function describeApi(
   routes: readonly CompiledRoute[],
-  { securitySchemes, versions, ...info }: ApiOptions,
+  { securitySchemes, optInSchemes, versions, ...info }: ApiOptions,
   asked?: string,
 ): OpenApiDocument {
   if (versions === undefined) {
@@ -97,7 +98,7 @@ export function describeApi(
         `There is no version "${asked}" of this API: it has no provideApiVersions().`,
       );
     }
-    return buildOpenApi(routes, info, { securitySchemes });
+    return buildOpenApi(routes, info, { securitySchemes, optInSchemes });
   }
   const version = asked ?? versions.newest;
   return buildOpenApi(
@@ -105,6 +106,7 @@ export function describeApi(
     { ...info, version },
     {
       securitySchemes,
+      optInSchemes,
       versionHeader: {
         name: versions.header,
         version,

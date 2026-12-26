@@ -73,11 +73,11 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 | `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `vector(1536,float32)`              | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
-`defaultSql(sql)`, `onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`,
-`generatedAs(sql)`.
-`updatedAt()` is a timestamp set on insert and on every update through the
-ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
-[version checks](#version-checks).
+`defaultSql(sql)`, `onUpdate(fn)`, `onUpdateNow()`, `primaryKey()`, `unique()`,
+`index()`, `generatedAs(sql)`. `updatedAt()` is a timestamp set on insert and on
+every update through the ORM. Like `createdAt()` and `deletedAt()`, it has the
+time of the database, not that of the application. `deletedAt()` and `version()`
+turn on [soft delete](#soft-delete) and [version checks](#version-checks).
 
 `defaultSql()` has the database compute a default, such as
 `uuid().defaultSql('gen_random_uuid()')`. Write it the way the database reports
@@ -798,6 +798,10 @@ Anything that drops data gets a `// WARNING` line. Read the file before it
 ships: a renamed column shows up as a drop and an add, and can be rewritten as
 a rename. It is an ordinary module, so it can be edited, or written by hand.
 `check` exits 1 when a migration is missing, for CI.
+
+A PostgreSQL column that is `timestamp` in the database and `timestamp()` in the
+table, which has a zone, is converted `at time zone 'UTC'`. The warning asks you
+to change that where the times were stored in another zone.
 
 `migrate` applies the pending migrations, which is what the application does
 on start, and `status` lists each one and whether it is applied. `rollback`

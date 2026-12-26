@@ -94,7 +94,7 @@ export function addImport(
   return `${source.slice(0, at)}${gap}${line}${source.slice(at)}`;
 }
 
-function importOf(module: string, names: readonly string[]): string {
+export function importOf(module: string, names: readonly string[]): string {
   const sorted = names.toSorted((a, b) =>
     importedName(a).localeCompare(importedName(b)),
   );

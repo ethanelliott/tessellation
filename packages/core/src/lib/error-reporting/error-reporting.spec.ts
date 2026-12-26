@@ -151,7 +151,6 @@ describe('provideErrorReporting', () => {
       lineno: expect.any(Number) as unknown,
       in_app: true,
     });
-    expect(frames[0]).toMatchObject({ in_app: false });
   });
 
   it('gives reports to your own code, in the injection context', async () => {

@@ -38,6 +38,9 @@ import {
   stream,
   upload,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
+
+const TRANSPORTS = await testTransports();
 
 const directory = mkdtempSync(path.join(tmpdir(), 'tessellation-tls-'));
 const file = (name: string): string => path.join(directory, name);
@@ -266,9 +269,8 @@ function echoed(url: string): Promise<string> {
 
 describe('HTTPS', () => {
   it.each([
-    ['node', true],
-    ['node', false],
-    ['uws', true],
+    ...TRANSPORTS.map((transport) => [transport, true] as const),
+    ['node', false] as const,
   ])(
     'answers HTTP/1.1 and WebSockets over %s, http2 %s',
     async (transport, http2) => {

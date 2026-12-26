@@ -45,7 +45,7 @@ export interface ColumnConfig {
   readonly index: boolean;
   readonly default: DefaultValue | undefined;
   readonly defaultFn: (() => unknown) | undefined;
-  readonly onUpdate: (() => unknown) | undefined;
+  readonly onUpdate: (() => unknown) | 'now' | undefined;
   readonly values: readonly string[] | undefined;
   readonly decimal: DecimalSize | undefined;
   readonly element: ColumnConfig | undefined;
@@ -153,6 +153,14 @@ export class Column<
   /** A value set on every update that does not set the column itself. */
   onUpdate(fn: () => T): Column<T, Null, Optional, Key> {
     return this.with({ onUpdate: fn });
+  }
+
+  /** Set to the time, by the database, on every update that does not set the column itself. */
+  onUpdateNow(): Column<T, Null, Optional, Key> {
+    if (this.config.kind !== 'timestamp') {
+      throw new TypeError('onUpdateNow() is for timestamp columns.');
+    }
+    return this.with({ onUpdate: 'now' });
   }
 
   /**
@@ -472,9 +480,7 @@ export function createdAt(): Column<Date, false, true, false> {
 
 /** When the row was inserted or last updated through the ORM. */
 export function updatedAt(): Column<Date, false, true, false> {
-  return timestamp()
-    .defaultNow()
-    .onUpdate(() => new Date());
+  return timestamp().defaultNow().onUpdateNow();
 }
 
 /**

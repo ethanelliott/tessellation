@@ -2,6 +2,8 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { settings } from '@tessellation/core';
 
+import { annotate } from './annotate.js';
+import { VERIFIES_SENDER } from './auth/provide-auth.js';
 import { documentErrors } from './documented-errors.js';
 import { unauthorized } from './errors.js';
 import { errorReply } from './problem-details.js';
@@ -97,7 +99,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
   );
   const read = SCHEMES[scheme];
 
-  return documentErrors(
+  const verify = annotate(
     async ({ request }, next) => {
       const signed = read(request);
       if (!isRecent(signed, tolerance)) {
@@ -116,8 +118,11 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
         ? next()
         : refuse('The webhook is not signed by its sender.');
     },
-    { 401: 'The webhook is not signed, or was signed too long ago.' },
+    { [VERIFIES_SENDER]: true },
   );
+  return documentErrors(verify, {
+    401: 'The webhook is not signed, or was signed too long ago.',
+  });
 }
 
 /**
