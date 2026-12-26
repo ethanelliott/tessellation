@@ -242,11 +242,15 @@ loads rows and where the schema's foreign keys come from:
 - `r.many(target, to)` is the other side: rows of the target whose `to` column
   holds this table's primary key. It adds nothing to the schema, since the
   `r.one()` on the target already does.
-
 - `r.manyToMany(target, link, { from, to })` reaches rows of the target through a
   third table: `from` is its column holding this table's primary key and `to`
   its column holding the target's. It adds nothing to the schema either; give
   the linking table a `r.one()` for each column.
+- Both take the order of the rows, which a query can override:
+  `r.many(steps, 'recipeId', { orderBy: { position: 'asc' } })`, and next to
+  `from` and `to` for `r.manyToMany()`. Without one, rows are in the order of
+  their primary key. For `id()` that is the order they were inserted in. For a
+  random `uuid()` it's an arbitrary one, so say which you want.
 
 ```ts
 export const recipeTags = relations(
@@ -261,7 +265,11 @@ export const recipeTags = relations(
   }),
 );
 export const recipes = relations(recipeTable, (r) => ({
-  tags: r.manyToMany(tags, recipeTags, { from: 'recipeId', to: 'tagId' }),
+  tags: r.manyToMany(tags, recipeTags, {
+    from: 'recipeId',
+    to: 'tagId',
+    orderBy: { name: 'asc' },
+  }),
 }));
 
 await db.from(recipeTags).insertOrIgnore([{ recipeId, tagId }]);
@@ -348,6 +356,9 @@ await db.from(recipes).update({ id: recipe.id }, { servings: 4 });
 await db.from(users).upsert({ email, name }, { conflict: ['email'] });
 await db.from(recipes).delete({ id: recipe.id });
 ```
+
+Without `orderBy`, `find()` returns rows in whatever order the database reads
+them, which can change from one query to the next.
 
 A value in `where` matches by equality, `null` by `is null`. The operators are
 `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `anyOf`, `like` and `ilike`,
