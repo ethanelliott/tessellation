@@ -6,6 +6,7 @@ import { SECURED } from './auth/provide-auth.js';
 import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
+import { checkIdempotent } from './idempotency.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { checkCached } from './response-cache.js';
 import type { RouteDocs } from './route-docs.js';
@@ -181,6 +182,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     ...scope.middleware.filter((entry) => appliesTo(entry, node.method)),
   ];
   checkCached(`${node.method} ${path}`, middleware);
+  checkIdempotent(`${node.method} ${path}`, middleware);
   const responses = responseSchemas(options.response);
   const upload = options.body instanceof UploadBody ? options.body : undefined;
   if (upload !== undefined && options.accepts !== undefined) {

@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { inject, InjectionToken, settings } from '@tessellation/core';
+import { tenantKey } from '@tessellation/core/integration';
 
+import { annotate } from './annotate.js';
 import { principal } from './auth/strategy.js';
 import type { CompiledRoute } from './compile.js';
 import { documentErrors } from './documented-errors.js';
@@ -12,6 +14,7 @@ import { Reply } from './reply.js';
 import { MiddlewareContextImpl } from './request-scope.js';
 import type { HttpRequest } from './request.js';
 import type { Middleware, MiddlewareContext } from './routes.js';
+import { SETS_TENANT } from './tenancy.js';
 
 /** A response kept for replay. */
 export interface IdempotentResponse {
@@ -134,6 +137,8 @@ export interface IdempotencyOptions {
   compareBody?: boolean;
 }
 
+const REPLAYS = Symbol('replays');
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const TRY_AGAIN = new Set([408, 425, 429]);
 const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
@@ -151,10 +156,10 @@ interface Policy {
  * header runs, and later ones with the same key get its response again,
  * marked `idempotency-replayed: true`, without running the handler. A retry
  * that arrives while the first is still running gets 409; a key reused for a
- * different method, path, query or body gets 422. Keys are scoped to the route and
- * the authenticated principal. Responses that ask for another try (408, 425,
- * 429 and 5xx), and streamed or file responses, are not kept, so those
- * requests run again.
+ * different method, path, query or body gets 422. Keys are scoped to the route,
+ * the authenticated principal and the tenant. Responses that ask for another
+ * try (408, 425, 429 and 5xx), and streamed or file responses, are not kept,
+ * so those requests run again.
  *
  * Keys live in `IDEMPOTENCY_STORE`, in memory by default; share them between
  * instances with the Redis store from `@tessellation/redis`.
@@ -176,7 +181,7 @@ export function idempotent(options: IdempotencyOptions = {}): Middleware {
     compareBody: options.compareBody ?? true,
   };
 
-  return documentErrors(
+  const middleware = documentErrors(
     (context, next) => {
       const { request } = context;
       const key = request.header(policy.header);
@@ -196,6 +201,22 @@ export function idempotent(options: IdempotencyOptions = {}): Middleware {
       422: 'The idempotency key was used for a different request.',
     },
   );
+  return annotate(middleware, { [REPLAYS]: true });
+}
+
+export function checkIdempotent(
+  route: string,
+  middleware: readonly Middleware[],
+): void {
+  const first = middleware.findIndex((entry) => REPLAYS in entry);
+  if (
+    first !== -1 &&
+    middleware.slice(first).some((entry) => SETS_TENANT in entry)
+  ) {
+    throw new Error(
+      `${route} would replay one tenant's responses to another: list idempotent() after tenancy().`,
+    );
+  }
 }
 
 async function runOnce(
@@ -232,7 +253,11 @@ async function runOnce(
 function scopedKey(context: MiddlewareContext, key: string): string {
   const caller = principal({ optional: true });
   const who = caller === undefined ? '' : `${caller.strategy}:${caller.id}`;
-  return `${context.route.method} ${context.route.path}|${who}|${key}`;
+  const scoped = `${context.route.method} ${context.route.path}|${who}|${key}`;
+  const tenant = tenantKey();
+  return tenant === false
+    ? scoped
+    : `tenant ${JSON.stringify(tenant)}|${scoped}`;
 }
 
 async function fingerprintOf(

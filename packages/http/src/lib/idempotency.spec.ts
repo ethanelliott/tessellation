@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { currentTenant } from '@tessellation/core';
 import {
   createTestApplication,
   type TestApplication,
@@ -14,6 +15,7 @@ import {
   type IdempotencyOptions,
   idempotent,
   MemoryIdempotencyStore,
+  type Middleware,
   noContent,
   provideAuth,
   provideHttp,
@@ -21,6 +23,7 @@ import {
   reply,
   routes,
   stream,
+  tenancy,
   upload,
 } from '../index.js';
 import { testClient } from '../testing.js';
@@ -412,5 +415,54 @@ describe('MemoryIdempotencyStore', () => {
 
     expect(store.size).toBe(2);
     expect(await store.claim('a', 'f', 1000)).toBeUndefined();
+  });
+});
+
+describe('idempotent() with tenancy()', () => {
+  const tenant = tenancy(({ request }) => request.header('x-tenant'));
+
+  async function serve(
+    middleware: readonly Middleware[],
+    ran: string[],
+  ): Promise<ReturnType<typeof testClient>> {
+    app = await createTestApplication({
+      providers: [
+        provideHttp(),
+        provideRoutes(
+          routes('/payments', { middleware }, (r) => [
+            r.post('/', {
+              handler: () => {
+                ran.push(currentTenant());
+                return currentTenant();
+              },
+            }),
+          ]),
+        ),
+      ],
+    });
+    return testClient(app);
+  }
+
+  it('runs a request of each tenant with the same key', async () => {
+    const ran: string[] = [];
+    const client = await serve([tenant, idempotent()], ran);
+    const pay = async (name: string): Promise<string> =>
+      (
+        await client.fetch('/payments', {
+          method: 'POST',
+          headers: { 'idempotency-key': 'order-1', 'x-tenant': name },
+        })
+      ).text();
+
+    expect(await pay('acme')).toBe('acme');
+    expect(await pay('globex')).toBe('globex');
+    expect(await pay('acme')).toBe('acme');
+    expect(ran).toEqual(['acme', 'globex']);
+  });
+
+  it('refuses to replay before the tenant is known', async () => {
+    await expect(serve([idempotent(), tenant], [])).rejects.toThrow(
+      'list idempotent() after tenancy()',
+    );
   });
 });
