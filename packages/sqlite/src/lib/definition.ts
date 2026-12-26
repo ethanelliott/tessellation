@@ -14,7 +14,12 @@ import {
   type settings,
 } from '@tessellation/core';
 import type { AnyTable, Migrations } from '@tessellation/orm';
-import { checkSchema, withoutMigrations } from '@tessellation/orm/dialect';
+import {
+  checkSchema,
+  examineMigrationList,
+  warnOfUnlisted,
+  withoutMigrations,
+} from '@tessellation/orm/dialect';
 
 import { type SqliteSettings, sqliteShape } from './config.js';
 import { SqliteDatabase } from './database.js';
@@ -124,9 +129,27 @@ export function provideDatabase(
           migrations,
         }),
     }),
+    ...checkMigrationList(database, migrations),
     readinessCheck(database.name, async () => inject(database).ping(), {
       timeout: 2000,
       cache: 1000,
+    }),
+  ];
+}
+
+function checkMigrationList(
+  { name, config }: DatabaseDefinition,
+  migrations: Migrations | undefined,
+): Provider[] {
+  return [
+    onStart(async () => {
+      const log = inject(Logger).child(name);
+      await warnOfUnlisted(migrations, inject(config).migrations, log);
+    }),
+    provideDoctorCheck({
+      name: `the migrations of ${name}`,
+      run: async () =>
+        examineMigrationList(name, migrations, inject(config).migrations),
     }),
   ];
 }

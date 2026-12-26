@@ -28,6 +28,10 @@ export {
   withoutMigrations,
 } from './lib/migrations/files.js';
 export {
+  examineMigrationList,
+  warnOfUnlisted,
+} from './lib/migrations/migrations-index.js';
+export {
   type AppliedMigration,
   type MigrationLog,
   type MigrationStore,

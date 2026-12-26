@@ -776,6 +776,11 @@ TESSELLATION_PROFILES=prod bun tessellation-postgres migrate --config reporting
 Set `migrations` in the config files rather than only in
 `provideDatabase()`, so the command finds it.
 
+For a program that is bundled or compiled, `index` writes `index.ts` in the
+migrations directory, which exports all of them for
+[`provideDatabase({ migrations })`](../postgres#migrations). `generate` then keeps
+it up to date, and `check` fails when it isn't.
+
 `generate` applies the existing migrations to a scratch database, compares it
 with the tables `--schema` exports, and writes the next numbered module, with
 an `up` that makes the change and a `down` that reverses it:
