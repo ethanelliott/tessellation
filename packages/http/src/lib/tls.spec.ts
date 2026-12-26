@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   copyFileSync,
   mkdtempSync,
@@ -6,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { type ClientHttp2Session, connect } from 'node:http2';
+import { type ClientHttp2Session, connect, constants } from 'node:http2';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -461,4 +462,47 @@ describe('HTTP/2', () => {
     expect(request.rstCode).toBe(8);
     await vi.waitFor(() => expect(client.closed).toBe(true));
   });
+
+  it('closes the connection of a client that keeps cancelling requests', async () => {
+    const { url, aborted } = await serve();
+    const client = session(url);
+    client.on('error', () => undefined);
+    const closed = once(client, 'close');
+    while (!client.destroyed) {
+      await cancel(client, 50);
+    }
+    await closed;
+    await vi.waitFor(() => expect(aborted.length).toBeGreaterThan(256));
+    expect(aborted.length).toBeLessThanOrEqual(512);
+  });
+
+  it('lets a client cancel as often as it waits for an answer', async () => {
+    const { url, aborted } = await serve();
+    const client = session(url);
+    for (let round = 0; round < 14; round += 1) {
+      await cancel(client, 50);
+      await Promise.all(
+        Array.from({ length: 50 }, () => ask(client, 'GET /empty')),
+      );
+    }
+    await vi.waitFor(() => expect(aborted).toHaveLength(700));
+    expect(client.destroyed).toBe(false);
+  });
 });
+
+async function cancel(
+  client: ClientHttp2Session,
+  count: number,
+): Promise<void> {
+  await Promise.all(
+    Array.from({ length: count }, async () => {
+      if (client.destroyed) {
+        return;
+      }
+      const request = client.request({ ':path': '/slow' });
+      request.on('error', () => undefined);
+      setTimeout(() => request.close(constants.NGHTTP2_CANCEL), 5);
+      await new Promise((resolve) => request.once('close', resolve));
+    }),
+  );
+}
