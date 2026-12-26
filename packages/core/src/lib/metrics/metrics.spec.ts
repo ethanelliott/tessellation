@@ -142,6 +142,43 @@ describe('MetricsRegistry', () => {
     await expect(registry.render()).rejects.toThrow('no database');
   });
 
+  it('updates several metrics from one computation', async () => {
+    const registry = new MetricsRegistry();
+    const orders = registry.gauge('orders', 'Orders.');
+    const owed = registry.gauge('owed', 'Owed.', { labels: ['currency'] });
+    const counted: string[] = [];
+    let runs = 0;
+    registry.collectTogether([orders, owed], async () => {
+      await Promise.resolve();
+      runs += 1;
+      if (runs === 3) {
+        throw new Error('no database');
+      }
+      orders.set(runs);
+      owed.reset();
+      owed.set(runs * 10, { currency: runs === 1 ? 'CAD' : 'EUR' });
+    });
+    registry.counter('fine_total', 'Fine.').inc();
+
+    const first = await registry.render();
+    const second = await registry.render();
+    const third = await registry.render((metric) => counted.push(metric));
+
+    expect(first).toContain('orders 1\n');
+    expect(first).toContain('owed{currency="CAD"} 10');
+    expect(second).toContain('orders 2\n');
+    expect(second).toContain('owed{currency="EUR"} 20');
+    expect(second).not.toContain('CAD');
+    expect(third).toContain('fine_total 1');
+    expect(third).not.toContain('orders');
+    expect(third).not.toContain('owed');
+    expect(counted).toEqual(['orders', 'owed']);
+    expect([orders.isObserved, owed.isObserved]).toEqual([true, true]);
+    expect(() =>
+      new MetricsRegistry().collectTogether([orders], () => undefined),
+    ).toThrow('"orders" is not one');
+  });
+
   it('times with histograms', () => {
     const histogram = new MetricsRegistry().histogram('t', 't', {
       labels: ['op'],

@@ -13,6 +13,7 @@ import {
   readinessCheck,
   type settings,
 } from '@tessellation/core';
+import { provideMigratedDatabase } from '@tessellation/core/integration';
 import type { AnyTable, Migrations } from '@tessellation/orm';
 import {
   checkSchema,
@@ -124,6 +125,7 @@ export function provideDatabase(
         program: 'tessellation-postgres',
       });
     }),
+    provideMigratedDatabase(database.name, () => inject(database)),
     provideDoctorCheck({
       name: `the database ${database.name}`,
       connects: true,

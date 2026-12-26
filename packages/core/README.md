@@ -321,6 +321,10 @@ node src/main.ts run                  # lists the commands
 In a test, `runCommand(app, ['seed', '--count', '3'])` runs one and resolves to
 its exit code.
 
+Database packages add [`migrations` and `rollback`](../../docs/deployment.md#undo-a-migration),
+and `provideHttp()` adds `openapi`. A command of yours with the name `migrations`,
+`rollback` or `doctor` replaces that one.
+
 ### Checks before production
 
 Every application has a `doctor` command, which looks for unsafe settings
@@ -678,6 +682,33 @@ metrics:
   defaultLabels: { service: orders }
 ```
 
+A metric that is counted elsewhere, such as in the database, takes a `collect`
+hook, which sets it just before each scrape and export. When several come from
+one computation, update them together:
+
+```ts
+const metrics = inject(MetricsRegistry);
+const settled = metrics.gauge('groups_settled', 'Settled groups.');
+const owed = metrics.gauge('outstanding_amount', 'Money owed.', {
+  labels: ['currency'],
+});
+
+metrics.collectTogether([settled, owed], async () => {
+  const all = await inject(Balances).all();
+  settled.set(all.filter((balance) => balance.settled).length);
+  owed.reset();
+  for (const { currency, amount } of totals(all)) {
+    owed.set(amount, { currency });
+  }
+});
+```
+
+- It runs once, so the metrics agree with each other. If it throws, all of them
+  are left out and a warning is logged.
+- A metric keeps the series of every label value it was ever given. When values
+  can disappear, as a currency can here, call `reset()` before setting the new
+  ones. Do it after waiting for the data, so that no scrape finds it empty.
+
 Once the `otel` section has an endpoint, every metric is also pushed over
 OTLP, every `otel.metrics.interval` and once more on shutdown. Give a metric a
 `unit` in the [UCUM](https://ucum.org) notation, such as `s`, `By` or
@@ -822,7 +853,8 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
   signal's reason.
 - `headers` can be a function, called before each attempt. They are sent only to
   the origin of `baseUrl`, so following a link or a redirect to another host does
-  not leak a token.
+  not leak a token. To pass on the token of the current request, see
+  [authentication](../http#authentication).
 - With `provideMetrics()`: `http_client_request_duration_seconds`, and
   `http_client_circuit_open` for clients with a circuit breaker and
   `http_client_waiting_requests` for those with a concurrency limit.
