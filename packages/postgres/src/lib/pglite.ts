@@ -1,5 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import type { Extensions, PGlite } from '@electric-sql/pglite';
 import type { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { migrationFiles } from '@tessellation/orm/dialect';
 
 const MAX_CONNECTIONS = 10;
 
@@ -32,6 +36,41 @@ export async function startPglite(
       await db.close();
     },
   };
+}
+
+const HAS_ITS_OWN_PACKAGE = 'vector';
+const CREATED_EXTENSION =
+  /create\s+extension\s+(?:if\s+not\s+exists\s+)?"?([a-z][\w-]*)/gi;
+
+export async function extensionsFor(directory: string): Promise<object> {
+  const texts = await Promise.all(
+    (await migrationFiles(directory)).map(async (file) =>
+      readFile(join(directory, file), 'utf8'),
+    ),
+  );
+  const names = new Set(
+    texts
+      .flatMap((text) => [...text.matchAll(CREATED_EXTENSION)])
+      .map(([, name]) => name.toLowerCase().replaceAll('-', '_')),
+  );
+  names.delete(HAS_ITS_OWN_PACKAGE);
+  const found = await Promise.all([...names].map(contributed));
+  return Object.fromEntries<unknown>(found.flat());
+}
+
+async function contributed(name: string): Promise<[string, unknown][]> {
+  const specifier = `@electric-sql/pglite/contrib/${name}`;
+  try {
+    const loaded: unknown = await import(specifier);
+    return typeof loaded === 'object' && loaded !== null
+      ? Object.entries(loaded)
+      : [];
+  } catch (error) {
+    if (isMissingModule(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 async function pgliteExtensions(): Promise<Extensions> {

@@ -23,6 +23,7 @@ export {
 } from './lib/migrations/doctor.js';
 export {
   type Migration,
+  migrationFiles,
   readMigrations,
   type Step,
   withoutMigrations,
@@ -44,6 +45,10 @@ export {
   runSchemaCli,
   runSchemaCommand,
 } from './lib/schema/command.js';
+export type {
+  ExistingDatabase,
+  ExistingTables,
+} from './lib/schema/existing.js';
 export {
   generateMigration,
   type RenderedMigration,

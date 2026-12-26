@@ -817,6 +817,10 @@ ships: a renamed column shows up as a drop and an add, and can be rewritten as
 a rename. It is an ordinary module, so it can be edited, or written by hand.
 `check` exits 1 when a migration is missing, for CI.
 
+For a PostgreSQL database that another tool made, `generate <name> --baseline`
+writes the first migration from its tables. See
+[adopting an existing database](../../docs/existing-database.md).
+
 A PostgreSQL column that is `timestamp` in the database and `timestamp()` in the
 table, which has a zone, is converted `at time zone 'UTC'`. The warning asks you
 to change that where the times were stored in another zone. Oracle takes such
