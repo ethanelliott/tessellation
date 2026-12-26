@@ -11,7 +11,6 @@ import {
   provideDoctorCheck,
   type Provider,
   readinessCheck,
-  Tracer,
 } from '@tessellation/core';
 import {
   COMMAND_MODE,
@@ -35,6 +34,7 @@ import {
 } from './load-shedding.js';
 import { openApiCommand } from './openapi-command.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
+import { RequestTracer } from './request-tracer.js';
 import { RouteTools } from './route-tools.js';
 import type { Middleware, RouteTree } from './routes.js';
 import { securityHeaders } from './security-headers.js';
@@ -133,7 +133,7 @@ export class HttpServer implements AsyncDisposable {
   private readonly middleware =
     inject(HTTP_MIDDLEWARE, { optional: true }) ?? [];
   private readonly metrics = inject(MetricsRegistry);
-  private readonly tracer = inject(Tracer);
+  private readonly tracer = new RequestTracer();
   private readonly errorMappers =
     inject(HTTP_ERROR_MAPPERS, { optional: true }) ?? [];
   private readonly authStrategies =
@@ -319,7 +319,7 @@ export class HttpServer implements AsyncDisposable {
         : undefined,
       observe: this.requestMetrics(),
       etag: settings.etag,
-      tracer: this.tracer.enabled ? this.tracer : undefined,
+      tracer: this.tracer,
       errorMappers: this.errorMappers,
       exposeInternalErrors: settings.errors.exposeInternal,
       webSocketOrigins: new WebSocketOrigins(

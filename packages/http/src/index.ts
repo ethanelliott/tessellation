@@ -196,6 +196,7 @@ export {
   type ResumableUploadOptions,
   resumableUploads,
 } from './lib/resumable/resumable-uploads.js';
+export type { RouteDocs } from './lib/route-docs.js';
 export {
   type BodyType,
   type EventRouteOptions,
@@ -211,7 +212,6 @@ export {
   type ResponseSchemas,
   RouteBuilder,
   type RouteDefinition,
-  type RouteDocs,
   type RouteNode,
   type RouteOptions,
   routes,
@@ -248,6 +248,7 @@ export {
 } from './lib/streaming.js';
 export { subdomainOf, tenancy } from './lib/tenancy.js';
 export type { ToolOptions } from './lib/tool-options.js';
+export type { TraceOption } from './lib/trace-option.js';
 export { nodeTransport } from './lib/transports/node.js';
 export type {
   ListeningServer,

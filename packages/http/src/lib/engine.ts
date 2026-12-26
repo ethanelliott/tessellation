@@ -2,10 +2,9 @@ import {
   type Injector,
   type Logger,
   type Span,
-  type Tracer,
   withLogFields,
 } from '@tessellation/core';
-import { parseTraceparent } from '@tessellation/core/integration';
+import { dropSpan } from '@tessellation/core/integration';
 
 import type { ApiVersions } from './api-versions.js';
 import type { CompiledRoute } from './compile.js';
@@ -29,6 +28,7 @@ import {
   RequestScope,
   type RouteCall,
 } from './request-scope.js';
+import type { RequestTracer } from './request-tracer.js';
 import {
   type HttpRequest,
   requestState,
@@ -56,7 +56,7 @@ export interface EngineOptions {
   securityHeaders?: readonly (readonly [string, string])[];
   compressor?: Compressor | undefined;
   etag?: boolean;
-  tracer?: Tracer | undefined;
+  tracer?: RequestTracer | undefined;
   observe?: RequestObserver | undefined;
   errorMappers?: readonly ErrorMapper[];
   exposeInternalErrors?: boolean;
@@ -87,7 +87,7 @@ export class HttpEngine {
   private readonly requestIdHeader: string | undefined;
   private readonly bodyLimit: number;
   private readonly trustProxy: number;
-  private readonly tracer: Tracer | undefined;
+  private readonly tracer: RequestTracer | undefined;
   private readonly webSocketOrigins: WebSocketOrigins | undefined;
   private readonly errors: ErrorResponder;
   private readonly writer: ResponseWriter;
@@ -217,21 +217,9 @@ export class HttpEngine {
     request: HttpRequest,
     sink: ResponseSink,
   ): Promise<void> | undefined {
-    if (this.tracer === undefined) {
-      return this.process(request, sink, undefined);
-    }
-    return this.tracer.span(
-      request.method,
-      (span) => this.process(request, sink, span),
-      {
-        kind: 'server',
-        parent: parseTraceparent(request.headers['traceparent']),
-        attributes: {
-          'http.request.method': request.method,
-          'url.path': request.path,
-        },
-      },
-    );
+    return this.tracer === undefined
+      ? this.process(request, sink, undefined)
+      : this.tracer.run(request, (span) => this.process(request, sink, span));
   }
 
   private process(
@@ -329,6 +317,9 @@ export class HttpEngine {
     if (span !== undefined) {
       span.name = `${request.method} ${route.path}`;
       span.setAttribute('http.route', route.path);
+      if (!route.traced) {
+        dropSpan(span);
+      }
     }
     try {
       if (route.websocket !== undefined) {

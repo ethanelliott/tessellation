@@ -8,6 +8,7 @@ import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { checkCached } from './response-cache.js';
+import type { RouteDocs } from './route-docs.js';
 import { parsePattern } from './router.js';
 import type {
   BodyType,
@@ -16,7 +17,6 @@ import type {
   Middleware,
   ResponseSchemas,
   RouteDefinition,
-  RouteDocs,
   RouteNode,
 } from './routes.js';
 import { UNLOGGED } from './separate-routes.js';
@@ -61,6 +61,7 @@ export interface CompiledRoute {
   readonly events: readonly string[] | undefined;
   readonly protocols: readonly string[] | undefined;
   readonly logged: boolean;
+  readonly traced: boolean;
 }
 
 interface Scope {
@@ -72,6 +73,7 @@ interface Scope {
   tags: string[];
   hidden: boolean;
   tool: ToolOptions | undefined;
+  traced: boolean;
 }
 
 export function compileRoutes(
@@ -88,6 +90,7 @@ export function compileRoutes(
     tags: [],
     hidden: false,
     tool: undefined,
+    traced: true,
   };
 
   for (const tree of trees) {
@@ -136,6 +139,7 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     tags: [...scope.tags, ...(node.options.tags ?? [])],
     hidden: scope.hidden || node.options.hidden === true,
     tool: toolOptions(node.options.tool, scope.tool),
+    traced: node.options.trace ?? scope.traced,
   };
 }
 
@@ -208,6 +212,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     events: options.events && Object.keys(options.events),
     protocols: options.protocols,
     logged: !middleware.some((entry) => UNLOGGED in entry),
+    traced: scope.traced,
   };
 }
 

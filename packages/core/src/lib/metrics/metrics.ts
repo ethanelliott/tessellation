@@ -24,7 +24,7 @@ export interface MetricOptions<M> {
    * says it.
    */
   unit?: string;
-  /** Called before each scrape, to update the metric from elsewhere. */
+  /** Called before each scrape, to update the metric from elsewhere. Its queries and requests are not traced. */
   collect?: (metric: M) => void | Promise<void>;
 }
 

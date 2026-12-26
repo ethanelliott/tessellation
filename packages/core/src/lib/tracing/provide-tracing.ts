@@ -3,7 +3,12 @@ import {
   defineConfig,
   provideConfig,
 } from '../config/config-section.js';
-import { field, type Settings } from '../config/settings-schema.js';
+import {
+  field,
+  list,
+  type Settings,
+  string,
+} from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
@@ -28,6 +33,10 @@ const sampleRate = field<number>((value, path, issues) => {
 const tracingShape = {
   /** Fraction of new traces that are recorded, from 0 to 1. */
   sampleRate: sampleRate.default(1),
+  /** Paths whose requests are not traced, such as `/wp-login.php`. One that ends in `/*` stands for all that is below it. */
+  ignore: list(
+    string(/^\/(?:[^*]*|(?:[^*]*\/)?\*)$/, 'a path such as /up or /up/*'),
+  ).default([]),
 };
 
 /** Settings under the `tracing` config section. */

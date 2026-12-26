@@ -12,6 +12,7 @@ import {
   traceHeaders,
   Tracer,
 } from '@tessellation/core';
+import { createTestApplication } from '@tessellation/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -115,5 +116,90 @@ describe('HTTP tracing', () => {
       status: 'unset',
     });
     expect(missing.traceId).not.toBe(serverSpan.traceId);
+  });
+
+  it('leaves out routes with trace: false, and what their handlers do', async () => {
+    const spans: FinishedSpan[] = [];
+    const work = (name: string) => async (): Promise<Record<string, string>> =>
+      inject(Tracer).span(name, async () => traceHeaders());
+    const tree = routes('/', (r) => [
+      r.get('/up', { trace: false, handler: work('up') }),
+      r.group('/internal', { trace: false }, (inside) => [
+        inside.get('/poll', { handler: work('poll') }),
+        inside.get('/import', { trace: true, handler: work('import') }),
+      ]),
+      r.events('/events', {
+        trace: false,
+        events: { ping: z.string() },
+        open: (events) => {
+          events.close();
+        },
+      }),
+    ]);
+    await using app = await createTestApplication({
+      providers: [
+        provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+        provideRoutes(tree),
+        provideHttp(),
+      ],
+    });
+    const server = app.get(HttpServer);
+
+    const up = await server.request({
+      path: '/up',
+      headers: {
+        traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+      },
+    });
+    await server.request({ path: '/internal/poll' });
+    await server.request({ path: '/events' });
+    await server.request({ path: '/internal/import' });
+
+    await expect
+      .poll(() => spans.map(({ name }) => name))
+      .toEqual(['import', 'GET /internal/import']);
+    expect(up.json(z.object({ traceparent: z.string() })).traceparent).toMatch(
+      /^00-4bf92f3577b34da6a3ce929d0e0e4736-[\da-f]{16}-00$/,
+    );
+  });
+
+  it('leaves out requests to the paths in tracing.ignore', async () => {
+    const spans: FinishedSpan[] = [];
+    const tree = routes('/', (r) => [
+      r.get('/internal/poll', {
+        trace: true,
+        handler: async () => inject(Tracer).span('poll', () => traceHeaders()),
+      }),
+    ]);
+    await using app = await createTestApplication({
+      config: { tracing: { ignore: ['/up', '/internal/*'] } },
+      providers: [
+        provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+        provideRoutes(tree),
+        provideHttp(),
+      ],
+    });
+    const server = app.get(HttpServer);
+
+    await server.request({ path: '/up' });
+    await server.request({ path: '/up?from=monitor' });
+    const poll = await server.request({ path: '/internal/poll' });
+    await server.request({ path: '/upload' });
+    await server.request({ path: '/internal' });
+
+    await expect
+      .poll(() => spans.map(({ attributes }) => attributes['url.path']))
+      .toEqual(['/upload', '/internal']);
+    expect(
+      poll.json(z.object({ traceparent: z.string() })).traceparent,
+    ).toMatch(/-00$/);
+  });
+
+  it.each(['up', '/up*', '/*/up'])('refuses to ignore %s', async (path) => {
+    await expect(
+      createTestApplication({
+        providers: [provideTracing({ ignore: [path] })],
+      }),
+    ).rejects.toThrow('a path such as /up or /up/*');
   });
 });

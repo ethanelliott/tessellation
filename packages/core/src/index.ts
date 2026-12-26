@@ -377,5 +377,6 @@ export {
   type SpanOptions,
   traceHeaders,
   Tracer,
+  untraced,
 } from './lib/tracing/tracing.js';
 export * as settings from './settings.js';

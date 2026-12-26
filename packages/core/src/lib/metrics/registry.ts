@@ -1,3 +1,4 @@
+import { untraced } from '../tracing/tracing.js';
 import {
   Counter,
   Gauge,
@@ -78,7 +79,7 @@ export class MetricsRegistry {
   }
 
   /**
-   * Runs every metric's collect hook, and returns the metrics. With `failed`,
+   * Runs every metric's collect hook, untraced, and returns the metrics. With `failed`,
    * a metric whose hook throws is reported to it and left out; without it,
    * the error is thrown.
    */
@@ -86,7 +87,7 @@ export class MetricsRegistry {
     const metrics = await Promise.all(
       [...this.metrics.values()].map(async (metric) => {
         try {
-          await metric.collect();
+          await untraced(() => metric.collect());
           return metric;
         } catch (error) {
           if (failed === undefined) {
