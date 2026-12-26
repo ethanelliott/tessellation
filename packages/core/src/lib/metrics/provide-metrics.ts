@@ -25,7 +25,7 @@ import { MetricsRegistry } from './registry.js';
 const metricsShape = {
   /** Path on the health server. */
   path: string(/^\/\S*$/, 'a path starting with "/"').default('/metrics'),
-  /** Collect CPU, memory, heap and event loop metrics. */
+  /** Collect CPU, memory, file descriptor, heap and event loop metrics. */
   processMetrics: boolean().default(true),
   /** Labels added to every series, such as service or region. */
   defaultLabels: record(string()).default({}),
@@ -105,9 +105,10 @@ const OTLP_METRIC_EXPORTER = new InjectionToken<OtlpMetricExporter | null>(
       if (target === undefined) {
         return null;
       }
+      const { interval, temporality } = inject(OtelConfig).metrics;
       return new OtlpMetricExporter(
         inject(MetricsRegistry),
-        { ...target, interval: inject(OtelConfig).metrics.interval },
+        { ...target, interval, temporality },
         inject(Logger).child('metrics'),
       );
     },

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 
-import type { AnyTable } from '@tessellation/orm';
+import type { AnyTable, Migrations } from '@tessellation/orm';
 import {
   type DatabaseFinding,
   examineDatabase,
@@ -14,9 +14,12 @@ import { SqliteDatabase } from './database.js';
 export async function examineFile(
   name: string,
   settings: SqliteSettings,
-  tables: readonly AnyTable[],
+  given: {
+    readonly tables: readonly AnyTable[];
+    readonly migrations: Migrations | undefined;
+  },
 ): Promise<DatabaseFinding[]> {
-  const { path, migrations } = settings;
+  const { path } = settings;
   if (path === undefined) {
     return [
       {
@@ -34,22 +37,22 @@ export async function examineFile(
     ];
   }
   if (!existsSync(path)) {
-    return newFile(name, migrations);
+    return newFile(name, given.migrations ?? settings.migrations);
   }
-  await using database = new SqliteDatabase(name, {
-    ...settings,
-    readOnly: true,
-  });
+  await using database = new SqliteDatabase(
+    name,
+    { ...settings, readOnly: true },
+    given.migrations,
+  );
   return await examineDatabase(database, {
-    tables,
-    migrates: migrations !== undefined,
+    tables: given.tables,
     program: 'tessellation-sqlite',
   });
 }
 
 async function newFile(
   name: string,
-  migrations: string | undefined,
+  migrations: string | Migrations | undefined,
 ): Promise<DatabaseFinding[]> {
   const files =
     migrations === undefined ? [] : await readMigrations(migrations);

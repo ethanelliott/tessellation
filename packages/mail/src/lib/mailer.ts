@@ -35,7 +35,7 @@ export class Mailer {
   private readonly durations: Histogram = inject(MetricsRegistry).histogram(
     'mail_send_duration_seconds',
     'Time to hand a message to the mail server in seconds, by outcome.',
-    { labels: ['outcome'] },
+    { labels: ['outcome'], unit: 's' },
   );
 
   /**

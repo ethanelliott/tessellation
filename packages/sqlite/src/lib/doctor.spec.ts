@@ -11,7 +11,7 @@ import {
 import { id, table, text } from '@tessellation/orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { provideDatabase } from '../index.js';
+import { type DatabaseOptions, provideDatabase } from '../index.js';
 
 const items = table('items', { id: id(), name: text() });
 
@@ -36,6 +36,7 @@ afterEach(() => {
 
 function application(
   sqlite: Record<string, unknown> = {},
+  options: DatabaseOptions = {},
 ): ReturnType<typeof createApplication> {
   return createApplication({
     providers: [
@@ -43,7 +44,7 @@ function application(
         sqlite: { path: file, migrations: directory, ...sqlite },
         logging: { level: 'error' },
       }),
-      provideDatabase({ tables: [items] }),
+      provideDatabase({ tables: [items], ...options }),
     ],
   });
 }
@@ -99,6 +100,29 @@ describe('doctor, with provideDatabase()', () => {
     rmSync(join(directory, '001_items.sql'));
     expect(await doctor({}, '--connect')).toBe(0);
     expect(out).toMatch(/! Migrations applied to sqlite .*: 001_items\.sql\./);
+  });
+
+  it('knows migrations given in code', async () => {
+    const create = 'create table items (id integer primary key, name text);';
+    const examine = async (
+      migrations: DatabaseOptions['migrations'],
+    ): Promise<void> => {
+      out = '';
+      await using app = application({}, { migrations });
+      expect(await runCommand(app, ['doctor', '--connect'])).toBe(0);
+    };
+
+    await examine({ '001_items.sql': create });
+    expect(out).toContain('with these migrations: 001_items.sql.');
+
+    await using app = application(
+      {},
+      { migrations: { '001_items.sql': create } },
+    );
+    await app.start();
+    await app.stop();
+    await examine({ '001_items.sql': create, '002_more.sql': 'select 1;' });
+    expect(out).toContain('with these migrations: 002_more.sql.');
   });
 
   it('advises against a database in memory', async () => {

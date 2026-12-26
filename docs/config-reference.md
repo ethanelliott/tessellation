@@ -59,6 +59,7 @@ Registered by every application.
 | `otel.logs.exporter` | one of `otlp`, `none` | `otlp` | `otlp` exports the signal; `none` does not. |
 | `otel.logs.endpoint` | string: an http(s) URL |  | The signal's full URL. Defaults to `endpoint` with `/v1/<signal>`. |
 | `otel.metrics.interval` | duration | `30s` | How often to push metrics. |
+| `otel.metrics.temporality` | `'cumulative' \| 'delta' \| 'lowmemory'` | `cumulative` | `cumulative` sends the totals since the start, `delta` what was added since the last export, and `lowmemory` deltas except for counters read from elsewhere. |
 | `otel.metrics.exporter` | one of `otlp`, `none` | `otlp` | `otlp` exports the signal; `none` does not. |
 | `otel.metrics.endpoint` | string: an http(s) URL |  | The signal's full URL. Defaults to `endpoint` with `/v1/<signal>`. |
 | `otel.traces.exporter` | one of `otlp`, `none` | `otlp` | `otlp` exports the signal; `none` does not. |
@@ -132,7 +133,7 @@ Registered by `provideMetrics()`.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `metrics.path` | string: a path starting with "/" | `/metrics` | Path on the health server. |
-| `metrics.processMetrics` | boolean | `true` | Collect CPU, memory, heap and event loop metrics. |
+| `metrics.processMetrics` | boolean | `true` | Collect CPU, memory, file descriptor, heap and event loop metrics. |
 | `metrics.defaultLabels` | map of string | `{}` | Labels added to every series, such as service or region. |
 
 ## tracing

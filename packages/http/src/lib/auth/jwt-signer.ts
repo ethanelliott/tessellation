@@ -35,6 +35,8 @@ export interface JwtSignerOptions {
   issuer?: string;
   /** The `aud` claim. */
   audience?: string | readonly string[];
+  /** The `typ` header, such as `at+jwt` for access tokens. Defaults to `JWT`. */
+  type?: string;
   /** How long tokens are valid. Defaults to `15m`. */
   expiresIn?: settings.Duration;
 }
@@ -71,7 +73,7 @@ export function jwtSigner(options: JwtSignerOptions): JwtSigner {
   const lifetime = seconds(options.expiresIn ?? '15m');
   const header = encode({
     alg: algorithm,
-    typ: 'JWT',
+    typ: options.type ?? 'JWT',
     ...(keyId === undefined ? {} : { kid: keyId }),
   });
   const standard = {

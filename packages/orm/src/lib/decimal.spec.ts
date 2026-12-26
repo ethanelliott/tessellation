@@ -72,6 +72,7 @@ describe('contains()', () => {
               join: () => ({ text: '', values: [] }),
               unsafe: () => ({ text: '', values: [] }),
             }),
+            now: '',
             noLimit: '',
             toDriver: (_, value) => value,
             fromDriver: (_, value) => value,

@@ -54,6 +54,8 @@ interface Context {
 
 const APP = 'src/app.ts';
 const SCHEMA = 'src/schema.ts';
+const API_GROUP = /\bconst api = routes\([^()]*, \(\) => \[/;
+const GROUP_PATH = /\bconst api = routes\('([^']*)', \(\) => \[/;
 
 /**
  * Adds a table, routes or both to the application in `cwd`, in the layout
@@ -217,7 +219,9 @@ function addRoutes(
     ),
     SAMPLE: lines(fields, ({ name, sample }) => `  ${name}: ${sample},`),
     PREFIX:
-      /\bprovideHttp\(\{[^{}]*?\bprefix: '([^']*)'/.exec(app ?? '')?.[1] ?? '',
+      /\bprovideHttp\(\{[^{}]*?\bprefix: '([^']*)'/.exec(app ?? '')?.[1] ??
+      GROUP_PATH.exec(app ?? '')?.[1] ??
+      '',
     ...specDatabase(dialect),
   };
   const [routes, spec] =
@@ -230,7 +234,10 @@ function addRoutes(
     edits.create(`src/${module}.spec.ts`, fill(spec, values));
   }
   return register(edits, app, {
-    openings: [[/\bprovideRoutes\(/, `${names.one}Routes`]],
+    openings: [
+      [API_GROUP, `${names.one}Routes`],
+      [/\bprovideRoutes\(/, `${names.one}Routes`],
+    ],
     module,
     name: `${names.one}Routes`,
     byHand: `Pass ${names.one}Routes from src/${module}.ts to provideRoutes().`,

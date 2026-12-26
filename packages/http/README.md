@@ -770,6 +770,12 @@ JWK's declared `alg`, and an EC key's curve, must match the token's algorithm.
 RSA keys need at least 2048 bits, and `jwksUrl` must use HTTPS unless it
 points at localhost.
 
+An identity provider often signs id tokens with the same key as its access
+tokens, and for the same audience when that is the client id. Set
+`type: 'at+jwt'` when the provider marks its access tokens so (RFC 9068), and
+nothing else it signs is accepted. Many providers write `JWT` in every token;
+look at the `typ` header of one before you set it.
+
 `principal()` returns the current request's principal and throws 401 when
 there is none; `principal({ optional: true })` returns `undefined` instead.
 `forMethods(methods, middleware)` applies middleware only to routes with those
@@ -1001,6 +1007,20 @@ await post('/login/passkey', credential.toJSON());
 - Devices must check who is using them, unless `userVerification` is
   `preferred`. Attestation, which tells the make of the device, is not checked.
 
+Passkeys that another library made keep working, so users don't have to add them
+again. `domain` has to be the domain (`rpID`) they were made for. From
+`@simplewebauthn/server`, store:
+
+| Here         | There                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | `credential.id`, before version 11 `credentialID`; as base64url if it is bytes                                            |
+| `publicKey`  | `credential.publicKey`, before version 11 `credentialPublicKey`: `Buffer.from(bytes).toString('base64url')`               |
+| `counter`    | `counter`                                                                                                                 |
+| `userHandle` | `user.id` of the registration options, in base64url. It is random unless you set `userID`, and part of the passkey itself |
+
+Leave `userHandle` out for passkeys that `register()` returns: theirs is the
+`userId`.
+
 ### Issuing tokens
 
 `jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes
@@ -1019,7 +1039,8 @@ r.get('/.well-known/jwks.json', { handler: () => signer.jwks });
 ```
 
 A `secret` signs with HS256, and a private key with what suits it. Other
-services verify with the public key in `jwks`. `jwtVerifier()` checks a token
+services verify with the public key in `jwks`. `type: 'at+jwt'` marks tokens as
+access tokens, for services that check. `jwtVerifier()` checks a token
 that didn't arrive as a bearer token, such as one in an invitation link.
 
 ### One-time codes

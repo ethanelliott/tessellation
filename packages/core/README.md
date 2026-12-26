@@ -668,7 +668,27 @@ metrics:
 ```
 
 Once the `otel` section has an endpoint, every metric is also pushed over
-OTLP, every `otel.metrics.interval` and once more on shutdown.
+OTLP, every `otel.metrics.interval` and once more on shutdown. Give a metric a
+`unit` in the [UCUM](https://ucum.org) notation, such as `s`, `By` or
+`{order}`, to export it too.
+
+Counters and histograms are exported as totals since the start. A backend that
+stores each point as a row, such as ClickHouse, is easier to query with
+`otel.metrics.temporality: delta`: each export then has only what was added
+since the last one that arrived, so a count is a sum. An export that fails is
+made up for by the next.
+
+The process metrics have the names that Prometheus sets for client libraries,
+such as `process_cpu_seconds_total` and `process_resident_memory_bytes`.
+`process_open_fds` and `process_max_fds` are there on Linux only. Dashboards
+made for `prom-client` or `fastify-metrics` need these changes:
+
+| There                                                | Here                                                            |
+| ---------------------------------------------------- | --------------------------------------------------------------- |
+| `nodejs_eventloop_lag_p50_seconds`, `_p90_`, `_p99_` | `nodejs_eventloop_delay_seconds{quantile="0.5"}`, `0.9`, `0.99` |
+| `nodejs_eventloop_lag_max_seconds`                   | `nodejs_eventloop_delay_seconds{quantile="1"}`                  |
+| `nodejs_gc_duration_seconds`                         | none                                                            |
+| `status_code` on `http_request_duration_seconds`     | `status`                                                        |
 
 ## Tracing
 
@@ -709,15 +729,16 @@ otel:
 The standard environment variables give the defaults, so an application runs
 unchanged under an OpenTelemetry operator. Config files override them.
 
-| Variable                                            | Setting                  |
-| --------------------------------------------------- | ------------------------ |
-| `OTEL_SERVICE_NAME`                                 | `application.name`       |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`                       | `otel.endpoint`          |
-| `OTEL_EXPORTER_OTLP_HEADERS`                        | `otel.headers`           |
-| `OTEL_RESOURCE_ATTRIBUTES`                          | `otel.resource`          |
-| `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_ENDPOINT` | `otel.<signal>.endpoint` |
-| `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter` |
-| `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`  |
+| Variable                                            | Setting                    |
+| --------------------------------------------------- | -------------------------- |
+| `OTEL_SERVICE_NAME`                                 | `application.name`         |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                       | `otel.endpoint`            |
+| `OTEL_EXPORTER_OTLP_HEADERS`                        | `otel.headers`             |
+| `OTEL_RESOURCE_ATTRIBUTES`                          | `otel.resource`            |
+| `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_ENDPOINT` | `otel.<signal>.endpoint`   |
+| `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter`   |
+| `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`    |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | `otel.metrics.temporality` |
 
 ## Profiling
 
@@ -827,8 +848,10 @@ service or go past what it allows. The rest wait, first come, first served.
 - **Scope:** each client in each process has its own limit. With three instances
   of four processes, `max: 20` allows 240 in all.
 
-`httpClients.<name>` in the configuration overrides the options given to
-`provideHttpClient()`:
+The options given to `provideHttpClient()` are defaults for
+`httpClients.<name>`, so they may contain placeholders, are validated on start,
+and can be overridden there. Only `fetch`, a `headers` function and a time of
+`Infinity` can't come from the configuration:
 
 ```yaml
 httpClients:

@@ -25,6 +25,7 @@ export {
   type Migration,
   readMigrations,
   type Step,
+  withoutMigrations,
 } from './lib/migrations/files.js';
 export {
   type AppliedMigration,

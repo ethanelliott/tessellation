@@ -12,6 +12,7 @@ export interface DatabaseFinding {
 interface Inspected {
   readonly name: string;
   readonly schemaCheck: SchemaCheck;
+  readonly hasMigrations: boolean;
   migrationStatus: () => Promise<MigrationStatus[]>;
   schemaChanges: (tables: readonly AnyTable[]) => Promise<SchemaChange[]>;
 }
@@ -25,13 +26,11 @@ export async function examineDatabase(
   database: Inspected,
   options: {
     readonly tables: readonly AnyTable[];
-    /** Whether the database has a directory of migrations. */
-    readonly migrates: boolean;
     /** The command that generates migrations. */
     readonly program: string;
   },
 ): Promise<DatabaseFinding[]> {
-  const status = options.migrates ? await database.migrationStatus() : [];
+  const status = database.hasMigrations ? await database.migrationStatus() : [];
   const findings = migrationFindings(database.name, status);
   if (status.some(({ state }) => state === 'pending')) {
     return findings;

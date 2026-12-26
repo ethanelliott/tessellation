@@ -17,6 +17,7 @@ export type { IsolationLevel, TransactionOptions } from './lib/transaction.js';
 export type {
   MigrationContext,
   MigrationModule,
+  Migrations,
   MigrationStatus,
   SqlQuery,
 } from '@tessellation/orm';
