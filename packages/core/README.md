@@ -821,8 +821,8 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
   client, method and URL, without the query string. An abort rejects with the
   signal's reason.
 - `headers` can be a function, called before each attempt. They are sent only to
-  the origin of `baseUrl`, so following a link to another host does not leak a
-  token.
+  the origin of `baseUrl`, so following a link or a redirect to another host does
+  not leak a token.
 - With `provideMetrics()`: `http_client_request_duration_seconds`, and
   `http_client_circuit_open` for clients with a circuit breaker and
   `http_client_waiting_requests` for those with a concurrency limit.

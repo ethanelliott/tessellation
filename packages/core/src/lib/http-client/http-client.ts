@@ -20,6 +20,7 @@ import {
   type HttpClientRequestOptions,
   type PreparedRequest,
 } from './options.js';
+import { followRedirects, type Sent } from './redirects.js';
 
 const IDEMPOTENT = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']);
 
@@ -364,20 +365,15 @@ export class HttpClient {
       : undefined;
 
     try {
-      const headers = await this.headersFor(request);
-      const body =
-        options.json === undefined
-          ? options.body
-          : JSON.stringify(options.json);
+      const own = await this.defaultHeaders(request);
+      const init = { ...initOf(request, own), signal };
       let response: Response;
       try {
-        response = await this.fetch(request.url, {
-          method: request.method,
-          headers,
-          body,
-          signal,
-          ...(options.body instanceof ReadableStream ? { duplex: 'half' } : {}),
-        });
+        response = await followRedirects(
+          this.fetch,
+          { url: request.url, init },
+          this.baseUrl === undefined ? [] : [...own.keys()],
+        );
       } catch (error) {
         throw failure(request, error, controller.signal.aborted);
       }
@@ -397,38 +393,48 @@ export class HttpClient {
     }
   }
 
-  private async defaultHeaders({
-    url,
-  }: PreparedRequest): Promise<Readonly<Record<string, string>>> {
+  private async defaultHeaders({ url }: PreparedRequest): Promise<Headers> {
     if (
       this.baseUrl !== undefined &&
       url.origin !== new URL(this.baseUrl).origin
     ) {
-      return {};
+      return new Headers();
     }
-    return typeof this.headers === 'function' ? this.headers() : this.headers;
+    return new Headers(
+      typeof this.headers === 'function' ? await this.headers() : this.headers,
+    );
   }
+}
 
-  private async headersFor(request: PreparedRequest): Promise<Headers> {
-    const headers = new Headers(await this.defaultHeaders(request));
-    for (const [name, value] of Object.entries(request.options.headers ?? {})) {
-      if (value === undefined) {
-        headers.delete(name);
-      } else {
-        headers.set(name, value);
-      }
+function initOf(request: PreparedRequest, own: Headers): Sent['init'] {
+  const { body, json } = request.options;
+  return {
+    method: request.method,
+    headers: headersFor(request, own),
+    body: json === undefined ? body : JSON.stringify(json),
+    ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
+  };
+}
+
+function headersFor(request: PreparedRequest, own: Headers): Headers {
+  const headers = new Headers(own);
+  for (const [name, value] of Object.entries(request.options.headers ?? {})) {
+    if (value === undefined) {
+      headers.delete(name);
+    } else {
+      headers.set(name, value);
     }
-    if (request.options.json !== undefined && !headers.has('content-type')) {
-      headers.set('content-type', 'application/json');
-    }
-    if (request.acceptJson && !headers.has('accept')) {
-      headers.set('accept', 'application/json');
-    }
-    for (const [name, value] of Object.entries(traceHeaders())) {
-      if (!headers.has(name)) {
-        headers.set(name, value);
-      }
-    }
-    return headers;
   }
+  if (request.options.json !== undefined && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
+  if (request.acceptJson && !headers.has('accept')) {
+    headers.set('accept', 'application/json');
+  }
+  for (const [name, value] of Object.entries(traceHeaders())) {
+    if (!headers.has(name)) {
+      headers.set(name, value);
+    }
+  }
+  return headers;
 }

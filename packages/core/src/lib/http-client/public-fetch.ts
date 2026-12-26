@@ -9,11 +9,10 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { AllowedAddresses } from './public-address.js';
+import { CREDENTIALS, REDIRECTS } from './redirects.js';
 
 const MOST_REDIRECTS = 10;
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const WITHOUT_BODY = new Set([204, 205, 304]);
-const CREDENTIALS = ['authorization', 'cookie', 'proxy-authorization'];
 
 /** Options of `publicFetch()`. */
 export interface PublicFetchOptions {

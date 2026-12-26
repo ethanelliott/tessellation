@@ -41,7 +41,7 @@ export interface HttpClientOptions {
   name?: string;
   /** Relative paths are resolved against it: `/users` on `https://api.example.com/v1` is `https://api.example.com/v1/users`. */
   baseUrl?: string;
-  /** Sent with every request to the origin of `baseUrl`, or to any origin without one. */
+  /** Sent with every request to the origin of `baseUrl`, or to any origin without one. Redirects follow the same rule. */
   headers?: HttpClientHeaders;
   /** Time allowed for each attempt, in milliseconds or a duration such as `'30s'`. `Infinity` disables it. Defaults to 10s. */
   timeout?: Duration;
