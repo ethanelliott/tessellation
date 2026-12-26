@@ -2,6 +2,7 @@ import { inject, Logger } from '@tessellation/core';
 import pg from 'pg';
 
 import type { DatabaseDefinition } from './definition.js';
+import { OneAtATime } from './one-at-a-time.js';
 
 type Receive = (payload: string) => void;
 
@@ -21,6 +22,7 @@ const QUERY_TIMEOUT = 10_000;
 
 interface Connection {
   readonly client: pg.Client;
+  readonly queries: OneAtATime;
   readonly ended: Promise<void>;
 }
 
@@ -41,7 +43,7 @@ export class Listener implements AsyncDisposable {
   subscribe(subscription: Subscription): () => void {
     this.subscriptions.add(subscription);
     this.attempt
-      .then(({ client }) => client.query(listen(subscription.channel)))
+      .then(({ queries }) => queries.query(listen(subscription.channel)))
       .catch((error: unknown) => {
         this.log.debug('Listening when the connection is back', {
           channel: subscription.channel,
@@ -54,8 +56,8 @@ export class Listener implements AsyncDisposable {
   }
 
   async notify(notifications: readonly Notification[]): Promise<void> {
-    const { client } = await this.attempt;
-    await client.query(
+    const { queries } = await this.attempt;
+    await queries.query(
       'select pg_notify(channel, payload) from unnest($1::text[], $2::text[]) as sent (channel, payload)',
       [
         notifications.map(({ channel }) => channel),
@@ -117,6 +119,7 @@ export class Listener implements AsyncDisposable {
       ...this.options,
       query_timeout: QUERY_TIMEOUT,
     });
+    const queries = new OneAtATime(client);
     const ended = new Promise<void>((resolve) => {
       client.once('end', resolve);
     });
@@ -134,22 +137,22 @@ export class Listener implements AsyncDisposable {
         [...this.subscriptions].map(({ channel }) => channel),
       );
       for (const channel of channels) {
-        await client.query(listen(channel));
+        await queries.query(listen(channel));
       }
     } catch (error) {
       await Promise.allSettled([client.end()]);
       throw error;
     }
-    this.keepAlive(client);
+    this.keepAlive(client, queries);
     for (const { connected } of this.subscriptions) {
       connected?.();
     }
-    return { client, ended };
+    return { client, queries, ended };
   }
 
-  private keepAlive(client: pg.Client): void {
+  private keepAlive(client: pg.Client, queries: OneAtATime): void {
     const pings = setInterval(() => {
-      client.query('select 1').catch((error: unknown) => {
+      queries.query('select 1').catch((error: unknown) => {
         this.log.warn('The connection that listens for notifications stopped', {
           err: error,
         });
