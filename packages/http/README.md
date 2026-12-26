@@ -1661,6 +1661,33 @@ http:
 `transport: auto` uses uWebSockets.js when it loads and falls back to
 `node:http`. With `tls`, or on Bun, it uses Node's server from the start.
 
+### Leave out the native module
+
+uWebSockets.js takes 91 MB, since it has binaries for every platform. Leave it
+out where it isn't used: on Bun, with `tls`, or with `transport: node`. Set
+`transport: node` when you do, or the server logs a warning when it starts on
+Node.js.
+
+With npm or Bun, in the `package.json` at the root:
+
+```json
+{ "overrides": { "uWebSockets.js": "file:./none" } }
+```
+
+There is no `none` directory, so nothing is installed for this optional
+dependency. With Yarn:
+
+```json
+{ "resolutions": { "uWebSockets.js": "link:./none" } }
+```
+
+With pnpm, in `pnpm-workspace.yaml`. It then needs no `blockExoticSubdeps: false`:
+
+```yaml
+overrides:
+  uWebSockets.js: '-'
+```
+
 ### HTTPS and HTTP/2
 
 Most deployments leave TLS to a proxy or load balancer. To serve HTTPS from the
