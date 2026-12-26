@@ -79,6 +79,8 @@ http:
   limit for a streamed upload, and `z.file().max()` for a file in a form.
 - `headersTimeout` and `receiveTimeout` stop clients that send a request very
   slowly (node transport).
+- `websocket.maxRunning` is how many messages of one connection are handled at
+  the same time, 100 by default. The others wait.
 - [Load shedding](../packages/http#load-shedding) answers 503 while the event
   loop or memory is overloaded, instead of falling over.
 

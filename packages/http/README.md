@@ -1654,7 +1654,8 @@ http:
   cors:
     origins: https://app.example.com, https://*.preview.example.com
     credentials: true
-  websocket: { maxPayload: 64kb, maxBackpressure: 1mb, idleTimeout: 2m }
+  websocket:
+    { maxPayload: 64kb, maxBackpressure: 1mb, maxRunning: 100, idleTimeout: 2m }
   docs: { enabled: true, path: /docs, title: Users API, version: 1.0.0 }
 ```
 

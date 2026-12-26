@@ -172,6 +172,8 @@ const httpShape = {
       maxPayload: settings.size().default('64kb'),
       /** Bytes a socket may have waiting for a slow client; past it, `send()` drops messages and returns false. */
       maxBackpressure: settings.size().default('1mb'),
+      /** Messages of one connection handled at the same time. Others wait their turn, and a connection with more than 4 MB of them waiting is closed with 1013. 1 handles them one by one. */
+      maxRunning: settings.integer(1, 100_000).default(100),
       /** Close connections whose client stops answering pings; 0 disables. */
       idleTimeout: settings.duration().default('2m'),
       /**

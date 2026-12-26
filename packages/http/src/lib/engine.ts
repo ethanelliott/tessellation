@@ -61,6 +61,7 @@ export interface EngineOptions {
   errorMappers?: readonly ErrorMapper[];
   exposeInternalErrors?: boolean;
   webSocketOrigins?: WebSocketOrigins | undefined;
+  maxRunningMessages?: number;
   errorStacks?: boolean;
   versions?: ApiVersions | undefined;
 }
@@ -89,6 +90,7 @@ export class HttpEngine {
   private readonly trustProxy: number;
   private readonly tracer: RequestTracer | undefined;
   private readonly webSocketOrigins: WebSocketOrigins | undefined;
+  private readonly maxRunningMessages: number;
   private readonly errors: ErrorResponder;
   private readonly writer: ResponseWriter;
   private readonly responder: Responder;
@@ -116,6 +118,7 @@ export class HttpEngine {
     this.trustProxy = options.trustProxy ?? 0;
     this.tracer = options.tracer;
     this.webSocketOrigins = options.webSocketOrigins;
+    this.maxRunningMessages = options.maxRunningMessages ?? 100;
     this.errors = new ErrorResponder({ ...options, logger });
     this.writer = new ResponseWriter({
       logger,
@@ -381,6 +384,7 @@ export class HttpEngine {
         injector: requestInjector ?? this.injector,
         logger: this.logger,
         lifecycle: this.sessionLifecycle,
+        maxRunning: this.maxRunningMessages,
         release:
           requestInjector === undefined
             ? undefined
