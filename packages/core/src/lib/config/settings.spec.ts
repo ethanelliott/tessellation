@@ -189,6 +189,87 @@ describe('settings', () => {
     });
   });
 
+  describe('required settings', () => {
+    const AuthConfig = defineConfig('auth', {
+      issuer: settings.string().required(),
+      audience: settings.string(/^\w+$/, 'a word').required(),
+      key: settings.secret().required(),
+      limits: settings.nested({ max: settings.integer(1, 10).required() }),
+    });
+    const start = async (auth: Record<string, unknown>): Promise<unknown> => {
+      const app = createApplication({
+        providers: [provideConfig(AuthConfig), provideConfigValues({ auth })],
+      });
+      await app.start();
+      const parsed = app.get(AuthConfig);
+      await app.stop();
+      return parsed;
+    };
+
+    it('are reported together when they are missing', async () => {
+      await expect(
+        start({ audience: 'not one', limits: {} }),
+      ).rejects.toMatchObject({
+        issues: [
+          { path: 'auth.audience', message: 'Expected a word.' },
+          { path: 'auth.limits.max', message: 'Expected a value.' },
+          { path: 'auth.issuer', message: 'Expected a value.' },
+          { path: 'auth.key', message: 'Expected a value.' },
+        ],
+      });
+    });
+
+    it('are parsed like others, and leave optional ones around them out', async () => {
+      await expect(
+        start({ issuer: 'https://id.test', audience: 'app', key: 'k' }),
+      ).resolves.toEqual({
+        issuer: 'https://id.test',
+        audience: 'app',
+        key: new settings.Secret('k'),
+      });
+    });
+
+    it('can come from code', async () => {
+      const One = defineConfig('one', { a: settings.string().required() });
+      const app = createApplication({
+        providers: [provideConfig(One, { a: 'code' }), provideConfigValues({})],
+      });
+      await app.start();
+
+      expect(app.get(One).a).toBe('code');
+      await app.stop();
+    });
+
+    it('have the last word over a default, and the other way round', () => {
+      const setting = settings.string();
+      const twice = settingsSchema({
+        required: setting.default('x').required(),
+        defaulted: setting.required().default('x'),
+      });
+
+      expect(validate(twice, {}).issues).toEqual([
+        { message: 'Expected a value.', path: ['required'] },
+      ]);
+      expect(validate(twice, { required: 'a' }).value).toEqual({
+        required: 'a',
+        defaulted: 'x',
+      });
+    });
+
+    it('are typed as always present', () => {
+      const setting = settings.integer(1, 10);
+      const required = setting.required();
+      expectTypeOf<
+        settings.Settings<{ max: typeof required; min: typeof setting }>
+      >().toEqualTypeOf<{ max: number; min?: number }>();
+      expectTypeOf<
+        settings.SettingsInput<{ max: typeof required }>
+      >().toEqualTypeOf<{ max?: number }>();
+      expect(required.isRequired).toBe(true);
+      expect(setting.isRequired).toBe(false);
+    });
+  });
+
   describe('values from code', () => {
     const SearchConfig = defineConfig(
       'search',

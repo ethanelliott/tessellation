@@ -132,6 +132,9 @@ routes(
   your services is accepted here. Prefer `jwksUrl` to a shared `secret`:
   keys then rotate without a deploy. Tokens without `exp` are refused; set
   `maxAge` to also refuse tokens issued too long ago.
+- When `audience` and `issuer` come from your own config section, declare them
+  with `settings.string().required()`. `undefined` means "don't check", so a
+  typo in a config file would otherwise turn the check off without an error.
 - Record sign-ins, changes of roles and other sensitive actions with
   [`audit()`](../packages/core/README.md#audit-log).
 - Keep API keys in secret files (see [Secrets](#secrets)), and give each client
