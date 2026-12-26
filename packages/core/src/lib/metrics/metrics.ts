@@ -28,6 +28,8 @@ export interface MetricOptions<M> {
   collect?: (metric: M) => void | Promise<void>;
 }
 
+export const COLLECTED_TOGETHER = new WeakSet<Metric<unknown>>();
+
 /** A Prometheus metric: a family of series, one per combination of labels. */
 export abstract class Metric<V = number> {
   abstract readonly type: 'counter' | 'gauge' | 'histogram';
@@ -57,7 +59,7 @@ export abstract class Metric<V = number> {
 
   /** Whether a collect hook sets the values, from what is counted elsewhere. */
   get isObserved(): boolean {
-    return this.collectHook !== undefined;
+    return this.collectHook !== undefined || COLLECTED_TOGETHER.has(this);
   }
 
   /** Runs the collect hook, if any. */

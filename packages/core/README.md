@@ -678,6 +678,33 @@ metrics:
   defaultLabels: { service: orders }
 ```
 
+A metric that is counted elsewhere, such as in the database, takes a `collect`
+hook, which sets it just before each scrape and export. When several come from
+one computation, update them together:
+
+```ts
+const metrics = inject(MetricsRegistry);
+const settled = metrics.gauge('groups_settled', 'Settled groups.');
+const owed = metrics.gauge('outstanding_amount', 'Money owed.', {
+  labels: ['currency'],
+});
+
+metrics.collectTogether([settled, owed], async () => {
+  const all = await inject(Balances).all();
+  settled.set(all.filter((balance) => balance.settled).length);
+  owed.reset();
+  for (const { currency, amount } of totals(all)) {
+    owed.set(amount, { currency });
+  }
+});
+```
+
+- It runs once, so the metrics agree with each other. If it throws, all of them
+  are left out and a warning is logged.
+- A metric keeps the series of every label value it was ever given. When values
+  can disappear, as a currency can here, call `reset()` before setting the new
+  ones. Do it after waiting for the data, so that no scrape finds it empty.
+
 Once the `otel` section has an endpoint, every metric is also pushed over
 OTLP, every `otel.metrics.interval` and once more on shutdown. Give a metric a
 `unit` in the [UCUM](https://ucum.org) notation, such as `s`, `By` or
