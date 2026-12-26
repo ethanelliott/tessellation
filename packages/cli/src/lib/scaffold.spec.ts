@@ -245,6 +245,7 @@ describe('scaffold', () => {
     const workflow = text('.github/workflows/ci.yml');
     expect(workflow).toContain(`run: ${execute} tessellation-postgres check`);
     expect(workflow).toContain(`run: ${test}\n`);
+    expect(workflow).toContain(`run: ${execute} tessellation doctor\n`);
     expect(workflow).toContain('image: postgres:');
     expect(text('README.md')).toContain('docker build -t notes .');
     expect(files.includes('pnpm-workspace.yaml')).toBe(manager === 'pnpm');

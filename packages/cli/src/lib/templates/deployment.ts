@@ -52,6 +52,7 @@ __SETUP__      - uses: actions/setup-node@v5
 __CACHE__      - run: __CI_INSTALL__
       - run: __RUN__ typecheck
 __CHECK__      - run: __RUN__ test
+      - run: __EXEC__ tessellation doctor
 
   image:
     runs-on: ubuntu-latest

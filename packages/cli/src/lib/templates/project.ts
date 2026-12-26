@@ -143,8 +143,8 @@ docker run -p 3000:3000__DOCKER_OPTIONS__ __IMAGE__
 \`\`\`
 
 __SERVER_ENV__The image needs the lockfile that \`__INSTALL__\` writes, so commit that too.
-\`.github/workflows/ci.yml\` type-checks and tests the application, and builds the
-image, on GitHub.
+\`.github/workflows/ci.yml\` type-checks and tests the application, looks for
+mistakes with \`tessellation doctor\`, and builds the image, on GitHub.
 __PNPM_README__`;
 
 export const ACCOUNTS_README = `
