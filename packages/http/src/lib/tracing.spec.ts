@@ -162,4 +162,44 @@ describe('HTTP tracing', () => {
       /^00-4bf92f3577b34da6a3ce929d0e0e4736-[\da-f]{16}-00$/,
     );
   });
+
+  it('leaves out requests to the paths in tracing.ignore', async () => {
+    const spans: FinishedSpan[] = [];
+    const tree = routes('/', (r) => [
+      r.get('/internal/poll', {
+        trace: true,
+        handler: async () => inject(Tracer).span('poll', () => traceHeaders()),
+      }),
+    ]);
+    await using app = await createTestApplication({
+      config: { tracing: { ignore: ['/up', '/internal/*'] } },
+      providers: [
+        provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+        provideRoutes(tree),
+        provideHttp(),
+      ],
+    });
+    const server = app.get(HttpServer);
+
+    await server.request({ path: '/up' });
+    await server.request({ path: '/up?from=monitor' });
+    const poll = await server.request({ path: '/internal/poll' });
+    await server.request({ path: '/upload' });
+    await server.request({ path: '/internal' });
+
+    await expect
+      .poll(() => spans.map(({ attributes }) => attributes['url.path']))
+      .toEqual(['/upload', '/internal']);
+    expect(
+      poll.json(z.object({ traceparent: z.string() })).traceparent,
+    ).toMatch(/-00$/);
+  });
+
+  it.each(['up', '/up*', '/*/up'])('refuses to ignore %s', async (path) => {
+    await expect(
+      createTestApplication({
+        providers: [provideTracing({ ignore: [path] })],
+      }),
+    ).rejects.toThrow('a path such as /up or /up/*');
+  });
 });

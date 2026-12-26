@@ -1365,6 +1365,14 @@ r.group('/internal', { trace: false }, (r) => [
 ]);
 ```
 
+For requests that no route answers, such as those of scanners, list the paths
+in the configuration. `/*` at the end stands for all that is below a path:
+
+```yaml
+tracing:
+  ignore: [/favicon.ico, /wp-admin/*]
+```
+
 The access log and the metrics still have these requests.
 
 ## API versions

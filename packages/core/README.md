@@ -706,6 +706,7 @@ await inject(Tracer).span('price order', async (span) => {
 ```yaml
 tracing:
   sampleRate: 0.1
+  ignore: [/wp-admin/*] # paths whose requests are not traced
 ```
 
 Once the `otel` section has an endpoint, sampled spans are exported over OTLP.

@@ -143,6 +143,7 @@ Registered by `provideTracing()`.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `tracing.sampleRate` | `number` | `1` | Fraction of new traces that are recorded, from 0 to 1. |
+| `tracing.ignore` | list of string: a path such as /up or /up/* | `[]` | Paths whose requests are not traced, such as `/wp-login.php`. One that ends in `/*` stands for all that is below it. |
 
 ## httpClients
 
