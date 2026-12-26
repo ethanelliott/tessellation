@@ -73,9 +73,10 @@ names; `.named()` overrides one, and `casing: 'preserve'` a table.
 | `vector(1536)`               | `vector(1536)`, pgvector   | `blob`                   | `vector(1536,float32)`              | `number[]`   |
 
 Modifiers: `nullable()`, `default(value)`, `defaultNow()`, `defaultFn(fn)`,
-`onUpdate(fn)`, `primaryKey()`, `unique()`, `index()`, `generatedAs(sql)`.
-`updatedAt()` is a timestamp set on insert and on every update through the
-ORM. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
+`onUpdate(fn)`, `onUpdateNow()`, `primaryKey()`, `unique()`, `index()`,
+`generatedAs(sql)`. `updatedAt()` is a timestamp set on insert and on every
+update through the ORM. Like `createdAt()` and `deletedAt()`, it has the time of
+the database, not that of the application. `deletedAt()` and `version()` turn on [soft delete](#soft-delete) and
 [version checks](#version-checks).
 
 `decimal()` is exact, for money and the like, and read as text such as

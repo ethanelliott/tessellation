@@ -136,6 +136,7 @@ function difference(
 export const oracleQueries: QueryDialect<SqlQuery> = {
   name: 'oracle',
   sql,
+  now: 'systimestamp',
   noLimit: '',
   slice,
   writes: oracleWrites,
