@@ -10,15 +10,20 @@ build step. Import your own files with their `.ts` extension.
 ## 1. Create the project
 
 `pnpm dlx @tessellation/cli new notes` creates the finished app of this guide
-in one step, with `pnpm dev` to run it and restart it on changes. To build it
+in one step, with `pnpm dev` to run it and restart it on changes. `--accounts`,
+`--admin` and `--jobs` [add more](../packages/cli#tessellation-new) to it. To build it
 yourself instead, step by step:
 
 ```sh
 mkdir notes && cd notes
 pnpm init
+echo 'blockExoticSubdeps: false' > pnpm-workspace.yaml
 pnpm add @tessellation/core @tessellation/http @tessellation/orm @tessellation/sqlite zod
 pnpm add -D typescript vitest @types/node
 ```
+
+The setting lets pnpm install uWebSockets.js, which `@tessellation/http` takes
+from GitHub. Without it, pnpm 11 and later stop with `ERR_PNPM_EXOTIC_SUBDEP`.
 
 Make it an ES module project with scripts to start and test it. In
 `package.json`:

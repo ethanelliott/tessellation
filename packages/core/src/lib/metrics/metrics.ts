@@ -18,6 +18,12 @@ export interface MetricSeries<V> {
 export interface MetricOptions<M> {
   /** Label names every observation must provide. */
   labels?: readonly string[];
+  /**
+   * The unit of the values in the UCUM notation, such as `s`, `By` or
+   * `{order}`, exported over OTLP. In the Prometheus format only the name
+   * says it.
+   */
+  unit?: string;
   /** Called before each scrape, to update the metric from elsewhere. */
   collect?: (metric: M) => void | Promise<void>;
 }
@@ -26,6 +32,8 @@ export interface MetricOptions<M> {
 export abstract class Metric<V = number> {
   abstract readonly type: 'counter' | 'gauge' | 'histogram';
   readonly labelNames: readonly string[];
+  /** The unit of the values, such as `s` or `By`. */
+  readonly unit: string | undefined;
   protected readonly series = new Map<string, Series<V>>();
   private readonly collectHook: MetricOptions<never>['collect'];
 
@@ -35,6 +43,7 @@ export abstract class Metric<V = number> {
     options: MetricOptions<never> = {},
   ) {
     this.labelNames = options.labels ?? [];
+    this.unit = options.unit;
     this.collectHook = options.collect;
     if (!METRIC_NAME.test(name)) {
       throw new Error(`Invalid metric name "${name}".`);
@@ -44,6 +53,11 @@ export abstract class Metric<V = number> {
         throw new Error(`Invalid label name "${label}" on metric "${name}".`);
       }
     }
+  }
+
+  /** Whether a collect hook sets the values, from what is counted elsewhere. */
+  get isObserved(): boolean {
+    return this.collectHook !== undefined;
   }
 
   /** Runs the collect hook, if any. */

@@ -89,6 +89,7 @@ function preciseColumn(
 export const postgresQueries: QueryDialect<SqlQuery> = {
   name: 'postgres',
   sql,
+  now: 'clock_timestamp()',
   noLimit: 'all',
   maxParameters: 65_535,
   toDriver,

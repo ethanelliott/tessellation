@@ -30,8 +30,10 @@ import {
   routes,
   sse,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
 import { testClient, type TestClient } from '../testing.js';
 
+const TRANSPORTS = await testTransports();
 const apps: TestApplication[] = [];
 
 afterEach(async () => {
@@ -329,7 +331,7 @@ describe('cached()', () => {
   });
 });
 
-describe.each(['node', 'uws'])('cached() over %s', (transport) => {
+describe.each(TRANSPORTS)('cached() over %s', (transport) => {
   it('refreshes after the response with the request still readable', async () => {
     const seen: unknown[] = [];
     const app = await createTestApplication({

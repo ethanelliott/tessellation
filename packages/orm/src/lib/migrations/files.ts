@@ -36,10 +36,23 @@ export interface MigrationModule {
   transaction?: boolean;
 }
 
+/**
+ * Migrations that are part of the program, for one that is bundled or compiled
+ * and has no directory to read them from. Each has the name of its file and is
+ * the module, or the text of a `.sql` file.
+ *
+ * ```ts
+ * import * as createNotes from '../migrations/0001_create_notes.ts';
+ *
+ * provideDatabase({ migrations: { '0001_create_notes.ts': createNotes } });
+ * ```
+ */
+export type Migrations = Readonly<Record<string, MigrationModule | string>>;
+
 /** A migration's `up` or `down`. */
 export type Step = (db: MigrationContext) => Promise<void>;
 
-/** A migration file, read and checksummed. */
+/** A migration, with the checksum of its file. */
 export interface Migration {
   readonly name: string;
   readonly checksum: string;
@@ -49,6 +62,7 @@ export interface Migration {
 }
 
 const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
+const UNCHECKED = 'unchecked';
 const MIGRATION_FILE =
   /^(?!.*\.d\.m?ts$)(?!.*\.(?:spec|test)\.).*\.(?:sql|ts|mts|js|mjs)$/;
 
@@ -61,11 +75,11 @@ function isStep(value: unknown): value is Step {
   return typeof value === 'function';
 }
 
-async function loadModule(
-  path: string,
+function moduleMigration(
   name: string,
-): Promise<MigrationModule> {
-  const loaded: unknown = await import(pathToFileURL(path).href);
+  checksum: string,
+  loaded: unknown,
+): Migration {
   if (typeof loaded !== 'object' || loaded === null) {
     throw new TypeError(`Migration ${name} is not a module.`);
   }
@@ -77,11 +91,7 @@ async function loadModule(
       `Migration ${name} must export an async up(db) function, and may export down(db).`,
     );
   }
-  return {
-    up,
-    ...(isStep(down) ? { down } : {}),
-    transaction: transaction !== false,
-  };
+  return { name, checksum, transactional: transaction !== false, up, down };
 }
 
 function leadingComments(text: string): string {
@@ -96,38 +106,92 @@ function leadingComments(text: string): string {
   return lines.join('\n');
 }
 
+function sqlMigration(name: string, checksum: string, text: string): Migration {
+  return {
+    name,
+    checksum,
+    transactional: !NO_TRANSACTION.test(leadingComments(text)),
+    up: async (db) => {
+      await db.query(text);
+    },
+    down: undefined,
+  };
+}
+
+function normalized(text: string): string {
+  return text.replaceAll('\r\n', '\n');
+}
+
+function checksumOf(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
 async function readMigration(
   directory: string,
   name: string,
 ): Promise<Migration> {
   const path = join(directory, name);
-  const text = (await readFile(path, 'utf8')).replaceAll('\r\n', '\n');
-  const checksum = createHash('sha256').update(text).digest('hex');
+  const text = normalized(await readFile(path, 'utf8'));
+  const checksum = checksumOf(text);
   if (name.endsWith('.sql')) {
-    return {
-      name,
-      checksum,
-      transactional: !NO_TRANSACTION.test(leadingComments(text)),
-      up: async (db) => {
-        await db.query(text);
-      },
-      down: undefined,
-    };
+    return sqlMigration(name, checksum, text);
   }
-  const module = await loadModule(path, name);
-  return {
-    name,
-    checksum,
-    transactional: module.transaction !== false,
-    up: module.up,
-    down: module.down,
-  };
+  const loaded: unknown = await import(pathToFileURL(path).href);
+  return moduleMigration(name, checksum, loaded);
 }
 
-/** The migrations in `directory`, in name order: `.sql` files and modules. */
-export async function readMigrations(directory: string): Promise<Migration[]> {
-  const files = (await readdir(directory))
+function givenMigration(
+  name: string,
+  migration: MigrationModule | string,
+): Migration {
+  if (
+    !MIGRATION_FILE.test(name) ||
+    name.endsWith('.sql') !== (typeof migration === 'string')
+  ) {
+    throw new TypeError(
+      `Migration "${name}" must have the name of its file, such as 0001_create_notes.ts for a module or 0001_create_notes.sql for text.`,
+    );
+  }
+  if (typeof migration === 'string') {
+    const text = normalized(migration);
+    return sqlMigration(name, checksumOf(text), text);
+  }
+  return moduleMigration(name, UNCHECKED, migration);
+}
+
+/** Whether a migration is the one applied, as far as their checksums tell. */
+export function isUnchanged(checksum: string, applied: string): boolean {
+  return (
+    checksum === applied || checksum === UNCHECKED || applied === UNCHECKED
+  );
+}
+
+/** The migrations given in code, or in a directory of `.sql` files and modules, in name order. */
+export async function readMigrations(
+  source: string | Migrations,
+): Promise<Migration[]> {
+  if (typeof source !== 'string') {
+    return Object.keys(source)
+      .sort()
+      .map((name) => givenMigration(name, source[name]));
+  }
+  const files = (await readdir(source))
     .filter((file) => MIGRATION_FILE.test(file))
     .sort();
-  return Promise.all(files.map(async (name) => readMigration(directory, name)));
+  return Promise.all(files.map(async (name) => readMigration(source, name)));
+}
+
+/** Takes migrations given in code out of a database's options, leaving its settings. */
+export function withoutMigrations<
+  O extends { readonly migrations?: string | Migrations | undefined },
+>({
+  migrations,
+  ...options
+}: O): {
+  readonly migrations: Migrations | undefined;
+  readonly settings: Omit<O, 'migrations'> & { migrations?: string };
+} {
+  return typeof migrations === 'string'
+    ? { migrations: undefined, settings: { ...options, migrations } }
+    : { migrations, settings: options };
 }

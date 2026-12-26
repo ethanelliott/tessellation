@@ -24,6 +24,12 @@ export interface AuthStrategy {
   readonly name: string;
   /** The OpenAPI security scheme describing this strategy. */
   readonly scheme?: Readonly<Record<string, unknown>>;
+  /**
+   * Refuses with 403 whoever this strategy authenticates, except on routes
+   * whose middleware has `acceptAuth()` with its name: for credentials that
+   * should not do everything their owner can.
+   */
+  readonly optIn?: boolean;
   /** Runs around `authenticate()` and the rest of the request, to change the reply. */
   readonly middleware?: Middleware;
   authenticate: (

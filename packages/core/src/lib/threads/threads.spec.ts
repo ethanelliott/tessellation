@@ -78,7 +78,7 @@ describe('Threads', () => {
       'odd',
     );
     await expect(threads.run(work, { do: 'function' })).rejects.toThrow(
-      'could not be cloned',
+      /can ?not be cloned|could not be cloned/,
     );
     await expect(threads.run(work, { do: 'exit' })).rejects.toThrow(
       'The thread ended before its task did.',

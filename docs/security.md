@@ -135,6 +135,9 @@ routes(
 - When `audience` and `issuer` come from your own config section, declare them
   with `settings.string().required()`. `undefined` means "don't check", so a
   typo in a config file would otherwise turn the check off without an error.
+- Set `type: 'at+jwt'` when your identity provider marks its access tokens with
+  that `typ` header. Otherwise its id tokens, signed with the same key, are
+  accepted too wherever `audience` is the client id.
 - Record sign-ins, changes of roles and other sensitive actions with
   [`audit()`](../packages/core/README.md#audit-log).
 - Keep API keys in secret files (see [Secrets](#secrets)), and give each client
@@ -227,6 +230,9 @@ the network does not separate them.
 
 ## Checklist
 
+`tessellation doctor` looks at much of this list for you, with your production
+settings. See [its checks](../packages/cli#tessellation-doctor).
+
 - [ ] `http.trustProxy` matches the number of proxies in front of the app.
 - [ ] HSTS on when served over HTTPS only; a CSP set.
 - [ ] `http.requestTimeout` fits the routes (`30s` by default); body and
@@ -236,7 +242,8 @@ the network does not separate them.
       instance.
 - [ ] Every route that changes data requires authentication; ownership is
       checked in the handler or the query.
-- [ ] `jwtAuth()` has `audience` (and `issuer`).
+- [ ] `jwtAuth()` has `audience` (and `issuer`), and `type` if the identity
+      provider marks its access tokens.
 - [ ] CORS origins listed exactly; `csrf()` for cookie sessions; other sites
       that open sockets listed in `http.websocket.origins`.
 - [ ] `http.errors.exposeInternal` and `http.errors.stack` off, and `http.docs.enabled` off unless the

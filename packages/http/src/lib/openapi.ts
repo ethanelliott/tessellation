@@ -93,14 +93,19 @@ interface VersionHeader {
 export interface OpenApiOptions {
   readonly securitySchemes?: Readonly<Record<string, unknown>> | undefined;
   readonly versionHeader?: VersionHeader;
+  readonly optInSchemes?: ReadonlySet<string> | undefined;
 }
 
 export function buildOpenApi(
   routes: readonly CompiledRoute[],
   info: OpenApiInfo,
-  { securitySchemes = {}, versionHeader }: OpenApiOptions = {},
+  {
+    securitySchemes = {},
+    versionHeader,
+    optInSchemes = new Set(),
+  }: OpenApiOptions = {},
 ): OpenApiDocument {
-  const security = Object.keys(securitySchemes).map((name) => ({ [name]: [] }));
+  const schemes = Object.keys(securitySchemes);
   const components = new Components();
   const paths: OpenApiDocument['paths'] = {};
 
@@ -114,8 +119,11 @@ export function buildOpenApi(
     if (versionHeader?.deprecated === true) {
       op['deprecated'] = true;
     }
-    if (route.docs.secured && security.length > 0) {
-      op['security'] = security;
+    const { secured, accepts } = route.docs;
+    if (secured && schemes.length > 0) {
+      op['security'] = schemes
+        .filter((name) => !optInSchemes.has(name) || accepts.has(name))
+        .map((name) => ({ [name]: [] }));
     }
     paths[path][route.method.toLowerCase()] = op;
   }
@@ -126,7 +134,7 @@ export function buildOpenApi(
     paths,
     components: {
       schemas: components.schemas,
-      ...(security.length > 0
+      ...(schemes.length > 0
         ? { securitySchemes: { ...securitySchemes } }
         : {}),
     },

@@ -1,10 +1,12 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
+import { registerFileDescriptors } from './file-descriptor-metrics.js';
 import type { MetricsRegistry } from './registry.js';
 
 /** Registers process and runtime metrics. Returns a function that stops them. */
 export function registerProcessMetrics(registry: MetricsRegistry): () => void {
   registerProcessUsage(registry);
+  registerFileDescriptors(registry);
   registerHeapUsage(registry);
   return registerEventLoopDelay(registry);
 }
@@ -12,9 +14,20 @@ export function registerProcessMetrics(registry: MetricsRegistry): () => void {
 function registerProcessUsage(registry: MetricsRegistry): void {
   const startTime = Date.now() / 1000 - process.uptime();
   registry.counter(
+    'process_cpu_seconds_total',
+    'User and system CPU time spent, in seconds.',
+    {
+      collect: (metric) => {
+        const { user, system } = process.cpuUsage();
+        metric.set((user + system) / 1e6);
+      },
+    },
+  );
+  registry.counter(
     'process_cpu_user_seconds_total',
     'User CPU time spent, in seconds.',
     {
+      unit: 's',
       collect: (metric) => metric.set(process.cpuUsage().user / 1e6),
     },
   );
@@ -22,33 +35,32 @@ function registerProcessUsage(registry: MetricsRegistry): void {
     'process_cpu_system_seconds_total',
     'System CPU time spent, in seconds.',
     {
+      unit: 's',
       collect: (metric) => metric.set(process.cpuUsage().system / 1e6),
     },
   );
   registry.gauge(
     'process_resident_memory_bytes',
     'Resident memory size, in bytes.',
-    {
-      collect: (metric) => metric.set(process.memoryUsage.rss()),
-    },
+    { unit: 'By', collect: (metric) => metric.set(process.memoryUsage.rss()) },
   );
   registry.gauge(
     'process_start_time_seconds',
     'Start time of the process, in Unix seconds.',
-    {
-      collect: (metric) => metric.set(Math.round(startTime)),
-    },
+    { unit: 's', collect: (metric) => metric.set(Math.round(startTime)) },
   );
 }
 
 function registerHeapUsage(registry: MetricsRegistry): void {
   registry.gauge('nodejs_heap_size_used_bytes', 'V8 heap used, in bytes.', {
+    unit: 'By',
     collect: (metric) => metric.set(process.memoryUsage().heapUsed),
   });
   registry.gauge(
     'nodejs_heap_size_total_bytes',
     'V8 heap allocated, in bytes.',
     {
+      unit: 'By',
       collect: (metric) => metric.set(process.memoryUsage().heapTotal),
     },
   );
@@ -65,6 +77,7 @@ function registerEventLoopDelay(registry: MetricsRegistry): () => void {
     'nodejs_eventloop_delay_seconds',
     'Event loop delay since the last scrape.',
     {
+      unit: 's',
       labels: ['quantile'],
       collect: (metric) => {
         for (const quantile of [0.5, 0.9, 0.99]) {

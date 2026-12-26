@@ -25,7 +25,15 @@ import {
   version,
 } from '@tessellation/orm';
 import { generateMigration } from '@tessellation/orm/dialect';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { TestSchemas } from '../../../test-schemas.js';
 import { Database, provideDatabase } from '../../index.js';
@@ -128,6 +136,37 @@ async function seeded(db: Database): Promise<Row<typeof noteTable>[]> {
     })),
   );
 }
+
+it("takes every time from the database, whatever the application's clock says", async () => {
+  const db = await start();
+  const [inserted] = await seeded(db);
+  const repository = db.from(notes);
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2001-01-01') });
+
+  try {
+    const [updated] = await repository.update({ slug: 'one' }, { body: 'x' });
+    const upserted = await repository.upsert(
+      { slug: 'one', body: 'y', authorId: inserted.authorId },
+      { conflict: ['slug'] },
+    );
+    await repository.delete({ slug: 'one' });
+    const [deleted] = await repository
+      .withDeleted()
+      .find({ where: { slug: 'one' } });
+    const [restored] = await repository.restore({ slug: 'one' });
+
+    const times = [
+      inserted.updatedAt,
+      updated.updatedAt,
+      upserted.updatedAt,
+      deleted.deletedAt ?? new Date(),
+      restored.updatedAt,
+    ].map((time) => time.getTime());
+    expect(times).toEqual(times.toSorted((a, b) => a - b));
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('deletedAt()', () => {
   it('marks rows as deleted and leaves them out until they are restored', async () => {

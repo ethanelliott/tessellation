@@ -17,6 +17,7 @@ import {
   verifySignature,
 } from './jwt-keys.js';
 import { secureUrl } from './secure-url.js';
+import { withReview } from './strategy-review.js';
 import type { AuthStrategy, Principal } from './strategy.js';
 
 export type JwtClaims = Readonly<Record<string, unknown>>;
@@ -40,6 +41,13 @@ export interface JwtAuthOptions {
   issuer?: string | readonly string[];
   /** Required `aud`, at least one of these values. */
   audience?: string | readonly string[];
+  /**
+   * Required `typ` header, such as `at+jwt` for access tokens (RFC 9068), so
+   * that no other token signed with the same key passes for one. Compared
+   * without case, and with or without `application/`. Any type is accepted by
+   * default.
+   */
+  type?: string;
   /** Allowed clock skew for `exp`/`nbf`. Defaults to 5s. */
   clockTolerance?: settings.Duration;
   /** Refuse tokens without an `exp` claim. Defaults to true. */
@@ -60,6 +68,7 @@ interface Verifier {
   readonly keys: KeySource;
   readonly issuers: readonly string[] | undefined;
   readonly audiences: readonly string[] | undefined;
+  readonly type: string | undefined;
   readonly tolerance: number;
   readonly requireExpiration: boolean;
   readonly maxAge: number | undefined;
@@ -79,7 +88,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
   const verifier = createVerifier(options);
   const toPrincipal = options.principal ?? defaultPrincipal;
 
-  return {
+  const strategy: AuthStrategy = {
     name,
     scheme: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     async authenticate(request) {
@@ -91,6 +100,17 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
       return { ...toPrincipal(claims), strategy: name };
     },
   };
+  return withReview(strategy, () =>
+    verifier.audiences === undefined
+      ? [
+          {
+            level: 'advice',
+            message: `jwtAuth() takes tokens that the issuer made for other applications too, because it has no audience (${name}).`,
+            fix: 'Set audience to the one your tokens are issued for.',
+          },
+        ]
+      : [],
+  );
 }
 
 /**
@@ -123,6 +143,7 @@ function createVerifier(options: JwtAuthOptions): Verifier {
     keys,
     issuers: toList(options.issuer),
     audiences: toList(options.audience),
+    type: options.type === undefined ? undefined : mediaType(options.type),
     tolerance: settings.toMilliseconds(
       options.clockTolerance ?? '5s',
       'jwtAuth() clockTolerance',
@@ -201,7 +222,7 @@ async function verifyToken(
   token: string,
   verifier: Verifier,
 ): Promise<JwtClaims> {
-  const signed = parseToken(token, verifier.algorithms);
+  const signed = parseToken(token, verifier);
   if (!(await signatureValid(signed, verifier.keys))) {
     throw invalidToken('The token signature is not valid.');
   }
@@ -214,7 +235,7 @@ async function verifyToken(
 
 function parseToken(
   token: string,
-  algorithms: ReadonlySet<Algorithm>,
+  { algorithms, type }: Verifier,
 ): SignedToken {
   const parts = token.split('.');
   if (!isTriple(parts)) {
@@ -227,6 +248,7 @@ function parseToken(
       'The token uses critical extensions that are not supported.',
     );
   }
+  checkType(header['typ'], type);
   const algorithm = header['alg'];
   if (
     typeof algorithm !== 'string' ||
@@ -243,6 +265,20 @@ function parseToken(
     signature: Buffer.from(encodedSignature, 'base64url'),
     encodedPayload,
   };
+}
+
+function checkType(given: unknown, accepted: string | undefined): void {
+  if (
+    accepted !== undefined &&
+    (typeof given !== 'string' || mediaType(given) !== accepted)
+  ) {
+    throw invalidToken('The token type is not accepted.');
+  }
+}
+
+function mediaType(type: string): string {
+  const name = type.toLowerCase();
+  return name.includes('/') ? name : `application/${name}`;
 }
 
 function isTriple(parts: string[]): parts is [string, string, string] {

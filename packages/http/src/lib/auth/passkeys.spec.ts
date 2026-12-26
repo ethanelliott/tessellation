@@ -133,6 +133,7 @@ interface Changes {
 
 interface Device {
   readonly id: string;
+  readonly cose: string;
   readonly make: (
     options: Record<string, unknown>,
     changes?: Changes,
@@ -180,6 +181,7 @@ function device(kind: Kind = 'ec'): Device {
   });
   return {
     id: id.toString('base64url'),
+    cose: cbor(coseOf(kind, publicKey)).toString('base64url'),
     make: (options, changes = {}) => {
       const authData = Buffer.concat([
         header(0x5d, changes),
@@ -402,6 +404,65 @@ describe('passkeys()', () => {
       await refusal(attempt(keys, phone.use(keys.loginOptions()), undefined)),
     ).toMatchObject({ reason: 'No passkey is stored under this id.' });
   });
+
+  it.each(['ec', 'ed25519', 'rsa'] as const)(
+    'signs in with a passkey that another library stored, with an %s key',
+    async (kind) => {
+      const keys = passkeys(base);
+      const phone = device(kind);
+      const handle = randomBytes(32);
+      const stored: Passkey = {
+        id: phone.id,
+        userId: ada.id,
+        publicKey: phone.cose,
+        counter: 0,
+        userHandle: handle.toString('base64'),
+      };
+      const use = (
+        userHandle: string | undefined,
+        passkey: Passkey,
+      ): Promise<unknown> =>
+        refusal(
+          attempt(
+            keys,
+            phone.use(keys.loginOptions(), { userHandle }),
+            passkey,
+          ),
+        );
+
+      const sent = handle.toString('base64url');
+      expect(await use(sent, stored)).toBe('accepted');
+      expect(await use(undefined, { ...stored, userHandle: null })).toBe(
+        'accepted',
+      );
+      const other = {
+        status: 401,
+        reason: 'The passkey belongs to another user.',
+      };
+      expect(await use(sent, { ...stored, userHandle: null })).toEqual(other);
+      expect(await use(undefined, stored)).toEqual(other);
+      expect(
+        await use(sent, { ...stored, publicKey: device(kind).cose }),
+      ).toEqual({ status: 401, reason: 'The signature is not valid.' });
+    },
+  );
+
+  it.each(['', 'bm90IGEga2V5', 'MAAA'])(
+    'says so when it cannot read the stored key %j',
+    async (publicKey) => {
+      const keys = passkeys(base);
+      const phone = device();
+      const passkey = { ...(await registered(keys, phone)), publicKey };
+
+      expect(
+        await refusal(attempt(keys, phone.use(keys.loginOptions()), passkey)),
+      ).toMatchObject({
+        message: expect.stringContaining(
+          `The public key stored for the passkey ${phone.id} could not be read`,
+        ),
+      });
+    },
+  );
 
   it('refuses what it cannot read, but not for a mistake in find', async () => {
     const keys = passkeys(base);
