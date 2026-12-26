@@ -53,8 +53,9 @@
   },
   "dependencies": {
     "@tessellation/core": "workspace:*",
-    "pg": "^8.23.1",
-    "@tessellation/orm": "workspace:*"
+    "@tessellation/orm": "workspace:*",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1"
   },
   "engines": {
     "node": ">=26"
@@ -63,8 +64,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
     "@electric-sql/pglite-pgvector": "0.1.1",
-    "@electric-sql/pglite-socket": "0.3.1",
-    "@types/pg": "^8.23.1"
+    "@electric-sql/pglite-socket": "0.3.1"
   },
   "publishConfig": {
     "access": "public",

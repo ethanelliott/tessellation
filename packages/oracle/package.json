@@ -54,15 +54,13 @@
   "dependencies": {
     "@tessellation/core": "workspace:*",
     "@tessellation/orm": "workspace:*",
+    "@types/oracledb": "^26.1.0",
     "oracledb": "^26.2.0"
   },
   "engines": {
     "node": ">=26"
   },
   "sideEffects": false,
-  "devDependencies": {
-    "@types/oracledb": "^26.1.0"
-  },
   "publishConfig": {
     "access": "public",
     "provenance": true

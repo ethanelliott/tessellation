@@ -4,13 +4,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 
 import { z } from 'zod';
 
@@ -65,6 +65,11 @@ const Manifest = z.object({
   peerDependencies: Dependencies,
 });
 type Manifest = z.infer<typeof Manifest>;
+
+const Entries = z.object({
+  name: z.string(),
+  exports: z.record(z.string(), z.unknown()),
+});
 
 const SourceMap = z.object({ sources: z.array(z.string()) });
 
@@ -194,6 +199,9 @@ function checkMetadata(label: string, manifest: Manifest): void {
 }
 
 function installTarballs(tarballs: string[]): void {
+  const { version: nodeTypes } = Manifest.parse(
+    require('@types/node/package.json'),
+  );
   writeFileSync(
     join(consumer, 'package.json'),
     JSON.stringify(
@@ -204,12 +212,38 @@ function installTarballs(tarballs: string[]): void {
   );
   run(
     'npm',
-    ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...tarballs],
+    [
+      'install',
+      '--no-audit',
+      '--no-fund',
+      '--ignore-scripts',
+      `@types/node@${nodeTypes}`,
+      ...tarballs,
+    ],
     consumer,
   );
 }
 
+function entryPoints(name: string): string[] {
+  const { name: scoped, exports } = Entries.parse(
+    JSON.parse(
+      readFileSync(join(root, 'packages', name, 'package.json'), 'utf8'),
+    ),
+  );
+  return Object.keys(exports)
+    .filter((path) => path !== './package.json')
+    .map((path) => posix.join(scoped, path));
+}
+
+function writeEntryPoints(): void {
+  const lines = PACKAGES.flatMap(entryPoints).map(
+    (entry, index) => `export type * as entry${index} from '${entry}';`,
+  );
+  writeFileSync(join(consumer, 'entry-points.mts'), lines.join('\n'));
+}
+
 function typeCheck(): void {
+  writeEntryPoints();
   writeFileSync(
     join(consumer, 'tsconfig.json'),
     JSON.stringify(
@@ -222,23 +256,18 @@ function typeCheck(): void {
           types: ['node'],
           strict: true,
           noEmit: true,
-          skipLibCheck: true,
+          skipLibCheck: false,
         },
-        files: ['smoke.mts'],
+        files: ['smoke.mts', 'entry-points.mts'],
       },
       null,
       2,
     ),
   );
-  mkdirSync(join(consumer, 'node_modules/@types'), { recursive: true });
-  symlinkSync(
-    dirname(require.resolve('@types/node/package.json')),
-    join(consumer, 'node_modules/@types/node'),
-  );
-  run(
+  execFileSync(
     process.execPath,
     [require.resolve('typescript/bin/tsc'), '-p', '.'],
-    consumer,
+    { cwd: consumer, stdio: 'inherit' },
   );
 }
 
