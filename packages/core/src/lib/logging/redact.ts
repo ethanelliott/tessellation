@@ -31,7 +31,7 @@ export const DEFAULT_REDACTED_KEYS: readonly string[] = [
   'dsn',
 ];
 
-const URL_CREDENTIALS = /\b([a-z][\w+.-]*:\/\/[^\s:/@]*:)[^\s/@]+@/gi;
+const URL_CREDENTIALS = /(?<![\w+.-])([\w+.-]+:\/\/[^\s:/@]*:)[^\s/@]+@/g;
 
 export function scrubUrlCredentials(text: string): string {
   return text.includes('://')

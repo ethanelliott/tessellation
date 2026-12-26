@@ -447,6 +447,18 @@ describe('redaction', () => {
     expect(records[0]?.fields['err']).toBe(error);
   });
 
+  it('looks for passwords in long text in linear time', () => {
+    const { logger, records } = setup();
+    const text = `${'a.'.repeat(150_000)}://`;
+
+    logger.info('Rejected', { text, url: '1-redis://:hunter2@cache' });
+
+    expect(records[0]?.fields).toEqual({
+      text,
+      url: `1-redis://:${REDACTED}@cache`,
+    });
+  });
+
   it('can be turned off', () => {
     const { logger, records } = setup({ redact: { enabled: false } });
 
