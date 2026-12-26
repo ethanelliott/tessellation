@@ -560,7 +560,7 @@ under `path`, keeping the rest of the path as sent and the query:
 
 The answer streams back, server-sent events included, and the upstream
 request is aborted when the client goes away. Request bodies stream too (up to
-`bodyLimit`).
+`bodyLimit`). A redirect goes back to the client; the server doesn't follow it.
 
 Only listed headers cross. On the way out: `accept`, `authorization`,
 `content-type`, the conditional and range headers, and `last-event-id`. On the

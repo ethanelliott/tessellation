@@ -295,6 +295,25 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     expect(target.seen[1]?.method).toBe('HEAD');
   });
 
+  it('passes redirects back without following them', async () => {
+    const elsewhere = await upstream();
+    const location = `${elsewhere.url}/latest/meta-data`;
+    const target = await upstream((_, response) => {
+      response.writeHead(302, { location }).end('moved');
+    });
+    const url = await start(
+      proxy('/', { target: target.url, headers: { 'x-api-key': 'service' } }),
+      transport,
+    );
+
+    const response = await fetch(`${url}/away`, { redirect: 'manual' });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(location);
+    expect(await response.text()).toBe('moved');
+    expect(elsewhere.seen).toEqual([]);
+  });
+
   it('runs middleware first, and forwards from a handler with its own headers', async () => {
     const target = await upstream((request, response) => {
       response.end(String(request.headers.authorization));
