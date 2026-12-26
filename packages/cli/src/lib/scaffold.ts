@@ -68,7 +68,7 @@ function packageJson(name: string, database: DatabaseChoice): string {
     type: 'module',
     scripts: {
       dev: 'tessellation dev',
-      start: 'node src/main.ts',
+      start: 'node --enable-source-maps src/main.ts',
       test: 'vitest run',
       typecheck: 'tsc',
     },

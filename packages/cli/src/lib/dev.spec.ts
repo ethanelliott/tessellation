@@ -25,6 +25,7 @@ describe('nodeCommand', () => {
     expect(nodeCommand({ cwd, nodeArgs: ['--inspect'] }, {})).toEqual({
       args: [
         '--watch',
+        '--enable-source-maps',
         '--watch-path=src',
         '--watch-path=config',
         '--inspect',
@@ -42,7 +43,12 @@ describe('nodeCommand', () => {
       { TESSELLATION_PROFILES: 'staging' },
     );
 
-    expect(command.args).toEqual(['--watch', '--env-file=.env', 'server.ts']);
+    expect(command.args).toEqual([
+      '--watch',
+      '--enable-source-maps',
+      '--env-file=.env',
+      'server.ts',
+    ]);
     expect(command.env['TESSELLATION_PROFILES']).toBe('staging');
   });
 });

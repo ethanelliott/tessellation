@@ -29,7 +29,7 @@ Make it an ES module project with scripts to start and test it. In
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node src/main.ts",
+    "start": "node --enable-source-maps src/main.ts",
     "test": "vitest run"
   }
 }

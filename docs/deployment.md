@@ -28,11 +28,16 @@ COPY --chown=node:node config config
 COPY --chown=node:node migrations migrations
 USER node
 EXPOSE 3000 8081
-CMD ["node", "src/main.ts"]
+CMD ["node", "--enable-source-maps", "src/main.ts"]
 ```
 
 - Run `node` directly, not `npm start`: `npm` does not pass `SIGTERM` on, so
   the app would not shut down gracefully.
+- The packages are published as bundled files. With `--enable-source-maps`,
+  stack traces show the source file and line instead, also in logs and in what
+  [error reporting](../packages/core#error-reporting) sends. It costs about 10 ms
+  and 10 MB of memory when the first error is created. Keep the `.js.map` files
+  of `node_modules/@tessellation` in the image.
 - Run as a user other than root, with a read-only root filesystem if the
   platform allows it. Mount a writable `/tmp` if anything needs one.
 - `@tessellation/http` installs uWebSockets.js as an optional dependency, a

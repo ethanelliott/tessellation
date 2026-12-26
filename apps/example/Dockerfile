@@ -34,7 +34,8 @@ RUN bun nx run-many --target=build --projects=core,http,orm,postgres \
 RUN cd /app \
  && keep="uws_$(node -p "process.platform + '_' + process.arch + '_' + process.versions.modules").node" \
  && find node_modules -name 'uws_*.node' ! -name "$keep" -delete \
- && find node_modules packages -name '*.map' -delete
+ && find node_modules -name '*.map' -delete \
+ && find packages -name '*.d.ts.map' -delete
 
 FROM node:26-slim
 ENV NODE_ENV=production \
@@ -43,4 +44,4 @@ WORKDIR /app/apps/example
 COPY --from=build --chown=node:node /app /app
 USER node
 EXPOSE 3000 8081
-CMD ["node", "src/main.ts"]
+CMD ["node", "--enable-source-maps", "src/main.ts"]
