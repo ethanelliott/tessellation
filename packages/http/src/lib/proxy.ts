@@ -325,15 +325,15 @@ function outsideTarget(): Error {
 }
 
 function rawSuffix(path: string, decoded: string): string {
-  for (
-    let start = path.lastIndexOf('/') + 1;
-    start > 0;
-    start = path.lastIndexOf('/', start - 2) + 1
-  ) {
-    const suffix = path.slice(start);
-    if (decodeURIComponent(suffix) === decoded) {
-      return suffix;
+  const ending = path.endsWith('/') ? '/' : '';
+  const segments = path.slice(0, path.length - ending.length).split('/');
+  let left = decoded.length;
+  for (let index = segments.length - 1; index > 0; index -= 1) {
+    left -= decodeURIComponent(segments[index]).length;
+    if (left === 0) {
+      return segments.slice(index).join('/') + ending;
     }
+    left -= 1;
   }
   return decoded.split('/').map(encodeURIComponent).join('/');
 }
