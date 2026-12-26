@@ -1,7 +1,5 @@
 import { fileURLToPath } from 'node:url';
 
-import { PGlite } from '@electric-sql/pglite';
-import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { HealthServer, Jobs } from '@tessellation/core';
 import {
   createTestApplication,
@@ -16,6 +14,10 @@ import {
   testFetch,
 } from '@tessellation/http/testing';
 import { Database } from '@tessellation/postgres';
+import {
+  type TestDatabase,
+  testDatabase,
+} from '@tessellation/postgres/testing';
 import {
   afterAll,
   afterEach,
@@ -38,26 +40,13 @@ const GRACE = 'grace-test-key';
 let app: TestApplication;
 let health: string;
 
-let pglite: PGlite;
-let database: PGLiteSocketServer;
-let postgres: Record<string, unknown>;
+let database: TestDatabase;
 
 beforeAll(async () => {
-  pglite = await PGlite.create();
-  database = new PGLiteSocketServer({ db: pglite, port: 0, host: '127.0.0.1' });
-  await database.start();
-  const port = Number(database.getServerConn().split(':').at(-1));
-  postgres = {
-    url: `postgres://postgres@127.0.0.1:${port}/postgres`,
-    max: 1,
-    migrations: fileURLToPath(new URL('../migrations', import.meta.url)),
-  };
-});
+  database = await testDatabase();
+}, 60_000);
 
-afterAll(async () => {
-  await database.stop();
-  await pglite.close();
-});
+afterAll(async () => database[Symbol.asyncDispose]());
 
 const Project = z.object({
   id: z.string(),
@@ -116,7 +105,10 @@ describe('example app', () => {
           cors: { origins: ['https://app.example.com'] },
           docs: { enabled: true, title: 'Example Projects API' },
         },
-        postgres,
+        postgres: {
+          ...database.settings,
+          migrations: fileURLToPath(new URL('../migrations', import.meta.url)),
+        },
         auth: { apiKeys: { ada: ADA, grace: GRACE } },
         projects: { maxTasksPerProject: 2 },
         logging: { levels: { projects: 'debug' } },
@@ -130,7 +122,7 @@ describe('example app', () => {
 
   afterEach(async () => {
     await app.stop();
-    await pglite.exec(
+    await database.exec(
       'truncate projects cascade; drop table if exists tessellation_job_locks;',
     );
   });
@@ -386,7 +378,10 @@ describe('live updates', () => {
       providers: appProviders(),
       config: {
         http: { port: 0, host: '127.0.0.1', transport: 'node' },
-        postgres,
+        postgres: {
+          ...database.settings,
+          migrations: fileURLToPath(new URL('../migrations', import.meta.url)),
+        },
         auth: { apiKeys: { ada: ADA } },
       },
     });
@@ -427,7 +422,7 @@ describe('live updates', () => {
       missing.terminate();
     } finally {
       await live.stop();
-      await pglite.exec('truncate projects cascade;');
+      await database.exec('truncate projects cascade;');
     }
   });
 });

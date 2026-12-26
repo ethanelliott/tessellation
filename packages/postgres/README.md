@@ -333,6 +333,45 @@ topics:
 
 ## Testing
 
+`testDatabase()` starts an empty PostgreSQL database inside the test process,
+with [PGlite](https://pglite.dev), so tests need no server and no Docker:
+
+```sh
+npm install --save-dev @electric-sql/pglite @electric-sql/pglite-socket
+```
+
+```ts
+import {
+  type TestDatabase,
+  testDatabase,
+} from '@tessellation/postgres/testing';
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+}, 60_000);
+afterAll(() => database[Symbol.asyncDispose]());
+
+it('lists projects', async () => {
+  await using app = await createTestApplication({
+    providers: appProviders(),
+    config: { postgres: { ...database.settings, migrations: 'migrations' } },
+  });
+  // ...
+  await database.exec('truncate projects cascade');
+});
+```
+
+- It takes a second or two to start, and more than five on a busy CI server.
+  Start one for a whole file, and give the hook more time than its default, as
+  here.
+- `settings` has the `url`, one connection (`max: 1`), and
+  `checkSchema: 'fail'`, so a test fails when a table has no migration.
+- All connections share one session. What depends on several of them, such as
+  two transactions that wait for each other, needs a real server.
+- `testDatabase({ extensions })` takes
+  [extensions of PGlite](https://pglite.dev/extensions/).
+
 `testTransaction()` opens a transaction that every query joins, so a test
 can write freely and `rollback()` undoes it all. Tests then share one
 migrated database instead of truncating tables between them:
