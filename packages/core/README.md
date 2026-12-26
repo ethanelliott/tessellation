@@ -140,6 +140,17 @@ export const SearchConfig = defineConfig('search', {
 });
 ```
 
+A setting without a default is `undefined` when nothing sets it. Where the
+application can't do without, end it with `.required()`: a missing value is
+then a problem in the `ConfigError`, and the type has no `undefined`:
+
+```ts
+export const AuthConfig = defineConfig('auth', {
+  issuer: settings.string().required(),
+  audience: settings.string().required(),
+});
+```
+
 Passwords, keys and connection strings belong in `settings.secret()`. It
 parses to a `Secret`, which prints as `[Redacted]` in logs, JSON and
 `console.log()`; call `reveal()` where the value is needed:

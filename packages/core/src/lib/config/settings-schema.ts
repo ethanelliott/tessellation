@@ -12,10 +12,15 @@ type Parse<T> = (
 
 /**
  * Parses one setting, pushing an issue and returning undefined on failure.
- * `In` is what code may pass for it; `HasDefault` marks a setting that is
- * always present once parsed.
+ * `In` is what code may pass for it; `HasDefault` and `IsRequired` mark a
+ * setting that is always present once parsed.
  */
-export interface FieldParser<T, In = T, HasDefault extends boolean = boolean> {
+export interface FieldParser<
+  T,
+  In = T,
+  HasDefault extends boolean = boolean,
+  IsRequired extends boolean = boolean,
+> {
   (
     value: unknown,
     path: readonly PropertyKey[],
@@ -23,8 +28,12 @@ export interface FieldParser<T, In = T, HasDefault extends boolean = boolean> {
   ): T | undefined;
   /** Whether a missing value is filled in by `default()`. */
   readonly hasDefault: HasDefault;
+  /** Whether a missing value is an error, after `required()`. */
+  readonly isRequired: IsRequired;
   /** The same setting, `value` when it is missing. */
-  default: (value: In) => FieldParser<T, In, true>;
+  default: (value: In) => FieldParser<T, In, true, false>;
+  /** The same setting, an error when it is missing. */
+  required: () => FieldParser<T, In, false, true>;
 }
 
 type AnyField = FieldParser<unknown, never>;
@@ -35,14 +44,16 @@ type OutputOf<F> = F extends FieldParser<infer T, never> ? T : never;
 type InputOf<F> = F extends { default: (value: infer In) => unknown }
   ? In
   : never;
-type DefaultedKeys<S extends Shape> = {
-  [K in keyof S]: S[K]['hasDefault'] extends true ? K : never;
+type PresentKeys<S extends Shape> = {
+  [K in keyof S]: S[K] extends { hasDefault: true } | { isRequired: true }
+    ? K
+    : never;
 }[keyof S];
 
-/** The parsed settings of a shape: settings with a default are always present. */
+/** The parsed settings of a shape: settings with a default, and required ones, are always present. */
 export type Settings<S extends Shape> = Simplify<
-  { -readonly [K in DefaultedKeys<S>]: OutputOf<S[K]> } & {
-    -readonly [K in Exclude<keyof S, DefaultedKeys<S>>]?: OutputOf<S[K]>;
+  { -readonly [K in PresentKeys<S>]: OutputOf<S[K]> } & {
+    -readonly [K in Exclude<keyof S, PresentKeys<S>>]?: OutputOf<S[K]>;
   }
 >;
 
@@ -66,31 +77,38 @@ export type Size =
  * ```
  */
 export function field<T, In = T>(parse: Parse<T>): FieldParser<T, In, false> {
-  return withDefault<T, In, false>(parse, undefined, false);
+  return fieldParser(parse, parse, { hasDefault: false, isRequired: false });
 }
 
-function withDefault<T, In, HasDefault extends boolean>(
+function fieldParser<
+  T,
+  In,
+  HasDefault extends boolean,
+  IsRequired extends boolean,
+>(
   parse: Parse<T>,
-  fallback: { readonly value: T } | undefined,
-  hasDefault: HasDefault,
-): FieldParser<T, In, HasDefault> {
-  const parser = (
-    value: unknown,
-    path: readonly PropertyKey[],
-    issues: StandardSchemaIssue[],
-  ): T | undefined =>
-    value === undefined && fallback !== undefined
-      ? copyOf(fallback.value)
-      : parse(value, path, issues);
-  return Object.assign(parser, {
-    hasDefault,
+  parser: Parse<T>,
+  presence: { hasDefault: HasDefault; isRequired: IsRequired },
+): FieldParser<T, In, HasDefault, IsRequired> {
+  return Object.assign(parser.bind(undefined), {
+    ...presence,
     default: (value: In) =>
-      withDefault<T, In, true>(
-        parse,
-        { value: parseDefault(parse, value) },
-        true,
-      ),
+      fieldParser<T, In, true, false>(parse, withDefault(parse, value), {
+        hasDefault: true,
+        isRequired: false,
+      }),
+    required: () =>
+      fieldParser<T, In, false, true>(parse, required(parse), {
+        hasDefault: false,
+        isRequired: true,
+      }),
   });
+}
+
+function withDefault<T>(parse: Parse<T>, fallback: unknown): Parse<T> {
+  const parsed = parseDefault(parse, fallback);
+  return (value, path, issues) =>
+    value === undefined ? copyOf(parsed) : parse(value, path, issues);
 }
 
 function copyOf<T>(value: T): T {

@@ -132,6 +132,9 @@ routes(
   your services is accepted here. Prefer `jwksUrl` to a shared `secret`:
   keys then rotate without a deploy. Tokens without `exp` are refused; set
   `maxAge` to also refuse tokens issued too long ago.
+- When `audience` and `issuer` come from your own config section, declare them
+  with `settings.string().required()`. `undefined` means "don't check", so a
+  typo in a config file would otherwise turn the check off without an error.
 - Set `type: 'at+jwt'` when your identity provider marks its access tokens with
   that `typ` header. Otherwise its id tokens, signed with the same key, are
   accepted too wherever `audience` is the client id.
