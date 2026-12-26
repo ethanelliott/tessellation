@@ -27,6 +27,7 @@ const PRESENT = 0x01;
 const VERIFIED = 0x04;
 const BACKED_UP = 0x10;
 const HAS_CREDENTIAL = 0x40;
+const DER_SEQUENCE = 0x30;
 
 export class PasskeyError extends Error {}
 
@@ -87,14 +88,24 @@ function credentialOf(bytes: Buffer): AuthenticatorData['credential'] {
   if (length === 0 || length > LONGEST_ID || end > bytes.byteLength) {
     throw new PasskeyError('The credential id is missing or too long.');
   }
-  const { value } = decodeCbor(bytes, end);
+  return {
+    id: bytes.subarray(2, end).toString('base64url'),
+    key: coseKeyOf(bytes.subarray(end)),
+  };
+}
+
+export function publicKeyFrom(bytes: Buffer): KeyObject {
+  return bytes.at(0) === DER_SEQUENCE
+    ? createPublicKey({ key: bytes, format: 'der', type: 'spki' })
+    : coseKeyOf(bytes);
+}
+
+function coseKeyOf(bytes: Buffer): KeyObject {
+  const { value } = decodeCbor(bytes);
   if (!(value instanceof Map)) {
     throw new PasskeyError('The public key is missing.');
   }
-  return {
-    id: bytes.subarray(2, end).toString('base64url'),
-    key: publicKeyOf(value),
-  };
+  return publicKeyOf(value);
 }
 
 function publicKeyOf(key: CborMap): KeyObject {

@@ -1007,6 +1007,20 @@ await post('/login/passkey', credential.toJSON());
 - Devices must check who is using them, unless `userVerification` is
   `preferred`. Attestation, which tells the make of the device, is not checked.
 
+Passkeys that another library made keep working, so users don't have to add them
+again. `domain` has to be the domain (`rpID`) they were made for. From
+`@simplewebauthn/server`, store:
+
+| Here         | There                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | `credential.id`, before version 11 `credentialID`; as base64url if it is bytes                                            |
+| `publicKey`  | `credential.publicKey`, before version 11 `credentialPublicKey`: `Buffer.from(bytes).toString('base64url')`               |
+| `counter`    | `counter`                                                                                                                 |
+| `userHandle` | `user.id` of the registration options, in base64url. It is random unless you set `userID`, and part of the passkey itself |
+
+Leave `userHandle` out for passkeys that `register()` returns: theirs is the
+`userId`.
+
 ### Issuing tokens
 
 `jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes
