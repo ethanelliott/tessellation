@@ -1,4 +1,7 @@
 import { open } from 'node:fs/promises';
+import { PerformanceObserver } from 'node:perf_hooks';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -218,6 +221,32 @@ describe('provideMetrics', () => {
       expect(total).toBeGreaterThan(0);
       expect(total).toBeCloseTo(user + system, 1);
     });
+
+    it.runIf(PerformanceObserver.supportedEntryTypes.includes('gc'))(
+      'time garbage collections by kind',
+      async () => {
+        const major = 'nodejs_gc_duration_seconds_count{kind="major"}';
+        const before = (await values(registry))[major] ?? 0;
+        setFlagsFromString('--expose-gc');
+        const collect = runInNewContext('gc') as () => void;
+        collect();
+
+        await expect
+          .poll(async () => (await values(registry))[major])
+          .toBeGreaterThan(before);
+        const recorded = await values(registry);
+        const seconds =
+          recorded['nodejs_gc_duration_seconds_sum{kind="major"}'];
+        expect(seconds).toBeGreaterThan(0);
+        expect(seconds).toBeLessThan(5);
+
+        stop();
+        const stopped = (await values(registry))[major];
+        collect();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect((await values(registry))[major]).toBe(stopped);
+      },
+    );
 
     it.runIf(process.platform === 'linux')(
       'count the file descriptors on Linux',
