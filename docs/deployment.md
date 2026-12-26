@@ -8,6 +8,9 @@ run it behind a load balancer with probes, graceful shutdown and telemetry.
 
 ## The image
 
+[`tessellation new`](../packages/cli#tessellation-new) writes a Dockerfile like this one, for
+your package manager.
+
 Node 26 runs TypeScript directly, so the image holds the sources and the
 production dependencies. There is no build step:
 

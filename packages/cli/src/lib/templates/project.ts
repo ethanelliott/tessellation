@@ -34,10 +34,10 @@ health:
   port: \${env:HEALTH_PORT:-8081}
 
 http:
-  port: \${env:PORT:-3000}
+  port: \${env:PORT:-3000}__PUBLIC_URL__
   docs:
     title: __NAME__
-__DATABASE_CONFIG__`;
+__DATABASE_CONFIG____ACCOUNTS_CONFIG__`;
 
 export const SQLITE_CONFIG = `
 sqlite:
@@ -55,6 +55,33 @@ export const ORACLE_CONFIG = `
 oracle:
   url: \${env:DATABASE_URL:-oracle://app:app@localhost:1521/FREEPDB1}
   migrations: migrations
+`;
+
+export const PUBLIC_URL = `
+  publicUrl: \${env:PUBLIC_URL:-http://localhost:3000}`;
+
+export const ACCOUNTS_CONFIG = `
+encryption:
+  keys:
+    - \${env:ENCRYPTION_KEY}
+
+mail:
+  from: \${env:MAIL_FROM:-hello@example.com}
+`;
+
+export const ACCOUNTS_DEV = `
+mail:
+  transport: log
+`;
+
+export const ACCOUNTS_PROD = `
+mail:
+  from: \${env:MAIL_FROM}
+  url: \${env:MAIL_URL}
+`;
+
+export const ACCOUNTS_ENV_EXAMPLE = `# The key that encrypts what is secret, from: openssl rand -base64 32
+ENCRYPTION_KEY=
 `;
 
 export const DEV_YAML = `logging:
@@ -104,7 +131,68 @@ With \`__RUN__ dev\` there are also:
 Configuration is in \`config/\`: \`application.yaml\`, with
 \`application-dev.yaml\` and \`application-prod.yaml\` merged over it for those
 profiles.
-__DATABASE_README__`;
+__DATABASE_README____ACCOUNTS_README____ADMIN_README____JOBS_README__
+## Production
+
+\`Dockerfile\` makes an image that runs the application with the \`prod\` profile:
+
+\`\`\`sh
+docker build -t __IMAGE__ .
+docker run -p 3000:3000__DOCKER_OPTIONS__ __IMAGE__
+\`\`\`
+
+__SERVER_ENV__The image needs the lockfile that \`__INSTALL__\` writes, so commit that too.
+\`.github/workflows/ci.yml\` type-checks and tests the application, and builds the
+image, on GitHub.
+__PNPM_README__`;
+
+export const ACCOUNTS_README = `
+## Accounts
+
+People sign up, sign in and reset their password at http://localhost:3000. The
+pages are in \`src/account-pages.ts\` and \`assets/\`, and call the routes under
+\`/api/account\`. Each user has notes of their own.
+
+With \`__RUN__ dev\` mails are written to the log instead of sent: open the link
+you find there. \`.env\` holds the key that encrypts two-factor codes and
+links. Git ignores it, so give production a key of its own.
+
+Sessions are kept in memory, and end when the application restarts. Add
+\`provideRedis()\` from \`@tessellation/redis\` to keep them, and to run several
+instances.
+`;
+
+export const ADMIN_README = `
+## Admin site
+
+http://localhost:3000/admin shows and changes the rows of the tables in
+\`src/admin.ts\`, for users with the role \`admin\`. Sign up, give yourself the
+role, and sign in again:
+
+\`\`\`sh
+__EXEC__ tessellation run make-admin you@example.com
+\`\`\`
+`;
+
+export const JOBS_README = `
+## Jobs
+
+\`src/jobs.ts\` has a queue for each kind of work to do in the background, and a
+job that runs every morning. The database keeps the queues, so work survives a
+restart, and is tried again when it fails.
+`;
+
+export const PNPM_README = `
+\`pnpm-workspace.yaml\` lets pnpm install uWebSockets.js, the server of
+\`@tessellation/http\`, which comes from GitHub and not from npm.
+`;
+
+export const POSTGRES_README = `
+It builds the migrations in a schema that it drops again, to compare them with
+the tables. Add \`--url\` with a database for that, such as the one you develop
+with, or install \`@electric-sql/pglite\` and \`@electric-sql/pglite-socket\` to
+need none.
+`;
 
 export const ORACLE_README = `
 It builds the migrations in a schema of their own to compare them with the

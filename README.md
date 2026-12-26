@@ -46,7 +46,14 @@ pnpm add @tessellation/core @tessellation/http
 
 `@tessellation/http` installs uWebSockets.js from GitHub as an optional
 dependency. If your package manager skips it, the server falls back to
-`node:http`.
+`node:http`. pnpm 11 and later refuse such a dependency until you allow it, in
+`pnpm-workspace.yaml`:
+
+```yaml
+blockExoticSubdeps: false
+```
+
+`tessellation new` writes that file for you.
 
 [What is Tessellation?](docs/introduction.md) says how it works and when to use
 something else. [Getting started](docs/getting-started.md) builds a small API step by step,

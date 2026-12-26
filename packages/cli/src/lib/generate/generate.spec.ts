@@ -140,6 +140,28 @@ describe('generate()', () => {
     ).toThrow('has no database');
   });
 
+  it('adds routes beside the others of an application with accounts', () => {
+    const directory = join(
+      mkdtempSync(join(tmpdir(), 'tessellation-generate-')),
+      'app',
+    );
+    scaffold({ directory, admin: true });
+
+    const { remaining } = generate({
+      kind: 'routes',
+      name: 'reports',
+      cwd: directory,
+    });
+
+    expect(remaining).toEqual([]);
+    expect(read(directory, 'src/app.ts')).toContain(
+      "routes('/api', () => [memberRoutes, noteRoutes, reportRoutes]);",
+    );
+    expect(read(directory, 'src/report-routes.spec.ts')).toContain(
+      "'/api/reports",
+    );
+  });
+
   it('says what is left where it cannot register or migrate', () => {
     const directory = project();
     const app = 'export const appProviders = () => everything;\n';
