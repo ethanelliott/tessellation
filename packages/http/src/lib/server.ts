@@ -261,10 +261,7 @@ export class HttpServer implements AsyncDisposable {
    */
   openApi(version?: string): Readonly<Record<string, unknown>> {
     this.shedding ??= this.createShedding();
-    const routes = compileRoutes(this.routes, {
-      prefix: this.app.prefix,
-      middleware: this.globalMiddleware(),
-    });
+    const routes = this.compileRoutes();
     return { ...describeApi(routes, this.apiOptions(), version) };
   }
 
@@ -282,6 +279,11 @@ export class HttpServer implements AsyncDisposable {
       version,
       versions: this.versions,
       securitySchemes: this.securitySchemes(),
+      optInSchemes: new Set(
+        this.authStrategies
+          .filter(({ optIn }) => optIn === true)
+          .map(({ name }) => name),
+      ),
       ...(description === undefined ? {} : { description }),
     };
   }

@@ -10,8 +10,8 @@ import { annotate } from '../annotate.js';
 import { documentErrors } from '../documented-errors.js';
 import { forbidden } from '../errors.js';
 import type { Reply } from '../reply.js';
-import type { HttpRequest } from '../request.js';
-import type { Middleware } from '../routes.js';
+import { MiddlewareContextImpl } from '../request-scope.js';
+import type { Middleware, MiddlewareContext } from '../routes.js';
 import { provideHttpMiddleware } from '../server.js';
 import {
   AUTH_STRATEGIES,
@@ -52,7 +52,7 @@ export function provideAuth(
 const authenticate: Middleware = (context, next) => {
   const strategies = inject(AUTH_STRATEGIES);
   const identified = async (): Promise<Reply> => {
-    const found = await identify(strategies, context.request);
+    const found = await identify(strategies, context);
     if (found === undefined) {
       return next();
     }
@@ -71,18 +71,36 @@ const authenticate: Middleware = (context, next) => {
 
 async function identify(
   strategies: readonly AuthStrategy[],
-  request: HttpRequest,
+  context: MiddlewareContext,
 ): Promise<Principal | undefined> {
   for (const strategy of strategies) {
-    let found = strategy.authenticate(request);
+    let found = strategy.authenticate(context.request);
     if (found instanceof Promise) {
       found = await found;
     }
     if (found !== undefined) {
+      checkAccepted(strategy, context);
       return found;
     }
   }
   return undefined;
+}
+
+function checkAccepted(
+  { name, optIn }: AuthStrategy,
+  context: MiddlewareContext,
+): void {
+  if (optIn !== true) {
+    return;
+  }
+  const accepted =
+    context instanceof MiddlewareContextImpl &&
+    context.compiledRoute.docs.accepts.has(name);
+  if (!accepted) {
+    throw forbidden('This route does not take these credentials.', {
+      code: 'credentials_not_accepted',
+    });
+  }
 }
 
 function secured(middleware: Middleware): Middleware {
