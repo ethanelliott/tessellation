@@ -1,3 +1,21 @@
+## 3.1.1 (2026-12-26)
+
+### 🩹 Fixes
+
+- **http:** keep the host of an upstream out of error responses ([#272](https://github.com/ethanelliott/tessellation/pull/272))
+- **http:** leave the query of proxied requests out of traces ([#270](https://github.com/ethanelliott/tessellation/pull/270))
+- **http:** limit how much memory kept idempotent responses take up ([#268](https://github.com/ethanelliott/tessellation/pull/268))
+- **core:** limit how much memory the in-memory cache takes up ([#267](https://github.com/ethanelliott/tessellation/pull/267))
+- **http:** stop one request from hanging a server that has a proxy ([#266](https://github.com/ethanelliott/tessellation/pull/266))
+- **http:** count IPv6 clients by their /64 network in rate limits ([#261](https://github.com/ethanelliott/tessellation/pull/261))
+- **http:** scope idempotency keys to the tenant ([#260](https://github.com/ethanelliott/tessellation/pull/260))
+- **http:** keep the cached responses of tenants apart ([#259](https://github.com/ethanelliott/tessellation/pull/259))
+- **http:** pass redirects of an upstream back instead of following them ([#257](https://github.com/ethanelliott/tessellation/pull/257))
+- **http:** limit every multipart part that is read as a field ([#256](https://github.com/ethanelliott/tessellation/pull/256))
+- **http:** drop the padding after a multipart boundary as it arrives ([#255](https://github.com/ethanelliott/tessellation/pull/255))
+- **http:** refuse an empty certificate or key file ([#253](https://github.com/ethanelliott/tessellation/pull/253))
+- **http:** refuse an undefined issuer or audience in jwtAuth() ([#251](https://github.com/ethanelliott/tessellation/pull/251))
+
 ## 3.1.0 (2026-12-26)
 
 ### 🚀 Features

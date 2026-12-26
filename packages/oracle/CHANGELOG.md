@@ -1,3 +1,9 @@
+## 3.1.1 (2026-12-26)
+
+### 🩹 Fixes
+
+- **oracle:** say in generated migrations that times are taken for UTC ([#252](https://github.com/ethanelliott/tessellation/pull/252))
+
 ## 3.1.0 (2026-12-26)
 
 ### 🚀 Features

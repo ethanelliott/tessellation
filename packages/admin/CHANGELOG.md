@@ -1,3 +1,9 @@
+## 3.1.1 (2026-12-26)
+
+### 🩹 Fixes
+
+- **orm:** read a long decimal in linear time ([#269](https://github.com/ethanelliott/tessellation/pull/269))
+
 ## 3.1.0 (2026-12-26)
 
 This was a version bump only for admin to align it with other projects, there were no code changes.

@@ -1,3 +1,16 @@
+## 3.1.1 (2026-12-26)
+
+### 🩹 Fixes
+
+- **core:** report an error whatever text its message holds ([#271](https://github.com/ethanelliott/tessellation/pull/271))
+- **core:** limit how much memory the in-memory cache takes up ([#267](https://github.com/ethanelliott/tessellation/pull/267))
+- **core:** redact logged secrets at any depth and in class instances ([#265](https://github.com/ethanelliott/tessellation/pull/265))
+- **core:** redact JWTs in logs whatever their field name ([#264](https://github.com/ethanelliott/tessellation/pull/264))
+- **core:** look for passwords in logged text in linear time ([#263](https://github.com/ethanelliott/tessellation/pull/263))
+- **core:** read a CSV row that arrives in small chunks in linear time ([#262](https://github.com/ethanelliott/tessellation/pull/262))
+- **http:** keep the cached responses of tenants apart ([#259](https://github.com/ethanelliott/tessellation/pull/259))
+- **core:** keep the headers of an HTTP client from redirects elsewhere ([#258](https://github.com/ethanelliott/tessellation/pull/258))
+
 ## 3.1.0 (2026-12-26)
 
 ### 🚀 Features

@@ -1,3 +1,30 @@
+## 3.1.1 (2026-12-26)
+
+### 🩹 Fixes
+
+- **cli:** let new applications pass their checks with Yarn 1 ([#254](https://github.com/ethanelliott/tessellation/pull/254))
+- **core:** keep the headers of an HTTP client from redirects elsewhere ([#258](https://github.com/ethanelliott/tessellation/pull/258))
+- **core:** read a CSV row that arrives in small chunks in linear time ([#262](https://github.com/ethanelliott/tessellation/pull/262))
+- **core:** look for passwords in logged text in linear time ([#263](https://github.com/ethanelliott/tessellation/pull/263))
+- **core:** redact JWTs in logs whatever their field name ([#264](https://github.com/ethanelliott/tessellation/pull/264))
+- **core:** redact logged secrets at any depth and in class instances ([#265](https://github.com/ethanelliott/tessellation/pull/265))
+- **core:** limit how much memory the in-memory cache takes up ([#267](https://github.com/ethanelliott/tessellation/pull/267))
+- **core:** report an error whatever text its message holds ([#271](https://github.com/ethanelliott/tessellation/pull/271))
+- **http:** refuse an undefined issuer or audience in jwtAuth() ([#251](https://github.com/ethanelliott/tessellation/pull/251))
+- **http:** refuse an empty certificate or key file ([#253](https://github.com/ethanelliott/tessellation/pull/253))
+- **http:** drop the padding after a multipart boundary as it arrives ([#255](https://github.com/ethanelliott/tessellation/pull/255))
+- **http:** limit every multipart part that is read as a field ([#256](https://github.com/ethanelliott/tessellation/pull/256))
+- **http:** pass redirects of an upstream back instead of following them ([#257](https://github.com/ethanelliott/tessellation/pull/257))
+- **http:** keep the cached responses of tenants apart ([#259](https://github.com/ethanelliott/tessellation/pull/259))
+- **http:** scope idempotency keys to the tenant ([#260](https://github.com/ethanelliott/tessellation/pull/260))
+- **http:** count IPv6 clients by their /64 network in rate limits ([#261](https://github.com/ethanelliott/tessellation/pull/261))
+- **http:** stop one request from hanging a server that has a proxy ([#266](https://github.com/ethanelliott/tessellation/pull/266))
+- **http:** limit how much memory kept idempotent responses take up ([#268](https://github.com/ethanelliott/tessellation/pull/268))
+- **http:** leave the query of proxied requests out of traces ([#270](https://github.com/ethanelliott/tessellation/pull/270))
+- **http:** keep the host of an upstream out of error responses ([#272](https://github.com/ethanelliott/tessellation/pull/272))
+- **oracle:** say in generated migrations that times are taken for UTC ([#252](https://github.com/ethanelliott/tessellation/pull/252))
+- **orm:** read a long decimal in linear time ([#269](https://github.com/ethanelliott/tessellation/pull/269))
+
 ## 3.1.0 (2026-12-26)
 
 ### 🚀 Features
