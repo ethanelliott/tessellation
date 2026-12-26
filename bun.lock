@@ -193,10 +193,8 @@
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "@tessellation/orm": "workspace:*",
-        "oracledb": "^26.2.0",
-      },
-      "devDependencies": {
         "@types/oracledb": "^26.1.0",
+        "oracledb": "^26.2.0",
       },
     },
     "packages/orm": {
@@ -212,13 +210,13 @@
       "dependencies": {
         "@tessellation/core": "workspace:*",
         "@tessellation/orm": "workspace:*",
+        "@types/pg": "^8.23.1",
         "pg": "^8.23.1",
       },
       "devDependencies": {
         "@electric-sql/pglite": "0.6.1",
         "@electric-sql/pglite-pgvector": "0.1.1",
         "@electric-sql/pglite-socket": "0.3.1",
-        "@types/pg": "^8.23.1",
       },
       "peerDependencies": {
         "@electric-sql/pglite": ">=0.6.1",
