@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { request as httpRequest } from 'node:http';
+import { type ClientRequest, request as httpRequest } from 'node:http';
 import { buffer } from 'node:stream/consumers';
 
 import {
@@ -157,23 +157,28 @@ describe.each(TRANSPORTS)('resumable uploads over %s', (transport) => {
     expect(parts.files.size).toBe(1);
   });
 
-  it('goes on where a dropped connection stopped', async () => {
-    const { url, port, finished } = await start();
-    const content = randomBytes(300_000);
-    const uploadUrl = await create(url, content.length);
+  function openPatch(port: number, url: string, size: number): ClientRequest {
     const request = httpRequest({
       port,
       host: '127.0.0.1',
       method: 'PATCH',
-      path: new URL(uploadUrl).pathname,
+      path: new URL(url).pathname,
       headers: {
         ...TUS,
         'upload-offset': '0',
         'content-type': 'application/offset+octet-stream',
-        'content-length': String(content.length),
+        'content-length': String(size),
       },
     });
     request.on('error', () => undefined);
+    return request;
+  }
+
+  it('goes on where a dropped connection stopped', async () => {
+    const { url, port, finished } = await start();
+    const content = randomBytes(300_000);
+    const uploadUrl = await create(url, content.length);
+    const request = openPatch(port, uploadUrl, content.length);
     request.write(content.subarray(0, 100_000));
     await vi.waitFor(async () => {
       expect(await offsetOf(uploadUrl)).toBeGreaterThan(60_000);
@@ -186,6 +191,43 @@ describe.each(TRANSPORTS)('resumable uploads over %s', (transport) => {
     expect([...finished.values()].map((file) => file.equals(content))).toEqual([
       true,
     ]);
+  });
+
+  it.each(['ends', 'drops'])(
+    'keeps what it finished with when an older request %s',
+    async (how) => {
+      const reads: string[] = [];
+      const { url, port, parts } = await start({
+        finished: async ({ stream }) => {
+          reads.push(String(await buffer(stream())));
+          const before = parts.files.size;
+          if (how === 'ends') {
+            older.end('!');
+          } else {
+            older.destroy();
+          }
+          await vi.waitFor(() =>
+            expect(parts.files.size).toBeGreaterThan(before),
+          );
+          reads.push(String(await buffer(stream())));
+        },
+      });
+      const uploadUrl = await create(url, 5);
+      const older = openPatch(port, uploadUrl, 5);
+      older.write('evil');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await patch(uploadUrl, 0, 'clean')).status).toBe(204);
+      expect(reads).toEqual(['clean', 'clean']);
+    },
+  );
+
+  it('goes on with parts from before they had names of their own', async () => {
+    const { url, parts, finished } = await start();
+    const uploadUrl = await create(url, 5);
+    const id = uploadUrl.split('/').at(-1) ?? '';
+    parts.files.set(`uploads/${id}/${'0'.repeat(16)}`, Buffer.from('cl'));
+    expect((await patch(uploadUrl, 2, 'ean')).status).toBe(204);
+    expect(finished.get(id)).toEqual(Buffer.from('clean'));
   });
 
   async function offsetOf(url: string): Promise<number> {

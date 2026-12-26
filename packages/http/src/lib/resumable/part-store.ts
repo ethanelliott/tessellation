@@ -13,6 +13,11 @@ export interface PartStorage {
   ) => AsyncIterable<{ readonly key: string; readonly size: number }>;
 }
 
+interface Part {
+  readonly key: string;
+  readonly size: number;
+}
+
 export interface UploadRecord {
   readonly size: number;
   readonly metadata: Readonly<Record<string, string>>;
@@ -27,6 +32,7 @@ export interface UploadProgress extends UploadRecord {
 
 const RECORD = 'upload.json';
 const OFFSET_DIGITS = 16;
+const PART = /^(\d{16})(?:-[0-9a-f]{16})?$/;
 const ID = /^([0-9a-z]{9})-[0-9a-f]{32}$/;
 
 export class PartStore {
@@ -58,7 +64,8 @@ export class PartStore {
 
   async add(id: string, offset: number, bytes: Uint8Array): Promise<void> {
     const name = String(offset).padStart(OFFSET_DIGITS, '0');
-    await this.storage.put(this.key(id, name), bytes);
+    const own = randomBytes(8).toString('hex');
+    await this.storage.put(this.key(id, `${name}-${own}`), bytes);
   }
 
   async *read({ parts }: UploadProgress): AsyncGenerator<Uint8Array> {
@@ -92,13 +99,24 @@ export class PartStore {
   private async received(
     id: string,
   ): Promise<Pick<UploadProgress, 'offset' | 'parts'>> {
+    const largest = new Map<number, Part>();
+    const folder = this.key(id, '');
+    for await (const part of this.storage.list(folder)) {
+      const start = PART.exec(part.key.slice(folder.length))?.[1];
+      const at = Number(start);
+      if (start !== undefined && part.size > (largest.get(at)?.size ?? 0)) {
+        largest.set(at, part);
+      }
+    }
     const parts: string[] = [];
     let offset = 0;
-    for await (const { key, size } of this.storage.list(this.key(id, ''))) {
-      if (key === this.key(id, String(offset).padStart(OFFSET_DIGITS, '0'))) {
-        parts.push(key);
-        offset += size;
-      }
+    for (
+      let part = largest.get(0);
+      part !== undefined;
+      part = largest.get(offset)
+    ) {
+      parts.push(part.key);
+      offset += part.size;
     }
     return { offset, parts };
   }
