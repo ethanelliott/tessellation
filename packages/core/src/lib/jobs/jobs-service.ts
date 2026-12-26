@@ -365,6 +365,7 @@ export class Jobs {
     this.metrics
       .histogram('job_duration_seconds', 'Job run duration in seconds.', {
         labels: ['job', 'outcome'],
+        unit: 's',
         buckets: [0.01, 0.1, 0.5, 1, 5, 15, 60, 300, 900, 3600],
       })
       .observe(state.lastDurationMs / 1000, {

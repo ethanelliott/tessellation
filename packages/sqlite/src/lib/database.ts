@@ -116,7 +116,7 @@ export class SqliteDatabase
     this.durations = inject(MetricsRegistry).histogram(
       'db_query_duration_seconds',
       'Database query duration in seconds, by operation.',
-      { labels: ['database', 'operation', 'outcome'] },
+      { labels: ['database', 'operation', 'outcome'], unit: 's' },
     );
   }
 

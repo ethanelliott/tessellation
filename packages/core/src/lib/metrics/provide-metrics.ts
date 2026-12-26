@@ -105,9 +105,10 @@ const OTLP_METRIC_EXPORTER = new InjectionToken<OtlpMetricExporter | null>(
       if (target === undefined) {
         return null;
       }
+      const { interval, temporality } = inject(OtelConfig).metrics;
       return new OtlpMetricExporter(
         inject(MetricsRegistry),
-        { ...target, interval: inject(OtelConfig).metrics.interval },
+        { ...target, interval, temporality },
         inject(Logger).child('metrics'),
       );
     },

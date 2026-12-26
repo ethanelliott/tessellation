@@ -648,7 +648,15 @@ metrics:
 ```
 
 Once the `otel` section has an endpoint, every metric is also pushed over
-OTLP, every `otel.metrics.interval` and once more on shutdown.
+OTLP, every `otel.metrics.interval` and once more on shutdown. Give a metric a
+`unit` in the [UCUM](https://ucum.org) notation, such as `s`, `By` or
+`{order}`, to export it too.
+
+Counters and histograms are exported as totals since the start. A backend that
+stores each point as a row, such as ClickHouse, is easier to query with
+`otel.metrics.temporality: delta`: each export then has only what was added
+since the last one that arrived, so a count is a sum. An export that fails is
+made up for by the next.
 
 ## Tracing
 
@@ -689,15 +697,16 @@ otel:
 The standard environment variables give the defaults, so an application runs
 unchanged under an OpenTelemetry operator. Config files override them.
 
-| Variable                                            | Setting                  |
-| --------------------------------------------------- | ------------------------ |
-| `OTEL_SERVICE_NAME`                                 | `application.name`       |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`                       | `otel.endpoint`          |
-| `OTEL_EXPORTER_OTLP_HEADERS`                        | `otel.headers`           |
-| `OTEL_RESOURCE_ATTRIBUTES`                          | `otel.resource`          |
-| `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_ENDPOINT` | `otel.<signal>.endpoint` |
-| `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter` |
-| `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`  |
+| Variable                                            | Setting                    |
+| --------------------------------------------------- | -------------------------- |
+| `OTEL_SERVICE_NAME`                                 | `application.name`         |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                       | `otel.endpoint`            |
+| `OTEL_EXPORTER_OTLP_HEADERS`                        | `otel.headers`             |
+| `OTEL_RESOURCE_ATTRIBUTES`                          | `otel.resource`            |
+| `OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_ENDPOINT` | `otel.<signal>.endpoint`   |
+| `OTEL_{LOGS,METRICS,TRACES}_EXPORTER`               | `otel.<signal>.exporter`   |
+| `OTEL_METRIC_EXPORT_INTERVAL`                       | `otel.metrics.interval`    |
+| `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | `otel.metrics.temporality` |
 
 ## Profiling
 
