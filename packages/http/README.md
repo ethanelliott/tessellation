@@ -568,7 +568,8 @@ way back: the content, caching and range headers, `location`, `retry-after`
 and `www-authenticate`. `requestHeaders` and `responseHeaders` add to those
 lists, `cookies: true` passes cookies both ways, and `headers` sets headers on
 the upstream request. The upstream request also gets `x-forwarded-for`,
-`x-forwarded-host` and a `traceparent` from its client span.
+`x-forwarded-host` and a `traceparent` from its client span, which has the
+upstream's URL without the query.
 
 If the upstream can't be reached the answer is a 502 (`upstream_unreachable`).
 If it hasn't sent its headers within `timeout` (default 30s) the answer is a
