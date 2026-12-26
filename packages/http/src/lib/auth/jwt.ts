@@ -37,15 +37,15 @@ export interface JwtAuthOptions {
   jwksMaxAge?: settings.Duration;
   /** Accepted algorithms. Defaults to HS256 with a secret, otherwise RS256, PS256, ES256 and EdDSA. */
   algorithms?: readonly Algorithm[];
-  /** Required `iss`, one of these values. */
+  /** Required `iss`, one of these values. Leave it out to accept any; `undefined` throws, as a missing setting would otherwise turn the check off. */
   issuer?: string | readonly string[];
-  /** Required `aud`, at least one of these values. */
+  /** Required `aud`, at least one of these values. Leave it out to accept any; `undefined` throws, as for `issuer`. */
   audience?: string | readonly string[];
   /**
    * Required `typ` header, such as `at+jwt` for access tokens (RFC 9068), so
    * that no other token signed with the same key passes for one. Compared
-   * without case, and with or without `application/`. Any type is accepted by
-   * default.
+   * without case, and with or without `application/`. Leave it out to accept
+   * any; `undefined` throws, as for `issuer`.
    */
   type?: string;
   /** Allowed clock skew for `exp`/`nbf`. Defaults to 5s. */
@@ -130,7 +130,18 @@ export function jwtVerifier(
   return (token) => verifyToken(token, verifier);
 }
 
+function refuseUndefinedChecks(options: JwtAuthOptions): void {
+  for (const option of ['issuer', 'audience', 'type'] as const) {
+    if (option in options && options[option] === undefined) {
+      throw new Error(
+        `jwtAuth() got undefined for ${option}, which would turn that check off. Give it a value, or leave the option out to accept any.`,
+      );
+    }
+  }
+}
+
 function createVerifier(options: JwtAuthOptions): Verifier {
+  refuseUndefinedChecks(options);
   const keys = keySource(options);
   const algorithms = acceptedAlgorithms(options, keys);
   for (const option of ['jwksCooldown', 'jwksMaxAge'] as const) {

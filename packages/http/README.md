@@ -770,6 +770,11 @@ JWK's declared `alg`, and an EC key's curve, must match the token's algorithm.
 RSA keys need at least 2048 bits, and `jwksUrl` must use HTTPS unless it
 points at localhost.
 
+`issuer`, `audience` and `type` are only checked when they are given.
+`undefined` for one of them throws, since it usually comes from a setting that
+is missing. To make one optional, leave it out:
+`...(audience !== undefined && { audience })`.
+
 An identity provider often signs id tokens with the same key as its access
 tokens, and for the same audience when that is the client id. Set
 `type: 'at+jwt'` when the provider marks its access tokens so (RFC 9068), and

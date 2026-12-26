@@ -32,6 +32,7 @@ import {
   forMethods,
   HttpServer,
   jwtAuth,
+  jwtVerifier,
   type Middleware,
   principal,
   provideAuth,
@@ -557,6 +558,18 @@ describe('jwtAuth', () => {
       (await get(`${ecUrl}/me`, bearer(sign384('ES384', 'sha384')))).body.id,
     ).toBe('ES384');
   });
+
+  it.each(['issuer', 'audience', 'type'])(
+    'refuses undefined for %s, which would turn the check off',
+    (option) => {
+      const missing = { secret: SECRET, [option]: undefined };
+      const message = `jwtAuth() got undefined for ${option}`;
+
+      expect(() => jwtAuth(missing)).toThrow(message);
+      expect(() => jwtVerifier(missing)).toThrow(message);
+      expect(() => jwtAuth({ secret: SECRET })).not.toThrow();
+    },
+  );
 
   it('refuses RSA keys under 2048 bits and JWKS over plain HTTP', () => {
     const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 1024 });
