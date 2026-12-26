@@ -81,13 +81,22 @@ export async function generateMigration(
     down,
     warnings,
   });
-  await mkdir(options.directory, { recursive: true });
+  const file = await writeMigration(options.directory, options.name, source);
+  return { file, source, changes, warnings };
+}
+
+export async function writeMigration(
+  directory: string,
+  name: string,
+  source: string,
+): Promise<string> {
+  await mkdir(directory, { recursive: true });
   const file = join(
-    options.directory,
-    `${await nextNumber(options.directory)}_${slug(options.name)}.ts`,
+    directory,
+    `${await nextNumber(directory)}_${slug(name)}.ts`,
   );
   await writeFile(file, source, { flag: 'wx' });
-  return { file, source, changes, warnings };
+  return file;
 }
 
 function reverseChanges(
