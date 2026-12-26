@@ -18,7 +18,7 @@ import {
   Pending,
   validate,
   validateParams,
-  type ValidationIssue,
+  ValidationIssues,
 } from './validation.js';
 
 export interface RunnerOptions {
@@ -140,7 +140,7 @@ export class RouteRunner {
   }
 
   private inputs(call: RouteCall): HandlerInputs | Promise<HandlerInputs> {
-    const issues: ValidationIssue[] = [];
+    const issues = new ValidationIssues();
     const params = validateParams(call.route, call.rawParams, issues);
     return params instanceof Promise
       ? params.then((resolved) => this.queryAndBody(call, resolved, issues))
@@ -150,7 +150,7 @@ export class RouteRunner {
   private queryAndBody(
     call: RouteCall,
     params: unknown,
-    issues: ValidationIssue[],
+    issues: ValidationIssues,
   ): HandlerInputs | Promise<HandlerInputs> {
     const { route, request } = call;
     let query: unknown = parseQuery(request.queryString);
@@ -199,17 +199,17 @@ function toReply(value: unknown): Reply {
 interface PartialInputs {
   readonly params: unknown;
   readonly query: unknown;
-  readonly issues: ValidationIssue[];
+  readonly issues: ValidationIssues;
 }
 
 function checked(
   inputs: HandlerInputs,
-  issues: readonly ValidationIssue[],
+  issues: ValidationIssues,
 ): HandlerInputs {
-  if (issues.length > 0) {
+  if (issues.count > 0) {
     throw badRequest(invalidRequestDetail(issues), {
       code: 'validation_failed',
-      details: { issues },
+      details: { issues: issues.listed },
     });
   }
   return inputs;

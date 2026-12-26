@@ -1,4 +1,5 @@
 import type { Column, ReferentialAction } from './columns.js';
+import type { OrderBy } from './find-options.js';
 import {
   type AnyRelation,
   type AnyTable,
@@ -68,6 +69,15 @@ interface OneOptions {
   index?: boolean;
 }
 
+/** How the rows of a `many()` or `manyToMany()` relation are read. */
+interface ManyOptions<Target extends AnyTable> {
+  /**
+   * The order of the rows, unless a query gives another. Rows that it leaves
+   * equal, or all rows without it, are in the order of the primary key.
+   */
+  orderBy?: OrderBy<Target>;
+}
+
 /**
  * Declares how a table's rows link to another table's. Every key is checked
  * against the tables' columns, and the two sides must hold the same type of
@@ -98,17 +108,19 @@ export interface RelationBuilder<T extends AnyTable> {
   /**
    * The rows of the target whose `to` column points to this row's primary
    * key, or its column `from`. Adds no foreign key: declare it with `one()`
-   * on the target.
+   * on the target. `orderBy` is their order: `{ position: 'asc' }`.
    */
   many: {
     <Target extends AnyTable>(
       target: Target,
       to: KeysTaking<Target, ValueAt<T, SoleKey<T>>>,
+      options?: ManyOptions<Target>,
     ): Many<Target>;
     <Target extends AnyTable, F extends KeyOf<T>>(
       target: Target,
       to: KeysTaking<Target, ValueAt<T, F>>,
       from: F,
+      options?: ManyOptions<Target>,
     ): Many<Target>;
   };
   /**
@@ -123,7 +135,7 @@ export interface RelationBuilder<T extends AnyTable> {
     keys: {
       from: KeysTaking<L, ValueAt<T, SoleKey<T>>>;
       to: KeysTaking<L, ValueAt<Target, SoleKey<Target>>>;
-    },
+    } & ManyOptions<Target>,
   ) => Many<Target>;
 }
 
@@ -136,7 +148,7 @@ export interface RelationBuilder<T extends AnyTable> {
  * export const recipes = relations(recipeTable, (r) => ({
  *   author: r.one(users, 'authorId', { onDelete: 'cascade' }),
  *   parent: r.one(recipeTable, 'parentId'),
- *   steps: r.many(steps, 'recipeId'),
+ *   steps: r.many(steps, 'recipeId', { orderBy: { position: 'asc' } }),
  *   tags: r.manyToMany(tags, recipeTags, { from: 'recipeId', to: 'tagId' }),
  * }));
  * ```
@@ -157,35 +169,54 @@ export function relations<T extends AnyTable, const R extends Relations>(
 }
 
 function builderFor(table: AnyTable): unknown {
+  return { one: oneOf(table), ...manyOf(table) };
+}
+
+function oneOf(table: AnyTable): unknown {
+  return (
+    target: AnyTable,
+    from: string,
+    ...rest: [OneOptions?] | [string, OneOptions?]
+  ): AnyRelation => {
+    columnOf(table, from);
+    const [to, options = {}] =
+      typeof rest[0] === 'string' ? [rest[0], rest[1]] : [undefined, rest[0]];
+    return {
+      kind: 'one',
+      target,
+      from,
+      to: to ?? soleKey(target),
+      onDelete:
+        options.foreignKey === false || metaOf(target).view !== undefined
+          ? undefined
+          : (options.onDelete ?? 'no action'),
+      index: options.index ?? true,
+    };
+  };
+}
+
+function manyOf(table: AnyTable): object {
   return {
-    one: (
+    many: (
       target: AnyTable,
-      from: string,
-      ...rest: [OneOptions?] | [string, OneOptions?]
+      to: string,
+      ...rest: [AnyOrder?] | [string, AnyOrder?]
     ): AnyRelation => {
-      columnOf(table, from);
-      const [to, options = {}] =
+      columnOf(target, to);
+      const [from, options] =
         typeof rest[0] === 'string' ? [rest[0], rest[1]] : [undefined, rest[0]];
       return {
-        kind: 'one',
+        kind: 'many',
         target,
-        from,
-        to: to ?? soleKey(target),
-        onDelete:
-          options.foreignKey === false || metaOf(target).view !== undefined
-            ? undefined
-            : (options.onDelete ?? 'no action'),
-        index: options.index ?? true,
+        from: from ?? soleKey(table),
+        to,
+        ...orderOf(target, options),
       };
-    },
-    many: (target: AnyTable, to: string, from?: string): AnyRelation => {
-      columnOf(target, to);
-      return { kind: 'many', target, from: from ?? soleKey(table), to };
     },
     manyToMany: (
       target: AnyTable,
       link: AnyTable,
-      { from, to }: Omit<Link, 'table'>,
+      { from, to, ...options }: Omit<Link, 'table'> & AnyOrder,
     ): AnyRelation => {
       columnOf(link, from);
       columnOf(link, to);
@@ -195,9 +226,22 @@ function builderFor(table: AnyTable): unknown {
         from: soleKey(table),
         to: soleKey(target),
         link: { table: link, from, to },
+        ...orderOf(target, options),
       };
     },
   };
+}
+
+type AnyOrder = Pick<Many<AnyTable>, 'orderBy'>;
+
+function orderOf(target: AnyTable, { orderBy }: AnyOrder = {}): AnyOrder {
+  if (orderBy === undefined) {
+    return {};
+  }
+  for (const key of Object.keys(orderBy)) {
+    columnOf(target, key);
+  }
+  return { orderBy };
 }
 
 function soleKey(table: AnyTable): string {

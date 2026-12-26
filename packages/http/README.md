@@ -787,6 +787,24 @@ there is none; `principal({ optional: true })` returns `undefined` instead.
 With `jwtAuth()`, that 401 has `WWW-Authenticate: Bearer`. API keys and session
 cookies have no such challenge, so on their own they leave the header out.
 
+To call another service for the same user, pass on the token that `jwtAuth()`
+checked. `credential()` returns it as a `Secret`:
+
+```ts
+provideHttpClient(Weather, {
+  baseUrl: 'https://weather.internal',
+  headers: () => ({ authorization: `Bearer ${credential().reveal()}` }),
+});
+```
+
+- The client sends it only to the origin of `baseUrl`, also after a redirect.
+  The other service has to accept the token, so its audience must cover both.
+- It throws 401 when nobody is signed in, and 403 for a session or an API key,
+  which only this application takes. `credential({ optional: true })` returns
+  `undefined` for all of these.
+- The principal doesn't contain it, so logging or returning one is safe.
+- In a strategy of your own, return `withCredential(principal, token)`.
+
 `forMethods(methods, middleware)` applies middleware only to routes with those
 methods, so a group can require authentication for writes alone. Routes it
 skips leave it out of their OpenAPI document too:
@@ -1642,6 +1660,33 @@ http:
 
 `transport: auto` uses uWebSockets.js when it loads and falls back to
 `node:http`. With `tls`, or on Bun, it uses Node's server from the start.
+
+### Leave out the native module
+
+uWebSockets.js takes 91 MB, since it has binaries for every platform. Leave it
+out where it isn't used: on Bun, with `tls`, or with `transport: node`. Set
+`transport: node` when you do, or the server logs a warning when it starts on
+Node.js.
+
+With npm or Bun, in the `package.json` at the root:
+
+```json
+{ "overrides": { "uWebSockets.js": "file:./none" } }
+```
+
+There is no `none` directory, so nothing is installed for this optional
+dependency. With Yarn:
+
+```json
+{ "resolutions": { "uWebSockets.js": "link:./none" } }
+```
+
+With pnpm, in `pnpm-workspace.yaml`. It then needs no `blockExoticSubdeps: false`:
+
+```yaml
+overrides:
+  uWebSockets.js: '-'
+```
 
 ### HTTPS and HTTP/2
 

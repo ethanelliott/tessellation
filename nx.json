@@ -9,7 +9,10 @@
       "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
       "!{projectRoot}/tsconfig.spec.json"
     ],
-    "sharedGlobals": []
+    "sharedGlobals": [
+      "{workspaceRoot}/.github/actions/setup/action.yml",
+      "{workspaceRoot}/.github/workflows/ci.yml"
+    ]
   },
   "plugins": [
     {
@@ -106,7 +109,11 @@
     },
     "lint": {
       "command": "bun lint",
-      "inputs": ["...", "{workspaceRoot}/package.json"]
+      "inputs": [
+        "...",
+        "{workspaceRoot}/package.json",
+        "{workspaceRoot}/tools/eslint-plugin/*.mts"
+      ]
     },
     "test": {
       "dependsOn": ["^build"]

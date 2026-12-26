@@ -13,12 +13,19 @@ import {
   readinessCheck,
   type settings,
 } from '@tessellation/core';
+import { provideMigratedDatabase } from '@tessellation/core/integration';
 import type { AnyTable, Migrations } from '@tessellation/orm';
-import { checkSchema, withoutMigrations } from '@tessellation/orm/dialect';
+import {
+  checkSchema,
+  examineMigrationList,
+  warnOfUnlisted,
+  withoutMigrations,
+} from '@tessellation/orm/dialect';
 
 import { type SqliteSettings, sqliteShape } from './config.js';
 import { SqliteDatabase } from './database.js';
 import { examineFile } from './doctor.js';
+import { migratedFile } from './migrated-file.js';
 
 /** A SQLite database: inject it to query, and configure it under `name`. */
 export class DatabaseDefinition extends InjectionToken<SqliteDatabase> {
@@ -115,6 +122,14 @@ export function provideDatabase(
         program: 'tessellation-sqlite',
       });
     }),
+    provideMigratedDatabase(database.name, () => {
+      const config = inject(database.config);
+      return migratedFile(
+        inject(database),
+        config,
+        migrations ?? config.migrations,
+      );
+    }),
     provideDoctorCheck({
       name: `the database ${database.name}`,
       connects: true,
@@ -124,9 +139,27 @@ export function provideDatabase(
           migrations,
         }),
     }),
+    ...checkMigrationList(database, migrations),
     readinessCheck(database.name, async () => inject(database).ping(), {
       timeout: 2000,
       cache: 1000,
+    }),
+  ];
+}
+
+function checkMigrationList(
+  { name, config }: DatabaseDefinition,
+  migrations: Migrations | undefined,
+): Provider[] {
+  return [
+    onStart(async () => {
+      const log = inject(Logger).child(name);
+      await warnOfUnlisted(migrations, inject(config).migrations, log);
+    }),
+    provideDoctorCheck({
+      name: `the migrations of ${name}`,
+      run: async () =>
+        examineMigrationList(name, migrations, inject(config).migrations),
     }),
   ];
 }

@@ -1,0 +1,26 @@
+name: Set up
+description: Installs Bun, Node.js and the dependencies, and finds the commits to compare for affected projects.
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version-file: package.json
+
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 26
+
+    - run: bun install --frozen-lockfile
+      shell: bash
+
+    - name: Check that uWebSockets.js was installed
+      shell: bash
+      run: |
+        test -e packages/http/node_modules/uWebSockets.js/package.json || {
+          echo '::error::bun did not install uWebSockets.js (see the install log). Re-run the job.'
+          exit 1
+        }
+
+    - uses: nrwl/nx-set-shas@v4

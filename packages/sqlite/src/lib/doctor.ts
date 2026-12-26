@@ -5,11 +5,11 @@ import {
   type DatabaseFinding,
   examineDatabase,
   migrationFindings,
-  readMigrations,
 } from '@tessellation/orm/dialect';
 
 import type { SqliteSettings } from './config.js';
 import { SqliteDatabase } from './database.js';
+import { pending } from './migrated-file.js';
 
 export async function examineFile(
   name: string,
@@ -37,7 +37,10 @@ export async function examineFile(
     ];
   }
   if (!existsSync(path)) {
-    return newFile(name, given.migrations ?? settings.migrations);
+    return migrationFindings(
+      name,
+      await pending(given.migrations ?? settings.migrations),
+    );
   }
   await using database = new SqliteDatabase(
     name,
@@ -48,16 +51,4 @@ export async function examineFile(
     tables: given.tables,
     program: 'tessellation-sqlite',
   });
-}
-
-async function newFile(
-  name: string,
-  migrations: string | Migrations | undefined,
-): Promise<DatabaseFinding[]> {
-  const files =
-    migrations === undefined ? [] : await readMigrations(migrations);
-  return migrationFindings(
-    name,
-    files.map((file) => ({ name: file.name, state: 'pending' })),
-  );
 }

@@ -26,7 +26,10 @@ export async function selectTransport(
         cause: error,
       });
     }
-    log.warn('uWebSockets.js is unavailable; using node:http', { err: error });
+    log.warn(
+      'uWebSockets.js is unavailable; using node:http. Set http.transport to node if that is what you want',
+      { err: error },
+    );
     return nodeTransport;
   }
 }

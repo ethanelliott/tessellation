@@ -11,6 +11,10 @@ import {
   COMMANDS,
   type RegisteredCommand,
 } from './commands.js';
+import {
+  MIGRATED_DATABASES,
+  MIGRATION_COMMANDS,
+} from './migration-commands.js';
 
 /** How `runCommand()` runs a command. */
 export interface RunCommandOptions {
@@ -71,8 +75,15 @@ function commandsOf(app: Application): Map<string, RegisteredCommand> {
     }
     commands.set(command.name, command);
   }
-  if (!commands.has(doctorCommand.name)) {
-    commands.set(doctorCommand.name, doctorCommand);
+  const databases =
+    app.injector.get(MIGRATED_DATABASES, { optional: true }) ?? [];
+  for (const command of [
+    doctorCommand,
+    ...(databases.length === 0 ? [] : MIGRATION_COMMANDS),
+  ]) {
+    if (!commands.has(command.name)) {
+      commands.set(command.name, command);
+    }
   }
   return commands;
 }

@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import { CONFIG_SECTIONS, provideConfig } from '../config/config-section.js';
 import { ConfigService } from '../config/config-service.js';
 import { type InjectOptions, runInInjectionContext } from '../di/inject.js';
@@ -242,6 +244,7 @@ class StandardApplication extends Application {
       }
     }
 
+    await nextTurn();
     try {
       await this.injector.destroy();
     } catch (error) {

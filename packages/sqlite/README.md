@@ -142,30 +142,40 @@ export async function down(db: MigrationContext): Promise<void> {
 `-- tessellation: no-transaction`, for statements such as `vacuum`.
 
 A program that is bundled or compiled, such as with `bun compile`, has no
-directory to read. Give it the migrations themselves, each under the name of its
-file:
+directory to read. `tessellation-sqlite index` writes `migrations/index.ts`, which
+exports all of them:
 
 ```ts
-import * as createProjects from '../migrations/0001_create_projects.ts';
+import { migrations } from '../migrations/index.ts';
 
-provideDatabase({
-  migrations: { '0001_create_projects.ts': createProjects },
-  tables,
-});
+provideDatabase({ migrations, tables });
 ```
 
-A `.sql` file is given as its text. The names are those that the directory would
-give, so a database can go from one to the other, and the
-`tessellation-sqlite` command keeps working on the directory in the config files.
-The text of a module isn't known to the program, so it can't tell when an
-applied one has changed. Pass `tables` too, to be told on start when a migration
-is missing from the list.
+- `generate` adds each new migration to it. After writing or changing a file by
+  hand, run `index` again. `check` exits 1 when you forgot, so run it in CI.
+- You can also list them yourself, each under the name of its file:
+  `{ '0001_create_projects.ts': createProjects }`, with the text of the file for
+  `.sql`.
+- Keep `sqlite.migrations` in the config files: the `tessellation-sqlite` command
+  works on that directory. Where it's there, the application warns on start about
+  migrations that the list leaves out, and `doctor` reports them.
+- A database can go from the directory to the list and back. The program doesn't
+  know the text of a module, though, so it can't tell when an applied one has
+  changed.
 
 `db.rollback(steps)` runs the `down` of the last `steps` migrations
 applied, newest first, and forgets them. It refuses one whose file changed or
 that has no `down`.
 
 `db.migrationStatus()` reports each migration without applying any.
+
+The application has a command for each, which also works in a compiled program
+and doesn't apply what is pending first ([more](../../docs/deployment.md#undo-a-migration)):
+
+```sh
+node src/main.ts run migrations
+node src/main.ts run rollback --steps 1
+```
 
 ## Tables
 

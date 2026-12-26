@@ -9,6 +9,7 @@ import {
   describeTables,
   quoted,
 } from './schema.js';
+import { templateLiteral } from './template-literal.js';
 
 export interface RenderedMigration {
   readonly statements: readonly string[];
@@ -80,13 +81,22 @@ export async function generateMigration(
     down,
     warnings,
   });
-  await mkdir(options.directory, { recursive: true });
+  const file = await writeMigration(options.directory, options.name, source);
+  return { file, source, changes, warnings };
+}
+
+export async function writeMigration(
+  directory: string,
+  name: string,
+  source: string,
+): Promise<string> {
+  await mkdir(directory, { recursive: true });
   const file = join(
-    options.directory,
-    `${await nextNumber(options.directory)}_${slug(options.name)}.ts`,
+    directory,
+    `${await nextNumber(directory)}_${slug(name)}.ts`,
   );
   await writeFile(file, source, { flag: 'wx' });
-  return { file, source, changes, warnings };
+  return file;
 }
 
 function reverseChanges(
@@ -150,17 +160,9 @@ function statements(
 
 function step(name: string, sql: readonly string[]): string {
   const body = sql.map(
-    (statement) => `  await db.query(${template(statement)});`,
+    (statement) => `  await db.query(${templateLiteral(statement)});`,
   );
   return `export async function ${name}(db: MigrationContext): Promise<void> {\n${body.join('\n')}\n}`;
-}
-
-function template(text: string): string {
-  const escaped = text
-    .replaceAll('\\', '\\\\')
-    .replaceAll('`', '\\`')
-    .replaceAll('${', '\\${');
-  return `\`${escaped}\``;
 }
 
 function renameHints(

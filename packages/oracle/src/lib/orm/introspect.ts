@@ -16,25 +16,30 @@ import { sql } from '../sql.js';
 
 type AnyRow = Readonly<Record<string, unknown>>;
 
-const HERE = sql`sys_context('userenv', 'current_schema')`;
+const CURRENT_SCHEMA = sql`select sys_context('userenv', 'current_schema') as name from dual`;
 
-const TABLES = sql`(
+function tablesOf(owner: string): SqlQuery {
+  return sql`(
   select table_name from all_tables
-  where owner = ${HERE} and dropped = 'NO' and secondary = 'N'
+  where owner = ${owner} and dropped = 'NO' and secondary = 'N'
     and nested = 'NO' and table_name not like 'VECTOR$%'
 )`;
+}
 
-const COLUMNS = sql`select c.table_name as "table", c.column_name as name, c.data_type as type,
+function columnsOf(owner: string): SqlQuery {
+  return sql`select c.table_name as "table", c.column_name as name, c.data_type as type,
     c.char_length as length, c.char_used, c.data_precision as "precision", c.data_scale as scale,
     c.vector_info, c.nullable, c.data_default_vc as "default", c.identity_column as identity,
     c.virtual_column as generated, m.comments
   from all_tab_cols c
   left join all_col_comments m on m.owner = c.owner and m.table_name = c.table_name
     and m.column_name = c.column_name
-  where c.owner = ${HERE} and c.user_generated = 'YES' and c.table_name in ${TABLES}
+  where c.owner = ${owner} and c.user_generated = 'YES' and c.table_name in ${tablesOf(owner)}
   order by c.table_name, c.column_id`;
+}
 
-const CONSTRAINTS = sql`select c.table_name as "table", c.constraint_name as name, c.constraint_type as type,
+function constraintsOf(owner: string): SqlQuery {
+  return sql`select c.table_name as "table", c.constraint_name as name, c.constraint_type as type,
     c.search_condition_vc as condition, c.delete_rule, r.table_name as references_table,
     (select json_arrayagg(k.column_name order by k.position) from all_cons_columns k
       where k.owner = c.owner and k.constraint_name = c.constraint_name) as columns,
@@ -42,43 +47,52 @@ const CONSTRAINTS = sql`select c.table_name as "table", c.constraint_name as nam
       where k.owner = r.owner and k.constraint_name = r.constraint_name) as references
   from all_constraints c
   left join all_constraints r on r.owner = c.r_owner and r.constraint_name = c.r_constraint_name
-  where c.owner = ${HERE} and c.constraint_type in ('P', 'R', 'C') and c.table_name in ${TABLES}
+  where c.owner = ${owner} and c.constraint_type in ('P', 'R', 'C') and c.table_name in ${tablesOf(owner)}
   order by c.table_name, c.constraint_name`;
+}
 
-const INDEXES = sql`select i.table_name as "table", i.index_name as name, i.uniqueness,
+function indexesOf(owner: string): SqlQuery {
+  return sql`select i.table_name as "table", i.index_name as name, i.uniqueness,
     c.column_name, c.descend, e.column_expression as expression
   from all_indexes i
   join all_ind_columns c on c.index_owner = i.owner and c.index_name = i.index_name
   left join all_ind_expressions e on e.index_owner = c.index_owner
     and e.index_name = c.index_name and e.column_position = c.column_position
-  where i.table_owner = ${HERE} and i.index_type in ('NORMAL', 'FUNCTION-BASED NORMAL')
-    and i.table_name in ${TABLES}
+  where i.table_owner = ${owner} and i.index_type in ('NORMAL', 'FUNCTION-BASED NORMAL')
+    and i.table_name in ${tablesOf(owner)}
     and not exists (
       select 1 from all_constraints k where k.owner = i.table_owner
         and k.constraint_type = 'P' and k.index_name = i.index_name
     )
   order by i.table_name, i.index_name, c.column_position`;
+}
 
-const VIEWS = sql`select o.object_id as id, o.object_name as name, v.text_vc as query, m.comments
+function viewsOf(owner: string): SqlQuery {
+  return sql`select o.object_id as id, o.object_name as name, v.text_vc as query, m.comments
   from all_objects o
   join all_views v on v.owner = o.owner and v.view_name = o.object_name
   join all_tab_comments m on m.owner = o.owner and m.table_name = o.object_name
-  where o.owner = ${HERE} and o.object_type = 'VIEW'`;
+  where o.owner = ${owner} and o.object_type = 'VIEW'`;
+}
 
-const MATERIALIZED_VIEWS = sql`select o.object_id as id, o.object_name as name, v.query, m.comments
+function materializedViewsOf(owner: string): SqlQuery {
+  return sql`select o.object_id as id, o.object_name as name, v.query, m.comments
   from all_objects o
   join all_mviews v on v.owner = o.owner and v.mview_name = o.object_name
   join all_mview_comments m on m.owner = o.owner and m.mview_name = o.object_name
-  where o.owner = ${HERE} and o.object_type = 'MATERIALIZED VIEW'`;
+  where o.owner = ${owner} and o.object_type = 'MATERIALIZED VIEW'`;
+}
 
 export async function introspect(
   executor: Pick<Executor<SqlQuery>, 'query'>,
 ): Promise<DatabaseSchema> {
-  const columns = await executor.query(COLUMNS);
-  const constraints = await executor.query(CONSTRAINTS);
-  const indexes = readIndexes((await executor.query(INDEXES)).rows);
-  const plain = await executor.query(VIEWS);
-  const kept = await executor.query(MATERIALIZED_VIEWS);
+  const schema = await executor.query(CURRENT_SCHEMA);
+  const owner = text(schema.rows[0]?.['name']);
+  const columns = await executor.query(columnsOf(owner));
+  const constraints = await executor.query(constraintsOf(owner));
+  const indexes = readIndexes((await executor.query(indexesOf(owner))).rows);
+  const plain = await executor.query(viewsOf(owner));
+  const kept = await executor.query(materializedViewsOf(owner));
   const views = [
     ...plain.rows.map((row) => ({ row, materialized: false })),
     ...kept.rows.map((row) => ({ row, materialized: true })),

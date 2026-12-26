@@ -47,6 +47,8 @@ export interface Many<Target extends AnyTable> {
   readonly to: string;
   /** Where the links are, for `r.manyToMany()`. */
   readonly link?: Link;
+  /** The order of the rows, unless a query gives another. */
+  readonly orderBy?: Readonly<Record<string, 'asc' | 'desc'>>;
 }
 
 export type AnyRelation = One<AnyTable, boolean> | Many<AnyTable>;

@@ -3,6 +3,7 @@ import { createHmac, type KeyObject, timingSafeEqual } from 'node:crypto';
 import { settings } from '@tessellation/core';
 
 import { isJsonObject } from '../json.js';
+import { withCredential } from './credential.js';
 import { invalidToken } from './invalid-token.js';
 import { Jwks } from './jwks.js';
 import {
@@ -97,7 +98,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthStrategy {
         return undefined;
       }
       const claims = await verifyToken(token, verifier);
-      return { ...toPrincipal(claims), strategy: name };
+      return withCredential({ ...toPrincipal(claims), strategy: name }, token);
     },
   };
   return withReview(strategy, () =>

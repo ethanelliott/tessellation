@@ -47,7 +47,8 @@ CMD ["node", "--enable-source-maps", "src/main.ts"]
   native module built for one platform. Install the dependencies in an image
   of the same OS and architecture as the one that runs, as above. When
   uWebSockets.js is missing, the server falls back to `node:http` and logs a
-  warning; `http.transport: node` chooses it outright.
+  warning; `http.transport: node` chooses it outright. It takes 91 MB, so
+  [leave it out](../packages/http#leave-out-the-native-module) if you don't use it.
 - With [`provideVite()`](../packages/http#web-apps-with-vite), run `vite build web` in
   a stage with the development dependencies, and copy `web/dist` from it.
 - Leave the `*.spec.ts` files out of the image, or keep them: they are only
@@ -148,6 +149,30 @@ false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
   then deploy code that needs it.
 - `tessellation-postgres migrate` and `status` run the same migrations from a
   shell or a CI job, if you prefer to migrate before deploying.
+
+### Undo a migration
+
+An application with migrations has two [commands](../packages/core/README.md#commands)
+for them, which need nothing but the image that serves:
+
+```sh
+node src/main.ts run migrations           # each one, and whether it is applied
+node src/main.ts run rollback --steps 1   # runs the `down` of the last one
+```
+
+They don't start the application, so nothing that is pending is applied first.
+With several databases, `--database reporting` picks one by its config section.
+
+To go back to the previous version after a deploy went wrong:
+
+1. Deploy the previous version. It starts with a warning about a migration that
+   it doesn't know. With `checkSchema: fail` it may refuse the new columns: set
+   it to `warn` for now.
+2. Run `rollback` once with the image of the **new** version, which has the
+   `down` step, such as in a Kubernetes `Job`.
+
+In the other order, an instance of the new version that restarts in between
+applies the migration again.
 
 ## One-off commands
 

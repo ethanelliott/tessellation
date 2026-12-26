@@ -10,7 +10,7 @@ import {
 } from '../config.js';
 import { postgresMigrator } from '../migrations.js';
 import { postgresSchema } from './schema-dialect.js';
-import { migratedSchema, quiet } from './scratch.js';
+import { existingDatabase, migratedSchema, quiet } from './scratch.js';
 
 export function postgresCommand(config: ConfigOptions = {}): CommandOptions {
   const settings = (section: string): PostgresSettings =>
@@ -21,6 +21,7 @@ export function postgresCommand(config: ConfigOptions = {}): CommandOptions {
     section: 'postgres',
     configuredMigrations: (section) => settings(section).migrations,
     current: migratedSchema,
+    existing: existingDatabase,
     withMigrator: async (section, database, use) => {
       const configured = database === undefined ? settings(section) : undefined;
       const pool = new pg.Pool({
