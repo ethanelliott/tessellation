@@ -14,6 +14,7 @@ import type {
 } from 'node:net';
 
 import type { Certificate } from './certificate.js';
+import { Http2Connections } from './http2-connections.js';
 import { Http2Sink, limitReceiving } from './http2-exchange.js';
 import { NodeRequest } from './node-request.js';
 import { NodeSink } from './node-sink.js';
@@ -80,17 +81,17 @@ function createAnyServer(
   options: TransportOptions,
   handler: RequestHandler,
 ): AnyServer {
-  const { tls } = options;
+  const { tls, sendTimeout } = options;
   if (tls === undefined) {
     return createServer((raw, response) => {
       const request = new NodeRequest(raw);
-      handler(request, new NodeSink(request, response));
+      handler(request, new NodeSink(request, response, sendTimeout));
     });
   }
   if (!tls.http2) {
     return createHttpsServer(tls.certificate, (raw, response) => {
       const request = new NodeRequest(raw);
-      handler(request, new NodeSink(request, response));
+      handler(request, new NodeSink(request, response, sendTimeout));
     });
   }
   return createHttp2Server(tls.certificate, options, handler);
@@ -98,7 +99,7 @@ function createAnyServer(
 
 function createHttp2Server(
   certificate: Certificate,
-  { keepAliveTimeout, receiveTimeout }: TransportOptions,
+  { keepAliveTimeout, receiveTimeout, sendTimeout }: TransportOptions,
   handler: RequestHandler,
 ): AnyServer {
   const server = createSecureServer(
@@ -114,12 +115,16 @@ function createHttp2Server(
         response instanceof Http2ServerResponse
       ) {
         limitReceiving(raw.stream, receiveTimeout);
-        handler(request, new Http2Sink(request, raw.stream));
+        handler(request, new Http2Sink(request, raw.stream, sending));
       } else {
-        handler(request, new NodeSink(request, response));
+        handler(request, new NodeSink(request, response, sendTimeout));
       }
     },
   );
+  const sending = {
+    timeout: sendTimeout,
+    connections: new Http2Connections(server),
+  };
   server.on('session', (session) => {
     session.setTimeout(keepAliveTimeout, () => session.close());
   });

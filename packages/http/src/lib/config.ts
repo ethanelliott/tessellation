@@ -34,6 +34,8 @@ const httpShape = {
   headersTimeout: settings.duration().default('66s'),
   /** How long a client may take to send a whole request (node transport); 0 disables. */
   receiveTimeout: settings.duration().default('5m'),
+  /** How long a client may stop reading a response before its connection is closed (node transport); 0 disables. */
+  sendTimeout: settings.duration().default('1m'),
   /**
    * Where clients reach the server, such as `https://example.com`: what
    * `publicUrl()` puts before a path.

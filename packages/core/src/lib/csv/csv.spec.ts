@@ -111,6 +111,19 @@ describe('readCsv', () => {
       TypeError,
     );
   });
+
+  it('reads a row of very many cells in time', async () => {
+    const names = Array.from({ length: 150_000 }, (_, index) => `c${index}`);
+    const quoted = names.map((name) => `"${name}"`);
+
+    const [row = {}] = await read(`${names.join()}\n${quoted.join()}\n`);
+
+    expect(Object.keys(row)).toHaveLength(names.length);
+    expect(row['c149999']).toBe('c149999');
+    await expect(read(`${names.join()},c7\n`)).rejects.toThrow(
+      'Two columns are named "c7".',
+    );
+  });
 });
 
 describe('readCsv, in small chunks', () => {

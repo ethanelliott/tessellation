@@ -77,10 +77,13 @@ http:
 
 - `bodyLimit` applies to JSON and form bodies. `upload({ limit })` sets the
   limit for a streamed upload, and `z.file().max()` for a file in a form.
-- `headersTimeout` and `receiveTimeout` stop clients that send a request very
-  slowly (node transport).
 - `websocket.maxRunning` is how many messages of one connection are handled at
   the same time, 100 by default. The others wait.
+- `headersTimeout` and `receiveTimeout` stop clients that send a request very
+  slowly (node transport).
+- `sendTimeout` closes the connection of a client that stops reading a response,
+  which would otherwise hold it in memory (node transport; uWebSockets.js has a
+  limit of its own).
 - [Load shedding](../packages/http#load-shedding) answers 503 while the event
   loop or memory is overloaded, instead of falling over.
 
