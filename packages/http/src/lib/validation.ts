@@ -12,9 +12,36 @@ export interface ValidationIssue {
   message: string;
 }
 
+const MAX_LISTED = 100;
+const MAX_TEXT = 500;
+
+export class ValidationIssues {
+  readonly listed: ValidationIssue[] = [];
+  count = 0;
+
+  add(
+    location: ValidationIssue['in'],
+    found: readonly StandardSchemaIssue[],
+  ): void {
+    this.count += found.length;
+    const room = MAX_LISTED - this.listed.length;
+    for (const issue of found.slice(0, room)) {
+      this.listed.push({
+        in: location,
+        path: shortened(issuePath(issue)),
+        message: shortened(issue.message),
+      });
+    }
+  }
+}
+
+function shortened(text: string): string {
+  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
+}
+
 export interface IssueSink {
   readonly location: ValidationIssue['in'];
-  readonly issues: ValidationIssue[];
+  readonly issues: ValidationIssues;
 }
 
 export class Pending {
@@ -35,7 +62,7 @@ export function validate(
 export function validateParams(
   route: CompiledRoute,
   values: readonly string[],
-  issues: ValidationIssue[],
+  issues: ValidationIssues,
 ): Record<string, unknown> | Promise<Record<string, unknown>> {
   const params: Record<string, unknown> = decodeParams(
     route.paramNames,
@@ -59,7 +86,7 @@ export function validateParams(
 interface RemainingLevels {
   readonly levels: readonly ParamLevel[];
   readonly params: Record<string, unknown>;
-  readonly issues: ValidationIssue[];
+  readonly issues: ValidationIssues;
 }
 
 async function validateLater(
@@ -86,7 +113,7 @@ function assignOutput(params: Record<string, unknown>, output: unknown): void {
 function validateLevel(
   level: ParamLevel,
   params: Record<string, unknown>,
-  issues: ValidationIssue[],
+  issues: ValidationIssues,
 ): unknown {
   const input: Record<string, unknown> = {};
   for (const name of level.names) {
@@ -102,13 +129,7 @@ function outcome(
   if (result.issues === undefined) {
     return result.value;
   }
-  for (const issue of result.issues) {
-    sink.issues.push({
-      in: sink.location,
-      path: issuePath(issue),
-      message: issue.message,
-    });
-  }
+  sink.issues.add(sink.location, result.issues);
   return undefined;
 }
 
@@ -128,15 +149,16 @@ export function invalidMessageDetail(
   return `The message is invalid: ${path === '' ? '' : `${path}: `}${first.message}`;
 }
 
-export function invalidRequestDetail(
-  issues: readonly ValidationIssue[],
-): string {
-  const first = issues.at(0);
+export function invalidRequestDetail({
+  listed,
+  count,
+}: ValidationIssues): string {
+  const first = listed.at(0);
   if (first === undefined) {
     return 'The request is not valid.';
   }
   const where = first.path === '' ? first.in : `${first.in}.${first.path}`;
-  const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
+  const more = count > 1 ? ` (and ${count - 1} more)` : '';
   const message = first.message.replace(/\.$/, '');
   return `The request is invalid: ${where}: ${message}${more}.`;
 }

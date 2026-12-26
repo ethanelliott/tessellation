@@ -4,7 +4,7 @@ import type { RouteCall } from './request-scope.js';
 import type { HttpRequest } from './request.js';
 import type { BodyType } from './routes.js';
 import { Upload, type UploadBody } from './upload.js';
-import { Pending, validate, type ValidationIssue } from './validation.js';
+import { Pending, validate, type ValidationIssues } from './validation.js';
 
 const decoder = new TextDecoder();
 const JSON_TYPE = /^application\/(?:[\w.+-]*\+)?json\b/i;
@@ -19,7 +19,7 @@ const BODY_FORMATS: Record<BodyType, string> = {
 export async function readBody(
   route: CompiledRoute,
   request: HttpRequest,
-  issues: ValidationIssue[],
+  issues: ValidationIssues,
 ): Promise<unknown> {
   const schema = route.body;
   if (schema === undefined) {

@@ -134,6 +134,28 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
     ]);
   });
 
+  it('lists no more than 100 issues, each of a limited length', async () => {
+    const tree = routes('/orders', (r) => [
+      r.post('/', {
+        body: z.record(z.string(), z.array(z.object({ id: z.string() }))),
+        handler: () => 'ok',
+      }),
+    ]);
+    const { url } = await start(transport, [tree]);
+    const key = 'k'.repeat(100_000);
+    const invalid = await fetch(`${url}/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ [key]: Array.from({ length: 5000 }, () => ({})) }),
+    });
+    expect(invalid.status).toBe(400);
+    const text = await invalid.text();
+    expect(text.length).toBeLessThan(100_000);
+    const body = JSON.parse(text) as { detail: string; issues: unknown[] };
+    expect(body.issues).toHaveLength(100);
+    expect(body.detail).toContain('(and 4999 more)');
+  });
+
   it('waits for schemas that validate asynchronously', async () => {
     const free = z.string().refine(async (value) => value !== 'taken', {
       error: 'Already taken',
