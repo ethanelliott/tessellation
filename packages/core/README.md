@@ -321,6 +321,10 @@ node src/main.ts run                  # lists the commands
 In a test, `runCommand(app, ['seed', '--count', '3'])` runs one and resolves to
 its exit code.
 
+Database packages add [`migrations` and `rollback`](../../docs/deployment.md#undo-a-migration),
+and `provideHttp()` adds `openapi`. A command of yours with the name `migrations`,
+`rollback` or `doctor` replaces that one.
+
 ### Checks before production
 
 Every application has a `doctor` command, which looks for unsafe settings

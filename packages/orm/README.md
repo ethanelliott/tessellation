@@ -814,6 +814,10 @@ runs the newest migration's `down` and forgets it; `--steps` rolls back more
 than one. It refuses a migration whose file changed after it was applied or
 that has no `down`. `.sql` migrations still work and are forward only.
 
+Where this command isn't installed, such as in a production image, the
+application has two of its own: `run migrations` and `run rollback`
+([more](../../docs/deployment.md#undo-a-migration)).
+
 PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `@electric-sql/pglite-socket`, and `@electric-sql/pglite-pgvector` for
 `vector()` columns), or with `--url`, in a temporary schema of a scratch
