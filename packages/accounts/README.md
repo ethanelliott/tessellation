@@ -2,7 +2,7 @@
 
 User accounts for [Tessellation](../../README.md):
 sign-up, sign-in with a password or a mailed link, password reset, changing an
-address, and two-factor codes. The users live in your own table, and everything
+address, two-factor codes, and API keys for their programs. The users live in your own table, and everything
 runs in your application.
 
 ```sh
@@ -13,6 +13,7 @@ pnpm add @tessellation/accounts @tessellation/http @tessellation/mail @tessellat
 - [Routes](#routes)
 - [Mails and pages](#mails-and-pages)
 - [Two-factor codes](#two-factor-codes)
+- [API keys](#api-keys)
 - [Your own code](#your-own-code)
 - [What it guards against](#what-it-guards-against)
 
@@ -145,6 +146,80 @@ too.
 
 The secret is stored encrypted, and recovery codes as hashes.
 
+## API keys
+
+`defineApiKeys()` lets your users make keys for their own programs. It works
+without `defineAccounts()` too:
+
+```ts
+import {
+  apiKeyRoutes,
+  apiKeyTable,
+  defineApiKeys,
+} from '@tessellation/accounts';
+
+export const Keys = defineApiKeys({
+  database: () => inject(Database),
+  prefix: 'harbour',
+  scopes: ['orders:read', 'orders:write'],
+  owner: async (id) => {
+    const user = await inject(Database).from(users).findOne({ where: { id } });
+    return user && { roles: [user.role] };
+  },
+});
+
+export const orderRoutes = routes(
+  '/orders',
+  { middleware: [authenticated()] },
+  (r) => [
+    r.get('/', { middleware: [Keys.accept('orders:read')], handler: list }),
+    r.post('/', { middleware: [Keys.accept('orders:write')], handler: add }),
+    r.delete('/:id', { handler: remove }), // no key can do this
+  ],
+);
+
+export const appProviders = [
+  provideDatabase({ tables: [users, apiKeyTable] }),
+  provideAuth(sessionAuth(), Keys.auth()),
+  provideRoutes(orderRoutes, apiKeyRoutes(Keys)),
+  // ...
+];
+```
+
+Clients send the key in `x-api-key`. The principal is the key's owner, with
+the key's `id`, `name` and `scopes` in `principal().claims.apiKey`.
+
+- **A key works only on routes with `accept()`.** Every other route answers it
+  with 403, so a route you forget is closed to keys rather than open. The routes
+  of accounts and of the keys themselves take none.
+- **Scopes** limit a key further. `accept('orders:read')` asks for that scope,
+  and `accept()` for none. Someone who signed in needs no scopes.
+- **`owner`** runs on every request with a key, so the roles are those the owner
+  has now. Return undefined for a user who was deleted or blocked, and their
+  keys stop working.
+- **`maxAge`**, such as `90d`, makes every key expire. An owner can have 100
+  keys; change that with `limit`.
+
+`apiKeyRoutes()` has these under `/api-keys`, for signed-in users:
+
+| Route         | Body                                       | Answer                               |
+| ------------- | ------------------------------------------ | ------------------------------------ |
+| `GET /`       |                                            | The user's keys, without the secrets |
+| `POST /`      | `name`, `scopes`, `expiresAt` if it has to | 201, with the `key`                  |
+| `DELETE /:id` |                                            | 204, and the key stops working       |
+
+Show the `key` when it is made: only a hash is stored, with its last characters
+as a `hint`. The list says when each key was last used, to the minute. Making and
+revoking keys is recorded with [`audit()`](../core#audit-log).
+
+For keys that belong to a team, say which with
+`apiKeyRoutes(Keys, { ownerId: () => currentTeam() })`, and check there that the
+user may manage its keys. `owner` then finds the team.
+
+To limit how often each owner calls, use `rateLimit({ by: 'principal', ... })`.
+In your own code, `inject(Keys)` has `create()`, `list()`, `revoke()` and
+`revokeAll()`.
+
 ## Your own code
 
 Inject what `defineAccounts()` returned for the same things without HTTP:
@@ -163,7 +238,8 @@ a mail with `requestPasswordReset()` to choose one, or `hashPassword()` one
 that you import.
 
 To delete a user, delete the row, and end the sessions with
-`inject(SESSION_STORE).deleteFor(id)`.
+`inject(SESSION_STORE).deleteFor(id)`. End their API keys with
+`inject(Keys).revokeAll(id)`.
 
 An application can have several kinds of account, such as staff and customers,
 each with a table and a `defineAccounts()` of its own. Links of one don't work

@@ -1,8 +1,8 @@
 # @tessellation/cli
 
 The `tessellation` command: `new` scaffolds an application, `dev` runs it and
-restarts it when its files change, `run` runs one of its commands, and
-`generate` adds tables and routes to it. Needs Node.js 26 or later.
+restarts it when its files change, `run` runs one of its commands, `doctor`
+looks for mistakes before production, and `generate` adds tables and routes. Needs Node.js 26 or later.
 
 ```sh
 pnpm dlx @tessellation/cli new notes
@@ -13,7 +13,8 @@ pnpm dev
 ## `tessellation new`
 
 ```sh
-tessellation new <directory> [--database sqlite|postgres|oracle|none] [--name <name>] [--no-install]
+tessellation new <directory> [--database sqlite|postgres|oracle|none]
+                 [--accounts] [--admin] [--jobs] [--name <name>] [--no-install]
 ```
 
 Creates the application that [getting started](../../docs/getting-started.md)
@@ -32,6 +33,22 @@ builds, ready to run:
 - For a database, the table in `src/schema.ts` and its first migration in
   `migrations/`, applied when the application starts.
 - `package.json` scripts: `dev`, `start`, `test` and `typecheck`.
+- `Dockerfile`, for an image of the application with the `prod` profile, and
+  `.github/workflows/ci.yml`, which checks and tests it on GitHub. Both use the
+  package manager that ran the command. Delete them if you deploy or test
+  another way.
+
+Three options add more, all for the database chosen:
+
+| Option       | Adds                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--accounts` | A table of users who sign up, sign in and reset their password, with [`@tessellation/accounts`](../accounts), and pages for that. Each user has notes of their own. In development, mails go to the log                                                      |
+| `--admin`    | A site at `/admin` to see and change the tables, with [`@tessellation/admin`](../admin), for users with the role `admin`. `tessellation run make-admin <email>` gives someone that role. It turns `--accounts` on                                            |
+| `--jobs`     | `src/jobs.ts`, with a [queue](../core#job-queues) that does something with each new note, and a [job](../core#scheduled-jobs) that runs every morning. With accounts, mails are sent from a queue too, so that one is tried again when the mail server fails |
+
+```sh
+tessellation new shop --database postgres --admin --jobs
+```
 
 `--database` defaults to `sqlite`, which needs nothing installed. With
 `postgres` or `oracle`, the app reads `DATABASE_URL` and its tests run when
@@ -69,6 +86,48 @@ Runs a command that the application adds with
 It loads `.env`, selects the config profile and enables source maps like `dev`. Without a command it
 lists them. `tessellation run openapi openapi.json` comes with
 `@tessellation/http`.
+
+## `tessellation doctor`
+
+```sh
+tessellation doctor [<entry>] [--profile <profile>] [--connect]
+```
+
+Looks for mistakes to fix before an application goes to production. It reads
+the project and loads the application without starting it, so nothing is
+changed and no port is opened:
+
+```
+The application, with the profile prod:
+
+  ✗ mail.password is a secret, and is written in config/application.yaml.
+    Read it with ${file:...} or ${env:...} instead. If the file was ever shared, replace the secret too.
+  ! One route changes data without asking who is calling: POST /api/notes.
+    The application has no provideAuth(), so it cannot tell callers apart.
+
+  1 problem, 1 suggestion.
+```
+
+It exits with 1 when it finds a problem (`✗`), for a step in CI. Suggestions
+(`!`) may be fine for your application, and don't fail it.
+
+| Looks at          | For                                                                                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The project       | An old Node.js, packages of different versions or a second copy of `@tessellation/core`, a `.env` in Git, no source maps                                                                       |
+| The configuration | Settings that are invalid or missing, secrets written in the files, logs made for development                                                                                                  |
+| HTTP              | Error causes and stack traces in replies, CORS for any origin with credentials, the documentation and the dashboard, security headers, rate limits, timeouts, `trustProxy`                     |
+| Sign-in           | Routes that change data without authentication, tokens without an `audience`, sessions kept in memory                                                                                          |
+| Mail              | Mails that go to the log                                                                                                                                                                       |
+| The databases     | With `--connect`: migrations that starting would apply, that changed after they were applied, or that this version does not have, and tables that differ from their definitions. It only reads |
+
+- It selects the `prod` profile, unless `TESSELLATION_PROFILES` or `--profile`
+  names another, and loads `.env`.
+- What production sets, such as `${env:DATABASE_URL}`, is reported as a
+  suggestion when it is not set here. Checks that need it are left out, so set
+  a value to run them: it need not be the real one without `--connect`.
+- `node src/main.ts run doctor` examines the application alone, such as in a
+  container with its real configuration.
+- Add checks of your own with [`provideDoctorCheck()`](../core#checks-before-production).
 
 ## `tessellation generate`
 

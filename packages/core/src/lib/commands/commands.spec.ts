@@ -88,7 +88,12 @@ describe('runCommand()', () => {
     });
     expect(await runCommand(app, ['--help'])).toBe(0);
     expect(out).toBe(
-      'Usage: run <command> [options]\n\n  backfill\n  seed      Adds sample projects\n',
+      [
+        'Usage: run <command> [options]\n',
+        '  backfill',
+        '  doctor    Looks for mistakes to fix before going to production',
+        '  seed      Adds sample projects\n',
+      ].join('\n'),
     );
     out = '';
     expect(await runCommand(app, ['seed', '--help'])).toBe(0);

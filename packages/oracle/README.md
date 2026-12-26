@@ -204,6 +204,26 @@ end;
 /
 ```
 
+A program that is bundled or compiled, such as with `bun compile`, has no
+directory to read. Give it the migrations themselves, each under the name of its
+file:
+
+```ts
+import * as createProjects from '../migrations/0001_create_projects.ts';
+
+provideDatabase({
+  migrations: { '0001_create_projects.ts': createProjects },
+  tables,
+});
+```
+
+A `.sql` file is given as its text. The names are those that the directory would
+give, so a database can go from one to the other, and the
+`tessellation-oracle` command keeps working on the directory in the config files.
+The text of a module isn't known to the program, so it can't tell when an
+applied one has changed. Pass `tables` too, to be told on start when a migration
+is missing from the list.
+
 `db.rollback(steps)` runs the `down` of the last `steps` migrations applied, and
 `db.migrationStatus()` reports each migration without applying any.
 

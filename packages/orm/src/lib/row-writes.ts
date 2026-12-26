@@ -2,7 +2,7 @@ import type { SqlFragment } from './dialect.js';
 import type { Values } from './find-options.js';
 import type { PlannedRow } from './insert-batches.js';
 import { namesRows } from './names-rows.js';
-import { RowValues } from './row-values.js';
+import { DATABASE_TIME, RowValues } from './row-values.js';
 import type { Statements } from './statements.js';
 import { columnOf, metaOf, tableName } from './table.js';
 import { ne } from './where.js';
@@ -104,7 +104,7 @@ export class RowWrites<Q extends SqlFragment> {
       : this.statements.update({
           where: guarded,
           withDeleted: false,
-          ...this.withUpkeep([[deletedAt, new Date()]]),
+          ...this.withUpkeep([[deletedAt, DATABASE_TIME]]),
         });
   }
 

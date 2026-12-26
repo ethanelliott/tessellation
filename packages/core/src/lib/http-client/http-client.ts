@@ -73,7 +73,7 @@ export class HttpClient {
     this.durations = inject(MetricsRegistry).histogram(
       'http_client_request_duration_seconds',
       'Outgoing HTTP request duration in seconds, per attempt.',
-      { labels: ['client', 'method', 'status'] },
+      { labels: ['client', 'method', 'status'], unit: 's' },
     );
     this.breaker = this.circuitBreaker(options.circuitBreaker);
     this.concurrency = concurrencyLimit(this.name, options.concurrency);

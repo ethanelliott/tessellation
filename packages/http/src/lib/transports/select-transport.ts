@@ -9,7 +9,11 @@ export async function selectTransport(
   { transport, tls }: HttpSettings,
   log: Logger,
 ): Promise<Transport> {
-  if (transport === 'node' || (transport === 'auto' && tls !== undefined)) {
+  const onBun = process.versions['bun'] !== undefined;
+  if (
+    transport === 'node' ||
+    (transport === 'auto' && (tls !== undefined || onBun))
+  ) {
     return nodeTransport;
   }
 

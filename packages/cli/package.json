@@ -54,8 +54,11 @@
           "build",
           {
             "projects": [
+              "accounts",
+              "admin",
               "core",
               "http",
+              "mail",
               "orm",
               "sqlite",
               "postgres",

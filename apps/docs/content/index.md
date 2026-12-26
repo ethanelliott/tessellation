@@ -57,7 +57,7 @@ titleTemplate: A TypeScript framework for Node.js
 <dt>HTTP</dt>
 <dd><a href="./http/routes">Routes</a> <a href="./http/websockets">WebSockets</a> <a href="./http/streaming">Server-sent events</a> <a href="./http/uploads">Uploads</a> <a href="./http/caching">Caching</a> <a href="./http/versions">API versions</a> <a href="./http/webhooks">Webhooks</a> <a href="./http/vite">Vite web apps</a></dd>
 <dt>Sign-in</dt>
-<dd><a href="./accounts">User accounts</a> <a href="./http/authentication#passkeys">Passkeys</a> <a href="./http/authentication">Google, GitHub and others</a> <a href="./http/authentication#sessions-and-passwords">Sessions</a> <a href="./http/authentication#policies">Policies</a> <a href="./http/rate-limiting">Rate limits</a></dd>
+<dd><a href="./accounts">User accounts</a> <a href="./accounts#api-keys">API keys</a> <a href="./http/authentication#passkeys">Passkeys</a> <a href="./http/authentication">Google, GitHub and others</a> <a href="./http/authentication#sessions-and-passwords">Sessions</a> <a href="./http/authentication#policies">Policies</a> <a href="./http/rate-limiting">Rate limits</a></dd>
 <dt>Data</dt>
 <dd><a href="./postgres">PostgreSQL</a> <a href="./sqlite">SQLite</a> <a href="./oracle">Oracle Database</a> <a href="./redis">Redis</a> <a href="./orm/relations">Relations</a> <a href="./core/tenants">Tenants</a> <a href="./storage">File storage</a> <a href="./admin">Admin site</a></dd>
 <dt>Background work</dt>

@@ -28,6 +28,6 @@ function frameOf({
     function: name,
     lineno: Number(line),
     colno: Number(column),
-    in_app: !/^node:|[/\\]node_modules[/\\]/.test(file),
+    in_app: !/^(?:node:|bun:|native$)|[/\\]node_modules[/\\]/.test(file),
   };
 }

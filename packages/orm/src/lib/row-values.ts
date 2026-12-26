@@ -8,6 +8,8 @@ import {
 
 type Entries = [string, unknown][];
 
+export const DATABASE_TIME = Symbol('the time of the database');
+
 export class RowValues {
   constructor(private readonly table: AnyTable) {}
 
@@ -71,7 +73,7 @@ export class RowValues {
     for (const key of metaOf(this.table).keys) {
       const generate = columnOf(this.table, key).config[by];
       if (generate !== undefined && !given.has(key)) {
-        entries.push([key, generate()]);
+        entries.push([key, generate === 'now' ? DATABASE_TIME : generate()]);
       }
     }
     return entries;

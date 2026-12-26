@@ -26,7 +26,7 @@ const TYPES: Record<ColumnKind, string> = {
 
 const MOST_DIGITS = 18;
 
-const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 export function quote(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;

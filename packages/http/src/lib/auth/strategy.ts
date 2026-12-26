@@ -35,6 +35,12 @@ export interface AuthStrategy {
    * Defaults to `Bearer` when `scheme` is of that kind.
    */
   readonly challenge?: string;
+  /**
+   * Refuses with 403 whoever this strategy authenticates, except on routes
+   * whose middleware has `acceptAuth()` with its name: for credentials that
+   * should not do everything their owner can.
+   */
+  readonly optIn?: boolean;
   /** Runs around `authenticate()` and the rest of the request, to change the reply. */
   readonly middleware?: Middleware;
   authenticate: (
