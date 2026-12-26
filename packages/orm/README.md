@@ -506,7 +506,9 @@ words together and `-` leaves out rows with a word.
   `language`: `english` by default, or `simple` for none. `generate` adds an
   index. It holds up to 1 MB of words per row, and longer text fails to insert.
 - **SQLite** and **Oracle** look for the text itself, also inside words, and read
-  every row. That suits development and small tables.
+  every row. That suits development and small tables. Only the first 32 words
+  within the first 256 characters of a search count, so that a long one can't
+  keep the database busy.
 
 ### Nearest vectors
 

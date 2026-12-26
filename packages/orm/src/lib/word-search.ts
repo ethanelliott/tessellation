@@ -6,10 +6,16 @@ interface Term {
 }
 
 const TOKENS = /-?"[^"]*"|\S+/g;
+const MOST_WORDS = 32;
+const LONGEST_TEXT = 256;
 
 function termsOf(text: string): Term[][] {
   const groups: Term[][] = [[]];
-  for (const [token] of text.matchAll(TOKENS)) {
+  let count = 0;
+  for (const [token] of text.slice(0, LONGEST_TEXT).matchAll(TOKENS)) {
+    if (count === MOST_WORDS) {
+      break;
+    }
     if (token.toLowerCase() === 'or') {
       groups.push([]);
       continue;
@@ -17,6 +23,7 @@ function termsOf(text: string): Term[][] {
     const words = token.replace(/^-/, '').replaceAll('"', '').trim();
     if (/[\p{L}\p{N}]/u.test(words)) {
       groups.at(-1)?.push({ text: words, wanted: !token.startsWith('-') });
+      count += 1;
     }
   }
   return groups.filter((group) => group.length > 0);
@@ -25,7 +32,8 @@ function termsOf(text: string): Term[][] {
 /**
  * Searches columns for the words someone typed, wherever they are in a word
  * and ignoring case, for databases without a text search of their own. Takes
- * `"a phrase"`, `-without` and `or`.
+ * `"a phrase"`, `-without` and `or`. Only the first 32 words within the first
+ * 256 characters count, since each one reads every row.
  */
 export function wordSearch<Q extends SqlFragment>(
   sql: SqlTag<Q>,
