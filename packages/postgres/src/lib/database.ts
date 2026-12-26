@@ -2,6 +2,7 @@ import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
 import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
 import type {
   AnyTable,
+  Migrations,
   MigrationStatus,
   SchemaChange,
   SqlQuery,
@@ -68,6 +69,7 @@ export class PostgresDatabase
     /** The database's config section, such as `postgres`. */
     readonly name: string,
     private readonly settings: PostgresSettings,
+    private readonly migrations?: Migrations,
   ) {
     super(
       new AsyncContext<Transaction>(`${name} transaction`),
@@ -427,13 +429,13 @@ export class PostgresDatabase
   }
 
   /**
-   * Applies pending migrations from the `migrations` directory in name
+   * Applies the pending `migrations`, of a directory or in code, in name
    * order, each in a transaction unless it opts out: `.sql` files starting
    * with `-- tessellation: no-transaction`, or modules exporting
    * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
   async migrate(): Promise<string[]> {
-    return this.migrator().migrate(this.migrationsDirectory());
+    return this.migrator().migrate(this.migrationSource());
   }
 
   /**
@@ -441,22 +443,27 @@ export class PostgresDatabase
    * `down` steps. Refuses one without a `down`, or changed since it was applied.
    */
   async rollback(steps = 1): Promise<string[]> {
-    return this.migrator().rollback(this.migrationsDirectory(), steps);
+    return this.migrator().rollback(this.migrationSource(), steps);
   }
 
-  /** The state of each migration in the `migrations` directory, without applying any. */
+  /** The state of each of the `migrations`, without applying any. */
   async migrationStatus(): Promise<MigrationStatus[]> {
-    return this.migrator().status(this.migrationsDirectory());
+    return this.migrator().status(this.migrationSource());
   }
 
-  private migrationsDirectory(): string {
-    const directory = this.settings.migrations;
-    if (directory === undefined) {
+  /** Whether there is a `migrations` directory, or migrations in code. */
+  get hasMigrations(): boolean {
+    return (this.migrations ?? this.settings.migrations) !== undefined;
+  }
+
+  private migrationSource(): string | Migrations {
+    const source = this.migrations ?? this.settings.migrations;
+    if (source === undefined) {
       throw new Error(
         `The ${this.name} database has no migrations directory: set ${this.name}.migrations.`,
       );
     }
-    return directory;
+    return source;
   }
 
   private migrator(): Migrator {

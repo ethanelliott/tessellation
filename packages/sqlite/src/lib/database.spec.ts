@@ -22,7 +22,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   Database,
+  type DatabaseOptions,
   defineDatabase,
+  type MigrationModule,
   provideDatabase,
   type QueryResult,
   sql,
@@ -45,13 +47,14 @@ afterEach(async () => {
 async function start(
   sqlite: Record<string, unknown> = {},
   extra: Provider[] = [],
+  options: DatabaseOptions = {},
 ): Promise<{ app: Application; db: Database; logs: LogRecord[] }> {
   const logs: LogRecord[] = [];
   const app = createApplication({
     providers: [
       provideConfigValues({ sqlite: { path: file, ...sqlite } }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
-      provideDatabase(),
+      provideDatabase(options),
       ...extra,
     ],
   });
@@ -470,6 +473,68 @@ describe('Database', () => {
         'Migration 003_vacuum.sql failed.',
       );
     });
+
+    it('runs migrations given in code, and knows their files as the same ones', async () => {
+      const items = 'create table items (name text);';
+      const source = 'export async function up() { throw new Error("again"); }';
+      const seed: MigrationModule = {
+        up: async (db) => {
+          await db.query(sql`insert into items values (${'a'})`);
+        },
+        down: async (db) => {
+          await db.query('delete from items where 1 = 1');
+        },
+      };
+      const inCode = {
+        migrations: { '002_seed.mjs': seed, '001_items.sql': items },
+      };
+      const folder = migrations({
+        '001_items.sql': items,
+        '002_seed.mjs': source,
+      });
+
+      const first = await start({ migrations: 'not/there' }, [], inCode);
+      expect(await first.db.many(sql`select name from items`)).toEqual([
+        { name: 'a' },
+      ]);
+      await first.app.stop();
+
+      const files = await start({ migrations: folder });
+      await expect(files.db.migrationStatus()).resolves.toMatchObject([
+        { name: '001_items.sql', state: 'applied' },
+        { name: '002_seed.mjs', state: 'applied' },
+      ]);
+      await files.app.stop();
+
+      const last = await start({}, [], inCode);
+      await expect(last.db.rollback()).resolves.toEqual(['002_seed.mjs']);
+      expect(await last.db.value(sql`select count(*) from items`)).toBe(0);
+      await last.app.stop();
+
+      await expect(
+        start({}, [], {
+          migrations: { ...inCode.migrations, '001_items.sql': `${items} ` },
+        }),
+      ).rejects.toThrow(
+        'Migration 001_items.sql was changed after it was applied',
+      );
+    });
+
+    it.each([
+      { name: '001_items', migration: 'create table items (name text);' },
+      { name: '001_items.ts', migration: 'create table items (name text);' },
+      {
+        name: '001_items.sql',
+        migration: { up: async () => Promise.resolve() },
+      },
+    ])(
+      'refuses migrations in code without the name of their file: $name',
+      async ({ name, migration }) => {
+        await expect(
+          start({}, [], { migrations: { [name]: migration } }),
+        ).rejects.toThrow(`Migration "${name}" must have the name of its file`);
+      },
+    );
 
     it('runs module migrations with parameters, rows and down', async () => {
       const folder = migrations({

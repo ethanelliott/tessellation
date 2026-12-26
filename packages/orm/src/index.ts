@@ -66,6 +66,7 @@ export { type JsonPattern, matching } from './lib/json-where.js';
 export type {
   MigrationContext,
   MigrationModule,
+  Migrations,
 } from './lib/migrations/files.js';
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { relations } from './lib/relations.js';
