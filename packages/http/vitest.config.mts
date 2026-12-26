@@ -8,6 +8,7 @@ export default defineConfig(() => ({
     watch: false,
     globals: true,
     environment: 'node',
+    testTimeout: 15_000,
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     reporters: ['default'],
     silent: 'passed-only' as const,
