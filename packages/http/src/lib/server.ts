@@ -337,7 +337,7 @@ export class HttpServer implements AsyncDisposable {
     const duration = metrics.histogram(
       'http_request_duration_seconds',
       'HTTP request duration in seconds, by method, route pattern and status.',
-      { labels: ['method', 'route', 'status'] },
+      { labels: ['method', 'route', 'status'], unit: 's' },
     );
     metrics.gauge('http_requests_in_flight', 'HTTP requests being handled.', {
       collect: (gauge) => gauge.set(this.engine?.pending ?? 0),

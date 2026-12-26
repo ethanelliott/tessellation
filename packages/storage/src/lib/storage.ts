@@ -45,7 +45,7 @@ export class FileStorage {
   private readonly durations: Histogram = inject(MetricsRegistry).histogram(
     'storage_operation_duration_seconds',
     'Storage operation duration in seconds, by operation. A get ends when the content starts.',
-    { labels: ['storage', 'operation', 'outcome'] },
+    { labels: ['storage', 'operation', 'outcome'], unit: 's' },
   );
 
   constructor(

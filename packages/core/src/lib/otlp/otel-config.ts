@@ -54,6 +54,17 @@ function parsePairs(text: string): Record<string, string> {
   return result;
 }
 
+const TEMPORALITIES = oneOf(['cumulative', 'delta', 'lowmemory']);
+
+const temporality = field<'cumulative' | 'delta' | 'lowmemory'>(
+  (value, path, issues) =>
+    TEMPORALITIES(
+      typeof value === 'string' ? value.toLowerCase() : value,
+      path,
+      issues,
+    ),
+);
+
 const signalFields = {
   /** `otlp` exports the signal; `none` does not. */
   exporter: oneOf(['otlp', 'none']).default('otlp'),
@@ -77,6 +88,8 @@ const otelShape = {
     ...signalFields,
     /** How often to push metrics. */
     interval: duration().default('30s'),
+    /** `cumulative` sends the totals since the start, `delta` what was added since the last export, and `lowmemory` deltas except for counters read from elsewhere. */
+    temporality: temporality.default('cumulative'),
   }).default({}),
   traces: nested(signalFields).default({}),
 };
@@ -145,6 +158,8 @@ const ENVIRONMENT_DEFAULTS = {
     exporter: '${env:OTEL_METRICS_EXPORTER:-otlp}',
     endpoint: '${env:OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}',
     interval: '${env:OTEL_METRIC_EXPORT_INTERVAL:-30s}',
+    temporality:
+      '${env:OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE:-cumulative}',
   },
   traces: {
     exporter: '${env:OTEL_TRACES_EXPORTER:-otlp}',
