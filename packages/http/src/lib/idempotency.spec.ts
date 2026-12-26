@@ -416,6 +416,35 @@ describe('MemoryIdempotencyStore', () => {
     expect(store.size).toBe(2);
     expect(await store.claim('a', 'f', 1000)).toBeUndefined();
   });
+
+  it('drops the oldest responses past maxSize, and no running requests', async () => {
+    const store = new MemoryIdempotencyStore({ maxSize: 1000 });
+    const answer = async (key: string, length: number): Promise<void> => {
+      const body = 'x'.repeat(length);
+      await store.complete(
+        key,
+        {
+          state: 'done',
+          fingerprint: 'f',
+          response: { status: 200, headers: {}, cookies: [], body },
+        },
+        1000,
+      );
+    };
+    await store.claim('running', 'f', 1000);
+    await answer('a', 400);
+    await answer('b', 400);
+    await answer('b', 450);
+    await answer('c', 400);
+    await answer('large', 2000);
+
+    expect(store.size).toBe(3);
+    expect(await store.claim('running', 'f', 1000)).toBeDefined();
+    expect(await store.claim('b', 'f', 1000)).toMatchObject({ state: 'done' });
+    expect(await store.claim('c', 'f', 1000)).toMatchObject({ state: 'done' });
+    expect(await store.claim('a', 'f', 1000)).toBeUndefined();
+    expect(await store.claim('large', 'f', 1000)).toBeUndefined();
+  });
 });
 
 describe('idempotent() with tenancy()', () => {

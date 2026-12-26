@@ -58,15 +58,33 @@ export interface IdempotencyStore {
 interface MemoryEntry {
   readonly record: IdempotencyRecord;
   readonly expiresAt: number;
+  readonly bytes: number;
 }
 
-/** Keeps idempotency keys in this process, holding at most `maxKeys` (10,000 by default). */
+/** Limits of a `MemoryIdempotencyStore`. */
+export interface MemoryIdempotencyOptions {
+  /** Keys to hold before dropping the oldest. Defaults to 10,000. */
+  maxKeys?: number;
+  /**
+   * How much the responses may take up before the oldest are dropped, such as
+   * `64mb`. A larger response is not kept. Defaults to `100mb`.
+   */
+  maxSize?: settings.Size;
+}
+
+/** Keeps idempotency keys and responses in this process, dropping the oldest past `maxKeys` or `maxSize`. */
 export class MemoryIdempotencyStore implements IdempotencyStore {
   private readonly entries = new Map<string, MemoryEntry>();
   private readonly maxKeys: number;
+  private readonly maxSize: number;
+  private bytes = 0;
 
-  constructor(options: { maxKeys?: number } = {}) {
-    this.maxKeys = options.maxKeys ?? 10_000;
+  constructor({
+    maxKeys = 10_000,
+    maxSize = '100mb',
+  }: MemoryIdempotencyOptions = {}) {
+    this.maxKeys = maxKeys;
+    this.maxSize = settings.toBytes(maxSize, 'MemoryIdempotencyStore maxSize');
   }
 
   /** Number of keys held, including expired ones not yet evicted. */
@@ -97,20 +115,41 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
   }
 
   release(key: string): Promise<void> {
-    this.entries.delete(key);
+    this.remove(key);
     return Promise.resolve();
   }
 
   private store(key: string, record: IdempotencyRecord, ttlMs: number): void {
-    this.entries.delete(key);
-    this.entries.set(key, { record, expiresAt: Date.now() + ttlMs });
-    for (const oldest of this.entries.keys()) {
-      if (this.entries.size <= this.maxKeys) {
+    this.remove(key);
+    const bytes = sizeOf(record);
+    if (bytes > this.maxSize) {
+      return;
+    }
+    this.entries.set(key, { record, expiresAt: Date.now() + ttlMs, bytes });
+    this.bytes += bytes;
+    for (const [oldest, entry] of this.entries) {
+      const tooMany = this.entries.size > this.maxKeys;
+      if (!tooMany && this.bytes <= this.maxSize) {
         break;
       }
-      this.entries.delete(oldest);
+      if (tooMany || entry.bytes > 0) {
+        this.remove(oldest);
+      }
     }
   }
+
+  private remove(key: string): void {
+    this.bytes -= this.entries.get(key)?.bytes ?? 0;
+    this.entries.delete(key);
+  }
+}
+
+function sizeOf(record: IdempotencyRecord): number {
+  if (record.state === 'running') {
+    return 0;
+  }
+  const { body = '', headers, cookies } = record.response;
+  return body.length + JSON.stringify([headers, cookies]).length;
 }
 
 /** The store `idempotent()` uses. Defaults to a `MemoryIdempotencyStore`. */
