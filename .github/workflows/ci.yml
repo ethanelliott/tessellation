@@ -104,6 +104,10 @@ jobs:
 
   test-oracle:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     env:
       ORACLE_URL: oracle://system:oracle@localhost:1521/FREEPDB1
     steps:
@@ -131,7 +135,7 @@ jobs:
             exit 1
           }
 
-      - run: bun nx affected -t test --exclude='*,!oracle'
+      - run: bun nx affected -t test --exclude='*,!oracle' -- --shard=${{ matrix.shard }}
 
   test-bullmq-dragonfly:
     runs-on: ubuntu-latest
