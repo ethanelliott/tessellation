@@ -193,6 +193,24 @@ describe('oracle schema', () => {
     await expect(generate(tables, migrations, 'again')).resolves.toBe('');
   });
 
+  it('takes defaults that are expressions', async () => {
+    const migrations = scratch();
+    const invites = table('invites', {
+      id: id(),
+      code: text().defaultSql("to_char(systimestamp, 'YYYY')"),
+    });
+
+    await generate([invites], migrations, 'invites');
+    const { db, logs } = await start([invites], {
+      url: await schemas.create(),
+      migrations,
+    });
+
+    expect(differences(logs)).toEqual([]);
+    const { code } = await db.from(invites).insert({});
+    expect(code).toMatch(/^\d{4}$/);
+  });
+
   it('changes columns in place or through new ones, keeping their values', async () => {
     const migrations = scratch();
     const url = await schemas.create();

@@ -182,6 +182,25 @@ describe('sqlite schema', () => {
     await expect(generate(tables, migrations, 'again')).resolves.toBe('');
   });
 
+  it('takes defaults that are expressions', async () => {
+    const migrations = scratch();
+    const invites = table('invites', {
+      id: id(),
+      code: text().defaultSql('lower(hex(randomblob(8)))'),
+    });
+
+    const source = await generate([invites], migrations, 'invites');
+    expect(source).toContain('default (lower(hex(randomblob(8))))');
+    const { db, logs } = await start([invites], {
+      path: ':memory:',
+      migrations,
+    });
+
+    expect(differences(logs)).toEqual([]);
+    const { code } = await db.from(invites).insert({});
+    expect(code).toMatch(/^[\da-f]{16}$/);
+  });
+
   it('rebuilds a table it cannot alter in place, keeping its rows', async () => {
     const migrations = scratch();
     const file = join(scratch(), 'app.db');

@@ -51,6 +51,9 @@ function defaultOf(config: ColumnConfig): string | undefined {
   if (value === undefined) {
     return undefined;
   }
+  if (value.kind === 'sql') {
+    return value.expression;
+  }
   return value.kind === 'now' ? 'systimestamp' : literal(config, value.value);
 }
 

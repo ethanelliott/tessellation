@@ -23,7 +23,8 @@ export type ReferentialAction =
 
 type DefaultValue =
   | { readonly kind: 'value'; readonly value: unknown }
-  | { readonly kind: 'now' };
+  | { readonly kind: 'now' }
+  | { readonly kind: 'sql'; readonly expression: string };
 
 /** How `mapped()` stores the values of a column. */
 export interface ColumnMapping<T, Stored> {
@@ -124,6 +125,24 @@ export class Column<
       throw new TypeError('defaultNow() is for timestamp columns.');
     }
     return this.with({ default: { kind: 'now' } });
+  }
+
+  /**
+   * A default the database computes, such as `gen_random_uuid()`. `expression`
+   * is SQL, as the database reports it: to PostgreSQL, `now() + interval '1 day'`
+   * is `(now() + '1 day'::interval)`, and `check` keeps finding a difference
+   * when it is written another way.
+   */
+  defaultSql(expression: string): Column<T, Null, true, Key> {
+    if (this.config.kind === 'id') {
+      throw new TypeError('The database already assigns an id() column.');
+    }
+    if (this.config.encryptedFor !== undefined) {
+      throw new TypeError(
+        'An encrypted column takes defaultFn(), not defaultSql(): the database cannot encrypt.',
+      );
+    }
+    return this.with({ default: { kind: 'sql', expression } });
   }
 
   /** A default computed for each insert that leaves the column out, such as `randomUUID`. */

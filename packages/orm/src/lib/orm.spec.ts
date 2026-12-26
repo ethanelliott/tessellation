@@ -11,6 +11,7 @@ import {
   createdAt,
   CursorError,
   deletedAt,
+  encrypted,
   factory,
   gt,
   gte,
@@ -635,6 +636,13 @@ describe('Repository queries', () => {
     ).rejects.toThrow('increment() needs a number for views.');
     // @ts-expect-error -- label is not numeric.
     await repository.increment({ id: 1 }, { label: 1 });
+  });
+
+  it('refuses defaultSql() where the database cannot compute the value', () => {
+    expect(() => id().defaultSql('1')).toThrow('already assigns an id()');
+    expect(() => encrypted().defaultSql("'secret'")).toThrow(
+      'An encrypted column takes defaultFn(), not defaultSql()',
+    );
   });
 
   it("sets updatedAt() and deletedAt() to the database's time", async () => {
