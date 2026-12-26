@@ -26,6 +26,7 @@ import {
 } from '../../index.js';
 import { testTransports } from '../../test-support/transports.js';
 import { testClient, type TestClient } from '../../testing.js';
+import { DashboardHistory } from './history.js';
 
 const TRANSPORTS = await testTransports();
 const PROFILES = [
@@ -173,6 +174,24 @@ describe('provideDashboard()', () => {
       'GET /api/orders/2',
     ]);
     expect(activity).not.toContain('GET /dashboard');
+  });
+
+  it('keeps no more when every request has the same trace', async () => {
+    const { app, client } = await start({ enabled: true, history: 2 });
+    const traceId = 'ab'.repeat(16);
+    const headers = { traceparent: `00-${traceId}-${'cd'.repeat(8)}-01` };
+    for (let id = 1; id <= 510; id += 1) {
+      await client.get(`/api/orders/${id}`, { headers });
+    }
+
+    const activity = await page(client, '/dashboard');
+    expect(activity.match(/GET \/api\/orders\/\d+/g)).toEqual([
+      'GET /api/orders/510',
+      'GET /api/orders/509',
+    ]);
+    const kept = app.get(DashboardHistory).find(traceId);
+    expect(kept?.root.attributes['url.path']).toBe('/api/orders/11');
+    expect(kept?.spans.length).toBeLessThanOrEqual(1000);
   });
 
   it('shows logs from a level up', async () => {

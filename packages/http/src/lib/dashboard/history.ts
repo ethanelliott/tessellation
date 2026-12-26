@@ -55,6 +55,9 @@ export class DashboardHistory implements Recorder {
     }
     trace.spans.push(span);
     trace.roots.push(span);
+    if (trace.roots.length > MAX_PER_TRACE) {
+      dropOldestRoot(trace);
+    }
     this.changed();
   };
 
@@ -64,7 +67,8 @@ export class DashboardHistory implements Recorder {
         roots.map((root) => ({ traceId, root, spans, logs })),
       )
       .toReversed()
-      .toSorted((a, b) => b.root.startTime - a.root.startTime);
+      .toSorted((a, b) => b.root.startTime - a.root.startTime)
+      .slice(0, this.settings.history);
   }
 
   find(traceId: string): (Activity & { readonly dropped: number }) | undefined {
@@ -124,6 +128,15 @@ export class DashboardHistory implements Recorder {
 
 function isRoot({ kind, parentSpanId }: FinishedSpan): boolean {
   return parentSpanId === undefined || kind === 'server' || kind === 'consumer';
+}
+
+function dropOldestRoot(trace: Trace): void {
+  const oldest = trace.roots.shift();
+  trace.spans.splice(
+    trace.spans.findIndex((span) => span === oldest),
+    1,
+  );
+  trace.dropped += 1;
 }
 
 function keep<T>(trace: Trace, items: T[], item: T): void {
