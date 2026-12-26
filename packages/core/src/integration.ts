@@ -80,3 +80,4 @@ export {
   parseTraceparent,
 } from './lib/tracing/tracing.js';
 export { Batcher } from './lib/util/batcher.js';
+export { parsedUrl } from './lib/util/parsed-url.js';

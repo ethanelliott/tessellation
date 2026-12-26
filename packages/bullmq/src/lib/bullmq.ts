@@ -10,6 +10,7 @@ import {
   readinessCheck,
 } from '@tessellation/core';
 import {
+  parsedUrl,
   provideJobBackend,
   provideTopicBackend,
 } from '@tessellation/core/integration';
@@ -58,7 +59,9 @@ export class BullMQ implements AsyncDisposable {
     const { url } = this.settings;
     const options = redisOptions(this.settings, this.timeout);
     this.redis =
-      url === undefined ? new Redis(options) : new Redis(url, options);
+      url === undefined
+        ? new Redis(options)
+        : new Redis(parsedUrl(url, 'bullmq.url').href, options);
     this.watchConnection();
     inject(MetricsRegistry).gauge(
       'queue_jobs',

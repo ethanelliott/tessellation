@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+
 import {
   type Application,
   createApplication,
@@ -561,6 +563,14 @@ describe('provideBullMQ', () => {
     await expect(unreachable.start()).rejects.toThrow(
       'Could not connect to Redis.',
     );
+  });
+
+  it('refuses a URL it cannot read, without its password', async () => {
+    const failed = await start([], {
+      url: 'redis://:hun/ter2@cache:6379',
+    }).catch((error: unknown) => error);
+    expect(inspect(failed)).toContain('bullmq.url is not a valid URL');
+    expect(inspect(failed)).not.toContain('ter2');
   });
 
   it('puts queue names in hashtags when configured', async () => {
