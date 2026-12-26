@@ -122,6 +122,26 @@ describe('Upload.parts()', () => {
     },
   );
 
+  it.each([
+    'name="title"; filename*=x',
+    `name="title"; filename*=iso-8859-1''x`,
+    'name="title; filename=x"',
+  ])('limits every part read as a field: %s', async (disposition) => {
+    const form = [
+      `--${BOUNDARY}`,
+      `Content-Disposition: form-data; ${disposition}`,
+      '',
+      'x'.repeat(2048),
+      `--${BOUNDARY}--`,
+    ].join('\r\n');
+
+    const [part] = await readAll(uploadOf(form, 512));
+    expect(part.filename).toBeUndefined();
+    await expect(
+      readAll(uploadOf(form, 512), { maxFieldSize: '1kb' }),
+    ).rejects.toMatchObject({ status: 413, code: 'multipart_too_large' });
+  });
+
   it('skips the rest of a part the handler stops reading', async () => {
     const names: string[] = [];
     for await (const part of uploadOf(FORM, 5).parts()) {

@@ -257,9 +257,8 @@ export class MultipartReader {
   private async *readPart(
     headers: Readonly<Record<string, string>>,
   ): AsyncGenerator<Buffer> {
-    const isField = !/;\s*filename\*?=/i.test(
-      headers['content-disposition'] ?? '',
-    );
+    const { filename } = parseDisposition(headers['content-disposition']);
+    const isField = filename === undefined;
     let size = 0;
     for (;;) {
       const at = this.buffer.indexOf(this.delimiter);
