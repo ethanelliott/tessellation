@@ -266,6 +266,11 @@ export class HttpServer implements AsyncDisposable {
       version,
       versions: this.versions,
       securitySchemes: this.securitySchemes(),
+      optInSchemes: new Set(
+        this.authStrategies
+          .filter(({ optIn }) => optIn === true)
+          .map(({ name }) => name),
+      ),
       ...(description === undefined ? {} : { description }),
     };
   }

@@ -1,6 +1,7 @@
 import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 
 import type { VersionRange } from './api-versions.js';
+import { acceptedAuth } from './auth/accept-auth.js';
 import { SECURED } from './auth/provide-auth.js';
 import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
@@ -52,6 +53,7 @@ export interface CompiledRoute {
     readonly tool: ToolOptions | undefined;
     readonly tags: readonly string[];
     readonly secured: boolean;
+    readonly accepts: ReadonlySet<string>;
     readonly errors: ReadonlyMap<number, DocumentedError>;
   };
   readonly serializers: Map<number, Serializer>;
@@ -224,6 +226,7 @@ function docsOf(
     tool: scope.tool,
     tags: [...new Set(scope.tags)],
     secured: middleware.some((entry) => SECURED in entry),
+    accepts: acceptedAuth(middleware),
     errors: documentedErrors(middleware),
   };
 }

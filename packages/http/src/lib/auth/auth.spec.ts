@@ -24,10 +24,12 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  acceptAuth,
   apiKeyAuth,
   authenticated,
   authorize,
   type AuthStrategy,
+  forMethods,
   HttpServer,
   jwtAuth,
   type Middleware,
@@ -40,6 +42,7 @@ import {
   routes,
   unauthorized,
 } from '../../index.js';
+import { testClient } from '../../testing.js';
 
 const apps: Application[] = [];
 const servers: Server[] = [];
@@ -827,6 +830,68 @@ describe('custom strategies and contexts', () => {
     ]);
     expect(spec.paths['/me'].get.responses['401']).toBeDefined();
     expect(spec.paths['/public'].get.security).toBeUndefined();
+  });
+
+  it('takes opted-in credentials only on routes that accept them', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({ http: { transport: 'none' } }),
+        provideAuth(
+          apiKeyAuth({ keys: { ada: 'key-for-ada-0001' }, optIn: true }),
+          apiKeyAuth({ name: 'master', header: 'x-master', keys: { bo: 'b' } }),
+        ),
+        provideRoutes(
+          routes('/closed', { middleware: [authenticated()] }, (r) => [
+            r.get('/', { handler: () => principal().id }),
+          ]),
+          routes(
+            '/orders',
+            {
+              middleware: [
+                authenticated(),
+                forMethods(['GET'], acceptAuth('apiKey')),
+              ],
+            },
+            (r) => [
+              r.get('/', { handler: () => principal().id }),
+              r.post('/', { handler: () => principal().id }),
+            ],
+          ),
+        ),
+        provideHttp({ docs: { enabled: true } }),
+      ],
+    });
+    apps.push(app);
+    await app.start();
+    const client = testClient(app).withHeaders({
+      'x-api-key': 'key-for-ada-0001',
+    });
+
+    expect(await (await client.fetch('/orders')).text()).toBe('ada');
+    for (const [path, method] of [
+      ['/orders', 'POST'],
+      ['/closed', 'GET'],
+    ] as const) {
+      const refused = await client.fetch(path, { method });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        code: 'credentials_not_accepted',
+      });
+      const other = await testClient(app).fetch(path, {
+        method,
+        headers: { 'x-master': 'b' },
+      });
+      expect(await other.text()).toBe('bo');
+    }
+
+    const spec = (await (
+      await testClient(app).fetch('/docs/openapi.json')
+    ).json()) as OpenApiSpec;
+    expect(spec.paths['/orders'].get.security).toEqual([
+      { apiKey: [] },
+      { master: [] },
+    ]);
+    expect(spec.paths['/closed'].get.security).toEqual([{ master: [] }]);
   });
 
   it('builds strategies from factories in the injection context', async () => {
