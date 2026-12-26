@@ -64,7 +64,7 @@ export interface Migration {
 const NO_TRANSACTION = /^\s*--\s*tessellation:\s*no-transaction\s*$/m;
 const UNCHECKED = 'unchecked';
 const MIGRATION_FILE =
-  /^(?!.*\.d\.m?ts$)(?!.*\.(?:spec|test)\.).*\.(?:sql|ts|mts|js|mjs)$/;
+  /^(?!index\.)(?!.*\.d\.m?ts$)(?!.*\.(?:spec|test)\.).*\.(?:sql|ts|mts|js|mjs)$/;
 
 function exported(module: object, name: string): unknown {
   const value: unknown = Reflect.get(module, name);
@@ -118,7 +118,7 @@ function sqlMigration(name: string, checksum: string, text: string): Migration {
   };
 }
 
-function normalized(text: string): string {
+export function normalized(text: string): string {
   return text.replaceAll('\r\n', '\n');
 }
 
@@ -166,6 +166,20 @@ export function isUnchanged(checksum: string, applied: string): boolean {
   );
 }
 
+export async function migrationFiles(directory: string): Promise<string[]> {
+  return (await readdir(directory))
+    .filter((file) => MIGRATION_FILE.test(file))
+    .sort();
+}
+
+export function isMigrations(value: unknown): value is Migrations {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.keys(value).every((name) => MIGRATION_FILE.test(name))
+  );
+}
+
 /** The migrations given in code, or in a directory of `.sql` files and modules, in name order. */
 export async function readMigrations(
   source: string | Migrations,
@@ -175,9 +189,7 @@ export async function readMigrations(
       .sort()
       .map((name) => givenMigration(name, source[name]));
   }
-  const files = (await readdir(source))
-    .filter((file) => MIGRATION_FILE.test(file))
-    .sort();
+  const files = await migrationFiles(source);
   return Promise.all(files.map(async (name) => readMigration(source, name)));
 }
 

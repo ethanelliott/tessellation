@@ -3,6 +3,11 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import {
+  indexDifferences,
+  updateMigrationsIndex,
+  writeMigrationsIndex,
+} from '../migrations/migrations-index.js';
 import type { Migrator } from '../migrations/migrator.js';
 import type { AnyTable } from '../table.js';
 import { describeChange } from './diff.js';
@@ -54,12 +59,15 @@ function usage({ program, section }: CommandOptions): string {
   return [
     `Usage: ${program} generate <name> --schema <module> [--url <url>]`,
     `       ${program} check --schema <module> [--url <url>]`,
+    `       ${program} index`,
     `       ${program} migrate [--database <database>]`,
     `       ${program} status [--database <database>]`,
     `       ${program} rollback [--database <database>] [--steps <n>]`,
     '',
     'generate  writes a migration from the migrations so far to the tables the module exports',
     'check     exits 1 when the migrations do not produce the tables the module exports',
+    'index     writes index.ts in the migrations directory, which exports all of them',
+    '          for a program that is compiled; generate then keeps it up to date',
     'migrate   applies the pending migrations to the database',
     'status    lists each migration and whether it is applied',
     'rollback  runs the down steps of the last migrations applied to the database',
@@ -153,6 +161,10 @@ async function generate(
     return 0;
   }
   output.out(`Wrote ${generated.file}`);
+  const index = await updateMigrationsIndex(directory, namesOf(options));
+  if (index !== undefined) {
+    output.out(`Updated ${index}`);
+  }
   for (const change of generated.changes) {
     output.out(`  ${describeChange(change)}`);
   }
@@ -185,6 +197,40 @@ async function check(
     return 1;
   }
   output.out('The migrations produce the tables.');
+  return checkIndex(directory, options, output);
+}
+
+async function checkIndex(
+  directory: string,
+  { program }: CommandOptions,
+  output: CommandOutput,
+): Promise<number> {
+  const differences = await indexDifferences(directory);
+  for (const difference of differences) {
+    output.error(difference);
+  }
+  if (differences.length > 0) {
+    output.error(`Write the list again with: ${program} index`);
+  }
+  return differences.length === 0 ? 0 : 1;
+}
+
+function namesOf({ program, dialect }: CommandOptions): {
+  program: string;
+  importFrom: string;
+} {
+  return { program, importFrom: dialect.importFrom };
+}
+
+async function writeIndex(
+  args: Arguments,
+  options: CommandOptions,
+  output: CommandOutput,
+): Promise<number> {
+  const directory = migrationsDirectory(args, options);
+  await mkdir(directory, { recursive: true });
+  const path = await writeMigrationsIndex(directory, namesOf(options));
+  output.out(`Wrote ${path}`);
   return 0;
 }
 
@@ -231,8 +277,8 @@ function isDatabaseCommand(
 
 /**
  * Runs a database package's migration command: `generate <name>` writes a
- * migration, `check` fails when one is missing, `migrate` applies the
- * pending ones, `status` lists them, and `rollback` undoes the last ones
+ * migration, `check` fails when one is missing, `index` lists them in a
+ * module, `migrate` applies the pending ones, `status` lists them, and `rollback` undoes the last ones
  * applied. Resolves with the exit code.
  */
 export async function runSchemaCommand(
@@ -257,6 +303,9 @@ async function dispatch(
   const schema = args?.schema;
   if (args !== undefined && isDatabaseCommand(args.command)) {
     return onDatabase({ ...args, command: args.command }, options, output);
+  }
+  if (args?.command === 'index') {
+    return writeIndex(args, options, output);
   }
   if (args?.command === 'check' && schema !== undefined) {
     return check({ ...args, schema }, options, output);

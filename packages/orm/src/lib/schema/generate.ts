@@ -9,6 +9,7 @@ import {
   describeTables,
   quoted,
 } from './schema.js';
+import { templateLiteral } from './template-literal.js';
 
 export interface RenderedMigration {
   readonly statements: readonly string[];
@@ -150,17 +151,9 @@ function statements(
 
 function step(name: string, sql: readonly string[]): string {
   const body = sql.map(
-    (statement) => `  await db.query(${template(statement)});`,
+    (statement) => `  await db.query(${templateLiteral(statement)});`,
   );
   return `export async function ${name}(db: MigrationContext): Promise<void> {\n${body.join('\n')}\n}`;
-}
-
-function template(text: string): string {
-  const escaped = text
-    .replaceAll('\\', '\\\\')
-    .replaceAll('`', '\\`')
-    .replaceAll('${', '\\${');
-  return `\`${escaped}\``;
 }
 
 function renameHints(
