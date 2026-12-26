@@ -74,8 +74,15 @@ function exception(thrown: unknown): object {
     type: name,
     value: message,
     stacktrace:
-      stack === undefined ? undefined : { frames: stackFrames(stack) },
+      stack === undefined
+        ? undefined
+        : { frames: stackFrames(afterMessage(stack, message)) },
   };
+}
+
+function afterMessage(stack: string, message: string): string {
+  const start = stack.indexOf(message);
+  return start === -1 ? stack : stack.slice(start + message.length);
 }
 
 function textOf(thrown: unknown): string {

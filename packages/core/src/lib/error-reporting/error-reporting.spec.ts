@@ -153,6 +153,21 @@ describe('provideErrorReporting', () => {
     });
   });
 
+  it('takes no stack frames from the text of a message', async () => {
+    const { app, log } = await start({ dsn: tracker.dsn });
+    const name = 'lamp\n    at forged (file://elsewhere/x.js:1:1)';
+    log.error('Failed', { err: new Error(`No product called ${name}`) });
+    await app.stop();
+
+    const [, , event] = tracker.requests[0]?.lines ?? [];
+    expect(event).toMatchObject({
+      exception: { values: [{ value: `No product called ${name}` }] },
+    });
+    const text = JSON.stringify(event);
+    expect(text).toContain('error-reporting.spec.ts');
+    expect(text).not.toContain('"function":"forged"');
+  });
+
   it('gives reports to your own code, in the injection context', async () => {
     const reports: ErrorReport[] = [];
     const { app, log } = await start(

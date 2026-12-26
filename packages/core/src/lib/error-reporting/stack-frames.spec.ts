@@ -37,4 +37,13 @@ describe('stackFrames', () => {
       },
     ]);
   });
+
+  it('keeps file URLs that name no path', () => {
+    const urls = ['file://elsewhere/x.js', 'file:///a%2Fb.js'];
+    const stack = urls.map((url) => `    at run (${url}:1:1)`).join('\n');
+
+    expect(stackFrames(stack).map(({ filename }) => filename)).toEqual(
+      urls.toReversed(),
+    );
+  });
 });
