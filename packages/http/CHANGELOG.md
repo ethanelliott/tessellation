@@ -1,3 +1,17 @@
+## 3.2.0 (2026-12-26)
+
+### 🚀 Features
+
+- **http:** return the token that authenticated the request ([#284](https://github.com/ethanelliott/tessellation/pull/284))
+
+### 🩹 Fixes
+
+- **http:** limit the messages a WebSocket has handled at once ([#298](https://github.com/ethanelliott/tessellation/pull/298))
+- **http:** limit the requests a connection can have running ([#297](https://github.com/ethanelliott/tessellation/pull/297))
+- **http:** keep a limited number of web push tokens ([#296](https://github.com/ethanelliott/tessellation/pull/296))
+- **http:** close the connections of clients that stop reading ([#290](https://github.com/ethanelliott/tessellation/pull/290))
+- **http:** limit the validation issues in a reply ([#293](https://github.com/ethanelliott/tessellation/pull/293))
+
 ## 3.1.1 (2026-12-26)
 
 ### 🩹 Fixes

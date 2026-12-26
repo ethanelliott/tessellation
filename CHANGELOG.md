@@ -1,3 +1,27 @@
+## 3.2.0 (2026-12-26)
+
+### 🚀 Features
+
+- **core:** update several metrics from one computation ([#283](https://github.com/ethanelliott/tessellation/pull/283))
+- **core:** list and undo migrations from the application ([#286](https://github.com/ethanelliott/tessellation/pull/286))
+- **http:** return the token that authenticated the request ([#284](https://github.com/ethanelliott/tessellation/pull/284))
+- **orm:** let relations say in what order their rows come ([#282](https://github.com/ethanelliott/tessellation/pull/282))
+- **orm:** list migrations for compiled programs, and notice missing ones ([#288](https://github.com/ethanelliott/tessellation/pull/288))
+- **postgres:** start a database for tests ([#285](https://github.com/ethanelliott/tessellation/pull/285))
+- **postgres:** write the first migration from an existing database ([#289](https://github.com/ethanelliott/tessellation/pull/289))
+
+### 🩹 Fixes
+
+- **accounts:** take as long to answer whether or not there is an account ([#287](https://github.com/ethanelliott/tessellation/pull/287))
+- **core:** read CSV rows of many cells in linear time ([#295](https://github.com/ethanelliott/tessellation/pull/295))
+- **http:** limit the validation issues in a reply ([#293](https://github.com/ethanelliott/tessellation/pull/293))
+- **http:** close the connections of clients that stop reading ([#290](https://github.com/ethanelliott/tessellation/pull/290))
+- **http:** keep a limited number of web push tokens ([#296](https://github.com/ethanelliott/tessellation/pull/296))
+- **http:** limit the requests a connection can have running ([#297](https://github.com/ethanelliott/tessellation/pull/297))
+- **http:** limit the messages a WebSocket has handled at once ([#298](https://github.com/ethanelliott/tessellation/pull/298))
+- **orm:** limit how many words a search looks for ([#273](https://github.com/ethanelliott/tessellation/pull/273))
+- **orm:** refuse to find one row when the where names none ([#300](https://github.com/ethanelliott/tessellation/pull/300))
+
 ## 3.1.1 (2026-12-26)
 
 ### 🩹 Fixes

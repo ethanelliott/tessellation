@@ -1,3 +1,13 @@
+## 3.2.0 (2026-12-26)
+
+### 🚀 Features
+
+- **postgres:** write the first migration from an existing database ([#289](https://github.com/ethanelliott/tessellation/pull/289))
+- **orm:** list migrations for compiled programs, and notice missing ones ([#288](https://github.com/ethanelliott/tessellation/pull/288))
+- **core:** list and undo migrations from the application ([#286](https://github.com/ethanelliott/tessellation/pull/286))
+- **postgres:** start a database for tests ([#285](https://github.com/ethanelliott/tessellation/pull/285))
+- **orm:** let relations say in what order their rows come ([#282](https://github.com/ethanelliott/tessellation/pull/282))
+
 ## 3.1.1 (2026-12-26)
 
 This was a version bump only for postgres to align it with other projects, there were no code changes.

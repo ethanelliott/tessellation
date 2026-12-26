@@ -1,3 +1,10 @@
+## 3.2.0 (2026-12-26)
+
+### 🚀 Features
+
+- **orm:** list migrations for compiled programs, and notice missing ones ([#288](https://github.com/ethanelliott/tessellation/pull/288))
+- **core:** list and undo migrations from the application ([#286](https://github.com/ethanelliott/tessellation/pull/286))
+
 ## 3.1.1 (2026-12-26)
 
 ### 🩹 Fixes

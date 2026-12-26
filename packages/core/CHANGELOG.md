@@ -1,3 +1,16 @@
+## 3.2.0 (2026-12-26)
+
+### 🚀 Features
+
+- **core:** list and undo migrations from the application ([#286](https://github.com/ethanelliott/tessellation/pull/286))
+- **http:** return the token that authenticated the request ([#284](https://github.com/ethanelliott/tessellation/pull/284))
+- **core:** update several metrics from one computation ([#283](https://github.com/ethanelliott/tessellation/pull/283))
+
+### 🩹 Fixes
+
+- **core:** read CSV rows of many cells in linear time ([#295](https://github.com/ethanelliott/tessellation/pull/295))
+- **accounts:** take as long to answer whether or not there is an account ([#287](https://github.com/ethanelliott/tessellation/pull/287))
+
 ## 3.1.1 (2026-12-26)
 
 ### 🩹 Fixes

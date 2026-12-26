@@ -1,3 +1,9 @@
+## 3.2.0 (2026-12-26)
+
+### 🩹 Fixes
+
+- **accounts:** take as long to answer whether or not there is an account ([#287](https://github.com/ethanelliott/tessellation/pull/287))
+
 ## 3.1.1 (2026-12-26)
 
 This was a version bump only for accounts to align it with other projects, there were no code changes.
