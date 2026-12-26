@@ -78,6 +78,9 @@ http:
   limit for a streamed upload, and `z.file().max()` for a file in a form.
 - `headersTimeout` and `receiveTimeout` stop clients that send a request very
   slowly (node transport).
+- `sendTimeout` closes the connection of a client that stops reading a response,
+  which would otherwise hold it in memory (node transport; uWebSockets.js has a
+  limit of its own).
 - [Load shedding](../packages/http#load-shedding) answers 503 while the event
   loop or memory is overloaded, instead of falling over.
 

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   copyFileSync,
   mkdtempSync,
@@ -10,6 +11,7 @@ import { type ClientHttp2Session, connect } from 'node:http2';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { connect as tlsConnect } from 'node:tls';
 
 import type { LogRecord } from '@tessellation/core';
@@ -41,6 +43,8 @@ import {
 import { testTransports } from '../test-support/transports.js';
 
 const TRANSPORTS = await testTransports();
+
+const LONG_TEXT = 'x'.repeat(9_000_000);
 
 const directory = mkdtempSync(path.join(tmpdir(), 'tessellation-tls-'));
 const file = (name: string): string => path.join(directory, name);
@@ -138,6 +142,7 @@ async function serve(
                 })(),
               ),
           }),
+          r.get('/text', { handler: () => LONG_TEXT }),
           r.get('/events', {
             handler: () =>
               sse((events) => {
@@ -461,4 +466,80 @@ describe('HTTP/2', () => {
     expect(request.rstCode).toBe(8);
     await vi.waitFor(() => expect(client.closed).toBe(true));
   });
+
+  it('sends all of a long response to a client that reads', async () => {
+    const { url } = await serve();
+    const answer = await ask(session(url), 'GET /text');
+    expect(answer.body).toHaveLength(LONG_TEXT.length);
+  });
+
+  it('cancels a response that a client stops reading, and keeps the others', async () => {
+    const { url } = await serve({}, { sendTimeout: '100ms' });
+    const client = session(url);
+    const stalled = ['/text', '/big'].map((path) =>
+      client.request({ ':path': path }),
+    );
+    for (const request of stalled) {
+      request.on('error', () => undefined);
+    }
+    await sleep(400);
+    expect((await ask(client, 'GET /empty')).headers[':status']).toBe(204);
+    for (const request of stalled) {
+      request.resume();
+    }
+    await vi.waitFor(() =>
+      expect(stalled.map((request) => request.rstCode)).toEqual([8, 8]),
+    );
+  });
+
+  it('closes a connection that a client stops reading altogether', async () => {
+    const { url } = await serve({}, { sendTimeout: '100ms' });
+    const { port } = new URL(url);
+    const socket = tlsConnect({
+      host: '127.0.0.1',
+      port: Number(port),
+      servername: 'localhost',
+      ca: ca(),
+      ALPNProtocols: ['h2'],
+    });
+    socket.on('error', () => undefined);
+    await once(socket, 'secureConnect');
+    const windowSize = 2 ** 30;
+    const settings = Buffer.alloc(6);
+    settings.writeUInt16BE(4);
+    settings.writeUInt32BE(windowSize, 2);
+    const update = Buffer.alloc(4);
+    update.writeUInt32BE(windowSize);
+    const get = Buffer.from([
+      0x82,
+      0x87,
+      0x01,
+      1,
+      120,
+      0x04,
+      5,
+      ...Buffer.from('/text'),
+    ]);
+    socket.write('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
+    socket.write(frame(4, 0, settings));
+    socket.write(frame(8, 0, update));
+    for (const stream of [1, 3, 5, 7]) {
+      socket.write(frame(1, stream, get));
+    }
+    await sleep(800);
+    let received = 0;
+    socket.on('data', (chunk: Buffer) => (received += chunk.byteLength));
+    await once(socket, 'close');
+    expect(received).toBeGreaterThan(0);
+    expect(received).toBeLessThan(4 * LONG_TEXT.length);
+  });
 });
+
+function frame(type: number, stream: number, payload: Uint8Array): Buffer {
+  const head = Buffer.alloc(9);
+  head.writeUIntBE(payload.byteLength, 0, 3);
+  head.writeUInt8(type, 3);
+  head.writeUInt8(type === 1 ? 5 : 0, 4);
+  head.writeUInt32BE(stream, 5);
+  return Buffer.concat([head, payload]);
+}

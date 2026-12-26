@@ -23,6 +23,8 @@ export interface TransportOptions {
   headersTimeout: number;
   /** How long a client may take to send a whole request, in milliseconds; 0 disables it (node only). */
   receiveTimeout: number;
+  /** How long a client may stop reading a response, in milliseconds; 0 disables it (node only). */
+  sendTimeout: number;
   websocket: {
     /** Largest accepted message, in bytes. */
     maxPayload: number;
