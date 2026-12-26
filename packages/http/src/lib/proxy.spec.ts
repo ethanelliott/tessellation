@@ -336,6 +336,24 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     expect(elsewhere.seen).toEqual([]);
   });
 
+  it('leaves the query out of traces', async () => {
+    const target = await upstream();
+    const spans: FinishedSpan[] = [];
+    const url = await start(
+      proxy('/weight', { target: `${target.url}/api` }),
+      transport,
+      [provideTracing({ exporters: [{ export: (span) => spans.push(span) }] })],
+    );
+
+    await fetch(`${url}/weight/reset?token=secret`);
+
+    expect(target.seen[0]?.url).toBe('/api/reset?token=secret');
+    expect(
+      spans.find(({ kind }) => kind === 'client')?.attributes['url.full'],
+    ).toBe(`${target.url}/api/reset`);
+    expect(JSON.stringify(spans)).not.toContain('secret');
+  });
+
   it('runs middleware first, and forwards from a handler with its own headers', async () => {
     const target = await upstream((request, response) => {
       response.end(String(request.headers.authorization));

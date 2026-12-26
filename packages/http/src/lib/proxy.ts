@@ -93,7 +93,7 @@ export async function forward(
     `proxy ${request.method}`,
     async (span) => {
       span.setAttribute('http.request.method', request.method);
-      span.setAttribute('url.full', target.href);
+      span.setAttribute('url.full', `${target.origin}${target.pathname}`);
       const traced = new Headers(init.headers);
       for (const [name, value] of Object.entries(traceHeaders())) {
         traced.set(name, value);
