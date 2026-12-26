@@ -25,7 +25,7 @@ import { MetricsRegistry } from './registry.js';
 const metricsShape = {
   /** Path on the health server. */
   path: string(/^\/\S*$/, 'a path starting with "/"').default('/metrics'),
-  /** Collect CPU, memory, file descriptor, heap and event loop metrics. */
+  /** Collect CPU, memory, file descriptor, heap, garbage collection and event loop metrics. */
   processMetrics: boolean().default(true),
   /** Labels added to every series, such as service or region. */
   defaultLabels: record(string()).default({}),

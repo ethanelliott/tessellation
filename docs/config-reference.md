@@ -133,7 +133,7 @@ Registered by `provideMetrics()`.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `metrics.path` | string: a path starting with "/" | `/metrics` | Path on the health server. |
-| `metrics.processMetrics` | boolean | `true` | Collect CPU, memory, file descriptor, heap and event loop metrics. |
+| `metrics.processMetrics` | boolean | `true` | Collect CPU, memory, file descriptor, heap, garbage collection and event loop metrics. |
 | `metrics.defaultLabels` | map of string | `{}` | Labels added to every series, such as service or region. |
 
 ## tracing
