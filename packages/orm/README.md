@@ -801,7 +801,10 @@ a rename. It is an ordinary module, so it can be edited, or written by hand.
 
 A PostgreSQL column that is `timestamp` in the database and `timestamp()` in the
 table, which has a zone, is converted `at time zone 'UTC'`. The warning asks you
-to change that where the times were stored in another zone.
+to change that where the times were stored in another zone. Oracle takes such
+times for UTC too, as its sessions are on UTC. For another zone, change the
+conversion to `cast(from_tz("MADE_AT_OLD", 'America/Toronto') as …)`, and cast a
+`date` to `timestamp` first.
 
 `migrate` applies the pending migrations, which is what the application does
 on start, and `status` lists each one and whether it is applied. `rollback`

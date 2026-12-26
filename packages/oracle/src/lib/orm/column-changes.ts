@@ -87,9 +87,23 @@ function replaced({ from, to, table }: AlterColumn): string {
   if (to.generated !== undefined && from.generated === undefined) {
     return `${column} is dropped with its data, and computed from now on`;
   }
-  return from.type === to.type
-    ? `${column} is replaced by a new column with its values, so foreign keys to it from other tables have to be added again`
-    : `${column} changes type from ${from.type} to ${to.type}, through a new column; copying fails on values it cannot convert, and foreign keys to it from other tables have to be added again`;
+  if (from.type === to.type) {
+    return `${column} is replaced by a new column with its values, so foreign keys to it from other tables have to be added again`;
+  }
+  const caution = crossesZones(from.type, to.type)
+    ? 'times without a zone are taken to be UTC, so convert them with from_tz() if they are not'
+    : 'copying fails on values it cannot convert';
+  return `${column} changes type from ${from.type} to ${to.type}, through a new column; ${caution}, and foreign keys to it from other tables have to be added again`;
+}
+
+const LOCAL = /^timestamp\(\d\) with local time zone$/;
+const ZONELESS = /^(?:date|timestamp\(\d\))$/;
+
+function crossesZones(from: string, to: string): boolean {
+  return (
+    (LOCAL.test(from) && ZONELESS.test(to)) ||
+    (ZONELESS.test(from) && LOCAL.test(to))
+  );
 }
 
 function restore(change: AlterColumn, output: Output): void {
