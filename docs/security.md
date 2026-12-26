@@ -82,6 +82,9 @@ http:
 - A connection may have 256 requests waiting for their answers. One that sends
   more, or keeps cancelling them over HTTP/2, is closed (node transport;
   uWebSockets.js takes them one at a time).
+- `sendTimeout` closes the connection of a client that stops reading a response,
+  which would otherwise hold it in memory (node transport; uWebSockets.js has a
+  limit of its own).
 - [Load shedding](../packages/http#load-shedding) answers 503 while the event
   loop or memory is overloaded, instead of falling over.
 

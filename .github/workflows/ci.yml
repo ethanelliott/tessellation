@@ -134,6 +134,12 @@ jobs:
             exit 1
           }
 
+      - name: Let Oracle Database take many connections
+        run: |
+          docker exec --interactive oracle sqlplus -s / as sysdba \
+            < packages/oracle/test-database.sql
+          timeout 60 bash -c 'until docker exec oracle healthcheck.sh; do sleep 0.5; done'
+
       - run: bun nx affected -t test --exclude='*,!oracle' -- --shard=${{ matrix.shard }}
 
   test-bullmq-dragonfly:

@@ -18,6 +18,7 @@ import type {
 } from 'node:net';
 
 import type { Certificate } from './certificate.js';
+import { Http2Connections } from './http2-connections.js';
 import { Http2Sink, limitReceiving } from './http2-exchange.js';
 import { NodeRequest } from './node-request.js';
 import { NodeSink } from './node-sink.js';
@@ -87,7 +88,7 @@ function createAnyServer(
   handler: RequestHandler,
 ): AnyServer {
   const { tls } = options;
-  const answer = http1Listener(handler);
+  const answer = http1Listener(options, handler);
   if (tls === undefined) {
     return createServer(answer);
   }
@@ -101,22 +102,26 @@ type Http1Listener = (
   response: ServerResponse | Http2ServerResponse,
 ) => void;
 
-function http1Listener(handler: RequestHandler): Http1Listener {
+function http1Listener(
+  { sendTimeout }: TransportOptions,
+  handler: RequestHandler,
+): Http1Listener {
   const limit = new RequestLimit(MAX_CONCURRENT);
   return (raw, response) => {
     if (limit.admits(raw.socket, response)) {
       const request = new NodeRequest(raw);
-      handler(request, new NodeSink(request, response));
+      handler(request, new NodeSink(request, response, sendTimeout));
     }
   };
 }
 
 function createHttp2Server(
   certificate: Certificate,
-  { keepAliveTimeout, receiveTimeout }: TransportOptions,
+  options: TransportOptions,
   handler: RequestHandler,
 ): AnyServer {
-  const answerHttp1 = http1Listener(handler);
+  const { keepAliveTimeout, receiveTimeout, sendTimeout } = options;
+  const answerHttp1 = http1Listener(options, handler);
   const limit = new RequestLimit(MAX_CONCURRENT + MAX_CANCELLED);
   const server = createSecureServer(
     {
@@ -136,13 +141,17 @@ function createHttp2Server(
         ) {
           const request = new NodeRequest(raw);
           limitReceiving(stream, receiveTimeout);
-          handler(request, new Http2Sink(request, stream));
+          handler(request, new Http2Sink(request, stream, sending));
         }
       } else {
         answerHttp1(raw, response);
       }
     },
   );
+  const sending = {
+    timeout: sendTimeout,
+    connections: new Http2Connections(server),
+  };
   server.on('session', (session) => {
     session.setTimeout(keepAliveTimeout, () => session.close());
   });

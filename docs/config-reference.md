@@ -193,6 +193,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.keepAliveTimeout` | duration | `65s` | How long idle keep-alive connections stay open (node transport). |
 | `http.headersTimeout` | duration | `66s` | How long a client may take to send request headers (node transport). |
 | `http.receiveTimeout` | duration | `5m` | How long a client may take to send a whole request (node transport); 0 disables. |
+| `http.sendTimeout` | duration | `1m` | How long a client may stop reading a response before its connection is closed (node transport); 0 disables. |
 | `http.publicUrl` | string: an origin such as https://example.com |  | Where clients reach the server, such as `https://example.com`: what `publicUrl()` puts before a path. |
 | `http.trustProxy` | integer, 0 to 10 | `0` | Proxies in front of the server, trusted for client IPs. |
 | `http.requestTimeout` | duration | `30s` | Answer 503 and abort the request's signal when a handler takes longer than this; 0 disables. Routes streaming an `upload()` body are not timed. |

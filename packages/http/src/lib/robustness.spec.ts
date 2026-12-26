@@ -28,6 +28,7 @@ import {
   reply,
   routes,
   type RouteTree,
+  stream,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 
@@ -359,6 +360,62 @@ describe('over a socket', () => {
     patient.write('GET /health HTTP/1.1\r\nhost: x\r\n\r\n');
     await expect.poll(() => answers.endsWith('ok')).toBe(true);
     patient.destroy();
+  });
+
+  it('closes the connection of a client that stops reading, after http.sendTimeout', async () => {
+    const size = 30_000_000;
+    const tree = routes('/', (r) => [
+      r.get('/health', { handler: () => 'ok' }),
+      r.get('/text', { handler: () => 'x'.repeat(size) }),
+      r.get('/stream', {
+        handler: () =>
+          stream(
+            (async function* () {
+              for (let sent = 0; sent < size; sent += 100_000) {
+                yield 'x'.repeat(100_000);
+              }
+            })(),
+          ),
+      }),
+      r.get('/quiet', {
+        handler: () =>
+          stream(
+            (async function* () {
+              yield 'a';
+              await sleep(400);
+              yield 'b';
+            })(),
+          ),
+      }),
+    ]);
+    const { base } = await listen(tree, { sendTimeout: '100ms' });
+    const readLate = async (path: string): Promise<number> => {
+      const socket = await keepAlive(base);
+      socket.pause();
+      socket.removeAllListeners('data');
+      socket.on('error', () => undefined);
+      socket.write(`GET ${path} HTTP/1.1\r\nhost: x\r\n\r\n`);
+      await sleep(600);
+      let received = 0;
+      socket.on('data', (chunk: Buffer) => (received += chunk.byteLength));
+      socket.resume();
+      await once(socket, 'close');
+      return received;
+    };
+
+    const received = await Promise.all(['/text', '/stream'].map(readLate));
+    expect(Math.max(...received)).toBeLessThan(size);
+    const quiet = await fetch(`http://${base}/quiet`);
+    expect(await quiet.text()).toBe('ab');
+
+    const reused = await keepAlive(base);
+    reused.write('GET /text HTTP/1.1\r\nhost: x\r\n\r\n');
+    let read = 0;
+    reused.on('data', (chunk: Buffer) => (read += chunk.byteLength));
+    await expect.poll(() => read).toBeGreaterThan(size);
+    await sleep(300);
+    expect(reused.destroyed).toBe(false);
+    reused.destroy();
   });
 
   it('closes a WebSocket that sends too large a message, and keeps serving', async () => {

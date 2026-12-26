@@ -21,6 +21,7 @@ import {
   WebPush,
 } from '../../index.js';
 import { encryptPush } from './encrypt-push.js';
+import { Vapid } from './vapid.js';
 
 const RFC = {
   sender: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw',
@@ -189,6 +190,24 @@ describe('web push', () => {
       },
     })(token);
     expect(claims).toMatchObject({ sub: 'mailto:ops@shop.example' });
+  });
+
+  it('keeps its signature for a push service, but not for any number of them', () => {
+    const vapid = new Vapid({
+      ...createPushKeys(),
+      subject: 'mailto:ops@example.com',
+    });
+    const sign = (host: string): string =>
+      vapid.authorization(`https://${host}/send/1`);
+    const signed = sign('push.example.com');
+    expect(sign('push.example.com')).toBe(signed);
+
+    for (let index = 0; index < 100; index += 1) {
+      sign(`${index}.example.com`);
+    }
+
+    expect(sign('99.example.com')).toBe(sign('99.example.com'));
+    expect(sign('push.example.com')).not.toBe(signed);
   });
 
   it('throws unless the push service took the message', async () => {

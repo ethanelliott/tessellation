@@ -141,10 +141,12 @@ export class CsvRows {
 
   private cellEnd(start: number): number {
     const { rest } = this;
-    const newline = rest.indexOf('\n', start);
-    const limit = newline === -1 ? rest.length : newline;
-    const separator = rest.indexOf(this.limits.separator, start);
-    return separator === -1 ? limit : Math.min(separator, limit);
+    const { separator } = this.limits;
+    let end = start;
+    while (end < rest.length && rest[end] !== '\n' && rest[end] !== separator) {
+      end += 1;
+    }
+    return end;
   }
 }
 
