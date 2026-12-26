@@ -30,6 +30,7 @@ describe('bootstrapApplication', () => {
   const rejectionListenersBefore = process.listenerCount('unhandledRejection');
 
   beforeEach(() => {
+    process.exitCode = 0;
     exit = vi
       .spyOn(process, 'exit')
       .mockImplementation(() => undefined as never);
@@ -37,7 +38,7 @@ describe('bootstrapApplication', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    process.exitCode = undefined;
+    process.exitCode = 0;
     expect(process.listenerCount(SIGNAL)).toBe(listenersBefore);
     expect(process.listenerCount('uncaughtException')).toBe(
       exceptionListenersBefore,
@@ -78,7 +79,7 @@ describe('bootstrapApplication', () => {
       'Stopped',
     ]);
     expect(logs.records[2]?.fields).toEqual({ signal: SIGNAL });
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(0);
     expect(exit).not.toHaveBeenCalled();
   });
 
@@ -161,7 +162,7 @@ describe('bootstrapApplication', () => {
     await app.stop();
 
     expect(app.state).toBe('stopped');
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(0);
     expect(exit).not.toHaveBeenCalled();
   });
 

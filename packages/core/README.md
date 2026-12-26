@@ -1162,6 +1162,8 @@ const small = await inject(Threads).run(resizeImage, { image, width: 200 });
   not `inject()`, and logs go nowhere unless it writes them itself.
 - `signal` and `timeout` end the task even in the middle of a loop, by ending
   its thread. The next task gets a new one.
+- In a program compiled with Bun, name the task's file as another entry point:
+  `bun compile src/main.ts src/images.task.ts`.
 - There is a thread per core but one, started when needed and kept for
   `threads.idleTimeout`. More tasks wait their turn, up to `threads.queue`;
   after that `run()` throws a `ThreadsBusyError`.

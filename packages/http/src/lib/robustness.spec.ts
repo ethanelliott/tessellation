@@ -29,6 +29,9 @@ import {
   routes,
   type RouteTree,
 } from '../index.js';
+import { testTransports } from '../test-support/transports.js';
+
+const TRANSPORTS = await testTransports();
 
 const apps: Application[] = [];
 const clients: Client[] = [];
@@ -210,7 +213,7 @@ describe('over a socket', () => {
     return socket;
   }
 
-  describe.each(['uws', 'node'])(
+  describe.each(TRANSPORTS)(
     'a body the %s transport cannot read',
     (transport) => {
       const unhandled: unknown[] = [];
