@@ -822,7 +822,8 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
   signal's reason.
 - `headers` can be a function, called before each attempt. They are sent only to
   the origin of `baseUrl`, so following a link or a redirect to another host does
-  not leak a token.
+  not leak a token. To pass on the token of the current request, see
+  [authentication](../http#authentication).
 - With `provideMetrics()`: `http_client_request_duration_seconds`, and
   `http_client_circuit_open` for clients with a circuit breaker and
   `http_client_waiting_requests` for those with a concurrency limit.
