@@ -597,9 +597,34 @@ it('refuses other domains', async () => {
 ```
 
 `await using` stops the application, and closes the database, when the test
-ends. For PostgreSQL, point `postgres.url` at a test database, or at
-[PGlite](https://pglite.dev) as `apps/example` does. For Oracle, make a
-[user for the tests](../packages/oracle#testing).
+ends.
+
+For PostgreSQL, `testDatabase()` starts an empty database inside the test
+process. Install `@electric-sql/pglite` and `@electric-sql/pglite-socket` for
+it. It takes a second or more to start, so share one between the tests of a
+file:
+
+```ts
+import {
+  type TestDatabase,
+  testDatabase,
+} from '@tessellation/postgres/testing';
+
+let database: TestDatabase;
+beforeAll(async () => {
+  database = await testDatabase();
+}, 60_000);
+afterAll(() => database[Symbol.asyncDispose]());
+
+async function start(): Promise<TestApplication> {
+  return createTestApplication({
+    providers: appProviders(),
+    config: { postgres: { ...database.settings, migrations: 'migrations' } },
+  });
+}
+```
+
+For Oracle, make a [user for the tests](../packages/oracle#testing).
 
 To share one migrated database between tests, open a `testTransaction()`
 before each test and roll it back after, so nothing a test writes outlives it.
