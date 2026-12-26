@@ -787,6 +787,24 @@ there is none; `principal({ optional: true })` returns `undefined` instead.
 With `jwtAuth()`, that 401 has `WWW-Authenticate: Bearer`. API keys and session
 cookies have no such challenge, so on their own they leave the header out.
 
+To call another service for the same user, pass on the token that `jwtAuth()`
+checked. `credential()` returns it as a `Secret`:
+
+```ts
+provideHttpClient(Weather, {
+  baseUrl: 'https://weather.internal',
+  headers: () => ({ authorization: `Bearer ${credential().reveal()}` }),
+});
+```
+
+- The client sends it only to the origin of `baseUrl`, also after a redirect.
+  The other service has to accept the token, so its audience must cover both.
+- It throws 401 when nobody is signed in, and 403 for a session or an API key,
+  which only this application takes. `credential({ optional: true })` returns
+  `undefined` for all of these.
+- The principal doesn't contain it, so logging or returning one is safe.
+- In a strategy of your own, return `withCredential(principal, token)`.
+
 `forMethods(methods, middleware)` applies middleware only to routes with those
 methods, so a group can require authentication for writes alone. Routes it
 skips leave it out of their OpenAPI document too:

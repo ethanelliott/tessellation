@@ -6,6 +6,7 @@ export {
 } from './lib/api-versions.js';
 export { acceptAuth } from './lib/auth/accept-auth.js';
 export { apiKeyAuth, type ApiKeyAuthOptions } from './lib/auth/api-key.js';
+export { credential, withCredential } from './lib/auth/credential.js';
 export type { JsonWebKey } from './lib/auth/jwt-keys.js';
 export {
   type JwtSigner,
