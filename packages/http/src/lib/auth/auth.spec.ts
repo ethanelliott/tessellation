@@ -464,6 +464,30 @@ describe('jwtAuth', () => {
     );
   });
 
+  it('accepts only tokens of the type it asks for', async () => {
+    const [publicKey, privateKey] = ec();
+    const typed = (typ?: string): Record<string, string> =>
+      bearer(
+        token({ alg: 'ES256', typ }, { sub: 'ada' }, (data) =>
+          sign('sha256', data, { key: privateKey, dsaEncoding: 'ieee-p1363' }),
+        ),
+      );
+    const { url: untyped } = await start([provideAuth(jwtAuth({ publicKey }))]);
+    expect((await get(`${untyped}/me`, typed('logout+jwt'))).status).toBe(200);
+
+    for (const type of ['at+jwt', 'application/AT+JWT']) {
+      const { url } = await start([provideAuth(jwtAuth({ publicKey, type }))]);
+      for (const typ of ['at+jwt', 'AT+JWT', 'application/at+jwt']) {
+        expect((await get(`${url}/me`, typed(typ))).status).toBe(200);
+      }
+      for (const typ of ['JWT', 'logout+jwt', 'text/at+jwt', undefined]) {
+        const refused = await get(`${url}/me`, typed(typ));
+        expect(refused.status).toBe(401);
+        expect(refused.body.detail).toBe('The token type is not accepted.');
+      }
+    }
+  });
+
   it('requires an expiry unless told otherwise', async () => {
     const { url } = await start([provideAuth(jwtAuth({ secret: SECRET }))]);
     const forever = hs256({ sub: 'u1', exp: undefined });
