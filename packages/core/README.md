@@ -381,8 +381,8 @@ logging:
 
 Sensitive fields (`authorization`, `password`, `token`, `jwt`, `databaseUrl`,
 `dsn`, ...) are redacted, as are passwords in URLs within any message or value
-(`postgres://app:[Redacted]@db/app`), and both within errors and their causes. Provide
-`LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
+(`postgres://app:[Redacted]@db/app`) and JWTs, and all of them within errors
+and their causes. Provide `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
 every record logged inside `fn`.
 
 JSON lines are the lines [pino](https://getpino.io) writes, so log pipelines,

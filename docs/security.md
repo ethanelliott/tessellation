@@ -21,8 +21,8 @@ check before an application faces the internet. The
 - **Cookies** are `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/` unless
   you say otherwise.
 - **Log redaction** of fields such as `authorization`, `cookie`, `password`,
-  `token` and `api_key`, at any depth, and of passwords in connection strings
-  and URLs.
+  `token` and `api_key`, at any depth, and of JWTs and passwords in connection
+  strings and URLs.
 - **Request timeout** of `30s`: a handler still running then answers 503, and
   the request's `signal` aborts.
 - **API docs** (Swagger UI and the OpenAPI document) are off until
