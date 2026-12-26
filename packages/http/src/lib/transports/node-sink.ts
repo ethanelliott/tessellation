@@ -11,12 +11,14 @@ import type { NodeRequest } from './node-request.js';
 export interface RawResponse extends Writable {
   readonly writeHead: (status: number, headers: OutgoingHttpHeaders) => unknown;
   readonly flushHeaders?: () => void;
+  readonly setTimeout: (ms: number) => unknown;
 }
 
 export class NodeSink implements ResponseSink {
   constructor(
     private readonly request: NodeRequest,
     private readonly response: RawResponse,
+    private readonly sendTimeout: number,
   ) {}
 
   get aborted(): boolean {
@@ -50,7 +52,7 @@ export class NodeSink implements ResponseSink {
     }
 
     response.writeHead(status, outgoing);
-    response.end(body);
+    this.end(body);
   }
 
   stream(
@@ -58,7 +60,7 @@ export class NodeSink implements ResponseSink {
     headers: Readonly<Record<string, string>>,
     cookies: readonly string[] = [],
   ): ResponseStream {
-    const { response } = this;
+    const { response, sendTimeout } = this;
     const outgoing: Record<string, string | string[]> = { ...headers };
     if (cookies.length > 0) {
       outgoing['set-cookie'] = withCookies(headers['set-cookie'], cookies);
@@ -74,8 +76,10 @@ export class NodeSink implements ResponseSink {
         if (response.destroyed || response.write(chunk)) {
           return undefined;
         }
+        response.setTimeout(sendTimeout);
         return new Promise((resolve) => {
           const done = (): void => {
+            response.setTimeout(0);
             response.off('drain', done);
             response.off('close', done);
             resolve();
@@ -84,15 +88,24 @@ export class NodeSink implements ResponseSink {
           response.on('close', done);
         });
       },
-      end() {
+      end: () => {
         if (!response.destroyed) {
-          response.end();
+          this.end(undefined);
         }
       },
       destroy() {
         response.destroy();
       },
     };
+  }
+
+  private end(body: string | Uint8Array | undefined): void {
+    const { response, sendTimeout } = this;
+    response.end(body);
+    if (!response.writableFinished) {
+      response.setTimeout(sendTimeout);
+      response.prependOnceListener('finish', () => response.setTimeout(0));
+    }
   }
 }
 

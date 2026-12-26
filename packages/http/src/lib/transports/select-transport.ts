@@ -58,6 +58,7 @@ export function transportOptions(
     keepAliveTimeout: settings.keepAliveTimeout,
     headersTimeout: settings.headersTimeout,
     receiveTimeout: settings.receiveTimeout,
+    sendTimeout: settings.sendTimeout,
     websocket: settings.websocket,
   };
 }
