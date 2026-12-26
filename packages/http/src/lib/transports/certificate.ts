@@ -43,8 +43,8 @@ export async function readCertificate({
 }: CertificateFiles): Promise<Certificate> {
   try {
     const [cert, key] = await Promise.all([
-      readFile(certFile, 'utf8'),
-      readFile(keyFile, 'utf8'),
+      readFilled(certFile),
+      readFilled(keyFile),
     ]);
     const certificate = { cert, key, passphrase };
     createSecureContext(certificate);
@@ -55,6 +55,14 @@ export async function readCertificate({
       { cause: error },
     );
   }
+}
+
+async function readFilled(file: string): Promise<string> {
+  const text = await readFile(file, 'utf8');
+  if (text === '') {
+    throw new Error(`${file} is empty.`);
+  }
+  return text;
 }
 
 interface Watched {

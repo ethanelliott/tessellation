@@ -302,6 +302,13 @@ describe('HTTPS', () => {
     await expect(serve({ keyFile: file('second.key') })).rejects.toThrow(
       'Could not load the certificate in',
     );
+    writeFileSync(file('empty.pem'), '');
+    await expect(serve({ certFile: file('empty.pem') })).rejects.toThrow(
+      'Could not load the certificate in',
+    );
+    await expect(serve({ keyFile: file('empty.pem') })).rejects.toThrow(
+      'Could not load the certificate in',
+    );
     await expect(serve({ keyFile: undefined })).rejects.toThrow(
       'http.tls needs both certFile and keyFile.',
     );
@@ -326,6 +333,26 @@ describe('HTTPS', () => {
         expect(messages()).toContain('TLS certificate replaced'),
       );
       expect(await certificateName(url)).toBe('second');
+    },
+  );
+});
+
+describe('reloading a certificate', () => {
+  it.each(['used.crt', 'used.key'])(
+    'keeps the last one while %s is empty',
+    async (emptied) => {
+      const { url, logs } = await serve({ reloadInterval: 20 });
+      const messages = (): string[] => logs.map((log) => log.message);
+
+      writeFileSync(file(emptied), '');
+      await vi.waitFor(() =>
+        expect(messages()).toContain(
+          'Could not reload the TLS certificate; keeping the last one',
+        ),
+      );
+
+      expect(messages()).not.toContain('TLS certificate replaced');
+      expect(await certificateName(url)).toBe('first');
     },
   );
 });
