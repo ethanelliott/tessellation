@@ -22,6 +22,7 @@ import {
 } from './strategy.js';
 
 export const SECURED = Symbol('secured');
+export const VERIFIES_SENDER = Symbol('verifies sender');
 export const IDENTIFIES = Symbol('identifies');
 
 /**

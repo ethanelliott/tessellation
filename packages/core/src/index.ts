@@ -80,6 +80,7 @@ export {
   type ConfigReload,
   ConfigService,
 } from './lib/config/config-service.js';
+export type { ConfigReview, WrittenSecret } from './lib/config/config-state.js';
 export {
   type ConfigFormat,
   JSON_FORMAT,
@@ -132,6 +133,11 @@ export {
   type ProviderToken,
   type Type,
 } from './lib/di/token.js';
+export {
+  type DoctorCheck,
+  type DoctorFinding,
+  provideDoctorCheck,
+} from './lib/doctor/doctor-check.js';
 export {
   DecryptionError,
   Encryption,

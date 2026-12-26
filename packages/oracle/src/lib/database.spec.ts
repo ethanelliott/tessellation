@@ -16,6 +16,7 @@ import {
   provideMetrics,
   type Provider,
   provideTracing,
+  runCommand,
 } from '@tessellation/core';
 import {
   afterAll,
@@ -25,6 +26,7 @@ import {
   expect,
   it,
   inject as provided,
+  vi,
 } from 'vitest';
 
 import { TestSchemas } from '../../test-schemas.js';
@@ -826,6 +828,23 @@ insert into items values ('a;b');
       expect(
         await db.value(sql`select count(*) from tessellation_migrations`),
       ).toBe(2);
+    });
+
+    it('tells doctor what the migrations would do', async () => {
+      const directory = migrations({});
+      const { app } = await start({ migrations: directory });
+      writeFileSync(join(directory, '001_items.sql'), 'select 1;');
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+      try {
+        expect(await runCommand(app, ['doctor', '--connect'])).toBe(0);
+        expect(write.mock.calls.join('')).toContain(
+          'Starting the application will change oracle with these migrations: 001_items.sql.',
+        );
+      } finally {
+        write.mockRestore();
+      }
     });
   });
 

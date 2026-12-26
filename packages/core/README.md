@@ -310,6 +310,26 @@ node src/main.ts run                  # lists the commands
 In a test, `runCommand(app, ['seed', '--count', '3'])` runs one and resolves to
 its exit code.
 
+### Checks before production
+
+Every application has a `doctor` command, which looks for unsafe settings
+without starting it. [`tessellation doctor`](../cli#tessellation-doctor) runs it,
+and lists what it finds. `provideDoctorCheck()` adds a check:
+
+```ts
+provideDoctorCheck({
+  name: 'payments',
+  run: () =>
+    inject(PaymentsConfig).sandbox
+      ? [{ level: 'problem', message: 'Payments go to the sandbox.' }]
+      : [],
+});
+```
+
+A `problem` makes the command exit with 1, and `advice` doesn't. `fix` says what
+to do. Set `connects: true` for a check that needs a connection: it runs only
+with `--connect`. Start hooks have not run, so open what it needs in the check.
+
 ## Health probes
 
 `provideHealthServer()` serves `/livez` and `/readyz` on port 8081. List it

@@ -17,6 +17,11 @@ export type {
 } from './lib/dialect.js';
 export { checkSchema, type SchemaCheck } from './lib/migrations/check.js';
 export {
+  type DatabaseFinding,
+  examineDatabase,
+  migrationFindings,
+} from './lib/migrations/doctor.js';
+export {
   type Migration,
   readMigrations,
   type Step,

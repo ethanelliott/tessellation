@@ -6,6 +6,7 @@ import {
   MetricsRegistry,
   onStart,
   provideConfig,
+  provideDoctorCheck,
   type Provider,
   Tracer,
 } from '@tessellation/core';
@@ -113,6 +114,20 @@ export function provideMail(
 ): Provider[] {
   return [
     provideConfig(MailConfig, settings),
+    provideDoctorCheck({
+      name: 'mail',
+      run: () =>
+        inject(MailConfig).transport === 'log'
+          ? [
+              {
+                level: 'problem',
+                message:
+                  'Mails are written to the log, not sent (mail.transport).',
+                fix: 'Set it to smtp.',
+              },
+            ]
+          : [],
+    }),
     Mailer,
     onStart(() => {
       inject(Mailer);

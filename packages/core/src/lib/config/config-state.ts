@@ -10,22 +10,48 @@ import {
   pathKey,
 } from './config-error.js';
 import type { ConfigSection } from './config-section.js';
-import { loadConfig, type LoadedConfig, type LoadOptions } from './loader.js';
+import {
+  loadConfig,
+  type LoadedConfig,
+  type LoadOptions,
+  ORIGIN_CODE,
+  ORIGIN_VALUES,
+} from './loader.js';
+import { Secret } from './secret.js';
 import type { StandardSchemaIssue } from './standard-schema.js';
 import {
   type ResolvedTemplates,
   resolveTemplates,
   type TemplateContext,
 } from './template.js';
+import { writtenValue } from './written-value.js';
 
 export interface ConfigInputs extends LoadOptions, TemplateContext {
   readonly issues: readonly ConfigIssue[];
+}
+
+/** A secret whose value comes from a file of the application, not from a placeholder. */
+export interface WrittenSecret {
+  readonly path: string;
+  /** The file it is in. */
+  readonly source: string;
+  /** It is the default of a placeholder that is not set. */
+  readonly fallback: boolean;
+}
+
+/** What `review()` of `ConfigService` found. */
+export interface ConfigReview {
+  readonly problems: readonly ConfigIssue[];
+  /** Placeholders without a value or a default. */
+  readonly missing: readonly ConfigIssue[];
+  readonly secrets: readonly WrittenSecret[];
 }
 
 export class ConfigState {
   readonly files: readonly string[];
 
   private readonly profiles: readonly string[];
+  private readonly written: LoadedConfig['tree'];
   private readonly tree: LoadedConfig['tree'];
   private readonly origins: LoadedConfig['origins'];
   private readonly templates: ResolvedTemplates;
@@ -41,6 +67,7 @@ export class ConfigState {
     this.profiles = profiles;
     this.files = loaded.files;
     this.origins = loaded.origins;
+    this.written = loaded.tree;
     this.templates = resolveTemplates(loaded.tree, inputs);
     this.tree = this.templates.tree;
     this.globalIssues = [...issues, ...loaded.issues];
@@ -108,15 +135,70 @@ export class ConfigState {
     }
   }
 
+  review(sections: readonly ConfigSection<unknown>[]): ConfigReview {
+    const missing = this.templates.issues
+      .filter((issue) => issue.missing)
+      .map((issue) => this.templateIssue(issue));
+    const known = new Set(missing.map(({ path }) => path));
+    return {
+      problems: this.problems(sections).filter(({ path }) => !known.has(path)),
+      missing,
+      secrets: [...new Set(sections)].flatMap((section) =>
+        secretPaths(this.cache.get(section), [section.key]).flatMap((path) =>
+          this.writtenSecret(path),
+        ),
+      ),
+    };
+  }
+
+  private problems(
+    sections: readonly ConfigSection<unknown>[],
+  ): readonly ConfigIssue[] {
+    try {
+      this.validate(sections);
+      return [];
+    } catch (error) {
+      if (error instanceof ConfigError) {
+        return error.issues;
+      }
+      throw error;
+    }
+  }
+
+  private writtenSecret(path: ConfigPath): WrittenSecret[] {
+    const { value, path: holder } = writtenValue(this.written, path);
+    const origin = this.originOf(holder);
+    if (
+      origin === undefined ||
+      origin === ORIGIN_CODE ||
+      origin === ORIGIN_VALUES ||
+      typeof value !== 'string' ||
+      this.templates.sources.has(pathKey(holder))
+    ) {
+      return [];
+    }
+    const placeholder = /(?<!\$)\$\{/.test(value);
+    return placeholder && !value.includes(':-')
+      ? []
+      : [{ path: formatPath(path), source: origin, fallback: placeholder }];
+  }
+
+  private templateIssue({
+    path,
+    message,
+  }: ResolvedTemplates['issues'][number]): ConfigIssue {
+    return {
+      path: formatPath(path),
+      message,
+      source: this.describeSource(path),
+    };
+  }
+
   private sectionIssues(section: ConfigSection<unknown>): ConfigIssue[] {
     const sectionPath = [section.key];
     const issues: ConfigIssue[] = this.templates.issues
       .filter((issue) => isWithin(issue.path, sectionPath))
-      .map((issue) => ({
-        path: formatPath(issue.path),
-        message: issue.message,
-        source: this.describeSource(issue.path),
-      }));
+      .map((issue) => this.templateIssue(issue));
 
     const result = section.schema['~standard'].validate(
       this.tree[section.key] ?? {},
@@ -210,19 +292,35 @@ export class ConfigState {
   }
 
   private describeSource(path: ConfigPath): string | undefined {
-    let origin: string | undefined;
-    for (
-      let length = path.length;
-      length > 0 && origin === undefined;
-      length -= 1
-    ) {
-      origin = this.origins.get(pathKey(path.slice(0, length)));
-    }
-
+    const origin = this.originOf(path);
     const sources = this.templates.sources.get(pathKey(path)) ?? [];
     const parts = [...(origin === undefined ? [] : [origin]), ...sources];
     return parts.length > 0 ? parts.join(', ') : undefined;
   }
+
+  private originOf(path: ConfigPath): string | undefined {
+    for (let { length } = path; length > 0; length -= 1) {
+      const origin = this.origins.get(pathKey(path.slice(0, length)));
+      if (origin !== undefined) {
+        return origin;
+      }
+    }
+    return undefined;
+  }
+}
+
+function secretPaths(value: unknown, path: ConfigPath): ConfigPath[] {
+  if (value instanceof Secret) {
+    return [path];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => secretPaths(item, [...path, index]));
+  }
+  return isPlainObject(value)
+    ? Object.entries(value).flatMap(([key, item]) =>
+        secretPaths(item, [...path, key]),
+      )
+    : [];
 }
 
 function normalizePath(issue: StandardSchemaIssue): (string | number)[] {

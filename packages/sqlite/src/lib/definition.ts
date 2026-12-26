@@ -8,6 +8,7 @@ import {
   onStart,
   provide,
   provideConfig,
+  provideDoctorCheck,
   type Provider,
   readinessCheck,
   type settings,
@@ -17,6 +18,7 @@ import { checkSchema, withoutMigrations } from '@tessellation/orm/dialect';
 
 import { type SqliteSettings, sqliteShape } from './config.js';
 import { SqliteDatabase } from './database.js';
+import { examineFile } from './doctor.js';
 
 /** A SQLite database: inject it to query, and configure it under `name`. */
 export class DatabaseDefinition extends InjectionToken<SqliteDatabase> {
@@ -112,6 +114,15 @@ export function provideDatabase(
         log: inject(Logger).child(database.name),
         program: 'tessellation-sqlite',
       });
+    }),
+    provideDoctorCheck({
+      name: `the database ${database.name}`,
+      connects: true,
+      run: async () =>
+        examineFile(database.name, inject(database.config), {
+          tables,
+          migrations,
+        }),
     }),
     readinessCheck(database.name, async () => inject(database).ping(), {
       timeout: 2000,

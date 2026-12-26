@@ -9,7 +9,11 @@ import {
   TEST_MODE,
 } from './config-options.js';
 import type { ConfigSection } from './config-section.js';
-import { type ConfigInputs, ConfigState } from './config-state.js';
+import {
+  type ConfigInputs,
+  type ConfigReview,
+  ConfigState,
+} from './config-state.js';
 import { CONFIG_FORMATS, formatsByExtension } from './formats.js';
 
 /** What `reload()` of `ConfigService` found, by the keys of the sections. */
@@ -52,6 +56,15 @@ export class ConfigService {
   validate(sections: readonly ConfigSection<unknown>[]): void {
     this.registered = sections;
     this.state.validate(sections);
+  }
+
+  /**
+   * What `tessellation doctor` reports: like `validate()`, but it doesn't
+   * throw, and also finds placeholders without a value and secrets that are
+   * written in the files.
+   */
+  review(sections: readonly ConfigSection<unknown>[]): ConfigReview {
+    return this.state.review(sections);
   }
 
   /**

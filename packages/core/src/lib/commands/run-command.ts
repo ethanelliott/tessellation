@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 
 import type { Application } from '../application/application.js';
 import { runInInjectionContext } from '../di/inject.js';
+import { doctorCommand } from '../doctor/run-doctor.js';
 import { errorMessage } from '../util/errors.js';
 import {
   type CommandContext,
@@ -21,7 +22,8 @@ const HELP: CommandOption = { type: 'boolean', short: 'h' };
 
 /**
  * Runs a command given to `provideCommand()`, as `node src/main.ts run`
- * does, and resolves to the exit code: 2 for wrong arguments, else 0. It starts the application if the
+ * does, and resolves to the exit code: 2 for wrong arguments, 1 when `doctor`
+ * finds a problem, else 0. It starts the application if the
  * command needs that, and leaves it running. Rejects with what the command
  * throws. Use it to test commands.
  *
@@ -55,10 +57,10 @@ export async function runCommand(
   if (command.start !== false) {
     await app.start();
   }
-  await runInInjectionContext(app.injector, () =>
+  const result = await runInInjectionContext(app.injector, () =>
     command.run({ ...parsed, signal }),
   );
-  return 0;
+  return command === doctorCommand && result === false ? 1 : 0;
 }
 
 function commandsOf(app: Application): Map<string, RegisteredCommand> {
@@ -68,6 +70,9 @@ function commandsOf(app: Application): Map<string, RegisteredCommand> {
       throw new Error(`Two commands are named "${command.name}".`);
     }
     commands.set(command.name, command);
+  }
+  if (!commands.has(doctorCommand.name)) {
+    commands.set(doctorCommand.name, doctorCommand);
   }
   return commands;
 }
@@ -102,9 +107,6 @@ function misused(problem: string, usage: string): number {
 }
 
 function listing(commands: ReadonlyMap<string, RegisteredCommand>): string {
-  if (commands.size === 0) {
-    return 'This application has no commands. Add one with provideCommand().\n';
-  }
   const rows = [...commands.values()]
     .map(({ name, description = '' }) => [name, description] as const)
     .toSorted(([a], [b]) => a.localeCompare(b));

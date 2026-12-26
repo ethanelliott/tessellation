@@ -227,6 +227,9 @@ the network does not separate them.
 
 ## Checklist
 
+`tessellation doctor` looks at much of this list for you, with your production
+settings. See [its checks](../packages/cli#tessellation-doctor).
+
 - [ ] `http.trustProxy` matches the number of proxies in front of the app.
 - [ ] HSTS on when served over HTTPS only; a CSP set.
 - [ ] `http.requestTimeout` fits the routes (`30s` by default); body and

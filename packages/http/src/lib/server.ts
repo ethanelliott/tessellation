@@ -8,6 +8,7 @@ import {
   onStart,
   provide,
   provideConfig,
+  provideDoctorCheck,
   type Provider,
   readinessCheck,
   Tracer,
@@ -24,6 +25,7 @@ import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { CorsPolicy } from './cors.js';
 import { type ApiOptions, describeApi, docsRoutes } from './docs.js';
+import { changesDataOpenly, routesCheck, settingsCheck } from './doctor.js';
 import { type EngineOptions, HttpEngine } from './engine.js';
 import { HTTP_ERROR_MAPPERS } from './error-mappers.js';
 import {
@@ -218,11 +220,15 @@ export class HttpServer implements AsyncDisposable {
     });
   }
 
-  private compile(): CompiledRoute[] {
-    const routes = compileRoutes(this.routes, {
+  private compileRoutes(): CompiledRoute[] {
+    return compileRoutes(this.routes, {
       prefix: this.app.prefix,
       middleware: this.globalMiddleware(),
     });
+  }
+
+  private compile(): CompiledRoute[] {
+    const routes = this.compileRoutes();
     const { docs } = this.settings;
     if (docs.enabled) {
       routes.push(
@@ -240,15 +246,22 @@ export class HttpServer implements AsyncDisposable {
   }
 
   /**
+   * The routes that change data without middleware that asks who is calling,
+   * such as `POST /notes`. The server need not be listening.
+   */
+  openRoutes(): string[] {
+    return this.compileRoutes()
+      .filter((route) => changesDataOpenly(route))
+      .map(({ method, path }) => `${method} ${path}`);
+  }
+
+  /**
    * The OpenAPI document of the routes. With `provideApiVersions()` it is the
    * one of `version`, or else of the newest. The server need not be listening.
    */
   openApi(version?: string): Readonly<Record<string, unknown>> {
     this.shedding ??= this.createShedding();
-    const routes = compileRoutes(this.routes, {
-      prefix: this.app.prefix,
-      middleware: this.globalMiddleware(),
-    });
+    const routes = this.compileRoutes();
     return { ...describeApi(routes, this.apiOptions(), version) };
   }
 
@@ -456,6 +469,8 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
     provideConfig(HttpConfig, settings),
     provideTestConfig(HttpConfig, { transport: 'none' }),
     HttpServer,
+    provideDoctorCheck(settingsCheck),
+    provideDoctorCheck(routesCheck(() => inject(HttpServer).openRoutes())),
     openApiCommand((version) => inject(HttpServer).openApi(version)),
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();
