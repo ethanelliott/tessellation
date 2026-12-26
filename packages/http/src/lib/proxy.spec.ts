@@ -188,6 +188,28 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     expect(seen.headers['traceparent']).toContain(client?.spanId);
   });
 
+  it('answers at its own path, and keeps a trailing slash', async () => {
+    const target = await upstream();
+    const url = await start(
+      proxy('/weight', { target: `${target.url}/api` }),
+      transport,
+    );
+    const paths = {
+      '/weight': '/api/',
+      '/weight/': '/api/',
+      '/weight/a/': '/api/a/',
+      '/weight/a%2Fb/%C3%A9/': '/api/a%2Fb/%C3%A9/',
+      '/weight//a//b': '/api//a//b',
+      [`/weight/${'a/'.repeat(2000)}`]: `/api/${'a/'.repeat(2000)}`,
+    };
+
+    for (const path of Object.keys(paths)) {
+      expect(await rawGet(url, path)).toBe(200);
+    }
+
+    expect(target.seen.map((seen) => seen.url)).toEqual(Object.values(paths));
+  });
+
   it('streams request bodies and passes upstream errors through', async () => {
     const target = await upstream((request, response) => {
       response.writeHead(request.method === 'PUT' ? 409 : 200, {
