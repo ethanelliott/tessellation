@@ -25,7 +25,7 @@ export function decimalUnits(column: ColumnConfig, value: unknown): bigint {
     );
   }
   const [, sign, whole, given = ''] = match;
-  const fraction = given.replace(/0+$/, '');
+  const fraction = withoutEndingZeros(given);
   if (fraction.length > scale) {
     throw new RangeError(
       `${match[0]} has more than ${scale} decimal places; round it first.`,
@@ -38,6 +38,14 @@ export function decimalUnits(column: ColumnConfig, value: unknown): bigint {
     );
   }
   return BigInt(`${sign}${digits === '' ? '0' : digits}`);
+}
+
+function withoutEndingZeros(digits: string): string {
+  let end = digits.length;
+  while (end > 0 && digits[end - 1] === '0') {
+    end -= 1;
+  }
+  return digits.slice(0, end);
 }
 
 /** The decimal that `units` of a column's smallest unit make. */

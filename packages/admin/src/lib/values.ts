@@ -86,7 +86,11 @@ const PARSERS: Record<ColumnKind, (text: string) => unknown> = {
   bigint: (text) => BigInt(matching(/^[+-]?\d+$/, text, 'a whole number')),
   real: (text) =>
     Number(
-      matching(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i, text, 'a number'),
+      matching(
+        /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i,
+        text,
+        'a number',
+      ),
     ),
   decimal: (text) => matching(/^-?\d+(?:\.\d+)?$/, text, 'a number'),
   text: (text) => text,
