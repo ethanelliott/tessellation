@@ -8,7 +8,7 @@ import { accountTokens, type AccountTokens, pageUrl } from './links.js';
 import { type AccountMails, defaultMails, type MailContent } from './mails.js';
 import type { AccountOptions, AccountPages } from './options.js';
 import { Outbox } from './outbox.js';
-import { AccountStore } from './store.js';
+import { AccountStore, normalized } from './store.js';
 
 type Notice =
   'emailChanged' | 'passwordChanged' | 'twoFactorOff' | 'twoFactorOn';
@@ -84,6 +84,10 @@ export class AccountContext<T extends UserTable> implements AsyncDisposable {
         url: pageUrl(this.pages, 'signIn', token),
       });
     });
+  }
+
+  async mailNobody(email: string): Promise<void> {
+    await this.attempts.allows('mail', normalized(email));
   }
 
   async mailEmailChange(account: Account, email: string): Promise<void> {

@@ -12,6 +12,7 @@ import {
   provideAuth,
   provideHttp,
   provideRoutes,
+  RATE_LIMIT_STORE,
   routes,
   sessionAuth,
 } from '@tessellation/http';
@@ -277,6 +278,27 @@ describe('signing in', () => {
     await app.stop();
     expect(mailbox.to('eve@example.com')).toHaveLength(0);
     expect(mailbox.to('ada@example.com')).toHaveLength(10);
+  });
+
+  it('does the same work before it answers, whether or not there is an account', async () => {
+    await signedUp();
+    const members = app.injector.get(Members);
+    const reads = vi.spyOn(app.injector.get(Database), 'from');
+    const counts = vi.spyOn(app.injector.get(RATE_LIMIT_STORE), 'hit');
+    const work = async (ask: () => Promise<void>): Promise<number[]> => {
+      reads.mockClear();
+      counts.mockClear();
+      await ask();
+      return [reads.mock.calls.length, counts.mock.calls.length];
+    };
+    for (const email of [ADA.email, 'eve@example.com']) {
+      expect(await work(() => members.requestPasswordReset(email))).toEqual([
+        1, 1,
+      ]);
+      expect(await work(() => members.requestSignInLink(email))).toEqual([
+        1, 1,
+      ]);
+    }
   });
 });
 
