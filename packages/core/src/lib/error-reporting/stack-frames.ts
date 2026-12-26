@@ -24,10 +24,22 @@ function frameOf({
   column,
 }: Record<string, string>): StackFrame {
   return {
-    filename: file.startsWith('file://') ? fileURLToPath(file) : file,
+    filename: pathOf(file),
     function: name,
     lineno: Number(line),
     colno: Number(column),
     in_app: !/^(?:node:|bun:|native$)|[/\\]node_modules[/\\]/.test(file),
   };
+}
+
+function pathOf(file: string): string {
+  if (!file.startsWith('file://')) {
+    return file;
+  }
+  try {
+    return fileURLToPath(file);
+    // eslint-disable-next-line tessellation/require-error-cause -- a file URL that names no path here is reported as it is.
+  } catch {
+    return file;
+  }
 }
