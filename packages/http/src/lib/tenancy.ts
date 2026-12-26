@@ -1,11 +1,14 @@
 import { addLogFields, withTenant } from '@tessellation/core';
 
+import { annotate } from './annotate.js';
 import { documentErrors } from './documented-errors.js';
 import { notFound } from './errors.js';
 import { requestHost } from './request-host.js';
 import type { Middleware, MiddlewareContext } from './routes.js';
 
 type MaybePromise<T> = T | Promise<T>;
+
+export const SETS_TENANT = Symbol('sets tenant');
 
 /**
  * Runs the routes it wraps for the tenant that `resolve` returns the id of,
@@ -27,7 +30,7 @@ type MaybePromise<T> = T | Promise<T>;
 export function tenancy(
   resolve: (context: MiddlewareContext) => MaybePromise<string | undefined>,
 ): Middleware {
-  return documentErrors(
+  const middleware = documentErrors(
     async (context, next) => {
       const tenant = await resolve(context);
       if (tenant === undefined) {
@@ -38,6 +41,7 @@ export function tenancy(
     },
     { 404: 'There is no such tenant, or the client is not one of its users.' },
   );
+  return annotate(middleware, { [SETS_TENANT]: true });
 }
 
 /**

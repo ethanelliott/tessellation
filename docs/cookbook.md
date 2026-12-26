@@ -284,6 +284,7 @@ routes('/projects', { middleware: [authenticated(), tenant] }, (r) => [
 Code that forgets the tenant throws instead of reading everyone's rows. In a
 job, put the tenant's id in the data, and run the work in `withTenant(id, fn)`.
 Put `currentTenant()` in queries written with `sql`, and in the keys of caches.
+`cached()` keeps tenants apart itself; list it after `tenancy()`.
 See [rows in scope](../packages/orm#rows-in-scope).
 
 ## Call another service

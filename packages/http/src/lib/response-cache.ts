@@ -7,6 +7,7 @@ import {
   inject,
   type settings,
 } from '@tessellation/core';
+import { tenantKey } from '@tessellation/core/integration';
 
 import { annotate } from './annotate.js';
 import { IDENTIFIES, SECURED } from './auth/provide-auth.js';
@@ -15,6 +16,7 @@ import { encodeReply } from './payload.js';
 import { Reply } from './reply.js';
 import { MiddlewareContextImpl } from './request-scope.js';
 import type { Middleware, MiddlewareContext } from './routes.js';
+import { SETS_TENANT } from './tenancy.js';
 import { decodeParams } from './validation.js';
 
 /** What `tags` of `cached()` may name a response after. */
@@ -37,7 +39,8 @@ export interface CachedOptions {
   /** Names to clear responses by, with `deleteByTag()` of `Cache`. */
   tags?: readonly string[] | ((request: CachedRequest) => readonly string[]);
   /**
-   * Serves one response to everyone, whoever is signed in. Defaults to
+   * Serves one response to everyone, or to everyone in the tenant with
+   * `tenancy()`, whoever is signed in. Defaults to
    * false: each principal has responses of their own, and requests with a
    * `cookie` or `authorization` header but no principal are not cached.
    */
@@ -70,6 +73,7 @@ const NOT_STORED = /\b(?:no-store|no-cache|private)\b/i;
  * Only complete successful responses and permanent redirects are kept, and
  * none that sets a cookie, is a stream or a file, varies by a header not in
  * `vary`, or has `cache-control` with `no-store`, `no-cache` or `private`.
+ * Each tenant of `tenancy()` has responses of its own.
  *
  * @example
  * ```ts
@@ -99,6 +103,11 @@ export function checkCached(
   for (const [index, entry] of middleware.entries()) {
     const caches: unknown = Reflect.get(entry, CACHES);
     const later = middleware.slice(index + 1);
+    if (caches !== undefined && later.some((other) => SETS_TENANT in other)) {
+      throw new Error(
+        `${route} would serve one tenant's cached responses to another: list cached() after tenancy().`,
+      );
+    }
     if (caches === 'shared' && later.some((other) => SECURED in other)) {
       throw new Error(
         `${route} would serve its cached responses to anyone: list cached({ shared: true }) after the middleware that checks who may see them.`,
@@ -183,6 +192,7 @@ function keyOf({ request, route }: MiddlewareContext, policy: Policy): string {
   const caller =
     policy.shared === true ? undefined : principal({ optional: true });
   const parts = [
+    tenantKey(),
     currentLocale() ?? null,
     request.apiVersion ?? null,
     request.path,

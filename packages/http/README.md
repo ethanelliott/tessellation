@@ -1314,6 +1314,8 @@ await inject(Cache).deleteByTag(`product:${id}`); // after a change
   principal isn't cached. `shared: true` serves the same response to everyone, so
   use it only where the handler doesn't look at who is asking. List it after
   `authenticated()` and the like; the application doesn't start otherwise.
+  Each tenant of `tenancy()` has responses of its own, also with `shared: true`:
+  list `cached()` after it.
   Without `provideAuth()`, name any other header that says who is asking, such as
   `x-api-key`, in `vary`.
 - **What makes a response different:** the path and the query. Name the request

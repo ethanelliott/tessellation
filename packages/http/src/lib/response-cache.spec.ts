@@ -1,5 +1,6 @@
 import {
   Cache,
+  currentTenant,
   inject,
   InjectionToken,
   provide,
@@ -29,6 +30,7 @@ import {
   type RouteOptions,
   routes,
   sse,
+  tenancy,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 import { testClient, type TestClient } from '../testing.js';
@@ -369,5 +371,35 @@ describe.each(TRANSPORTS)('cached() over %s', (transport) => {
       [false, 'ada'],
       [false, 'ada'],
     ]);
+  });
+});
+
+describe('cached() with tenancy()', () => {
+  const tenant = tenancy(({ request }) => request.header('x-tenant'));
+
+  it.each([{}, { shared: true }])(
+    'keeps the responses of tenants apart with %o',
+    async (options) => {
+      const client = await serving(
+        [authenticated(), tenant, cached(options)],
+        () => currentTenant(),
+      );
+      const get = async (name: string): Promise<string> =>
+        (
+          await client.get('/items/1', {
+            headers: { 'x-api-key': ADA, 'x-tenant': name },
+          })
+        ).text();
+
+      expect(await get('acme')).toBe('acme');
+      expect(await get('globex')).toBe('globex');
+      expect(await get('acme')).toBe('acme');
+    },
+  );
+
+  it('refuses to answer before the tenant is known', async () => {
+    await expect(
+      serving([authenticated(), cached(), tenant], () => currentTenant()),
+    ).rejects.toThrow('list cached() after tenancy()');
   });
 });
