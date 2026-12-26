@@ -1,0 +1,454 @@
+html:has(.home) {
+  --night: #050a1e;
+  --navy: #0a1a56;
+  --blue: #0a3c96;
+  --azure: #006bb5;
+  --sky: #63bbe0;
+  --ice: #cfe7f4;
+  --white: #fff;
+  --ink: #06104a;
+  --line: rgb(148 196 232 / 60%);
+  --home-display: 'Jost Variable', 'Futura', 'Century Gothic', sans-serif;
+  --vp-c-white: #fff;
+  --vp-c-neutral: #fff;
+  --vp-c-neutral-inverse: #000;
+  --vp-c-text-1: #f2f7fc;
+  --vp-c-text-2: #b4c6da;
+  --vp-c-text-3: #8fa1b5;
+  --vp-c-bg: var(--night);
+  --vp-c-divider: rgb(148 196 232 / 18%);
+  --vp-c-gutter: rgb(148 196 232 / 18%);
+  --vp-nav-bg-color: var(--night);
+  --vp-nav-backdrop-filter: none;
+  --vp-code-block-bg: transparent;
+  color-scheme: dark;
+}
+
+html:has(.home) .VPNavBar.top:not(.screen-open)::before,
+html:has(.home) .VPNavBar.top:not(.screen-open) .divider-line {
+  background-color: transparent;
+}
+
+html:has(.home) .VPNavBarAppearance,
+html:has(.home) .VPNavScreenAppearance,
+html:has(.home) .VPLocalNav {
+  display: none;
+}
+
+.home {
+  overflow-x: clip;
+}
+
+.home-width {
+  width: min(100% - 48px, 1240px);
+  margin-inline: auto;
+}
+
+.home h1,
+.home h2,
+.home h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: var(--home-display);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.home h2 {
+  font-size: clamp(38px, 4.6vw, 60px);
+  line-height: 1.05;
+}
+
+.home a:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 4px;
+}
+
+.home-hero {
+  position: relative;
+  padding: 248px 0 48px;
+  isolation: isolate;
+}
+
+.home-hero h1 {
+  font-size: clamp(44px, 5.7vw, 82px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.home-hero p {
+  max-width: 29em;
+  margin-top: 28px;
+  color: #c9d8e8;
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.mesh {
+  position: absolute;
+  inset: calc(-1 * var(--vp-nav-height)) 0 auto;
+  z-index: -1;
+  height: 350px;
+}
+
+.mesh canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mesh.still {
+  background: url('/mesh.svg') right top / cover no-repeat;
+}
+
+@media (scripting: none) {
+  .mesh {
+    background: url('/mesh.svg') right top / cover no-repeat;
+  }
+}
+
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 32px;
+  margin-top: 36px;
+}
+
+.home .home-button {
+  padding: 14px 28px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  text-decoration: none;
+  transition: background-color 0.2s;
+}
+
+.home .home-button:hover {
+  background: var(--sky);
+}
+
+.home .home-link {
+  color: inherit;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 44px;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
+}
+
+.home .home-link:hover {
+  text-decoration-color: currentcolor;
+}
+
+.home-once {
+  padding: 72px 0 96px;
+}
+
+.home-files {
+  display: grid;
+  border: 1px solid var(--vp-c-divider);
+}
+
+.home-files > * {
+  min-width: 0;
+}
+
+.home-files figure {
+  margin: 0;
+}
+
+.home-files > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-files h2 {
+  flex-grow: 1;
+  align-content: center;
+  padding: 32px 24px;
+}
+
+.home-files h2 + figure,
+.home-files figure + figure,
+.home-files > div + div {
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.home-files figcaption {
+  margin: 0;
+  padding: 20px 24px 0;
+  color: var(--vp-c-text-1);
+  font-family: var(--home-display);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.home-files div[class*='language-'] {
+  margin: 0;
+  border-radius: 0;
+}
+
+.home-files div[class*='language-'] pre {
+  padding: 14px 0 22px;
+}
+
+.home-files div[class*='language-'] code {
+  font-size: 12.5px;
+  line-height: 22px;
+}
+
+.home-files .lang {
+  display: none;
+}
+
+html:has(.home) .home .shiki span {
+  color: color-mix(in oklab, var(--shiki-dark, #c9d8e8) 45%, #c4d9ec);
+}
+
+.home .shiki .trace {
+  padding: 3px 0;
+}
+
+html:has(.home) .home .shiki .trace,
+html:has(.home) .home .shiki .trace span {
+  color: var(--ink);
+}
+
+.trace-1 {
+  background: var(--ice);
+}
+
+.trace-2 {
+  background: var(--sky);
+}
+
+.home-claims {
+  display: grid;
+  gap: 32px 48px;
+  margin-top: 48px;
+}
+
+.home-claims h3 {
+  font-size: 26px;
+  line-height: 32px;
+}
+
+.home-claims h3 span {
+  padding: 0 8px;
+  color: var(--ink);
+}
+
+.home-claims p {
+  max-width: 26em;
+  margin-top: 12px;
+  color: var(--vp-c-text-2);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.home-claims a {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.home-claims a:hover {
+  text-decoration-color: #fff;
+}
+
+.facet-edge {
+  display: block;
+  width: 100%;
+  height: clamp(140px, 15.3vw, 300px);
+  background: var(--from);
+}
+
+.facet-edge path {
+  fill: color-mix(in oklab, var(--from), var(--to) var(--blend));
+  stroke: color-mix(in oklab, var(--from), var(--to) var(--blend));
+}
+
+.into-navy {
+  --from: var(--night);
+  --to: var(--navy);
+}
+
+.into-blue {
+  --from: var(--navy);
+  --to: var(--blue);
+}
+
+.into-azure {
+  --from: var(--blue);
+  --to: var(--azure);
+}
+
+.into-sky {
+  --from: var(--azure);
+  --to: var(--sky);
+}
+
+.into-ice {
+  --from: var(--sky);
+  --to: var(--ice);
+}
+
+.into-white {
+  --from: var(--ice);
+  --to: var(--white);
+}
+
+.on-navy {
+  background: var(--navy);
+}
+
+.on-blue {
+  background: var(--blue);
+}
+
+.on-azure {
+  background: var(--azure);
+}
+
+.on-sky {
+  background: var(--sky);
+  color: var(--ink);
+}
+
+.on-ice {
+  background: var(--ice);
+  color: var(--ink);
+}
+
+.on-white {
+  background: var(--white);
+  color: var(--ink);
+}
+
+.home-band .home-width,
+.home-start .home-width {
+  display: grid;
+  gap: 20px 48px;
+}
+
+.home-band {
+  padding: 12px 0;
+}
+
+.home-band h3 {
+  font-size: clamp(34px, 4.1vw, 56px);
+  line-height: 1.05;
+}
+
+.home-band ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+
+.home-band a {
+  display: inline-block;
+  padding: 9px 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 26px;
+}
+
+.home-band a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.home-start {
+  padding: 24px 0 120px;
+}
+
+.home-start.on-white p {
+  max-width: 22em;
+  margin: 20px 0 0;
+  color: #34406e;
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.home-start div[class*='language-'] {
+  margin: 8px 0 0;
+  border-radius: 0;
+  background: var(--ink);
+}
+
+.home-start div[class*='language-'] pre {
+  padding: 28px 0;
+}
+
+.home-start div[class*='language-'] code {
+  font-size: clamp(14px, 1.5vw, 19px);
+}
+
+.home-start .home-button {
+  background: var(--azure);
+  color: #fff;
+}
+
+.home-start .home-button:hover {
+  background: var(--ink);
+}
+
+@media (min-width: 760px) {
+  .home-claims {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  .home-hero {
+    display: grid;
+    align-items: center;
+    min-height: min(
+      100vh - var(--vp-nav-height) - var(--vp-layout-top-height),
+      960px
+    );
+    padding: 40px 0 104px;
+  }
+
+  .home-hero p {
+    max-width: min(29em, 43vw);
+  }
+
+  .mesh {
+    bottom: 0;
+    height: auto;
+  }
+
+  .home-band .home-width,
+  .home-start .home-width {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  }
+
+  .home-band ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-top: 6px;
+  }
+}
+
+@media (min-width: 1270px) {
+  .home-files {
+    grid-template-columns: minmax(0, 654fr) minmax(0, 586fr);
+  }
+
+  .home-files > div + div {
+    border-top: 0;
+    border-left: 1px solid var(--vp-c-divider);
+  }
+}

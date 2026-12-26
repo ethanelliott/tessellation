@@ -5,43 +5,54 @@ title: Tessellation
 titleTemplate: A TypeScript framework for Node.js
 ---
 
-<MeshBackground />
-
 <div class="home">
 
 <section class="home-hero">
-<div class="home-pitch">
-<h1>The parts of a Node.js app, already fitted together</h1>
+<HeroMesh />
+<div class="home-width">
+<h1>The parts of a <br>Node.js app, <br>already fitted <br>together</h1>
 <p>Tessellation is a TypeScript framework with typed routes, a database, sign-in, background jobs and monitoring. Add the pieces you need. They share one configuration, one test setup and one clean shutdown.</p>
 <div class="home-actions">
 <a class="home-button" href="./getting-started">Get started</a>
-<a class="home-button quiet" href="./introduction">What is Tessellation?</a>
+<a class="home-link" href="./introduction">What is Tessellation?</a>
 </div>
-</div>
-<div class="home-code vp-doc">
-
-::: code-group
-
-<<< ../samples/notes.ts [notes.ts]
-
-<<< ../samples/main.ts [main.ts]
-
-<<< ../samples/client.ts [client.ts]
-
-:::
-
 </div>
 </section>
 
-<section class="home-section">
-<h2>Define it once</h2>
-<div class="home-columns">
+<section class="home-once">
+<div class="home-width">
+<div class="home-files">
 <div>
-<h3>A table</h3>
+<h2>Define it once</h2>
+<figure class="vp-doc">
+<figcaption>notes.ts</figcaption>
+
+<<< ../samples/notes.ts{ts trace=notes,noteRoutes}
+
+</figure>
+</div>
+<div>
+<figure class="vp-doc">
+<figcaption>main.ts</figcaption>
+
+<<< ../samples/main.ts{ts trace=notes,noteRoutes}
+
+</figure>
+<figure class="vp-doc">
+<figcaption>client.ts</figcaption>
+
+<<< ../samples/client.ts{ts trace=notes,noteRoutes}
+
+</figure>
+</div>
+</div>
+<div class="home-claims">
+<div>
+<h3><span class="trace-1">A table</span></h3>
 <p>gives you typed rows and queries, and <a href="./orm/migrations">its migrations are generated</a>.</p>
 </div>
 <div>
-<h3>A route</h3>
+<h3><span class="trace-2">A route</span></h3>
 <p>validates its requests, types its handler, and becomes <a href="./http/openapi">OpenAPI</a> and a <a href="./http/client">typed client</a>.</p>
 </div>
 <div>
@@ -49,35 +60,116 @@ titleTemplate: A TypeScript framework for Node.js
 <p>is saved in the same transaction as your data, so <a href="./core/job-queues">neither happens without the other</a>.</p>
 </div>
 </div>
+</div>
 </section>
 
-<section class="home-section">
+<section class="home-box">
+<div class="home-width">
 <h2>What is in the box</h2>
-<dl class="home-list">
-<dt>HTTP</dt>
-<dd><a href="./http/routes">Routes</a> <a href="./http/websockets">WebSockets</a> <a href="./http/streaming">Server-sent events</a> <a href="./http/uploads">Uploads</a> <a href="./http/caching">Caching</a> <a href="./http/versions">API versions</a> <a href="./http/webhooks">Webhooks</a> <a href="./http/vite">Vite web apps</a></dd>
-<dt>Sign-in</dt>
-<dd><a href="./accounts">User accounts</a> <a href="./accounts#api-keys">API keys</a> <a href="./http/authentication#passkeys">Passkeys</a> <a href="./http/authentication">Google, GitHub and others</a> <a href="./http/authentication#sessions-and-passwords">Sessions</a> <a href="./http/authentication#policies">Policies</a> <a href="./http/rate-limiting">Rate limits</a></dd>
-<dt>Data</dt>
-<dd><a href="./postgres">PostgreSQL</a> <a href="./sqlite">SQLite</a> <a href="./oracle">Oracle Database</a> <a href="./redis">Redis</a> <a href="./orm/relations">Relations</a> <a href="./core/tenants">Tenants</a> <a href="./storage">File storage</a> <a href="./admin">Admin site</a></dd>
-<dt>Background work</dt>
-<dd><a href="./core/job-queues">Job queues</a> <a href="./core/job-queues#jobs-that-take-days">Long-running steps</a> <a href="./core/scheduled-jobs">Schedules</a> <a href="./core/topics">Topics</a> <a href="./core/locks">Locks</a> <a href="./core/threads">Threads</a> <a href="./mail">Mail</a></dd>
-<dt>Operations</dt>
-<dd><a href="./core/logging">Logs</a> <a href="./core/metrics">Metrics</a> <a href="./core/tracing">Traces</a> <a href="./core/health">Health probes</a> <a href="./core/profiling">Profiling</a> <a href="./core/feature-flags">Feature flags</a> <a href="./http/dashboard">Development dashboard</a></dd>
-</dl>
+</div>
 </section>
 
-<section class="home-section home-start vp-doc">
-<h2>Start a project</h2>
+<FacetEdge class="into-navy" :index="0" />
+<section class="home-band on-navy">
+<div class="home-width">
+<h3>HTTP</h3>
+<ul>
+<li><a href="./http/routes">Routes</a></li>
+<li><a href="./http/websockets">WebSockets</a></li>
+<li><a href="./http/streaming">Server-sent events</a></li>
+<li><a href="./http/uploads">Uploads</a></li>
+<li><a href="./http/caching">Caching</a></li>
+<li><a href="./http/versions">API versions</a></li>
+<li><a href="./http/webhooks">Webhooks</a></li>
+<li><a href="./http/vite">Vite web apps</a></li>
+</ul>
+</div>
+</section>
 
-Tessellation needs Node.js 26 or later. This creates a small API with a database and tests:
+<FacetEdge class="into-blue" :index="1" />
+<section class="home-band on-blue">
+<div class="home-width">
+<h3>Sign-in</h3>
+<ul>
+<li><a href="./accounts">User accounts</a></li>
+<li><a href="./accounts#api-keys">API keys</a></li>
+<li><a href="./http/authentication#passkeys">Passkeys</a></li>
+<li><a href="./http/authentication">Google, GitHub and others</a></li>
+<li><a href="./http/authentication#sessions-and-passwords">Sessions</a></li>
+<li><a href="./http/authentication#policies">Policies</a></li>
+<li><a href="./http/rate-limiting">Rate limits</a></li>
+</ul>
+</div>
+</section>
+
+<FacetEdge class="into-azure" :index="2" />
+<section class="home-band on-azure">
+<div class="home-width">
+<h3>Data</h3>
+<ul>
+<li><a href="./postgres">PostgreSQL</a></li>
+<li><a href="./sqlite">SQLite</a></li>
+<li><a href="./oracle">Oracle Database</a></li>
+<li><a href="./redis">Redis</a></li>
+<li><a href="./orm/relations">Relations</a></li>
+<li><a href="./core/tenants">Tenants</a></li>
+<li><a href="./storage">File storage</a></li>
+<li><a href="./admin">Admin site</a></li>
+</ul>
+</div>
+</section>
+
+<FacetEdge class="into-sky" :index="3" />
+<section class="home-band on-sky">
+<div class="home-width">
+<h3>Background work</h3>
+<ul>
+<li><a href="./core/job-queues">Job queues</a></li>
+<li><a href="./core/job-queues#jobs-that-take-days">Long-running steps</a></li>
+<li><a href="./core/scheduled-jobs">Schedules</a></li>
+<li><a href="./core/topics">Topics</a></li>
+<li><a href="./core/locks">Locks</a></li>
+<li><a href="./core/threads">Threads</a></li>
+<li><a href="./mail">Mail</a></li>
+</ul>
+</div>
+</section>
+
+<FacetEdge class="into-ice" :index="4" />
+<section class="home-band on-ice">
+<div class="home-width">
+<h3>Operations</h3>
+<ul>
+<li><a href="./core/logging">Logs</a></li>
+<li><a href="./core/metrics">Metrics</a></li>
+<li><a href="./core/tracing">Traces</a></li>
+<li><a href="./core/health">Health probes</a></li>
+<li><a href="./core/profiling">Profiling</a></li>
+<li><a href="./core/feature-flags">Feature flags</a></li>
+<li><a href="./http/dashboard">Development dashboard</a></li>
+</ul>
+</div>
+</section>
+
+<FacetEdge class="into-white" :index="5" />
+<section class="home-start on-white">
+<div class="home-width">
+<div>
+<h2>Start a project</h2>
+<p>This creates a small API with a database and tests. It needs Node.js 26 or later.</p>
+</div>
+<div class="vp-doc">
 
 ```sh
 pnpm dlx @tessellation/cli new notes
 ```
 
-[Getting started](./getting-started.md) takes it from there.
-
+<div class="home-actions">
+<a class="home-button" href="./getting-started">Build it step by step</a>
+<a class="home-link" href="./existing-database">Use a database you already have</a>
+</div>
+</div>
+</div>
 </section>
 
 </div>

@@ -5,6 +5,7 @@ import { type DefaultTheme, defineConfig } from 'vitepress';
 import { entryPoints } from '../src/entry-points.mts';
 import { REPOSITORY } from '../src/links.mts';
 import { guideSidebar, referenceSidebar } from '../src/sidebar.mts';
+import { traceNames } from '../src/trace.mts';
 
 const root = resolve(import.meta.dirname, '../../..');
 const { DOCS_BASE = '/', DOCS_URL, DOCS_RELEASED } = process.env;
@@ -28,6 +29,7 @@ export default defineConfig<ThemeConfig>({
   outDir: 'dist',
   cleanUrls: true,
   ignoreDeadLinks: 'localhostLinks',
+  markdown: { codeTransformers: [traceNames] },
   head: [
     [
       'link',

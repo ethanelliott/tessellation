@@ -18,9 +18,10 @@ bun nx build docs # to apps/docs/dist
 into a page for each `##` section, so a new section needs a line there. The build
 fails when a section is on no page, or a link points nowhere.
 
-The background of the home page is drawn with WebGL, in
-[`.vitepress/theme/mesh`](.vitepress/theme/mesh). It is a still picture for
-visitors who prefer reduced motion or have no graphics card.
+The picture at the top of the home page is drawn with WebGL, in
+[`.vitepress/theme/mesh`](.vitepress/theme/mesh). It holds still for visitors
+who prefer reduced motion. Those who have no graphics card or no JavaScript see
+[`mesh.svg`](content/public/mesh.svg), a copy of the assembled picture.
 
 ## Publishing
 
