@@ -772,6 +772,9 @@ points at localhost.
 
 `principal()` returns the current request's principal and throws 401 when
 there is none; `principal({ optional: true })` returns `undefined` instead.
+With `jwtAuth()`, that 401 has `WWW-Authenticate: Bearer`. API keys and session
+cookies have no such challenge, so on their own they leave the header out.
+
 `forMethods(methods, middleware)` applies middleware only to routes with those
 methods, so a group can require authentication for writes alone. Routes it
 skips leave it out of their OpenAPI document too:
@@ -786,7 +789,8 @@ routes(
 
 Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
 principal, and an optional `middleware` runs around the request, to change the
-reply.
+reply. Set `challenge`, such as `Basic realm="api"`, for the `WWW-Authenticate`
+header of a 401; a strategy whose `scheme` is a bearer one has it already.
 
 ### Policies
 

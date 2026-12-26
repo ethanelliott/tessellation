@@ -1,4 +1,9 @@
-import { AsyncContext, InjectionToken } from '@tessellation/core';
+import {
+  AsyncContext,
+  inject,
+  InjectionContextError,
+  InjectionToken,
+} from '@tessellation/core';
 
 import { unauthorized } from '../errors.js';
 import type { HttpRequest } from '../request.js';
@@ -24,6 +29,12 @@ export interface AuthStrategy {
   readonly name: string;
   /** The OpenAPI security scheme describing this strategy. */
   readonly scheme?: Readonly<Record<string, unknown>>;
+  /**
+   * How to authenticate, such as `Basic realm="api"`, for the
+   * `WWW-Authenticate` header of the 401 for a request without credentials.
+   * Defaults to `Bearer` when `scheme` is of that kind.
+   */
+  readonly challenge?: string;
   /** Runs around `authenticate()` and the rest of the request, to change the reply. */
   readonly middleware?: Middleware;
   authenticate: (
@@ -58,7 +69,39 @@ export function principal(options?: {
   if (current === undefined && options?.optional !== true) {
     throw unauthorized('Authentication is required.', {
       code: 'authentication_required',
+      headers: challengeHeaders(),
     });
   }
   return current;
+}
+
+function challengeHeaders(): Record<string, string> {
+  const challenges = registeredStrategies()
+    .map(challengeOf)
+    .filter((challenge) => challenge !== undefined);
+  return challenges.length === 0
+    ? {}
+    : { 'www-authenticate': [...new Set(challenges)].join(', ') };
+}
+
+function registeredStrategies(): readonly AuthStrategy[] {
+  try {
+    return inject(AUTH_STRATEGIES, { optional: true }) ?? [];
+  } catch (error) {
+    if (error instanceof InjectionContextError) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+function challengeOf({ challenge, scheme }: AuthStrategy): string | undefined {
+  return challenge ?? (isBearer(scheme) ? 'Bearer' : undefined);
+}
+
+function isBearer(scheme: AuthStrategy['scheme']): boolean {
+  return (
+    scheme?.['type'] === 'http' &&
+    String(scheme['scheme']).toLowerCase() === 'bearer'
+  );
 }

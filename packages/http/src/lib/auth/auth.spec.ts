@@ -840,6 +840,53 @@ describe('custom strategies and contexts', () => {
   });
 });
 
+describe('the challenge of a 401 without credentials', () => {
+  const apiKey = apiKeyAuth({ keys: { ada: 'key-for-ada-0001' } });
+  const jwt = jwtAuth({ secret: SECRET });
+  const anonymous = { authenticate: () => undefined };
+  const basic: AuthStrategy = {
+    ...anonymous,
+    name: 'basic',
+    scheme: { type: 'http', scheme: 'basic' },
+    challenge: 'Basic realm="api"',
+  };
+  const opaque: AuthStrategy = {
+    ...anonymous,
+    name: 'opaque',
+    scheme: { type: 'http', scheme: 'Bearer' },
+  };
+
+  it.each([
+    { name: 'a bearer token', strategies: [jwt], challenge: 'Bearer' },
+    { name: 'an API key', strategies: [apiKey], challenge: null },
+    { name: 'either', strategies: [apiKey, jwt], challenge: 'Bearer' },
+    {
+      name: 'several schemes',
+      strategies: [jwt, opaque, basic],
+      challenge: 'Bearer, Basic realm="api"',
+    },
+  ])('names the schemes for $name', async ({ strategies, challenge }) => {
+    const { url } = await start([provideAuth(...strategies)]);
+
+    for (const path of ['/me', '/admin', '/even']) {
+      const response = await fetch(url + path);
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get('www-authenticate')).toBe(challenge);
+    }
+  });
+
+  it('is left out without strategies, or outside of a request', async () => {
+    const { url } = await start([]);
+
+    const response = await fetch(`${url}/me`);
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toBeNull();
+    expect(() => principal()).toThrow('Authentication is required.');
+  });
+});
+
 describe('request metrics', () => {
   it('records request durations by route pattern when metrics are provided', async () => {
     const { app, url } = await start(
