@@ -48,24 +48,21 @@
       "scope:extension",
       "type:lib"
     ],
+    "implicitDependencies": [
+      "accounts",
+      "admin",
+      "core",
+      "http",
+      "mail",
+      "oracle",
+      "orm",
+      "postgres",
+      "sqlite"
+    ],
     "targets": {
       "test": {
         "dependsOn": [
-          "build",
-          {
-            "projects": [
-              "accounts",
-              "admin",
-              "core",
-              "http",
-              "mail",
-              "orm",
-              "sqlite",
-              "postgres",
-              "oracle"
-            ],
-            "target": "build"
-          }
+          "build"
         ]
       }
     }
