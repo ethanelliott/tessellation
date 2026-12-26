@@ -96,9 +96,12 @@ export function checkSeparator(separator: string, where: string): void {
 
 function headerOf({ line, cells }: CsvRow): string[] {
   const names = cells.map((cell) => cell.replace(/^\uFEFF/, '').trim());
-  const repeated = names.find((name, index) => names.indexOf(name) !== index);
-  if (repeated !== undefined) {
-    throw new CsvError(line, `Two columns are named "${repeated}".`);
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (seen.has(name)) {
+      throw new CsvError(line, `Two columns are named "${name}".`);
+    }
+    seen.add(name);
   }
   return names;
 }
