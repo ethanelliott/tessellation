@@ -295,6 +295,32 @@ describe('MemoryCacheBackend', () => {
     expect(tagsHeld()).toBe(0);
   });
 
+  it('evicts the least recently used entries past maxSize', async () => {
+    const backend = new MemoryCacheBackend(10, 100);
+    await backend.set('a', 'x'.repeat(39), 60_000);
+    await backend.set('b', 'é'.repeat(19), 60_000);
+    await backend.get('a');
+    await backend.set('c', 'x'.repeat(39), 60_000);
+    expect(await backend.get('b')).toBeUndefined();
+
+    await backend.set('a', 'y', 60_000);
+    await backend.set('d', 'x'.repeat(39), 60_000);
+    expect(backend.size).toBe(3);
+
+    await backend.set('c', 'x'.repeat(100), 60_000);
+    expect(await backend.get('c')).toBeUndefined();
+    expect(await backend.get('a')).toBe('y');
+  });
+
+  it('honours cache.maxSize', async () => {
+    const cache = cacheWith({ maxSize: '1kb' });
+    await cache.set('a', 'x'.repeat(600));
+    await cache.set('b', 'x'.repeat(600));
+
+    expect(await cache.get('a')).toBeUndefined();
+    expect(await cache.get('b')).toHaveLength(600);
+  });
+
   it('honours cache.maxEntries', async () => {
     const cache = cacheWith({ maxEntries: 1 });
     await cache.set('a', 1);

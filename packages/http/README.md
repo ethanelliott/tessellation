@@ -1323,7 +1323,8 @@ await inject(Cache).deleteByTag(`product:${id}`); // after a change
 - **What makes a response different:** the path and the query. Name the request
   headers the handler reads in `vary`, such as `['accept-language']`, or `['host']`
   where hosts show different things. `query: ['page']` ignores other parameters,
-  so that a link with tracking parameters is answered from the cache too.
+  so that a link with tracking parameters is answered from the cache too, and
+  nobody can fill the cache with copies of one response.
 - **`staleFor`** keeps answering at once after `ttl`, while one request replaces
   the response in the background.
 - **Requests for a response that isn't there yet** wait for the first one, per

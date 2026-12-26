@@ -1,5 +1,11 @@
 import { defineConfig, provideConfig } from '../config/config-section.js';
-import { duration, integer, string } from '../config/settings-schema.js';
+import {
+  duration,
+  integer,
+  size,
+  string,
+  toBytes,
+} from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
@@ -18,6 +24,11 @@ export const CacheConfig = defineConfig(
     ttl: duration().default('5m'),
     /** Entries the memory backend holds before evicting the least recently used. */
     maxEntries: integer(1, 100_000_000).default(10_000),
+    /**
+     * How much the entries of the memory backend may take up before it evicts
+     * the least recently used. A larger value is not kept.
+     */
+    maxSize: size().default('100mb'),
   },
   { registeredBy: 'provideCache()' },
 );
@@ -86,14 +97,20 @@ interface MemoryEntry {
   readonly value: string;
   readonly expiresAt: number;
   readonly tags: readonly string[];
+  readonly bytes: number;
 }
 
-/** Keeps entries in this process, evicting the least recently used past `maxEntries`. */
+/** Keeps entries in this process, evicting the least recently used past `maxEntries` or `maxSize` bytes. */
 export class MemoryCacheBackend implements CacheBackend {
   private readonly entries = new Map<string, MemoryEntry>();
   private readonly tagged = new Map<string, Set<string>>();
 
-  constructor(private readonly maxEntries = 10_000) {}
+  private bytes = 0;
+
+  constructor(
+    private readonly maxEntries = 10_000,
+    private readonly maxSize = toBytes('100mb', 'maxSize'),
+  ) {}
 
   /** Number of entries held, including expired ones not yet evicted. */
   get size(): number {
@@ -124,13 +141,23 @@ export class MemoryCacheBackend implements CacheBackend {
     { ttlMs, tags }: TaggedEntryOptions,
   ): Promise<void> {
     this.remove(key);
-    this.entries.set(key, { value, expiresAt: Date.now() + ttlMs, tags });
+    const bytes = Buffer.byteLength(key) + Buffer.byteLength(value);
+    if (bytes > this.maxSize) {
+      return Promise.resolve();
+    }
+    this.entries.set(key, {
+      value,
+      expiresAt: Date.now() + ttlMs,
+      tags,
+      bytes,
+    });
+    this.bytes += bytes;
     for (const tag of tags) {
       const keys = this.tagged.get(tag) ?? new Set();
       this.tagged.set(tag, keys.add(key));
     }
     for (const oldest of this.entries.keys()) {
-      if (this.entries.size <= this.maxEntries) {
+      if (this.entries.size <= this.maxEntries && this.bytes <= this.maxSize) {
         break;
       }
       this.remove(oldest);
@@ -153,12 +180,14 @@ export class MemoryCacheBackend implements CacheBackend {
   close(): Promise<void> {
     this.entries.clear();
     this.tagged.clear();
+    this.bytes = 0;
     return Promise.resolve();
   }
 
   private remove(key: string): void {
-    const { tags = [] } = this.entries.get(key) ?? {};
+    const { tags = [], bytes = 0 } = this.entries.get(key) ?? {};
     this.entries.delete(key);
+    this.bytes -= bytes;
     for (const tag of tags) {
       const keys = this.tagged.get(tag);
       keys?.delete(key);
@@ -172,7 +201,7 @@ export class MemoryCacheBackend implements CacheBackend {
 export function createCacheBackend(): CacheBackend {
   const settings = inject(CacheConfig);
   if (settings.backend === 'memory') {
-    return new MemoryCacheBackend(settings.maxEntries);
+    return new MemoryCacheBackend(settings.maxEntries, settings.maxSize);
   }
   const providers = inject(CACHE_BACKENDS, { optional: true }) ?? [];
   const provider = providers.find(

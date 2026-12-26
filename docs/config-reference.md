@@ -82,6 +82,7 @@ Registered by `provideCache()`.
 | `cache.backend` | string: a backend name | `memory` | Where entries live: `memory` keeps them in this process; a backend such as `redis` shares them between instances. |
 | `cache.ttl` | duration | `5m` | How long entries live when no `ttl` is given. |
 | `cache.maxEntries` | integer, 1 to 100000000 | `10000` | Entries the memory backend holds before evicting the least recently used. |
+| `cache.maxSize` | size | `100mb` | How much the entries of the memory backend may take up before it evicts the least recently used. A larger value is not kept. |
 
 ## locks
 
