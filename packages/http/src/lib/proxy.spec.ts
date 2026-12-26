@@ -11,6 +11,9 @@ import {
   type Application,
   createApplication,
   type FinishedSpan,
+  LOG_SINK,
+  type LogRecord,
+  provide,
   provideConfigValues,
   type Provider,
   provideTracing,
@@ -245,6 +248,7 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
   });
 
   it('answers 502 when the upstream is unreachable and 504 when it is slow', async () => {
+    const logs: LogRecord[] = [];
     const slow = await upstream(() => undefined);
     const gone = await upstream();
     gone.server.close();
@@ -254,6 +258,11 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
         proxy('/slow', { target: slow.url, timeout: 100 }),
       ]),
       transport,
+      [
+        provide(LOG_SINK, {
+          useValue: { write: (record) => logs.push(record) },
+        }),
+      ],
     );
 
     const unreachable = await fetch(`${url}/gone/x`);
@@ -262,9 +271,21 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     expect(unreachable.status).toBe(502);
     expect(await unreachable.json()).toMatchObject({
       code: 'upstream_unreachable',
+      detail: 'The upstream could not be reached.',
     });
     expect(timedOut.status).toBe(504);
-    expect(await timedOut.json()).toMatchObject({ code: 'upstream_timeout' });
+    expect(await timedOut.json()).toMatchObject({
+      code: 'upstream_timeout',
+      detail: 'The upstream did not answer within 100ms.',
+    });
+    expect(logs.map(({ fields }) => (fields['err'] as Error).cause)).toEqual(
+      [gone, slow].map(
+        (target) =>
+          expect.objectContaining({
+            message: `The request to ${new URL(target.url).host} failed.`,
+          }) as unknown,
+      ),
+    );
   });
 
   it('passes cookies when asked, and answers HEAD without a body', async () => {

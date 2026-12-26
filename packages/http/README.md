@@ -572,7 +572,7 @@ the upstream request. The upstream request also gets `x-forwarded-for`,
 
 If the upstream can't be reached the answer is a 502 (`upstream_unreachable`).
 If it hasn't sent its headers within `timeout` (default 30s) the answer is a
-504 (`upstream_timeout`).
+504 (`upstream_timeout`). The log says which host it was; the answer doesn't.
 
 ## Server-rendered HTML
 
