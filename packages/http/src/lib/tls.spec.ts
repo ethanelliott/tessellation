@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import {
   copyFileSync,
   mkdtempSync,
@@ -11,6 +10,7 @@ import { type ClientHttp2Session, connect, constants } from 'node:http2';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { connect as tlsConnect } from 'node:tls';
 
 import type { LogRecord } from '@tessellation/core';
@@ -467,8 +467,8 @@ describe('HTTP/2', () => {
     const { url, aborted } = await serve();
     const client = session(url);
     client.on('error', () => undefined);
-    const closed = once(client, 'close');
-    while (!client.destroyed) {
+    const closed = new Promise((resolve) => client.once('close', resolve));
+    while (!client.closed && !client.destroyed) {
       await cancel(client, 50);
     }
     await closed;
@@ -496,13 +496,12 @@ async function cancel(
 ): Promise<void> {
   await Promise.all(
     Array.from({ length: count }, async () => {
-      if (client.destroyed) {
-        return;
-      }
       const request = client.request({ ':path': '/slow' });
       request.on('error', () => undefined);
-      setTimeout(() => request.close(constants.NGHTTP2_CANCEL), 5);
-      await new Promise((resolve) => request.once('close', resolve));
+      const closed = new Promise((resolve) => request.once('close', resolve));
+      await sleep(5);
+      request.close(constants.NGHTTP2_CANCEL);
+      await closed;
     }),
   );
 }
