@@ -31,6 +31,7 @@ const PACKAGE_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 const TOOL_VERSIONS = {
   zod: '^4.6.7',
   typescript: '~6.0.3',
+  vite: '^8.4.0',
   vitest: '~5.0.1',
   '@types/node': '^26.6.11',
 };
@@ -65,6 +66,7 @@ function packageJson({ name, dialect, accounts, admin }: Application): string {
       '@tessellation/cli': tessellation,
       '@types/node': TOOL_VERSIONS['@types/node'],
       typescript: TOOL_VERSIONS.typescript,
+      vite: TOOL_VERSIONS.vite,
       vitest: TOOL_VERSIONS.vitest,
     },
     engines: { node: '>=26' },

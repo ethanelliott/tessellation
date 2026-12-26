@@ -91,7 +91,7 @@ function when(wanted: boolean, text: string): string {
   return wanted ? text : '';
 }
 
-const EXECUTORS: Files = { npm: 'npx', bun: 'bunx' };
+const EXECUTORS: Files = { npm: 'npx', yarn: 'yarn', bun: 'bunx' };
 
 export function runnerOf(name: string): string {
   return name === 'npm' || name === 'bun' ? `${name} run` : name;

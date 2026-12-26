@@ -51,6 +51,31 @@ function manifest(directory: string): z.infer<typeof Manifest> {
   );
 }
 
+const Peers = z.object({
+  peerDependencies: z.record(z.string(), z.string()).default({}),
+  peerDependenciesMeta: z
+    .record(z.string(), z.object({ optional: z.boolean() }))
+    .default({}),
+});
+
+function requiredPeers(name: string): string[] {
+  const path = name.replace(/^@tessellation\//, '../packages/');
+  const { peerDependencies, peerDependenciesMeta } = Peers.parse(
+    JSON.parse(
+      readFileSync(
+        join(WORKSPACE, 'node_modules', path, 'package.json'),
+        'utf8',
+      ),
+    ),
+  );
+  const optional = new Set(
+    Object.entries(peerDependenciesMeta)
+      .filter(([, meta]) => meta.optional)
+      .map(([peer]) => peer),
+  );
+  return Object.keys(peerDependencies).filter((peer) => !optional.has(peer));
+}
+
 function linkWorkspacePackages(directory: string): void {
   const scope = join(directory, 'node_modules/@tessellation');
   mkdirSync(scope, { recursive: true });
@@ -210,6 +235,17 @@ describe('scaffold', () => {
     );
   });
 
+  it('depends on what its packages need beside them, for package managers that do not add it', () => {
+    const directory = temporary();
+    scaffold({ directory, admin: true, jobs: true });
+
+    const { dependencies, devDependencies } = manifest(directory);
+    const names = Object.keys({ ...dependencies, ...devDependencies });
+    expect(names).toEqual(
+      expect.arrayContaining(names.flatMap((name) => requiredPeers(name))),
+    );
+  });
+
   it('refuses options that need a database or accounts', () => {
     const directory = temporary();
     expect(() =>
@@ -226,7 +262,7 @@ describe('scaffold', () => {
   it.each([
     ['npm', 'RUN npm ci --omit=dev', 'npx', 'npm run test'],
     ['pnpm', 'pnpm-workspace.yaml ./', 'pnpm exec', 'pnpm test'],
-    ['yarn', 'COPY package.json yarn.lock', 'yarn exec', 'yarn test'],
+    ['yarn', 'COPY package.json yarn.lock', 'yarn', 'yarn test'],
     ['bun', 'FROM oven/bun', 'bunx', 'bun run test'],
   ])('writes an image and a workflow for %s', (...row) => {
     const [manager, image, execute, test] = row;
