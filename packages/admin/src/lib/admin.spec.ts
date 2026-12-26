@@ -462,6 +462,16 @@ describe('rows', () => {
 });
 
 describe('values', () => {
+  it('refuses a long number in no time', async () => {
+    const started = performance.now();
+    const response = await get(
+      `/sample_values?is:ratio=${'0'.repeat(200_000)}x`,
+    );
+
+    expect(response.status).toBe(400);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('of every kind are read and written', async () => {
     const form = {
       'to:kind': 'a/b, c%',

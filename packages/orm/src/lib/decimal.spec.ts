@@ -41,6 +41,17 @@ describe('decimals', () => {
     expect(() => decimalUnits(price, value)).toThrow(message);
   });
 
+  it('reads a long run of zeros in no time', () => {
+    const zeros = '0'.repeat(200_000);
+    const started = performance.now();
+
+    expect(decimalUnits(price, `12.5${zeros}`)).toBe(1250n);
+    expect(() => decimalUnits(price, `1.${zeros}1`)).toThrow(
+      'more than 2 decimal places',
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('refuses sizes and elements that cannot be', () => {
     expect(() => decimal(2, 3)).toThrow('not 2 and 3');
     expect(() => array(json<string>())).toThrow('cannot hold json values');
