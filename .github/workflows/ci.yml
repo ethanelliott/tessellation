@@ -75,7 +75,32 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - run: bun nx affected -t test --exclude=oracle
+      - run: bun nx affected -t test --exclude=oracle,cli,docs,example,http-benchmarks
+
+  test-apps:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - run: bun nx affected -t test --exclude='*,!cli,!docs,!example,!http-benchmarks'
 
   test-oracle:
     runs-on: ubuntu-latest
