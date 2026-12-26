@@ -1,3 +1,10 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- **cli:** look for mistakes before production with doctor ([#235](https://github.com/ethanelliott/tessellation/pull/235))
+- **core:** export metrics as deltas over OTLP, with their unit ([#236](https://github.com/ethanelliott/tessellation/pull/236))
+
 # 3.0.0 (2026-12-26)
 
 ### 🚀 Features

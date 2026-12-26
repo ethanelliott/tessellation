@@ -1,3 +1,19 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- **core:** time garbage collections in the process metrics ([#250](https://github.com/ethanelliott/tessellation/pull/250))
+- leave requests and background work out of traces ([#238](https://github.com/ethanelliott/tessellation/pull/238))
+- **core:** let settings be required ([#237](https://github.com/ethanelliott/tessellation/pull/237))
+- **cli:** look for mistakes before production with doctor ([#235](https://github.com/ethanelliott/tessellation/pull/235))
+- support Bun ([#246](https://github.com/ethanelliott/tessellation/pull/246))
+- **core:** add the total CPU time and file descriptors to the process metrics ([#242](https://github.com/ethanelliott/tessellation/pull/242))
+- **core:** export metrics as deltas over OTLP, with their unit ([#236](https://github.com/ethanelliott/tessellation/pull/236))
+
+### 🩹 Fixes
+
+- **core:** resolve and validate the options of provideHttpClient() ([#234](https://github.com/ethanelliott/tessellation/pull/234))
+
 # 3.0.0 (2026-12-26)
 
 ### 🚀 Features

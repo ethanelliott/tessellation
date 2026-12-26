@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/http",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "A fast HTTP layer for Tessellation: typed nested routes, validation, OpenAPI and Swagger UI.",
   "keywords": [
     "tessellation",

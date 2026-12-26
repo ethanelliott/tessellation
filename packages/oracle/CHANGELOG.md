@@ -1,3 +1,16 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- **orm:** adopt an existing database, with defaults in SQL ([#247](https://github.com/ethanelliott/tessellation/pull/247))
+- **cli:** look for mistakes before production with doctor ([#235](https://github.com/ethanelliott/tessellation/pull/235))
+- **orm:** take migrations given in code ([#244](https://github.com/ethanelliott/tessellation/pull/244))
+- **core:** export metrics as deltas over OTLP, with their unit ([#236](https://github.com/ethanelliott/tessellation/pull/236))
+
+### 🩹 Fixes
+
+- **orm:** take updatedAt() and deletedAt() from the database's clock ([#243](https://github.com/ethanelliott/tessellation/pull/243))
+
 # 3.0.0 (2026-12-26)
 
 ### 🚀 Features

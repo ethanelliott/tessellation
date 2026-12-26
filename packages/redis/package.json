@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/redis",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Redis for Tessellation: one shared, health-checked connection, with stores for rate limits, caches, sessions and idempotency keys.",
   "keywords": [
     "tessellation",

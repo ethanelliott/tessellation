@@ -1,3 +1,9 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- **accounts:** let users make API keys ([#232](https://github.com/ethanelliott/tessellation/pull/232))
+
 # 3.0.0 (2026-12-26)
 
 ### 🚀 Features

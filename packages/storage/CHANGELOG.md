@@ -1,3 +1,9 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- **core:** export metrics as deltas over OTLP, with their unit ([#236](https://github.com/ethanelliott/tessellation/pull/236))
+
 # 3.0.0 (2026-12-26)
 
 This was a version bump only for storage to align it with other projects, there were no code changes.

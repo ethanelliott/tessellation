@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/postgres",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "PostgreSQL for Tessellation: a pooled client with safe SQL templates, transactions, readiness, metrics and tracing.",
   "keywords": [
     "tessellation",

@@ -1,3 +1,19 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- leave requests and background work out of traces ([#238](https://github.com/ethanelliott/tessellation/pull/238))
+- **cli:** look for mistakes before production with doctor ([#235](https://github.com/ethanelliott/tessellation/pull/235))
+- support Bun ([#246](https://github.com/ethanelliott/tessellation/pull/246))
+- **http:** accept passkeys that another library registered ([#239](https://github.com/ethanelliott/tessellation/pull/239))
+- **core:** export metrics as deltas over OTLP, with their unit ([#236](https://github.com/ethanelliott/tessellation/pull/236))
+- **http:** let jwtAuth() require the type of a token ([#233](https://github.com/ethanelliott/tessellation/pull/233))
+- **accounts:** let users make API keys ([#232](https://github.com/ethanelliott/tessellation/pull/232))
+
+### 🩹 Fixes
+
+- **http:** name the scheme in a 401 without credentials ([#241](https://github.com/ethanelliott/tessellation/pull/241))
+
 # 3.0.0 (2026-12-26)
 
 ### 🚀 Features

@@ -1,3 +1,30 @@
+## 3.1.0 (2026-12-26)
+
+### 🚀 Features
+
+- support Bun ([#246](https://github.com/ethanelliott/tessellation/pull/246))
+- leave requests and background work out of traces ([#238](https://github.com/ethanelliott/tessellation/pull/238))
+- **accounts:** let users make API keys ([#232](https://github.com/ethanelliott/tessellation/pull/232))
+- **cli:** start an application with accounts, an admin site and jobs ([#245](https://github.com/ethanelliott/tessellation/pull/245))
+- **cli:** look for mistakes before production with doctor ([#235](https://github.com/ethanelliott/tessellation/pull/235))
+- **cli:** run doctor in the CI workflow of new applications ([#249](https://github.com/ethanelliott/tessellation/pull/249))
+- **core:** export metrics as deltas over OTLP, with their unit ([#236](https://github.com/ethanelliott/tessellation/pull/236))
+- **core:** add the total CPU time and file descriptors to the process metrics ([#242](https://github.com/ethanelliott/tessellation/pull/242))
+- **core:** let settings be required ([#237](https://github.com/ethanelliott/tessellation/pull/237))
+- **core:** time garbage collections in the process metrics ([#250](https://github.com/ethanelliott/tessellation/pull/250))
+- **http:** let jwtAuth() require the type of a token ([#233](https://github.com/ethanelliott/tessellation/pull/233))
+- **http:** accept passkeys that another library registered ([#239](https://github.com/ethanelliott/tessellation/pull/239))
+- **orm:** take migrations given in code ([#244](https://github.com/ethanelliott/tessellation/pull/244))
+- **orm:** adopt an existing database, with defaults in SQL ([#247](https://github.com/ethanelliott/tessellation/pull/247))
+
+### 🩹 Fixes
+
+- **core:** resolve and validate the options of provideHttpClient() ([#234](https://github.com/ethanelliott/tessellation/pull/234))
+- **http:** name the scheme in a 401 without credentials ([#241](https://github.com/ethanelliott/tessellation/pull/241))
+- **orm:** take updatedAt() and deletedAt() from the database's clock ([#243](https://github.com/ethanelliott/tessellation/pull/243))
+- **postgres:** convert timestamps without a zone as UTC in generated migrations ([#240](https://github.com/ethanelliott/tessellation/pull/240))
+- **postgres:** query one at a time on the connection that listens ([#248](https://github.com/ethanelliott/tessellation/pull/248))
+
 # 3.0.0 (2026-12-26)
 
 ### 🚀 Features
