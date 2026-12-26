@@ -131,6 +131,7 @@ describe('scaffold', () => {
     ]);
     expect(devDependencies).toHaveProperty('@tessellation/cli');
     expect(scripts['dev']).toBe('tessellation dev');
+    expect(scripts['start']).toBe('node --enable-source-maps src/main.ts');
     expect(
       readFileSync(join(directory, 'config/application.yaml'), 'utf8'),
     ).toContain('path: ${env:DATA_DIR:-data}/notes.db');

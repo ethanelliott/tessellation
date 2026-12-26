@@ -44,6 +44,17 @@ describe('runCli', () => {
     expect(output.err()).toContain('--database must be one of');
   });
 
+  it('runs a command with source maps, so stack traces show the source', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'tessellation-run-'));
+    writeFileSync(
+      join(cwd, 'app.mjs'),
+      'process.exitCode = process.sourceMapsEnabled ? 4 : 5;',
+    );
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+
+    expect(await runCli(['run', '--entry', 'app.mjs'])).toBe(4);
+  });
+
   it('runs a command of the application, with .env and the dev profile', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'tessellation-run-'));
     writeFileSync(join(cwd, '.env'), 'GREETING=hi');

@@ -52,6 +52,8 @@ stopping it gracefully, so connections close and the port is released.
 - It selects the `dev` config profile, or `--profile`, unless
   `TESSELLATION_PROFILES` is set.
 - It loads `.env` when there is one.
+- It runs `node` with `--enable-source-maps`, so stack traces show the source of
+  packages.
 - `--typecheck` also runs `tsc --noEmit --watch` beside the application,
   using the project's TypeScript.
 - Options after `--` go to `node`, such as `-- --inspect`.
@@ -64,7 +66,7 @@ tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
 
 Runs a command that the application adds with
 [`provideCommand()`](../core#commands), as `node src/main.ts run <command>` does.
-It loads `.env` and selects the config profile like `dev`. Without a command it
+It loads `.env`, selects the config profile and enables source maps like `dev`. Without a command it
 lists them. `tessellation run openapi openapi.json` comes with
 `@tessellation/http`.
 

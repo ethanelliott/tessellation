@@ -35,6 +35,7 @@ interface NodeCommand {
 }
 
 const MAIN = 'src/main.ts';
+const SOURCE_MAPS = '--enable-source-maps';
 const WATCHED = ['src', 'config', 'migrations'];
 const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
 
@@ -47,6 +48,7 @@ export function nodeCommand(
   return {
     args: [
       '--watch',
+      SOURCE_MAPS,
       ...watched.map((path) => `--watch-path=${path}`),
       ...envFile(cwd),
       ...(options.nodeArgs ?? []),
@@ -58,6 +60,7 @@ export function nodeCommand(
 
 function runArguments(options: RunOptions): string[] {
   return [
+    SOURCE_MAPS,
     ...envFile(options.cwd ?? process.cwd()),
     options.entry ?? MAIN,
     'run',
@@ -124,7 +127,8 @@ function exitCode(code: number | null, signal: string | null): number {
 /**
  * Runs the application with `node --watch`, restarting it when a file in
  * `src/` or `config/` changes. It loads `.env` when there is one and selects
- * the `dev` config profile unless `TESSELLATION_PROFILES` is set. Resolves
+ * the `dev` config profile unless `TESSELLATION_PROFILES` is set. Stack
+ * traces show the source of packages, with `--enable-source-maps`. Resolves
  * to the exit code once the application stops.
  */
 export async function dev(options: DevOptions = {}): Promise<number> {
@@ -148,8 +152,9 @@ export async function dev(options: DevOptions = {}): Promise<number> {
 /**
  * Runs a command that the application adds with `provideCommand()`, with
  * `node src/main.ts run`. It loads `.env` when there is one and selects the
- * `dev` config profile unless `TESSELLATION_PROFILES` is set. Resolves to
- * the command's exit code.
+ * `dev` config profile unless `TESSELLATION_PROFILES` is set. Stack traces
+ * show the source of packages, with `--enable-source-maps`. Resolves to the
+ * command's exit code.
  *
  * ```ts
  * await runInApplication({ args: ['seed', '--count', '3'] });
