@@ -12,7 +12,8 @@ check before an application faces the internet. The
   `strict-transport-security` and `content-security-policy` are off until you
   set them, because they depend on how the app is served.
 - **Validation** of params, query and body against the route's schemas, before
-  the handler runs. Invalid requests get a 400 that lists the issues.
+  the handler runs. Invalid requests get a 400 that lists the issues, up to
+  100 of them.
 - **Response schemas** send only the properties they declare, so a field added
   to a row (a password hash, an internal note) does not leak by default.
 - **Body limit** of `1mb`, checked while the body arrives, not after.
