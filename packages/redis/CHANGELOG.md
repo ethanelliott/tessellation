@@ -1,3 +1,23 @@
+# 3.0.0 (2026-12-26)
+
+### 🚀 Features
+
+- **core:** add locks and tasks that run on one instance ([#182](https://github.com/ethanelliott/tessellation/pull/182))
+- **http:** sign in with sessions and passwords, and issue JWTs ([#151](https://github.com/ethanelliott/tessellation/pull/151))
+- **core:** tag cache entries and serve stale values while refreshing ([#140](https://github.com/ethanelliott/tessellation/pull/140))
+- **http:** add idempotent() middleware for Idempotency-Key, with a Redis store ([#121](https://github.com/ethanelliott/tessellation/pull/121))
+- **core:** add Cache with single-flight getOrSet, and a Redis backend in @tessellation/redis ([#119](https://github.com/ethanelliott/tessellation/pull/119))
+- ⚠️  **http:** count rate limits by principal; add @tessellation/redis with a shared rate-limit store ([#114](https://github.com/ethanelliott/tessellation/pull/114))
+
+### 🩹 Fixes
+
+- ⚠️  **bullmq:** abort jobs on shutdown and keep other applications' schedules ([#136](https://github.com/ethanelliott/tessellation/pull/136))
+
+### ⚠️  Breaking Changes
+
+- **bullmq:** abort jobs on shutdown and keep other applications' schedules  ([#136](https://github.com/ethanelliott/tessellation/pull/136))
+- **http:** count rate limits by principal; add @tessellation/redis with a shared rate-limit store  ([#114](https://github.com/ethanelliott/tessellation/pull/114))
+
 ## 3.0.0-rc.3 (2026-12-26)
 
 This was a version bump only for redis to align it with other projects, there were no code changes.

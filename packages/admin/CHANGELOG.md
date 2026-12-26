@@ -1,3 +1,10 @@
+# 3.0.0 (2026-12-26)
+
+### 🚀 Features
+
+- **oracle:** add @tessellation/oracle, for Oracle Database ([#207](https://github.com/ethanelliott/tessellation/pull/207))
+- **admin:** add @tessellation/admin, an admin site made from tables ([#204](https://github.com/ethanelliott/tessellation/pull/204))
+
 ## 3.0.0-rc.3 (2026-12-26)
 
 This was a version bump only for admin to align it with other projects, there were no code changes.

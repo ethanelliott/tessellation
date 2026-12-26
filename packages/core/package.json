@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/core",
-  "version": "3.0.0-rc.3",
+  "version": "3.0.0",
   "description": "Functional dependency injection and application lifecycle for Tessellation.",
   "keywords": [
     "tessellation",

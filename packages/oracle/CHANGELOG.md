@@ -1,3 +1,14 @@
+# 3.0.0 (2026-12-26)
+
+### 🚀 Features
+
+- **oracle:** job queues, durable steps and locks ([#208](https://github.com/ethanelliott/tessellation/pull/208))
+- **oracle:** add @tessellation/oracle, for Oracle Database ([#207](https://github.com/ethanelliott/tessellation/pull/207))
+
+### 🩹 Fixes
+
+- install the types of the database drivers with postgres and oracle ([#217](https://github.com/ethanelliott/tessellation/pull/217))
+
 ## 3.0.0-rc.3 (2026-12-26)
 
 ### 🩹 Fixes

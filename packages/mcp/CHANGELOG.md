@@ -1,3 +1,9 @@
+# 3.0.0 (2026-12-26)
+
+### 🚀 Features
+
+- **mcp:** add @tessellation/mcp to offer routes as tools ([#175](https://github.com/ethanelliott/tessellation/pull/175))
+
 ## 3.0.0-rc.3 (2026-12-26)
 
 This was a version bump only for mcp to align it with other projects, there were no code changes.
