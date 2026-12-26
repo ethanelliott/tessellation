@@ -7,6 +7,7 @@ import {
 
 const VALID_FOR = 12 * 3600;
 const RENEW_BEFORE = 3600;
+const MOST_TOKENS = 100;
 
 export interface VapidSettings {
   readonly publicKey: string;
@@ -26,12 +27,14 @@ export function createPushKeys(): { publicKey: string; privateKey: string } {
   };
 }
 
+interface Token {
+  readonly token: string;
+  readonly expires: number;
+}
+
 export class Vapid {
   private readonly key: KeyObject;
-  private readonly tokens = new Map<
-    string,
-    { readonly token: string; readonly expires: number }
-  >();
+  private readonly tokens = new Map<string, Token>();
 
   constructor(private readonly settings: VapidSettings) {
     this.key = privateKeyOf(settings);
@@ -53,8 +56,17 @@ export class Vapid {
       exp: expires,
       sub: this.settings.subject,
     });
-    this.tokens.set(audience, { token, expires });
+    this.keep(audience, { token, expires });
     return token;
+  }
+
+  private keep(audience: string, token: Token): void {
+    this.tokens.delete(audience);
+    this.tokens.set(audience, token);
+    if (this.tokens.size > MOST_TOKENS) {
+      const [oldest] = this.tokens.keys();
+      this.tokens.delete(oldest);
+    }
   }
 
   private signed(claims: Readonly<Record<string, unknown>>): string {
