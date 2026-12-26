@@ -113,6 +113,29 @@ describe('readCsv', () => {
   });
 });
 
+describe('readCsv, in small chunks', () => {
+  it('reads each part of a long quoted row once', async () => {
+    const quotes = '""'.repeat(200_000);
+    const text = Buffer.from(`a,b\n"\n${quotes}",end\n1,2\n`);
+
+    const rows = await read(inChunks(text, 4));
+
+    expect(rows).toEqual([
+      { a: `\n${'"'.repeat(200_000)}`, b: 'end' },
+      { a: '1', b: '2' },
+    ]);
+  });
+
+  it('gives a row as soon as it has arrived', async () => {
+    const rows = readCsv(['a,b\n"1', '\n",', 'x"y', '\n', '"', '2",3\n']);
+
+    expect(await collect(rows)).toEqual([
+      { a: '1\n', b: 'x"y' },
+      { a: '2', b: '3' },
+    ]);
+  });
+});
+
 describe('writeCsv', () => {
   it('writes values the way others read them', async () => {
     const rows = [

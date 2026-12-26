@@ -1,4 +1,5 @@
 import { CsvError } from './csv-error.js';
+import { RowEnd } from './row-end.js';
 
 export interface CsvRow {
   readonly line: number;
@@ -19,14 +20,24 @@ const QUOTE = '"';
 
 export class CsvRows {
   private rest = '';
+  private waiting: string[] = [];
+  private size = 0;
   private line = 1;
+  private readonly rowEnd: RowEnd;
 
-  constructor(private readonly limits: CsvLimits) {}
+  constructor(private readonly limits: CsvLimits) {
+    this.rowEnd = new RowEnd(limits.separator);
+  }
 
   *add(text: string): Generator<CsvRow> {
-    this.rest += text;
-    yield* this.take(false);
-    if (this.rest.length > this.limits.maxRowSize) {
+    this.waiting.push(text);
+    this.size += text.length;
+    if (this.rowEnd.isIn(text)) {
+      yield* this.take(false);
+      this.rowEnd.restart();
+      this.rowEnd.isIn(this.rest);
+    }
+    if (this.size > this.limits.maxRowSize) {
       throw new CsvError(
         this.line,
         `The row is longer than ${this.limits.maxRowSize} characters; a quote may not be closed.`,
@@ -42,6 +53,8 @@ export class CsvRows {
   }
 
   private *take(last: boolean): Generator<CsvRow> {
+    this.rest += this.waiting.join('');
+    this.waiting = [];
     let start = 0;
     while (start < this.rest.length) {
       const row = this.rowAt(start, last);
@@ -57,6 +70,7 @@ export class CsvRows {
       }
     }
     this.rest = this.rest.slice(start);
+    this.size = this.rest.length;
   }
 
   private rowAt(
