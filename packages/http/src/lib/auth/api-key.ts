@@ -14,6 +14,8 @@ export interface ApiKeyAuthOptions {
     | ((key: string) => Principal | undefined | Promise<Principal | undefined>);
   /** Roles per principal id, for keys given as a record. */
   roles?: Readonly<Record<string, readonly string[]>>;
+  /** Refuses the keys with 403, except on routes with `acceptAuth()`. */
+  optIn?: boolean;
 }
 
 /** Authenticates requests by an API key in a header. */
@@ -29,6 +31,7 @@ export function apiKeyAuth(options: ApiKeyAuthOptions): AuthStrategy {
 
   return {
     name,
+    optIn: options.optIn ?? false,
     scheme: { type: 'apiKey', in: 'header', name: header },
     async authenticate(request) {
       const key = request.headers[header];

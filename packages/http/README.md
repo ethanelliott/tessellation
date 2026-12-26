@@ -784,6 +784,21 @@ routes(
 );
 ```
 
+For keys that shouldn't do everything their owner can, set `optIn: true`. They
+then get a 403 except on routes with `acceptAuth()`:
+
+```ts
+provideAuth(sessionAuth(), apiKeyAuth({ keys: findKey, optIn: true }));
+
+r.get('/orders', {
+  middleware: [authenticated(), acceptAuth('apiKey')],
+  handler: list,
+});
+```
+
+For keys that your users make and revoke themselves, see
+[`defineApiKeys()`](../accounts#api-keys) in `@tessellation/accounts`.
+
 Implement `AuthStrategy` for other schemes. Its `authenticate()` finds the
 principal, and an optional `middleware` runs around the request, to change the
 reply.
