@@ -167,6 +167,14 @@ that has no `down`.
 
 `db.migrationStatus()` reports each migration without applying any.
 
+The application has a command for each, which also works in a compiled program
+and doesn't apply what is pending first ([more](../../docs/deployment.md#undo-a-migration)):
+
+```sh
+node src/main.ts run migrations
+node src/main.ts run rollback --steps 1
+```
+
 ## Tables
 
 `db.from(table)` queries a table defined with

@@ -830,6 +830,30 @@ insert into items values ('a;b');
       ).toBe(2);
     });
 
+    it('lists and undoes migrations from the application', async () => {
+      const directory = migrations({
+        '001_items.mjs': `
+          export const up = (db) => db.query('create table items (id number)');
+          export const down = (db) => db.query('drop table items');`,
+      });
+      const { app } = await start({ migrations: directory });
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+      try {
+        expect(await runCommand(app, ['rollback'])).toBe(0);
+        expect(await runCommand(app, ['migrations'])).toBe(0);
+        expect(write.mock.calls.join('')).toContain(
+          'Rolled back 001_items.mjs\n',
+        );
+        expect(write.mock.calls.join('')).toContain(
+          'oracle\n  pending  001_items.mjs\n',
+        );
+      } finally {
+        write.mockRestore();
+      }
+    });
+
     it('tells doctor what the migrations would do', async () => {
       const directory = migrations({});
       const { app } = await start({ migrations: directory });

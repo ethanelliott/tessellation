@@ -47,7 +47,12 @@ let port: number;
 
 beforeAll(async () => {
   pglite = await PGlite.create();
-  server = new PGLiteSocketServer({ db: pglite, port: 0, host: '127.0.0.1' });
+  server = new PGLiteSocketServer({
+    db: pglite,
+    port: 0,
+    host: '127.0.0.1',
+    maxConnections: 4,
+  });
   await server.start();
   port = Number(server.getServerConn().split(':').at(-1));
 });
@@ -707,6 +712,49 @@ describe('Database', () => {
       expect(
         await db.value(sql`select count(*)::int from tessellation_migrations`),
       ).toBe(2);
+    });
+
+    it('lists and undoes migrations from the application, without starting it', async () => {
+      const given: DatabaseOptions = {
+        migrations: {
+          '001_items.ts': {
+            up: async (db) => {
+              await db.query('create table items (id int)');
+            },
+            down: async (db) => {
+              await db.query('drop table items');
+            },
+          },
+        },
+      };
+      const providers = (): Provider[] => [
+        provideConfigValues({
+          postgres: {
+            url: `postgres://postgres@127.0.0.1:${port}/postgres`,
+            max: 1,
+          },
+          logging: { level: 'error' },
+        }),
+        ...provideDatabase(given),
+      ];
+      {
+        await using started = createApplication({ providers: providers() });
+        await started.start();
+      }
+      const write = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(() => true);
+      try {
+        for (const command of ['migrations', 'rollback', 'migrations']) {
+          await using app = createApplication({ providers: providers() });
+          expect(await runCommand(app, [command])).toBe(0);
+        }
+        expect(write.mock.calls.join('')).toMatch(
+          /^postgres\n {2}applied {2}001_items.ts .+Z\nRolled back 001_items.ts\npostgres\n {2}pending {2}001_items.ts\n$/,
+        );
+      } finally {
+        write.mockRestore();
+      }
     });
 
     it('tells doctor what the migrations would do', async () => {

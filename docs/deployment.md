@@ -149,6 +149,30 @@ false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
 - `tessellation-postgres migrate` and `status` run the same migrations from a
   shell or a CI job, if you prefer to migrate before deploying.
 
+### Undo a migration
+
+An application with migrations has two [commands](../packages/core/README.md#commands)
+for them, which need nothing but the image that serves:
+
+```sh
+node src/main.ts run migrations           # each one, and whether it is applied
+node src/main.ts run rollback --steps 1   # runs the `down` of the last one
+```
+
+They don't start the application, so nothing that is pending is applied first.
+With several databases, `--database reporting` picks one by its config section.
+
+To go back to the previous version after a deploy went wrong:
+
+1. Deploy the previous version. It starts with a warning about a migration that
+   it doesn't know. With `checkSchema: fail` it may refuse the new columns: set
+   it to `warn` for now.
+2. Run `rollback` once with the image of the **new** version, which has the
+   `down` step, such as in a Kubernetes `Job`.
+
+In the other order, an instance of the new version that restarts in between
+applies the migration again.
+
 ## One-off commands
 
 The image that serves also runs the application's
