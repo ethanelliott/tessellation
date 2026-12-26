@@ -1,4 +1,5 @@
 import type { SqlFragment } from './dialect.js';
+import { checkConditions } from './names-rows.js';
 import { columnName, columnOf, metaOf, scopeOf } from './table.js';
 import { compileWhere, type Scope } from './where.js';
 
@@ -6,6 +7,7 @@ export function compileRows<Q extends SqlFragment>(
   where: Readonly<Record<string, unknown>> | undefined,
   scope: Scope<Q>,
 ): Q | undefined {
+  checkConditions(where);
   const { sql } = scope.dialect;
   const { deletedAt } = metaOf(scope.table);
   const limits = metaOf(scope.table).scoped.length > 0;

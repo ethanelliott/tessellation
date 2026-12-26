@@ -1,3 +1,4 @@
+import { checkConditions } from './names-rows.js';
 import { type AnyRelation, type AnyTable, metaOf, tableName } from './table.js';
 import { anyOf, LinkedTo } from './where.js';
 
@@ -113,7 +114,8 @@ async function fetch(
         .map((key) => [identity(key), key]),
     ).values(),
   ];
-  const { select } = options;
+  const { select, where = {} } = options;
+  checkConditions(where);
   const hidden = select !== undefined && !select.includes(relation.to);
   const target = repository.related(relation.target);
   const grouped = new Map<unknown, Loaded[]>();
@@ -125,7 +127,7 @@ async function fetch(
       ...(relation.kind === 'one' ? { withDeleted: true } : {}),
       ...(hidden ? { select: [...select, relation.to] } : {}),
       where: {
-        and: [{ [relation.to]: condition }, options.where ?? {}],
+        and: [{ [relation.to]: condition }, where],
       },
       orderBy: orderOf(relation, options),
     });

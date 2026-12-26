@@ -1,3 +1,6 @@
+import { Condition } from './comparison.js';
+import { checkGiven } from './given.js';
+import { namesValues } from './json-where.js';
 import { type AnyTable, metaOf } from './table.js';
 
 function namesRows(
@@ -26,7 +29,7 @@ function namesRows(
               (quantifier !== 'every' || named(related, target)),
           );
     }
-    return true;
+    return !(value instanceof Condition) || namesValues(value);
   });
 }
 
@@ -40,6 +43,37 @@ export function checkNamesRows(
       `${action}() needs a where that names the rows; ${otherwise}.`,
     );
   }
+}
+
+export function checkAnyRow(
+  where: Readonly<Record<string, unknown>> | undefined,
+  table: AnyTable,
+  action: string,
+): void {
+  if (where !== undefined) {
+    checkNamesRows(where, table, {
+      action,
+      otherwise: 'for any row, leave the where out',
+    });
+  }
+}
+
+export function checkConditions(
+  where: Readonly<Record<string, unknown>> | undefined,
+): void {
+  if (where !== undefined) {
+    checkGiven(conditionsOf(where));
+  }
+}
+
+function conditionsOf(
+  where: Readonly<Record<string, unknown>>,
+): [string, unknown][] {
+  return Object.entries(where).flatMap(([key, value]) =>
+    key === 'and' && value !== undefined
+      ? asList(value, key).flatMap((item) => conditionsOf(asWhere(item)))
+      : [[key, value]],
+  );
 }
 
 export function isRelation(key: string, table: AnyTable): boolean {

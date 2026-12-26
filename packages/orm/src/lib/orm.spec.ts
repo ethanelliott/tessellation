@@ -22,6 +22,7 @@ import {
   json,
   like,
   type Loaded,
+  matching,
   max,
   min,
   ne,
@@ -36,6 +37,7 @@ import {
   type Update,
   updatedAt,
   uuid,
+  vector,
   type Where,
 } from '../index.js';
 import type { SqlFragment, SqlTag } from './dialect.js';
@@ -124,6 +126,10 @@ const recipes = relations(recipeTable, (r) => ({
   editor: r.one(users, 'editorId', 'id'),
   steps: r.many(steps, 'recipeId'),
 }));
+
+interface Settings {
+  a?: { b?: number };
+}
 
 function recording(
   respond: (query: Fragment) => Record<string, unknown>[] = () => [],
@@ -295,7 +301,7 @@ describe('Repository', () => {
       { author: { id: missing } },
     ]) {
       await expect(repository.findOne({ where })).rejects.toThrow(
-        'findOne() needs a where that names the rows; to read any row, leave the where out.',
+        'findOne() needs a where that names the rows; for any row, leave the where out.',
       );
     }
     expect(queries).toEqual([]);
@@ -303,6 +309,126 @@ describe('Repository', () => {
     await repository.findOne();
     await repository.findOne({ where: { id: 1, name: undefined } });
     expect(queries).toHaveLength(2);
+  });
+
+  it('refuses to say whether rows exist with conditions that name none', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+    const missing: number | undefined = undefined;
+
+    for (const where of [{}, { id: missing }, { and: [{ id: missing }] }]) {
+      await expect(repository.exists(where)).rejects.toThrow(
+        'exists() needs a where that names the rows; for any row, leave the where out.',
+      );
+    }
+    expect(queries).toEqual([]);
+
+    await repository.exists();
+    expect(queries.map((query) => query.text)).toEqual([
+      'select 1 as found from "recipes" limit 1',
+    ]);
+  });
+
+  it('refuses to read with conditions that have no value', async () => {
+    const { executor, queries } = recording();
+    const missing = undefined;
+    const posts = table('posts', {
+      id: id(),
+      body: text(),
+      place: vector(2),
+    });
+    const repository = new Repository(
+      relations(
+        table(
+          'dishes',
+          { id: id(), name: text() },
+          { search: { columns: ['name'] } },
+        ),
+        (r) => ({ steps: r.many(steps, 'recipeId') }),
+      ),
+      dialect,
+      {
+        ...executor,
+        async *batches() {
+          yield await Promise.resolve([]);
+        },
+      },
+    );
+    const where = { id: missing };
+    const needsValue = 'A where needs a value for id, not undefined';
+
+    for (const read of [
+      () => repository.find({ where }),
+      () => repository.find({ where: { and: [{}, where] } }),
+      () => repository.count(where),
+      () => repository.page({ where, limit: 1 }),
+      () => repository.aggregate({ where, select: { rows: count() } }),
+      () => repository.search('soup', { where }),
+      () => repository.stream({ where }).next(),
+      () =>
+        new Repository(posts, dialect, executor).nearest('place', [1, 2], {
+          where,
+          limit: 1,
+        }),
+    ]) {
+      await expect(read()).rejects.toThrow(needsValue);
+    }
+    expect(queries).toEqual([]);
+
+    const { executor: finding } = recording(() => [{ id: 1, name: 'Soup' }]);
+    await expect(
+      new Repository(repository.table, dialect, finding).find({
+        with: { steps: { where } },
+      }),
+    ).rejects.toThrow(needsValue);
+  });
+
+  it('refuses nested conditions that have no value, in reads and writes', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+    const settings = new Repository(
+      table('settings', { id: id(), data: json<Settings>() }),
+      dialect,
+      executor,
+    );
+    const missing: number | undefined = undefined;
+
+    for (const where of [
+      { steps: { some: { id: missing } } },
+      { steps: { none: { id: missing } } },
+      { steps: { none: { not: { id: missing } } } },
+      { not: { id: missing } },
+      { not: { not: { id: missing } } },
+      { not: { or: [{ id: missing }] } },
+    ]) {
+      await expect(repository.find({ where })).rejects.toThrow('needs a value');
+      await expect(repository.delete(where)).rejects.toThrow('needs a value');
+    }
+    const data = matching<Settings>({ a: { b: missing } });
+    await expect(settings.find({ where: { data } })).rejects.toThrow(
+      'A where needs a value for b, not undefined',
+    );
+    for (const pattern of [data, matching<Settings>({})]) {
+      await expect(settings.delete({ data: pattern })).rejects.toThrow(
+        'delete() needs a where that names the rows',
+      );
+    }
+    expect(queries).toEqual([]);
+  });
+
+  it('leaves out conditions without a value next to others', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+
+    await repository.count({ id: 1, name: undefined });
+    await repository.count({ and: [{ id: 1 }, { name: undefined }] });
+    await repository.count({});
+
+    expect(queries.map((query) => query.text)).toEqual([
+      'select count(*) as count from "recipes" where "id" = ?',
+      'select count(*) as count from "recipes" where ("id" = ? and 1 = 1)',
+      'select count(*) as count from "recipes"',
+    ]);
   });
 
   it('updates and deletes with nested conditions that name rows', async () => {
