@@ -94,6 +94,14 @@ jobs:
             exit 1
           }
 
+      - name: Let Oracle Database take many connections
+        env:
+          ORACLE: ${{ job.services.oracle.id }}
+        run: |
+          docker exec --interactive "$ORACLE" sqlplus -s / as sysdba \
+            < packages/oracle/test-database.sql
+          timeout 60 bash -c 'until docker exec "$ORACLE" healthcheck.sh; do sleep 0.5; done'
+
       - name: Check
         run: bun nx run-many -t lint lint-openapi test build typecheck knip
 

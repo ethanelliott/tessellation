@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import type { TestProject } from 'vitest/node';
 
@@ -38,6 +40,14 @@ function startContainer(): string {
   }
 }
 
+function allowManyConnections(container: string): void {
+  execFileSync(
+    'docker',
+    ['exec', '--interactive', container, 'sqlplus', '-s', '/', 'as', 'sysdba'],
+    { input: readFileSync(join(import.meta.dirname, 'test-database.sql')) },
+  );
+}
+
 async function waitUntilReady(container: string): Promise<void> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -60,6 +70,8 @@ export default async function setup(project: TestProject): Promise<() => void> {
     return () => undefined;
   }
   const container = startContainer();
+  await waitUntilReady(container);
+  allowManyConnections(container);
   await waitUntilReady(container);
   const port = docker('port', container, '1521/tcp').split(':').at(-1);
   project.provide(
