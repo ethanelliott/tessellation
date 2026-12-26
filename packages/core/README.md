@@ -1066,6 +1066,7 @@ await cache.delete(`project:${id}`);
 cache:
   ttl: 5m # when no ttl is given
   maxEntries: 10000 # memory backend only
+  maxSize: 100mb # memory backend only
   backend: memory # or redis, with provideRedis() from @tessellation/redis
 ```
 
