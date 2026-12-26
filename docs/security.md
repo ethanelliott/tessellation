@@ -105,7 +105,8 @@ up to three times the limit. To share counts, provide `RedisRateLimitStore`
 from `@tessellation/redis`:
 `provide(RATE_LIMIT_STORE, { useClass: RedisRateLimitStore })`.
 
-Clients are counted by IP, which needs `trustProxy` to be right. A named
+Clients are counted by IP, which needs `trustProxy` to be right. IPv6
+addresses count by their /64 network, since one client has all of it. A named
 limit can count by the authenticated caller instead, with `by: principal`;
 the global limit runs before authentication, so it counts by IP.
 

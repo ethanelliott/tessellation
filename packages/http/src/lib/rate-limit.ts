@@ -1,6 +1,7 @@
 import { inject, InjectionToken, settings } from '@tessellation/core';
 
 import { principal } from './auth/strategy.js';
+import { clientNetwork } from './client-network.js';
 import { HttpConfig, type HttpSettings } from './config.js';
 import { documentErrors } from './documented-errors.js';
 import { tooManyRequests } from './errors.js';
@@ -103,7 +104,8 @@ export interface RateLimitOptions {
   name?: string;
   /**
    * Who to count: `ip` (the default), or `principal`, the authenticated
-   * principal, falling back to the IP for anonymous requests.
+   * principal, falling back to the IP for anonymous requests. IPv6
+   * addresses count by their /64 network, which one client has all of.
    */
   by?: RateLimitKey;
   /** What to count by. Defaults to the client IP; undefined skips the limit. */
@@ -232,12 +234,12 @@ function keyFor({
     return key;
   }
   if (by === 'ip') {
-    return (context) => context.request.clientIp;
+    return (context) => clientNetwork(context.request.clientIp);
   }
   return ({ request }) => {
     const current = principal({ optional: true });
     return current === undefined
-      ? `ip:${request.clientIp}`
+      ? `ip:${clientNetwork(request.clientIp)}`
       : `principal:${current.strategy}:${current.id}`;
   };
 }

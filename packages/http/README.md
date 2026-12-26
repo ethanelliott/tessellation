@@ -1254,6 +1254,7 @@ http:
   `key(context)`. Counting by a raw header would let a client dodge the
   limit by sending a new value each time, so count by the principal its
   credentials authenticate instead.
+- IPv6 addresses count by their /64 network, since one client has all of it.
 - The global limit runs before authentication, so it counts by IP only.
 
 Provide `RATE_LIMIT_STORE` to share counts across instances, such as

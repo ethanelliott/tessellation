@@ -466,6 +466,22 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       });
     });
 
+    it('counts the addresses of an IPv6 network as one client', async () => {
+      const { url } = await start(transport, [tree], {
+        config: {
+          trustProxy: 1,
+          rateLimits: { global: { limit: 1, window: '1m' } },
+        },
+      });
+      const from = async (ip: string): Promise<number> =>
+        (await fetch(`${url}/hello`, { headers: { 'x-forwarded-for': ip } }))
+          .status;
+
+      expect(await from('2001:db8:1:2::1')).toBe(200);
+      expect(await from('2001:db8:1:2::2')).toBe(429);
+      expect(await from('2001:db8:1:3::1')).toBe(200);
+    });
+
     it('counts by principal, falling back to the IP, and cannot be dodged with made-up keys', async () => {
       const limited = routes(
         '/limited',
