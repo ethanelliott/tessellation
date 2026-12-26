@@ -145,18 +145,22 @@ async function send(
       throw error;
     }
     if (controller.signal.reason === timedOut) {
-      throw gatewayTimeout(
-        `${target.host} did not answer within ${timeout}ms.`,
-        { cause: error, code: 'upstream_timeout' },
-      );
+      throw gatewayTimeout(`The upstream did not answer within ${timeout}ms.`, {
+        cause: failure(target, error),
+        code: 'upstream_timeout',
+      });
     }
-    throw badGateway(`${target.host} could not be reached.`, {
-      cause: error,
+    throw badGateway('The upstream could not be reached.', {
+      cause: failure(target, error),
       code: 'upstream_unreachable',
     });
   } finally {
     clearTimeout(timer);
   }
+}
+
+function failure({ host }: URL, cause: unknown): Error {
+  return new Error(`The request to ${host} failed.`, { cause });
 }
 
 function upstreamHeaders(
