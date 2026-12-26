@@ -6,12 +6,47 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   actions: read
   contents: read
 
 jobs:
-  main:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - run: bun fmt --check
+      - run: bun nx affected -t lint lint-openapi typecheck knip --parallel=4
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - run: bun nx affected -t build --parallel=4
+
+      - run: bun nx check-packages
+
+      - name: Preview the next release
+        if: github.event_name == 'push'
+        run: node tools/release/preview.mts "$GITHUB_STEP_SUMMARY"
+
+  test:
     runs-on: ubuntu-latest
     services:
       redis:
@@ -28,80 +63,91 @@ jobs:
           --health-cmd "pg_isready --host 127.0.0.1"
           --health-interval 2s
           --health-retries 15
-      oracle:
-        image: gvenzl/oracle-free:23-slim-faststart
-        env:
-          ORACLE_PASSWORD: oracle
-        ports:
-          - 1521:1521
-        options: >-
-          --health-cmd healthcheck.sh
-          --health-interval 5s
-          --health-retries 30
     env:
       REDIS_URL: redis://localhost:6379
       POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - run: bun nx affected -t test --exclude=oracle,cli,docs,example,http-benchmarks
+
+  test-apps:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1"
+          --health-interval 2s
+          --health-retries 15
+    env:
+      POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup
+
+      - run: bun nx affected -t test --exclude='*,!cli,!docs,!example,!http-benchmarks'
+
+  test-oracle:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    env:
       ORACLE_URL: oracle://system:oracle@localhost:1521/FREEPDB1
     steps:
+      - name: Start Oracle Database in the background
+        run: |
+          docker run --detach --name oracle --publish 1521:1521 \
+            --env ORACLE_PASSWORD=oracle \
+            gvenzl/oracle-free:23-slim-faststart > "$RUNNER_TEMP/oracle.log" 2>&1 &
+
       - uses: actions/checkout@v5
         with:
           filter: tree:0
           fetch-depth: 0
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
+      - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26
+      - run: bun nx run oracle:build
 
-      - run: bun install --frozen-lockfile
-
-      - name: Check that uWebSockets.js was installed
+      - name: Wait for Oracle Database
         run: |
-          test -e packages/http/node_modules/uWebSockets.js/package.json || {
-            echo '::error::bun did not install uWebSockets.js (see the install log). Re-run the job.'
+          timeout 180 bash -c \
+            'until docker exec oracle healthcheck.sh > /dev/null 2>&1; do sleep 0.5; done' || {
+            cat "$RUNNER_TEMP/oracle.log"
+            docker logs oracle
             exit 1
           }
 
-      - uses: nrwl/nx-set-shas@v4
+      - run: bun nx affected -t test --exclude='*,!oracle' -- --shard=${{ matrix.shard }}
 
-      - run: bun fmt --check
-      - run: bun nx affected -t lint lint-openapi test build typecheck knip
-
-      - run: bun nx check-packages
-
-      - name: Preview the next release
-        if: github.event_name == 'push'
-        run: node tools/release/preview.mts "$GITHUB_STEP_SUMMARY"
-
-  bullmq-dragonfly:
+  test-bullmq-dragonfly:
     runs-on: ubuntu-latest
+    env:
+      REDIS_URL: redis://localhost:6379
+      BULLMQ_TEST_HASHTAGS: 'true'
     steps:
       - uses: actions/checkout@v5
         with:
           filter: tree:0
           fetch-depth: 0
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26
-
-      - run: bun install --frozen-lockfile
-
-      - name: Check that uWebSockets.js was installed
-        run: |
-          test -e packages/http/node_modules/uWebSockets.js/package.json || {
-            echo '::error::bun did not install uWebSockets.js (see the install log). Re-run the job.'
-            exit 1
-          }
-
-      - uses: nrwl/nx-set-shas@v4
+      - uses: ./.github/actions/setup
 
       - name: Start Dragonfly
         run: |
@@ -110,20 +156,9 @@ jobs:
             --cluster_mode=emulated --lock_on_hashtags
           until docker exec dragonfly redis-cli ping | grep -q PONG; do sleep 0.5; done
 
-      - name: Test bullmq, if affected
-        env:
-          REDIS_URL: redis://localhost:6379
-          BULLMQ_TEST_HASHTAGS: 'true'
-        run: |
-          if bun nx show projects --affected --json | node -e \
-            'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).includes("bullmq") ? 0 : 1)'
-          then
-            bun nx test bullmq
-          else
-            echo 'bullmq is not affected; skipping.'
-          fi
+      - run: bun nx affected -t test --exclude='*,!bullmq'
 
-  bun:
+  test-bun:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
