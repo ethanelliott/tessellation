@@ -363,7 +363,9 @@ them, which can change from one query to the next.
 A value in `where` matches by equality, `null` by `is null`. The operators are
 `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `anyOf`, `like` and `ilike`,
 combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
-`insertMany` round it out. `update` and `delete` refuse an empty `where`.
+`insertMany` round it out. `findOne`, `update` and `delete` refuse a `where` that
+names no rows, such as `{}` or `{ id: undefined }`. `findOne()` without one reads
+any row.
 
 A relation in `where` takes conditions on the related rows. A `one()` relation
 takes them directly, and a `many()` or `manyToMany()` relation takes `some`,
