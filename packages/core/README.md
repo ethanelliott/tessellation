@@ -807,8 +807,10 @@ service or go past what it allows. The rest wait, first come, first served.
 - **Scope:** each client in each process has its own limit. With three instances
   of four processes, `max: 20` allows 240 in all.
 
-`httpClients.<name>` in the configuration overrides the options given to
-`provideHttpClient()`:
+The options given to `provideHttpClient()` are defaults for
+`httpClients.<name>`, so they may contain placeholders, are validated on start,
+and can be overridden there. Only `fetch`, a `headers` function and a time of
+`Infinity` can't come from the configuration:
 
 ```yaml
 httpClients:
