@@ -13,6 +13,7 @@ import {
 import { PerDelivery, randomHex } from '@tessellation/core/integration';
 
 import type { Decoded, MessageCodec } from './message-codec.js';
+import { MessageQueue } from './message-queue.js';
 import { Reply } from './reply.js';
 
 /** A WebSocket connection, as seen by handlers. */
@@ -78,6 +79,9 @@ export interface TransportSocket {
   readonly remoteAddress: string;
   send: (message: string | Uint8Array) => boolean;
   close: (code?: number, reason?: string) => void;
+  /** Stops reading messages, where the transport can. */
+  pause?: () => void;
+  resume?: () => void;
 }
 
 export interface WebSocketHandlers<
@@ -145,6 +149,7 @@ export interface SessionOptions {
   readonly injector: Injector;
   readonly logger: Logger;
   readonly lifecycle: SessionLifecycle;
+  readonly maxRunning: number;
   readonly release?: (() => void) | undefined;
 }
 
@@ -163,6 +168,8 @@ export class WebSocketSession {
   private readonly logger: Logger;
   private readonly lifecycle: SessionLifecycle;
   private readonly release: (() => void) | undefined;
+  private readonly messages: MessageQueue;
+  private transport: TransportSocket | undefined;
 
   constructor(options: SessionOptions) {
     this.route = options.route;
@@ -173,10 +180,18 @@ export class WebSocketSession {
     this.logger = options.logger;
     this.lifecycle = options.lifecycle;
     this.release = options.release;
+    this.messages = new MessageQueue({
+      limit: options.maxRunning,
+      handle: (message) => this.handle(message),
+      pause: () => this.transport?.pause?.(),
+      resume: () => this.transport?.resume?.(),
+      overflow: () => this.close(1013, 'Too many messages are waiting'),
+    });
   }
 
   /** Called by the transport once the handshake completes. */
   opened(transport: TransportSocket): void {
+    this.transport = transport;
     this.socket = new WebSocketFacade(this, this.reply.data, transport);
     this.socket.encode = this.handlers.codec?.encode;
     this.lifecycle.opened(this);
@@ -184,18 +199,23 @@ export class WebSocketSession {
   }
 
   received(message: string | Uint8Array): void {
+    this.messages.add(message);
+  }
+
+  private handle(message: string | Uint8Array): Promise<void> | undefined {
     const decode = this.handlers.codec?.decode;
     if (decode === undefined) {
-      this.accept({ ok: true, value: message });
-      return;
+      return this.accept({ ok: true, value: message });
     }
     const decoded = decode(message);
     if (this.decoding === undefined && !(decoded instanceof Promise)) {
-      this.accept(decoded);
-      return;
+      return this.accept(decoded);
     }
+    let work: Promise<void> | undefined;
     const decoding = Promise.all([decoded, this.decoding])
-      .then(([result]) => this.accept(result))
+      .then(([result]) => {
+        work = this.accept(result);
+      })
       .catch((error: unknown) => this.fail('message', error))
       .finally(() => {
         if (this.decoding === decoding) {
@@ -203,20 +223,22 @@ export class WebSocketSession {
         }
       });
     this.decoding = decoding;
+    return decoding.then(() => work);
   }
 
-  private accept(decoded: Decoded): void {
+  private accept(decoded: Decoded): Promise<void> | undefined {
     if (decoded.ok) {
-      void this.call('message', (handlers, socket) =>
+      return this.call('message', (handlers, socket) =>
         handlers.message?.(socket, decoded.value),
       );
-    } else if (this.handlers.invalid === undefined) {
-      this.close(1007, closeReason(decoded.problem));
-    } else {
-      void this.call('invalid', (handlers, socket) =>
-        handlers.invalid?.(socket, decoded.problem),
-      );
     }
+    if (this.handlers.invalid === undefined) {
+      this.close(1007, closeReason(decoded.problem));
+      return undefined;
+    }
+    return this.call('invalid', (handlers, socket) =>
+      handlers.invalid?.(socket, decoded.problem),
+    );
   }
 
   closed(code: number, reason: string): void {
@@ -226,10 +248,12 @@ export class WebSocketSession {
     this.socket.closed = 'reported';
     this.socket.release();
     this.lifecycle.closed(this);
-    const result = this.call('close', (handlers, socket) =>
-      handlers.close?.(socket, code, reason),
-    );
-    void Promise.resolve(result).finally(() => this.end());
+    this.messages.whenEmpty(() => {
+      const result = this.call('close', (handlers, socket) =>
+        handlers.close?.(socket, code, reason),
+      );
+      void Promise.resolve(result).finally(() => this.end());
+    });
   }
 
   /** Called by the transport when the handshake did not complete. */

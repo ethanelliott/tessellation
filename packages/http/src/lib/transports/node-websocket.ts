@@ -133,6 +133,14 @@ class NodeSocket implements TransportSocket {
   close(code?: number, reason?: string): void {
     this.ws.close(code, reason);
   }
+
+  pause(): void {
+    this.ws.pause();
+  }
+
+  resume(): void {
+    this.ws.resume();
+  }
 }
 
 function startHeartbeat(
@@ -145,6 +153,10 @@ function startHeartbeat(
   const alive = new WeakSet<WsSocket>();
   const timer = setInterval(() => {
     for (const ws of sockets.clients) {
+      if (ws.isPaused) {
+        alive.add(ws);
+        continue;
+      }
       if (!alive.has(ws)) {
         ws.terminate();
         continue;

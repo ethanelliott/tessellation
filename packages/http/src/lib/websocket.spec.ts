@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import {
   type Application,
   createApplication,
@@ -42,6 +44,15 @@ afterEach(async () => {
 });
 
 const KEY = 'websocket-test-key';
+
+interface Work {
+  running: number;
+  most: number;
+  readonly log: string[];
+  gate?: PromiseWithResolvers<void>;
+}
+
+let work: Work = { running: 0, most: 0, log: [] };
 
 const Chat = defineTopic<{ room: string; text: string }, string>('chat', {
   key: (message) => message.room,
@@ -94,6 +105,19 @@ const tree = routes('/ws', (r) => [
   r.websocket('/echo', {
     message: (socket, message) => {
       socket.send(message);
+    },
+  }),
+  r.websocket('/work', {
+    message: async (_, message) => {
+      work.running += 1;
+      work.most = Math.max(work.most, work.running);
+      work.log.push(String(message));
+      await work.gate?.promise;
+      await sleep(1);
+      work.running -= 1;
+    },
+    close: () => {
+      work.log.push('closed');
     },
   }),
   r.websocket('/graphql', {
@@ -426,6 +450,66 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
     expect(floods[0]).toBeGreaterThan(15);
     expect(floods[0]).toBeLessThan(1000);
   });
+
+  it('handles a limited number of messages at once, and the others in turn', async () => {
+    work = { running: 0, most: 0, log: [] };
+    const { base } = await start({ websocket: { maxRunning: 10 } });
+    const client = await connect(`ws://${base}/ws/work`);
+    const sent = Array.from({ length: 2000 }, (_, index) => String(index));
+
+    for (const message of sent) {
+      client.send(message);
+    }
+    client.close();
+
+    await expect.poll(() => work.log.at(-1)).toBe('closed');
+    expect(work.log).toEqual([...sent, 'closed']);
+    expect(work.most).toBe(10);
+  });
+
+  async function flood(idleTimeout: string): Promise<{
+    client: Client;
+    gate: PromiseWithResolvers<void>;
+    closed: () => number | undefined;
+  }> {
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers();
+    work = { running: 0, most: 0, log: [], gate };
+    const { base } = await start({
+      websocket: { maxRunning: 1, idleTimeout },
+    });
+    const client = await connect(`ws://${base}/ws/work`);
+    client.on('error', () => undefined);
+    let code: number | undefined;
+    client.once('close', (closed) => (code = closed));
+    for (let sent = 0; sent < 400; sent += 1) {
+      client.send('x'.repeat(50_000));
+    }
+    return { client, gate, closed: () => code };
+  }
+
+  it.runIf(transport === 'uws')(
+    'closes a connection that has too many messages waiting with 1013',
+    async () => {
+      const { gate, closed } = await flood('8s');
+      await expect.poll(closed).toBe(1013);
+      gate.resolve();
+      await expect.poll(() => work.running).toBe(0);
+      expect(work.log.filter((entry) => entry !== 'closed')).toHaveLength(1);
+    },
+  );
+
+  it.runIf(transport === 'node')(
+    'reads no more messages while too many are waiting',
+    async () => {
+      const { client, gate, closed } = await flood('200ms');
+      await sleep(500);
+      expect(client.bufferedAmount).toBeGreaterThan(5_000_000);
+      expect(work.log).toHaveLength(1);
+      gate.resolve();
+      await expect.poll(() => work.log).toHaveLength(400);
+      expect(closed()).toBeUndefined();
+    },
+  );
 
   it('closes the connection with 1011 when a handler fails', async () => {
     const { base, logs } = await start();

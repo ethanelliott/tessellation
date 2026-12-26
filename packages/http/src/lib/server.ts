@@ -326,6 +326,7 @@ export class HttpServer implements AsyncDisposable {
         settings.websocket.origins ?? settings.cors.origins,
         settings.trustProxy,
       ),
+      maxRunningMessages: settings.websocket.maxRunning,
       errorStacks: settings.errors.stack,
       versions: this.versions,
     });
