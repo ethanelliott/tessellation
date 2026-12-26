@@ -24,6 +24,7 @@ import type {
 } from './find-options.js';
 import type { PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
+import { checkNamesRows } from './names-rows.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowWrites } from './row-writes.js';
 import { allUpserted } from './scoped-upsert.js';
@@ -95,13 +96,22 @@ export class Repository<
     return (await this.load(options)) as Selected<T, W, S>[];
   }
 
-  /** The first row matching, or undefined. */
+  /**
+   * The first row matching, or undefined. Without a `where` that is any row,
+   * but one that names no rows, such as `{ id: undefined }`, is refused.
+   */
   async findOne<
     const W extends WithOption<T> = NoRelations,
     const S extends KeyOf<T> = KeyOf<T>,
   >(
     options: Omit<FindOptions<T, W, S>, 'limit'> = {},
   ): Promise<Selected<T, W, S> | undefined> {
+    if (options.where !== undefined) {
+      checkNamesRows(options.where, this.table, {
+        action: 'findOne',
+        otherwise: 'to read any row, leave the where out',
+      });
+    }
     return (await this.find({ ...options, limit: 1 })).at(0);
   }
 

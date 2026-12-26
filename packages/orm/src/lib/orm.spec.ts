@@ -282,6 +282,29 @@ describe('Repository', () => {
     expect(queries).toEqual([]);
   });
 
+  it('refuses to find one row with conditions that name none', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+    const missing: number | undefined = undefined;
+
+    for (const where of [
+      {},
+      { id: missing },
+      { and: [{ id: missing }] },
+      { or: [{ id: 1 }, { id: missing }] },
+      { author: { id: missing } },
+    ]) {
+      await expect(repository.findOne({ where })).rejects.toThrow(
+        'findOne() needs a where that names the rows; to read any row, leave the where out.',
+      );
+    }
+    expect(queries).toEqual([]);
+
+    await repository.findOne();
+    await repository.findOne({ where: { id: 1, name: undefined } });
+    expect(queries).toHaveLength(2);
+  });
+
   it('updates and deletes with nested conditions that name rows', async () => {
     const { executor, queries } = recording();
     const repository = new Repository(recipes, dialect, executor);

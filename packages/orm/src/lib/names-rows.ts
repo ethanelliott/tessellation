@@ -1,6 +1,6 @@
 import { type AnyTable, metaOf } from './table.js';
 
-export function namesRows(
+function namesRows(
   where: Readonly<Record<string, unknown>>,
   table: AnyTable,
 ): boolean {
@@ -28,6 +28,18 @@ export function namesRows(
     }
     return true;
   });
+}
+
+export function checkNamesRows(
+  where: Readonly<Record<string, unknown>>,
+  table: AnyTable,
+  { action, otherwise }: { action: string; otherwise: string },
+): void {
+  if (!namesRows(where, table)) {
+    throw new TypeError(
+      `${action}() needs a where that names the rows; ${otherwise}.`,
+    );
+  }
 }
 
 export function isRelation(key: string, table: AnyTable): boolean {

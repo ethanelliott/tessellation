@@ -1,7 +1,7 @@
 import type { SqlFragment } from './dialect.js';
 import type { Values } from './find-options.js';
 import type { PlannedRow } from './insert-batches.js';
-import { namesRows } from './names-rows.js';
+import { checkNamesRows } from './names-rows.js';
 import { DATABASE_TIME, RowValues } from './row-values.js';
 import type { Statements } from './statements.js';
 import { columnOf, metaOf, tableName } from './table.js';
@@ -189,11 +189,10 @@ export class RowWrites<Q extends SqlFragment> {
   }
 
   private guarded(where: Values, action: string): Values {
-    if (!namesRows(where, this.statements.table)) {
-      throw new TypeError(
-        `${action}() needs a where that names the rows; to ${action} every row, write the query with sql.`,
-      );
-    }
+    checkNamesRows(where, this.statements.table, {
+      action,
+      otherwise: `to ${action} every row, write the query with sql`,
+    });
     return where;
   }
 }
