@@ -13,7 +13,8 @@ pnpm dev
 ## `tessellation new`
 
 ```sh
-tessellation new <directory> [--database sqlite|postgres|oracle|none] [--name <name>] [--no-install]
+tessellation new <directory> [--database sqlite|postgres|oracle|none]
+                 [--accounts] [--admin] [--jobs] [--name <name>] [--no-install]
 ```
 
 Creates the application that [getting started](../../docs/getting-started.md)
@@ -32,6 +33,22 @@ builds, ready to run:
 - For a database, the table in `src/schema.ts` and its first migration in
   `migrations/`, applied when the application starts.
 - `package.json` scripts: `dev`, `start`, `test` and `typecheck`.
+- `Dockerfile`, for an image of the application with the `prod` profile, and
+  `.github/workflows/ci.yml`, which checks and tests it on GitHub. Both use the
+  package manager that ran the command. Delete them if you deploy or test
+  another way.
+
+Three options add more, all for the database chosen:
+
+| Option       | Adds                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--accounts` | A table of users who sign up, sign in and reset their password, with [`@tessellation/accounts`](../accounts), and pages for that. Each user has notes of their own. In development, mails go to the log                                                      |
+| `--admin`    | A site at `/admin` to see and change the tables, with [`@tessellation/admin`](../admin), for users with the role `admin`. `tessellation run make-admin <email>` gives someone that role. It turns `--accounts` on                                            |
+| `--jobs`     | `src/jobs.ts`, with a [queue](../core#job-queues) that does something with each new note, and a [job](../core#scheduled-jobs) that runs every morning. With accounts, mails are sent from a queue too, so that one is tried again when the mail server fails |
+
+```sh
+tessellation new shop --database postgres --admin --jobs
+```
 
 `--database` defaults to `sqlite`, which needs nothing installed. With
 `postgres` or `oracle`, the app reads `DATABASE_URL` and its tests run when
