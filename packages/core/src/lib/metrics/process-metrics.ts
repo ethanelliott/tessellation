@@ -1,16 +1,28 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
+import { registerFileDescriptors } from './file-descriptor-metrics.js';
 import type { MetricsRegistry } from './registry.js';
 
 /** Registers process and runtime metrics. Returns a function that stops them. */
 export function registerProcessMetrics(registry: MetricsRegistry): () => void {
   registerProcessUsage(registry);
+  registerFileDescriptors(registry);
   registerHeapUsage(registry);
   return registerEventLoopDelay(registry);
 }
 
 function registerProcessUsage(registry: MetricsRegistry): void {
   const startTime = Date.now() / 1000 - process.uptime();
+  registry.counter(
+    'process_cpu_seconds_total',
+    'User and system CPU time spent, in seconds.',
+    {
+      collect: (metric) => {
+        const { user, system } = process.cpuUsage();
+        metric.set((user + system) / 1e6);
+      },
+    },
+  );
   registry.counter(
     'process_cpu_user_seconds_total',
     'User CPU time spent, in seconds.',

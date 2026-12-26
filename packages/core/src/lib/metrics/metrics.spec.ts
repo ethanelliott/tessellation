@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { open } from 'node:fs/promises';
+
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   type Application,
@@ -14,6 +16,7 @@ import {
   provideHealthServer,
   provideMetrics,
 } from '../../index.js';
+import { registerProcessMetrics } from './process-metrics.js';
 
 describe('MetricsRegistry', () => {
   it('renders counters, gauges and histograms in the Prometheus format', async () => {
@@ -182,6 +185,57 @@ describe('provideMetrics', () => {
     );
     expect(text).toContain(
       `nodejs_version_info{service="test",version="${process.version}"} 1`,
+    );
+  });
+
+  describe('process metrics', () => {
+    async function values(
+      registry: MetricsRegistry,
+    ): Promise<Record<string, number>> {
+      const lines = (await registry.render()).split('\n');
+      return Object.fromEntries(
+        lines
+          .filter((line) => line !== '' && !line.startsWith('#'))
+          .map((line) => line.split(' '))
+          .map(([name, value]) => [name, Number(value)]),
+      );
+    }
+
+    const registry = new MetricsRegistry();
+    let stop: () => void;
+    beforeAll(() => {
+      stop = registerProcessMetrics(registry);
+    });
+    afterAll(() => stop());
+
+    it('add up the CPU time', async () => {
+      const {
+        process_cpu_seconds_total: total,
+        process_cpu_user_seconds_total: user,
+        process_cpu_system_seconds_total: system,
+      } = await values(registry);
+
+      expect(total).toBeGreaterThan(0);
+      expect(total).toBeCloseTo(user + system, 1);
+    });
+
+    it.runIf(process.platform === 'linux')(
+      'count the file descriptors on Linux',
+      async () => {
+        const before = await values(registry);
+        const files = await Promise.all(
+          Array.from({ length: 20 }, async () => open(process.execPath)),
+        );
+        const after = await values(registry);
+        await Promise.all(files.map(async (file) => file.close()));
+
+        expect(
+          after['process_open_fds'] - before['process_open_fds'],
+        ).toBeGreaterThanOrEqual(15);
+        expect(after['process_max_fds']).toBeGreaterThan(
+          after['process_open_fds'],
+        );
+      },
     );
   });
 
