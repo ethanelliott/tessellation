@@ -31,7 +31,8 @@ export const DEFAULT_REDACTED_KEYS: readonly string[] = [
   'dsn',
 ];
 
-const URL_CREDENTIALS = /(?<![\w+.-])([\w+.-]+:\/\/[^\s:/@]*:)[^\s/@]+@/g;
+const URL_CREDENTIALS =
+  /(?<![\w+.-])([\w+.-]+:\/\/(?!\[)[^\s:/@]*:)(?:[^\s/@]*|(?!\d{1,5}[/?#])(?:(?!:\/\/)[^\s@"'<>])+)(?:@[^\s/@"'<>]*)*@/g;
 
 const JSON_WEB_TOKEN =
   /(?<=^|[^\w-]|%[\dA-Fa-f]{2})eyJ[\w-]*\.eyJ[\w-]*\.[\w-]*/g;
