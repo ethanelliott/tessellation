@@ -237,7 +237,7 @@ export class PostgresQueueBackend implements QueueBackend {
   ): Promise<void> {
     await this.rows(sql`
       update tessellation_jobs
-      set state = ${retryIn === undefined ? 'failed' : 'delayed'}, error = ${error},
+      set state = ${retryIn === undefined ? 'failed' : 'delayed'}, error = ${withoutNul(error)},
         attempt = ${attempt},
         run_at = now() + ${retryIn ?? 0} * interval '1 ms',
         finished_at = ${retryIn === undefined ? sql`now()` : null},
@@ -409,4 +409,8 @@ function finishedOf(rows: readonly FinishedRow[]): Finished {
     done: new Set(rows.map(({ id }) => id)),
     awaited: rows.filter(({ awaited }) => awaited).map(({ id }) => id),
   };
+}
+
+function withoutNul(text: string): string {
+  return text.replaceAll('\0', '\uFFFD');
 }

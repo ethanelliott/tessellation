@@ -296,6 +296,23 @@ describe('queues', () => {
     }
   });
 
+  it('records an error whose message Postgres cannot store', async () => {
+    const { numbers } = await start([
+      provideWorker({
+        queue: Numbers,
+        run: () => {
+          throw new UnrecoverableError('Unknown name "a\0b"');
+        },
+      }),
+    ]);
+    const id = (await numbers.add(1, { attempts: 3 })) ?? '';
+    expect(await finished(numbers, id)).toMatchObject({
+      state: 'failed',
+      attempt: 1,
+      error: 'UnrecoverableError: Unknown name "a\uFFFDb"',
+    });
+  });
+
   it('runs delayed jobs when they are due, also while the queue is busy', async () => {
     const { seen, worker } = counting(Numbers);
     const { numbers } = await start([worker], { pollInterval: 100 });
