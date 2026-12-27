@@ -79,7 +79,10 @@ function replaceColumn(change: AlterColumn, output: Output): void {
     output.main.push(`alter table ${name} modify (${column} not null)`);
   }
   restore(change, output);
-  output.warnings.push(replaced(change));
+  output.warnings.push(
+    replaced(change),
+    `${table.name}.${to.name} is replaced by a new column, so constraints and indexes written by hand on it have to be added again`,
+  );
 }
 
 function replaced({ from, to, table }: AlterColumn): string {

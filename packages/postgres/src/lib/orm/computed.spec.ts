@@ -160,7 +160,9 @@ describe('generated columns', () => {
     await generate([base], migrations, 'create lines');
     await generate([lines], migrations, 'add total');
     const doubled = indexedLines('price * quantity * 2');
-    await generate([doubled], migrations, 'double total');
+    expect(await generate([doubled], migrations, 'double total')).toContain(
+      'written by hand on it have to be added again',
+    );
     const tripled = indexedLines('price * quantity * 3');
     await generate([tripled], migrations, 'triple total');
     expect(await generate([tripled], migrations, 'nothing')).toBe('');

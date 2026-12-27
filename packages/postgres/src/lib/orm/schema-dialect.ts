@@ -111,11 +111,14 @@ function regenerate(change: AlterColumn, output: Output): void {
       )
       .map((index) => createIndex(table.name, index)),
   );
-  if (from.generated === undefined) {
-    output.warnings.push(
-      `${table.name}.${to.name} is dropped with its data, and computed from now on`,
-    );
-  }
+  output.warnings.push(
+    ...(from.generated === undefined
+      ? [
+          `${table.name}.${to.name} is dropped with its data, and computed from now on`,
+        ]
+      : []),
+    `${table.name}.${to.name} is replaced by a new column, so constraints and indexes written by hand on it have to be added again`,
+  );
 }
 
 function alterColumn(change: AlterColumn, output: Output): void {
