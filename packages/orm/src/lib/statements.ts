@@ -140,7 +140,7 @@ export class Statements<Q extends SqlFragment> {
       .sql`select count(*) as count from ${this.name}${this.where(where)}`;
   }
 
-  exists(where: Readonly<Record<string, unknown>>): Q {
+  exists(where: Readonly<Record<string, unknown>> | undefined): Q {
     const { sql, slice } = this.dialect;
     const query = sql`select 1 as found from ${this.name}${this.where(where)}`;
     return slice === undefined

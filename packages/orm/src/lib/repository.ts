@@ -24,7 +24,7 @@ import type {
 } from './find-options.js';
 import type { PlannedRow } from './insert-batches.js';
 import { loadRelations } from './load-relations.js';
-import { checkNamesRows } from './names-rows.js';
+import { checkAnyRow, checkConditions } from './names-rows.js';
 import { rowReader, wholeRowReader } from './row-reader.js';
 import { RowWrites } from './row-writes.js';
 import { allUpserted } from './scoped-upsert.js';
@@ -106,12 +106,7 @@ export class Repository<
   >(
     options: Omit<FindOptions<T, W, S>, 'limit'> = {},
   ): Promise<Selected<T, W, S> | undefined> {
-    if (options.where !== undefined) {
-      checkNamesRows(options.where, this.table, {
-        action: 'findOne',
-        otherwise: 'to read any row, leave the where out',
-      });
-    }
+    checkAnyRow(options.where, this.table, 'findOne');
     return (await this.find({ ...options, limit: 1 })).at(0);
   }
 
@@ -132,6 +127,7 @@ export class Repository<
     options: RankedOptions<T, W, S> = {},
   ): Promise<Selected<T, W, S>[]> {
     const { where = {} } = options;
+    checkConditions(where);
     const rows = await this.load({
       ...options,
       where: { and: [{ matches: text }, where] },
@@ -164,6 +160,7 @@ export class Repository<
     options: NearestOptions<T, W, S>,
   ): Promise<Neighbor<Selected<T, W, S>>[]> {
     const { within, where = {}, ...rest } = options;
+    checkConditions(where);
     const nearest = { key: column, to };
     const { rows, raw } = await this.read({
       ...rest,
@@ -227,6 +224,7 @@ export class Repository<
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new TypeError(`page() needs a limit of 1 or more, not ${limit}.`);
     }
+    checkConditions(options.where);
     const order = pageOrder(this.table, options.orderBy);
     const where =
       after === undefined
@@ -284,8 +282,12 @@ export class Repository<
     return Number(rows[0]?.['count'] ?? 0);
   }
 
-  /** Whether any row matches. */
-  async exists(where: Where<T>): Promise<boolean> {
+  /**
+   * Whether any row matches. Without a `where` that is any row at all, but one
+   * that names no rows, such as `{ id: undefined }`, is refused.
+   */
+  async exists(where?: Where<T>): Promise<boolean> {
+    checkAnyRow(where, this.table, 'exists');
     const { rows } = await this.executor.query(this.statements.exists(where));
     return rows.length > 0;
   }

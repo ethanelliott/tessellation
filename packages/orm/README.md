@@ -364,8 +364,18 @@ A value in `where` matches by equality, `null` by `is null`. The operators are
 `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `anyOf`, `like` and `ilike`,
 combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
 `insertMany` round it out. `findOne`, `update` and `delete` refuse a `where` that
-names no rows, such as `{}` or `{ id: undefined }`. `findOne()` without one reads
-any row.
+names no rows, such as `{}` or `{ id: undefined }`, and so does `exists`.
+`findOne()` and `exists()` without one take any row.
+
+A condition whose value is undefined is left out. Where that would leave nothing,
+as in `find({ where: { ownerId: undefined } })` or
+`{ steps: { some: { id: undefined } } }`, the query is refused rather than
+matching every row. A `where` for optional filters leaves out the keys that have
+no value, and `{}` finds every row:
+
+```ts
+await db.from(recipes).find({ where: name === undefined ? {} : { name } });
+```
 
 A relation in `where` takes conditions on the related rows. A `one()` relation
 takes them directly, and a `many()` or `manyToMany()` relation takes `some`,

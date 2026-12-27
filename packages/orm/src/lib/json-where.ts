@@ -5,6 +5,7 @@ import {
   type Match,
 } from './comparison.js';
 import type { JsonType, QueryDialect, SqlFragment } from './dialect.js';
+import { checkGiven } from './given.js';
 
 type JsonMatch<V> = V extends readonly unknown[]
   ? Condition<V>
@@ -34,6 +35,31 @@ export type JsonPattern<T> = {
 export const matching = <T>(pattern: NoInfer<JsonPattern<T>>): Condition<T> =>
   new Condition('matching', [pattern]);
 
+export function namesValues(condition: Condition<unknown>): boolean {
+  return (
+    condition.operator !== 'matching' ||
+    entriesOf(condition.operands[0]).some(([, value]) => value !== undefined)
+  );
+}
+
+function entriesOf(pattern: unknown): [string, unknown][] {
+  if (pattern instanceof Condition) {
+    return pattern.operator === 'matching'
+      ? entriesOf(pattern.operands[0])
+      : [];
+  }
+  return Object.entries(pattern ?? {}).flatMap(
+    ([key, value]: [string, unknown]) =>
+      isPattern(value) ? entriesOf(value) : [[key, value]],
+  );
+}
+
+function isPattern(value: unknown): boolean {
+  return value instanceof Condition
+    ? value.operator === 'matching'
+    : typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 interface Place<Q extends SqlFragment> {
   readonly dialect: QueryDialect<Q>;
   readonly column: Q;
@@ -54,6 +80,9 @@ export function matchColumn<Q extends SqlFragment>(
   },
 ): Q {
   const { operator } = condition;
+  if (operator === 'matching') {
+    checkGiven(entriesOf(condition));
+  }
   return operator === 'matching' || isListOperator(operator)
     ? matchValue(condition, { dialect, column, path: [] })
     : comparison(column, condition, { dialect, key, driver });

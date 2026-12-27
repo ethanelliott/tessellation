@@ -6,7 +6,13 @@ import {
 } from './comparison.js';
 import type { QueryDialect, SearchTerms, SqlFragment } from './dialect.js';
 import { matchColumn } from './json-where.js';
-import { asList, asWhere, hasColumn, isRelation } from './names-rows.js';
+import {
+  asList,
+  asWhere,
+  checkConditions,
+  hasColumn,
+  isRelation,
+} from './names-rows.js';
 import {
   type AnyColumn,
   type AnyRelation,
@@ -129,6 +135,15 @@ function compile<Q extends SqlFragment>(
   return parts.length === 0 ? undefined : sql.join(parts, sql` and `);
 }
 
+function compileNested<Q extends SqlFragment>(
+  value: unknown,
+  context: Context<Q>,
+): Q | undefined {
+  const where = asWhere(value);
+  checkConditions(where);
+  return compile(where, context);
+}
+
 function clause<Q extends SqlFragment>(
   key: string,
   value: unknown,
@@ -142,7 +157,7 @@ function clause<Q extends SqlFragment>(
     case 'sql':
       return sql`(${asFragment(value)})`;
     case 'not': {
-      const inner = compile(asWhere(value), context);
+      const inner = compileNested(value, context);
       return inner === undefined ? sql`1 = 0` : sql`not (${inner})`;
     }
     default:
@@ -163,7 +178,9 @@ function combine<Q extends SqlFragment>(
   const { sql } = context.dialect;
   const parts = asList(value, joiner).map(
     (item: unknown) =>
-      compile(asWhere(item), context) ??
+      (joiner === 'and'
+        ? compile(asWhere(item), context)
+        : compileNested(item, context)) ??
       sql.unsafe(joiner === 'and' ? '1 = 1' : '1 = 0'),
   );
   if (parts.length === 0) {
@@ -310,7 +327,7 @@ function related<Q extends SqlFragment>(
   const matching =
     (where: unknown) =>
     (target: Context<Q>): Q | undefined =>
-      compile(asWhere(where), target);
+      compileNested(where, target);
   if (relation.kind === 'one') {
     return existing(relation, matching(value), context);
   }
