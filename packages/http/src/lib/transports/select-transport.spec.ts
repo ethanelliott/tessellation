@@ -16,7 +16,7 @@ describe('transport: auto', () => {
         providers: [provideHttp()],
       });
 
-      expect(app.get(HttpServer).transport).toBe(onBun ? 'node' : 'uws');
+      expect(app.get(HttpServer).transport).toBe(onBun ? 'bun' : 'uws');
       expect(app.logs.filter(({ level }) => level === 'warn')).toEqual([]);
     },
   );

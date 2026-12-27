@@ -38,26 +38,31 @@ function serveOptions(
   options: TransportOptions,
   handler: RequestHandler,
 ): BunServeOptions {
-  const { port, host, tls, keepAliveTimeout } = options;
-  const idleTimeout = Math.min(
-    MAX_IDLE_SECONDS,
-    Math.ceil(keepAliveTimeout / 1000),
-  );
+  const { port, host, tls } = options;
+  const limits = {
+    idleSeconds: idleSeconds(options.keepAliveTimeout),
+    sendSeconds: idleSeconds(options.sendTimeout),
+    receiveTimeout: options.receiveTimeout,
+  };
   return {
     port,
     ...(host === undefined ? {} : { hostname: host }),
     ...(tls === undefined ? {} : { tls: certificate(tls) }),
     reusePort: cluster.isWorker && port !== 0,
     development: false,
-    idleTimeout,
+    idleTimeout: limits.idleSeconds,
     maxRequestBodySize: Number.MAX_SAFE_INTEGER,
     fetch(raw, server) {
-      const sink = new BunSink(raw, server, idleTimeout);
+      const sink = new BunSink(raw, server, limits);
       handler(sink.request, sink);
       return sink.returned();
     },
     websocket: webSocketOptions(options.websocket),
   };
+}
+
+function idleSeconds(ms: number): number {
+  return Math.min(MAX_IDLE_SECONDS, Math.ceil(ms / 1000));
 }
 
 function certificate({

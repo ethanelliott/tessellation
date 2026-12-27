@@ -11,14 +11,10 @@ export async function selectTransport(
   log: Logger,
 ): Promise<Transport> {
   const onBun = process.versions['bun'] !== undefined;
-  if (
-    transport === 'node' ||
-    (transport === 'auto' && (tls !== undefined || onBun))
-  ) {
+  if (transport === 'node' || (transport === 'auto' && tls !== undefined)) {
     return nodeTransport;
   }
-
-  if (transport === 'bun') {
+  if (transport === 'bun' || (transport === 'auto' && onBun)) {
     return bunTransport;
   }
 

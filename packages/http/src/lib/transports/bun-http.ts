@@ -1,3 +1,5 @@
+import { HttpError } from '../errors.js';
+import { INTERRUPTED, Interruptible } from '../interruptible.js';
 import {
   HttpRequest,
   type OutgoingResponse,
@@ -11,6 +13,12 @@ import { bodyTooLarge, clientDisconnected, EMPTY_BODY } from './transport.js';
 
 const STREAM_BUFFER = 64 * 1024;
 const encoder = new TextEncoder();
+
+export interface BunLimits {
+  readonly idleSeconds: number;
+  readonly sendSeconds: number;
+  readonly receiveTimeout: number;
+}
 
 type Headers = Readonly<Record<string, string | undefined>>;
 
@@ -27,6 +35,7 @@ export class BunRequest extends HttpRequest {
   constructor(
     private readonly raw: Request,
     private readonly server: BunServer,
+    private readonly receiveTimeout: number,
   ) {
     super();
     const { url } = raw;
@@ -100,10 +109,14 @@ export class BunRequest extends HttpRequest {
       return this.collect();
     }
     this.checkDeclaredLength(this.bodyLimit);
+    const deadline = new ReceiveDeadline(this.receiveTimeout);
+    this.closeConnection = true;
     try {
-      return new Uint8Array(await this.raw.arrayBuffer());
-    } catch (error) {
-      throw disconnected(error);
+      const bytes = await deadline.wait(this.raw.arrayBuffer());
+      this.closeConnection = false;
+      return new Uint8Array(bytes);
+    } finally {
+      deadline.release();
     }
   }
 
@@ -130,21 +143,52 @@ export class BunRequest extends HttpRequest {
     this.checkDeclaredLength(limit);
     this.closeConnection = true;
     const reader = body.getReader();
+    const deadline = new ReceiveDeadline(this.receiveTimeout);
     let received = 0;
-    for (;;) {
-      const { done, value } = await reader.read().catch((error: unknown) => {
-        throw disconnected(error);
-      });
-      if (done) {
-        this.closeConnection = false;
-        return;
+    try {
+      for (;;) {
+        const { done, value } = await deadline.wait(reader.read());
+        if (done) {
+          this.closeConnection = false;
+          return;
+        }
+        received += value.byteLength;
+        if (received > limit) {
+          throw bodyTooLarge(limit);
+        }
+        yield value;
       }
-      received += value.byteLength;
-      if (received > limit) {
-        throw bodyTooLarge(limit);
-      }
-      yield value;
+    } finally {
+      deadline.release();
     }
+  }
+}
+
+class ReceiveDeadline {
+  private readonly controller = new AbortController();
+  private readonly passed = new Interruptible(this.controller.signal);
+  private readonly timer: NodeJS.Timeout | undefined;
+
+  constructor(ms: number) {
+    this.timer =
+      ms > 0 ? setTimeout(() => this.controller.abort(), ms) : undefined;
+  }
+
+  async wait<T>(work: Promise<T>): Promise<T> {
+    const result = await this.passed.wait(work).catch((error: unknown) => {
+      throw disconnected(error);
+    });
+    if (result === INTERRUPTED) {
+      throw new HttpError(408, 'The request body took too long to arrive.', {
+        code: 'receive_timeout',
+      });
+    }
+    return result;
+  }
+
+  release(): void {
+    clearTimeout(this.timer);
+    this.passed.release();
   }
 }
 
@@ -163,9 +207,9 @@ export class BunSink implements ResponseSink {
   constructor(
     private readonly raw: Request,
     private readonly server: BunServer,
-    private readonly idleSeconds: number,
+    private readonly limits: BunLimits,
   ) {
-    this.request = new BunRequest(raw, server);
+    this.request = new BunRequest(raw, server, limits.receiveTimeout);
   }
 
   get aborted(): boolean {
@@ -234,7 +278,8 @@ export class BunSink implements ResponseSink {
       new Response(body.readable, this.responseInit(status, headers, cookies)),
     );
     return {
-      write: (chunk) => (this.aborted ? undefined : body.write(chunk)),
+      write: (chunk) =>
+        this.aborted ? undefined : this.limitWait(body.write(chunk)),
       end: () => {
         this.finish();
         body.end();
@@ -244,6 +289,18 @@ export class BunSink implements ResponseSink {
         body.destroy();
       },
     };
+  }
+
+  private limitWait(drained: Promise<void> | undefined): typeof drained {
+    if (drained === undefined) {
+      return undefined;
+    }
+    this.server.timeout(this.raw, this.limits.sendSeconds);
+    return drained.then(() => {
+      if (!this.finished) {
+        this.server.timeout(this.raw, 0);
+      }
+    });
   }
 
   private accept(session: WebSocketSession): void {
@@ -261,7 +318,7 @@ export class BunSink implements ResponseSink {
 
   private finish(): void {
     if (this.pending !== undefined && !this.aborted) {
-      this.server.timeout(this.raw, this.idleSeconds);
+      this.server.timeout(this.raw, this.limits.idleSeconds);
     }
     this.finished = true;
   }
@@ -333,7 +390,7 @@ class StreamedBody {
   destroy(): void {
     if (this.open) {
       this.release();
-      this.controller.error(new Error('The response was cut off.'));
+      this.controller.error();
     }
   }
 

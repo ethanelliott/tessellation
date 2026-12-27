@@ -1660,7 +1660,8 @@ http:
 ```
 
 `transport: auto` uses uWebSockets.js when it loads and falls back to
-`node:http`. With `tls`, or on Bun, it uses Node's server from the start.
+`node:http`. On Bun it uses `Bun.serve`. With `tls` it uses Node's server from
+the start.
 
 ### Leave out the native module
 
