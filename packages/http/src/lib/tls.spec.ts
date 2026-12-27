@@ -159,6 +159,15 @@ async function serve(
               return 'slow';
             },
           }),
+          r.get('/until-cancelled', {
+            handler: ({ signal }) =>
+              new Promise<string>((resolve) => {
+                signal.addEventListener('abort', () => {
+                  aborted.push('until-cancelled');
+                  resolve('cancelled');
+                });
+              }),
+          }),
           r.websocket('/ws', {
             message: (socket, message) =>
               void socket.send(`echo ${String(message)}`),
@@ -567,7 +576,7 @@ async function cancel(
 ): Promise<void> {
   await Promise.all(
     Array.from({ length: count }, async () => {
-      const request = client.request({ ':path': '/slow' });
+      const request = client.request({ ':path': '/until-cancelled' });
       request.on('error', () => undefined);
       const closed = new Promise((resolve) => request.once('close', resolve));
       await sleep(5);
