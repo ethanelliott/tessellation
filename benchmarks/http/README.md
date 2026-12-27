@@ -31,5 +31,23 @@ Version 3.2.0 on Node.js 26.15.1, in December 2026. The average of three runs of
   or without it, and Fastify are level.
 - Tessellation runs with its defaults. It adds a request ID and security headers
   to each reply, which the other servers here do not.
-- Tessellation uses uWebSockets.js unless it can't be loaded, as on Bun. The
-  last row is what it does then.
+- Tessellation uses uWebSockets.js unless it can't be loaded, or `http.tls` is
+  set. The last row is what it does then, on Node.js.
+
+### On Bun
+
+Bun can't load uWebSockets.js, so Tessellation runs over `node:http` there. Bun
+has its own version of that module, which is faster than the one of Node.js.
+Version 3.2.0 on Bun 1.5.0 and Node.js 26.15.1, the average of three runs of 4
+seconds with the same load:
+
+| Server                         | Node.js |     Bun |
+| ------------------------------ | ------: | ------: |
+| uWebSockets.js, no framework   | 135,400 |         |
+| `Bun.serve`, no framework      |         | 134,100 |
+| `node:http`, no framework      |  78,800 |  94,000 |
+| Tessellation                   |  74,900 |         |
+| Tessellation, over `node:http` |  51,100 |  60,000 |
+
+These runs were made on another day than the ones above, and all of them were
+faster. Compare them only with each other. `run.mjs` does not make them.
