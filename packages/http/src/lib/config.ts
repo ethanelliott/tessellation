@@ -7,8 +7,10 @@ const httpShape = {
   port: settings.integer(0, 65_535).default(8080),
   /** Interface to bind. Defaults to all interfaces. */
   host: settings.string(/\S/, 'a host name or address'),
-  /** `auto` (`node` with `tls` or on Bun, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
-  transport: settings.oneOf(['auto', 'uws', 'node', 'none']).default('auto'),
+  /** `auto` (`node` with `tls` or on Bun, else `uws` if it loads, else `node`), `uws`, `node`, `bun` (`Bun.serve`, on Bun only) or `none` (no socket). */
+  transport: settings
+    .oneOf(['auto', 'uws', 'node', 'bun', 'none'])
+    .default('auto'),
   /** Serves HTTPS on `port` instead of HTTP. */
   tls: settings.nested({
     /** PEM file with the certificate, followed by any intermediate ones. */

@@ -1,6 +1,7 @@
 import type { Logger } from '@tessellation/core';
 
 import type { HttpSettings } from '../config.js';
+import { bunTransport } from './bun.js';
 import { certificateFiles, readCertificate } from './certificate.js';
 import { nodeTransport } from './node.js';
 import type { Transport, TransportOptions, TransportTls } from './transport.js';
@@ -15,6 +16,10 @@ export async function selectTransport(
     (transport === 'auto' && (tls !== undefined || onBun))
   ) {
     return nodeTransport;
+  }
+
+  if (transport === 'bun') {
+    return bunTransport;
   }
 
   try {
