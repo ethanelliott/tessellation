@@ -50,7 +50,7 @@ export const ErrorReportingConfig = defineConfig(
 export interface ErrorReportingOptions {
   /** Sends a report somewhere, besides `dsn` if that is set. Runs in the injection context. */
   report?: (report: ErrorReport) => unknown;
-  /** Leaves out the reports it returns true for. */
+  /** Leaves out the reports it returns true for. A report it throws for is sent. */
   ignore?: (report: ErrorReport) => boolean;
 }
 
@@ -110,10 +110,22 @@ class ErrorReporter implements Recorder {
     const before = this.before(record);
     const id = randomHex(16);
     const report = { id, record, before, environment, release };
-    if (this.options.ignore?.(report) !== true && this.allowed()) {
+    if (!this.ignored(report) && this.allowed()) {
       for (const target of this.targets) {
         this.send(target, report);
       }
+    }
+  }
+
+  private ignored(report: ErrorReport): boolean {
+    try {
+      return this.options.ignore?.(report) === true;
+    } catch (error) {
+      this.warn('Could not tell whether to ignore an error; reporting it', {
+        report: report.id,
+        err: error,
+      });
+      return false;
     }
   }
 

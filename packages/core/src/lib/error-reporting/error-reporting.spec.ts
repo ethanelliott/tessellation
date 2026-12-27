@@ -190,6 +190,28 @@ describe('provideErrorReporting', () => {
     ]);
   });
 
+  it('sends what the ignore function fails on, and lets the caller go on', async () => {
+    const reports: ErrorReport[] = [];
+    const { log, written } = await start(
+      {},
+      {
+        ignore: () => {
+          throw new Error('No such field');
+        },
+        report: (report) => {
+          reports.push(report);
+        },
+      },
+    );
+    log.error('Odd');
+    expect(reports).toMatchObject([{ record: { message: 'Odd' } }]);
+    expect(written.at(-1)).toMatchObject({
+      level: 'warn',
+      logger: 'error-reporting',
+      message: 'Could not tell whether to ignore an error; reporting it',
+    });
+  });
+
   it('logs what it could not send, and waits when asked to', async () => {
     tracker.status = 429;
     const { log, written } = await start({ dsn: tracker.dsn });
