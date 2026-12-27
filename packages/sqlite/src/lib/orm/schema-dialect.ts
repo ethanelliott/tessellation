@@ -2,13 +2,20 @@ import type { SchemaChange, TableChange, ViewChange } from '@tessellation/orm';
 import type {
   ColumnSchema,
   ForeignKeySchema,
+  HandWrittenParts,
   IndexSchema,
   RenderedMigration,
   SchemaDialect,
   TableSchema,
 } from '@tessellation/orm/dialect';
 
-import { column, columnDefinition, isLiteral, quote } from './columns.js';
+import {
+  column,
+  columnDefinition,
+  isLiteral,
+  quote,
+  quoteText,
+} from './columns.js';
 
 type InnerChange = Exclude<TableChange, { kind: 'createTable' | 'dropTable' }>;
 
@@ -22,8 +29,22 @@ function foreignKey(key: ForeignKeySchema): string {
   return `constraint ${quote(key.name)} foreign key (${list(key.columns)}) references ${quote(key.table)} (${list(key.references)})${onDelete}`;
 }
 
-function createTable(table: TableSchema, name = table.name): string {
-  const lines = table.columns.map(columnDefinition);
+const NOTHING: HandWrittenParts = {
+  constraints: [],
+  collations: new Map(),
+  options: '',
+  statements: [],
+};
+
+function createTable(
+  table: TableSchema,
+  name = table.name,
+  handWritten = table.handWritten ?? NOTHING,
+): string {
+  const lines = table.columns.map((definition) => {
+    const collation = handWritten.collations.get(definition.name);
+    return `${columnDefinition(definition)}${collation === undefined ? '' : ` collate ${collation}`}`;
+  });
   const identity = table.columns.some((definition) => definition.identity);
   if (table.primaryKey.length > 0 && !identity) {
     lines.push(`primary key (${list(table.primaryKey)})`);
@@ -34,8 +55,16 @@ function createTable(table: TableSchema, name = table.name): string {
       ({ name: rule, condition }) =>
         `constraint ${quote(rule)} check (${condition})`,
     ),
+    ...handWritten.constraints
+      .filter(
+        (constraint) =>
+          constraint.column === undefined ||
+          table.columns.some((kept) => kept.name === constraint.column),
+      )
+      .map(({ definition }) => definition),
   );
-  return `create table ${quote(name)} (\n  ${lines.join(',\n  ')}\n)`;
+  const options = handWritten.options === '' ? '' : ` ${handWritten.options}`;
+  return `create table ${quote(name)} (\n  ${lines.join(',\n  ')}\n)${options}`;
 }
 
 function createIndex(table: string, index: IndexSchema): string {
@@ -85,20 +114,67 @@ function inPlace(change: InnerChange): string {
   }
 }
 
-function rebuild(table: TableSchema, current: TableSchema): string[] {
+function rebuild(change: InnerChange): string[] {
+  const { table, current } = change;
   const name = quote(table.name);
   const temporary = `${table.name}__new`;
   const kept = table.columns
     .filter((definition) => !isGenerated(definition))
     .map((definition) => definition.name)
     .filter((key) => current.columns.some((old) => old.name === key));
+  const handWritten = handWrittenOf(change);
   return [
-    createTable(table, temporary),
+    createTable(table, temporary, handWritten),
+    ...keepIds(table, current, temporary),
     `insert into ${quote(temporary)} (${list(kept)}) select ${list(kept)} from ${name}`,
     `drop table ${name}`,
     `alter table ${quote(temporary)} rename to ${name}`,
     ...table.indexes.map((index) => createIndex(table.name, index)),
+    ...handWritten.statements,
   ];
+}
+
+function keepIds(
+  table: TableSchema,
+  current: TableSchema,
+  temporary: string,
+): string[] {
+  const counts = [table, current].every(({ columns }) =>
+    columns.some(({ identity }) => identity),
+  );
+  return counts
+    ? [
+        `insert into sqlite_sequence (name, seq) select ${quoteText(temporary)}, seq from sqlite_sequence where name = ${quoteText(table.name)}`,
+      ]
+    : [];
+}
+
+function handWrittenOf({ table, current }: InnerChange): HandWrittenParts {
+  return table.handWritten ?? current.handWritten ?? NOTHING;
+}
+
+function rebuildWarnings(change: InnerChange): string[] {
+  const table = change.table.name;
+  return [
+    `${table} is rebuilt: copied to a new table, dropped and renamed, with foreign keys off`,
+    ...(hasParts(handWrittenOf(change))
+      ? [
+          `${table} keeps the constraints, collations, triggers and indexes that were written by hand; check that they fit the new columns`,
+        ]
+      : []),
+  ];
+}
+
+function hasParts({
+  constraints,
+  collations,
+  options,
+  statements,
+}: HandWrittenParts): boolean {
+  return (
+    constraints.length + collations.size + statements.length > 0 ||
+    options !== ''
+  );
 }
 
 function dropTables(changes: readonly TableChange[]): string[] {
@@ -170,18 +246,20 @@ function warningsFor(change: TableChange): string[] {
   }
 }
 
-function tablesToRebuild(changes: readonly TableChange[]): Set<string> {
-  const names = new Set<string>();
+function tablesToRebuild(
+  changes: readonly TableChange[],
+): Map<string, InnerChange> {
+  const tables = new Map<string, InnerChange>();
   for (const change of changes) {
     if (
       change.kind !== 'createTable' &&
       change.kind !== 'dropTable' &&
       !addsInPlace(change)
     ) {
-      names.add(change.table.name);
+      tables.set(change.table.name, change);
     }
   }
-  return names;
+  return tables;
 }
 
 function viewStatement({ kind, view }: ViewChange): string {
@@ -227,16 +305,13 @@ function render(all: readonly SchemaChange[]): RenderedMigration {
       statements.push(inPlace(change));
     } else if (!done.has(table)) {
       done.add(table);
-      statements.push(...rebuild(change.table, change.current));
+      statements.push(...rebuild(change));
     }
   }
   statements.push(...dropTables(changes), ...views('createView'));
   const warnings = [
     ...changes.flatMap(warningsFor),
-    ...[...rebuilt].map(
-      (table) =>
-        `${table} is rebuilt: copied to a new table, dropped and renamed, with foreign keys off`,
-    ),
+    ...[...rebuilt.values()].flatMap(rebuildWarnings),
   ];
   if (rebuilt.size === 0) {
     return { statements, transactional: true, warnings };

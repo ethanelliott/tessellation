@@ -14,6 +14,7 @@ import {
 
 import { sql } from '../sql.js';
 import { isIdentity } from './columns.js';
+import { handWrittenIn } from './hand-written.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -171,6 +172,22 @@ function enclosed(text: string): string {
   return text;
 }
 
+async function createdFor(
+  executor: Executor<SqlQuery>,
+  table: string,
+): Promise<string[]> {
+  const list = await rows(
+    executor,
+    sql`select s.sql from sqlite_schema s
+      where s.tbl_name = ${table} and s.sql is not null and (s.type = 'trigger' or (
+        s.type = 'index' and exists (
+          select 1 from pragma_index_xinfo(s.name) where key = 1 and name is null
+        )
+      )) order by s.rowid`,
+  );
+  return list.map((row) => text(row['sql']));
+}
+
 async function describeTable(
   executor: Executor<SqlQuery>,
   { name, definition }: { name: string; definition: string },
@@ -186,6 +203,10 @@ async function describeTable(
     indexes: await indexesOf(executor, name),
     foreignKeys: await foreignKeysOf(executor, name),
     checks: checksIn(definition),
+    handWritten: {
+      ...handWrittenIn(definition),
+      statements: await createdFor(executor, name),
+    },
   };
 }
 

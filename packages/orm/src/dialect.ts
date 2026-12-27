@@ -63,6 +63,8 @@ export {
   type DatabaseSchema,
   type ForeignKeySchema,
   type GeneratedSchema,
+  type HandWrittenConstraint,
+  type HandWrittenParts,
   type IndexSchema,
   isManagedCheck,
   type TableSchema,

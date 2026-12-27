@@ -66,6 +66,25 @@ export interface CheckSchema {
   readonly condition: string;
 }
 
+/** A constraint that a migration written by hand gave a table. */
+export interface HandWrittenConstraint {
+  /** The column it was written on, unless it stands on its own. */
+  readonly column: string | undefined;
+  /** The constraint, as `create table` takes it. */
+  readonly definition: string;
+}
+
+/** What a table has from migrations written by hand, and definitions cannot say. */
+export interface HandWrittenParts {
+  readonly constraints: readonly HandWrittenConstraint[];
+  /** How columns compare text, by column name. */
+  readonly collations: ReadonlyMap<string, string>;
+  /** What follows the columns in `create table`. */
+  readonly options: string;
+  /** Creates its triggers, and the indexes on expressions. */
+  readonly statements: readonly string[];
+}
+
 export interface TableSchema {
   readonly name: string;
   readonly columns: readonly ColumnSchema[];
@@ -73,6 +92,8 @@ export interface TableSchema {
   readonly indexes: readonly IndexSchema[];
   readonly foreignKeys: readonly ForeignKeySchema[];
   readonly checks: readonly CheckSchema[];
+  /** Set where changing a table can mean building it again. */
+  readonly handWritten?: HandWrittenParts;
 }
 
 export interface ViewSchema {
