@@ -148,65 +148,80 @@ html:has(.home) .VPLocalNav {
   text-decoration-color: currentcolor;
 }
 
-.home-once {
-  padding: 72px 0 96px;
+.home-section {
+  padding: 72px 0;
 }
 
-.home-files {
+.home-section h2 {
+  margin-bottom: 40px;
+}
+
+.home-section a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.home-section a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.home-lead {
+  max-width: 32em;
+  margin: -20px 0 44px;
+  text-wrap: pretty;
+  color: var(--vp-c-text-2);
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.home-lead a {
+  color: #fff;
+}
+
+.home-prism {
   display: grid;
-  border: 1px solid var(--vp-c-divider);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.home-files > * {
-  min-width: 0;
+.home-prism + .home-prism {
+  margin-top: 32px;
 }
 
-.home-files figure {
-  margin: 0;
-}
-
-.home-files > div {
-  display: flex;
-  flex-direction: column;
-}
-
-.home-files h2 {
-  flex-grow: 1;
+.home-source {
   align-content: center;
-  padding: 32px 24px;
+  padding: 28px 24px;
+  background: var(--navy);
 }
 
-.home-files h2 + figure,
-.home-files figure + figure,
-.home-files > div + div {
-  border-top: 1px solid var(--vp-c-divider);
+.home-source h3 {
+  font-size: 30px;
+  line-height: 36px;
 }
 
-.home-files figcaption {
-  margin: 0;
-  padding: 20px 24px 0;
-  color: var(--vp-c-text-1);
-  font-family: var(--home-display);
-  font-size: 19px;
-  font-weight: 500;
-  line-height: 24px;
+.home-source p {
+  margin: 8px 0 0;
+  color: #c9d8e8;
+  font-size: 17px;
+  line-height: 1.6;
 }
 
-.home-files div[class*='language-'] {
-  margin: 0;
+.home-source div[class*='language-'] {
+  margin: 16px -24px 0;
   border-radius: 0;
 }
 
-.home-files div[class*='language-'] pre {
-  padding: 14px 0 22px;
+.home-source div[class*='language-'] pre {
+  padding: 0;
 }
 
-.home-files div[class*='language-'] code {
-  font-size: 12.5px;
-  line-height: 22px;
+.home-source div[class*='language-'] code {
+  font-size: 13px;
+  line-height: 23px;
 }
 
-.home-files .lang {
+.home-source .lang {
   display: none;
 }
 
@@ -214,57 +229,246 @@ html:has(.home) .home .shiki span {
   color: color-mix(in oklab, var(--shiki-dark, #c9d8e8) 45%, #c4d9ec);
 }
 
-.home .shiki .trace {
-  padding: 3px 0;
+.home-prism > svg {
+  display: none;
+  width: calc(100% + 1px);
+  height: 100%;
 }
 
-html:has(.home) .home .shiki .trace,
-html:has(.home) .home .shiki .trace span {
+.home-prism path {
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.home-prism > ul {
+  display: grid;
+  grid-auto-rows: 1fr;
+}
+
+.home-prism li {
+  align-content: center;
+  padding: 14px 24px;
+}
+
+.home-prism li a {
+  display: block;
+  font-family: var(--home-display);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.home-prism li span {
+  display: block;
+  font-size: 16px;
+  line-height: 24px;
+  text-wrap: balance;
+}
+
+.of-four :is(path, li):nth-child(1) {
+  background: var(--blue);
+  fill: var(--blue);
+  stroke: var(--blue);
+}
+
+.of-four :is(path, li):nth-child(2),
+.of-three :is(path, li):nth-child(1) {
+  background: var(--azure);
+  fill: var(--azure);
+  stroke: var(--azure);
+}
+
+.of-four :is(path, li):nth-child(3),
+.of-three :is(path, li):nth-child(2) {
+  background: var(--sky);
+  fill: var(--sky);
+  stroke: var(--sky);
+}
+
+.of-four :is(path, li):nth-child(4),
+.of-three :is(path, li):nth-child(3) {
+  background: var(--ice);
+  fill: var(--ice);
+  stroke: var(--ice);
+}
+
+.of-four li:nth-child(n + 3),
+.of-three li:nth-child(n + 2) {
   color: var(--ink);
 }
 
-.trace-1 {
-  background: var(--ice);
+.of-job .home-source a {
+  color: #fff;
 }
 
-.trace-2 {
+.home-outcomes {
+  display: grid;
+  gap: 28px 32px;
+  padding: 28px 24px;
+  border: 1px solid var(--vp-c-divider);
+}
+
+.home-outcomes figure,
+.home-speed figure {
+  margin: 0;
+}
+
+.home-outcomes svg {
+  display: block;
+  width: 100%;
+}
+
+.home-outcomes text {
+  fill: var(--ink);
+  font-family: var(--home-display);
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.home-outcomes .is-job-name {
+  text-anchor: end;
+}
+
+.home-outcomes .is-data {
+  fill: var(--ice);
+}
+
+.home-outcomes .is-job {
+  fill: var(--sky);
+}
+
+.home-outcomes .is-gone {
+  fill: none;
+  stroke: #7f93b0;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 6;
+}
+
+.home-outcomes .is-gone ~ text {
+  fill: #b4c6da;
+}
+
+.home-outcomes figcaption {
+  margin-top: 14px;
+  color: #fff;
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.home-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-map > svg {
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+.home-map > div {
+  padding: 28px 24px 32px;
+}
+
+.home-map h3 {
+  font-size: 30px;
+  line-height: 36px;
+}
+
+.home-map ul {
+  display: grid;
+  gap: 1px;
+  margin-top: 18px;
+}
+
+.home-map li {
+  padding: 9px 0;
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.home-map .is-clients {
+  background: var(--navy);
+}
+
+.home-map .is-app {
+  background: var(--azure);
+}
+
+.home-map .is-app ul {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.home-map .is-database {
+  background: var(--ice);
+  color: var(--ink);
+}
+
+.home-speed figcaption {
+  color: #fff;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.home-speed dl {
+  display: grid;
+  margin-top: 8px;
+}
+
+.home-speed dt {
+  padding-top: 12px;
+  color: var(--vp-c-text-2);
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.home-speed dd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 80px 6px 0;
+}
+
+.home-speed i {
+  flex: none;
+  height: 22px;
+  border-radius: 0 4px 4px 0;
+  background: #3d5a94;
+}
+
+.home-speed b {
+  color: var(--vp-c-text-2);
+  font-size: 17px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+
+.home-speed .is-ours,
+.home-speed .is-ours b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.home-speed .is-ours i {
   background: var(--sky);
 }
 
-.home-claims {
-  display: grid;
-  gap: 32px 48px;
-  margin-top: 48px;
-}
-
-.home-claims h3 {
-  font-size: 26px;
-  line-height: 32px;
-}
-
-.home-claims h3 span {
-  padding: 0 8px;
-  color: var(--ink);
-}
-
-.home-claims p {
-  max-width: 26em;
-  margin-top: 12px;
+.home-speed figure p {
+  margin-top: 24px;
   color: var(--vp-c-text-2);
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1.6;
 }
 
-.home-claims a {
+.home-speed figure a {
   color: #fff;
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
 }
 
-.home-claims a:hover {
-  text-decoration-color: #fff;
+.home-box {
+  padding-top: 40px;
 }
 
 .facet-edge {
@@ -416,12 +620,6 @@ html:has(.home) .home .shiki .trace span {
   background: var(--ink);
 }
 
-@media (min-width: 760px) {
-  .home-claims {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (min-width: 960px) {
   .home-hero {
     display: grid;
@@ -453,13 +651,75 @@ html:has(.home) .home .shiki .trace span {
   }
 }
 
-@media (min-width: 1270px) {
-  .home-files {
-    grid-template-columns: minmax(0, 654fr) minmax(0, 586fr);
+@media (min-width: 600px) {
+  .home-outcomes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  .home-prism {
+    grid-template-columns: minmax(0, 13fr) minmax(0, 3fr) minmax(0, 9fr);
   }
 
-  .home-files > div + div {
-    border-top: 0;
-    border-left: 1px solid var(--vp-c-divider);
+  .home-prism > svg {
+    display: block;
+  }
+
+  .of-job {
+    grid-template-columns: minmax(0, 10fr) minmax(0, 15fr);
+  }
+
+  .home-source {
+    padding: 32px;
+  }
+
+  .home-map {
+    grid-template-columns:
+      minmax(0, 4fr) minmax(0, 1fr) minmax(0, 7fr) minmax(0, 1fr)
+      minmax(0, 5fr);
+  }
+
+  .home-map > svg {
+    display: block;
+  }
+
+  .home-map > div {
+    padding: 36px 32px 40px;
+  }
+
+  .home-map .is-clients + svg {
+    background: var(--azure);
+    fill: var(--navy);
+  }
+
+  .home-map .is-app + svg {
+    background: var(--ice);
+    fill: var(--azure);
+  }
+
+  .home-speed .home-width {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    gap: 48px;
+  }
+
+  .home-speed dl {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 24px;
+  }
+
+  .home-speed dt {
+    padding: 8px 0;
+  }
+
+  .home-speed dd {
+    padding-block: 8px;
+  }
+}
+
+@media (min-width: 1000px) and (max-width: 1140px) {
+  .home-source div[class*='language-'] code {
+    font-size: 12px;
   }
 }

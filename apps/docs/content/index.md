@@ -19,47 +19,121 @@ titleTemplate: A TypeScript framework for Node.js
 </div>
 </section>
 
-<section class="home-once">
+<section class="home-section">
 <div class="home-width">
-<div class="home-files">
-<div>
 <h2>Write it once</h2>
-<figure class="vp-doc">
-<figcaption>notes.ts</figcaption>
 
-<<< ../samples/notes.ts{ts trace=notes,noteRoutes}
+<div class="home-prism of-four">
+<div class="home-source vp-doc">
+<h3>Your route</h3>
+<p>Say what comes in and what goes out.</p>
 
-</figure>
+<<< ../samples/notes.ts{ts pick=r.post(}
+
 </div>
-<div>
-<figure class="vp-doc">
-<figcaption>main.ts</figcaption>
-
-<<< ../samples/main.ts{ts trace=notes,noteRoutes}
-
-</figure>
-<figure class="vp-doc">
-<figcaption>client.ts</figcaption>
-
-<<< ../samples/client.ts{ts trace=notes,noteRoutes}
-
-</figure>
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50 100 0 100 25z" /><path d="M0 50 100 25 100 50z" /><path d="M0 50 100 50 100 75z" /><path d="M0 50 100 75 100 100z" /></svg>
+<ul>
+<li><a href="./http/routes">Every request is checked</a><span>Bad input never reaches your code.</span></li>
+<li><a href="./http/routes">Your handler is typed</a><span>The body already has the right type.</span></li>
+<li><a href="./http/openapi">Your API has docs</a><span>They come from the route, so they stay up to date.</span></li>
+<li><a href="./http/client">Your front end has a client</a><span>It knows every route and what it returns.</span></li>
+</ul>
 </div>
+
+<div class="home-prism of-three">
+<div class="home-source vp-doc">
+<h3>Your table</h3>
+<p>Name the columns you want to keep.</p>
+
+<<< ../samples/notes.ts{ts pick=table(}
+
 </div>
-<div class="home-claims">
-<div>
-<h3><span class="trace-1">Your table</span></h3>
-<p>types your rows and queries. When you change it, <a href="./orm/migrations">the migration is generated for you</a>.</p>
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50 100 0 100 33.3333z" /><path d="M0 50 100 33.3333 100 66.6667z" /><path d="M0 50 100 66.6667 100 100z" /></svg>
+<ul>
+<li><a href="./orm/tables">Your rows are typed</a><span>Each column has its own type.</span></li>
+<li><a href="./orm/queries">Your queries are checked</a><span>Rename a column and you see what breaks.</span></li>
+<li><a href="./orm/migrations">Your migrations are generated</a><span>Change the table and get the migration.</span></li>
+</ul>
 </div>
-<div>
-<h3><span class="trace-2">Your route</span></h3>
-<p>checks every request and types its handler. You get <a href="./http/openapi">OpenAPI docs</a> and a <a href="./http/client">typed client</a> from it too.</p>
-</div>
-<div>
+
+<div class="home-prism of-job">
+<div class="home-source">
 <h3>Your job</h3>
-<p>is saved in the same transaction as your data, so <a href="./core/job-queues">you never get one without the other</a>.</p>
+<p>Add it in the same transaction as your data. You get both or neither, <a href="./core/job-queues">never one without the other</a>.</p>
+</div>
+<div class="home-outcomes">
+<figure>
+<svg viewBox="0 0 320 180" aria-hidden="true"><path class="is-data" d="M0 0 320 0 0 180z" /><path class="is-job" d="M320 0 320 180 0 180z" /><text x="24" y="46">The order</text><text class="is-job-name" x="296" y="150">The receipt</text></svg>
+<figcaption>It commits: both are saved.</figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 320 180" aria-hidden="true"><path class="is-gone" d="M2 2 304 2 2 172z" /><path class="is-gone" d="M318 12 318 178 24 178z" /><text x="24" y="46">No order</text><text class="is-job-name" x="296" y="150">No receipt</text></svg>
+<figcaption>It fails: neither is.</figcaption>
+</figure>
 </div>
 </div>
+</div>
+</section>
+
+<section class="home-section">
+<div class="home-width">
+<h2>One app and one database</h2>
+<p class="home-lead">That is all you have to run. When you want several copies of your app, <a href="./redis">add Redis</a> to share caches, sessions and rate limits between them.</p>
+<div class="home-map">
+<div class="is-clients">
+<h3>Your users</h3>
+<ul>
+<li>Browsers</li>
+<li>Mobile apps</li>
+<li>Other services</li>
+</ul>
+</div>
+<svg viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 40 50 0 100z" /></svg>
+<div class="is-app">
+<h3>Your app</h3>
+<ul>
+<li>Routes</li>
+<li>Sign-in</li>
+<li>Admin site</li>
+<li>Job workers</li>
+<li>Schedules</li>
+<li>Metrics</li>
+</ul>
+</div>
+<svg viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 40 50 0 100z" /></svg>
+<div class="is-database">
+<h3>Your database</h3>
+<ul>
+<li>Your tables</li>
+<li>User accounts</li>
+<li>API keys</li>
+<li>Job queues</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="home-section home-speed">
+<div class="home-width">
+<div>
+<h2>Keeps up with Fastify</h2>
+<p class="home-lead">And it adds a request ID and security headers to every reply while it does. The others here don’t.</p>
+</div>
+<figure>
+<figcaption>Requests per second</figcaption>
+<dl>
+<dt>Node.js, no framework</dt>
+<dd><i style="width: 100.0%"></i><b>68,500</b></dd>
+<dt class="is-ours">Tessellation</dt>
+<dd class="is-ours"><i style="width: 91.5%"></i><b>62,700</b></dd>
+<dt>Fastify</dt>
+<dd><i style="width: 90.1%"></i><b>61,700</b></dd>
+<dt>Hono</dt>
+<dd><i style="width: 84.2%"></i><b>57,700</b></dd>
+</dl>
+<p>One small JSON reply, 100 connections, Node.js 26, and an average of three runs on a 2.1 GHz cloud server. Tessellation runs on uWebSockets.js, its default. <a href="https://github.com/ethanelliott/tessellation/blob/main/benchmarks/http/README.md">See every result and run it yourself</a>.</p>
+</figure>
 </div>
 </section>
 
@@ -133,7 +207,7 @@ titleTemplate: A TypeScript framework for Node.js
 <div class="home-width">
 <div>
 <h3>Background work</h3>
-<p>Your queues run in your database, so there is nothing else to host.</p>
+<p>Your jobs survive a restart and retry when they fail.</p>
 </div>
 <ul>
 <li><a href="./core/job-queues">Job queues</a></li>
