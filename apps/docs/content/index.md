@@ -10,7 +10,7 @@ titleTemplate: A TypeScript framework for Node.js
 <section class="home-hero">
 <HeroMesh />
 <div class="home-width">
-<h1>The parts of a <br>Node.js app, <br>already fitted <br>together</h1>
+<h1>The parts of a <br>Node.js app, <br>already put <br>together</h1>
 <p>Tessellation is a TypeScript framework with typed routes, a database, sign-in, background jobs and monitoring. Add the pieces you need. They share one configuration, one test setup and one clean shutdown.</p>
 <div class="home-actions">
 <a class="home-button" href="./getting-started">Get started</a>
