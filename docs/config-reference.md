@@ -181,7 +181,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | --- | --- | --- | --- |
 | `http.port` | integer, 0 to 65535 | `8080` | Port to listen on; 0 picks a free port. |
 | `http.host` | string: a host name or address |  | Interface to bind. Defaults to all interfaces. |
-| `http.transport` | one of `auto`, `uws`, `node`, `none` | `auto` | `auto` (`node` with `tls` or on Bun, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). |
+| `http.transport` | one of `auto`, `uws`, `node`, `bun`, `none` | `auto` | `auto` (`node` with `tls`, else `bun` on Bun, else `uws` if it loads, else `node`), `uws`, `node`, `bun` (`Bun.serve`, on Bun only) or `none` (no socket). |
 | `http.tls.certFile` | string: a file path |  | PEM file with the certificate, followed by any intermediate ones. |
 | `http.tls.keyFile` | string: a file path |  | PEM file with the certificate's private key. |
 | `http.tls.passphrase` | secret string |  | Decrypts the private key, if it is encrypted. |
@@ -190,10 +190,10 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.etag` | boolean | `false` | Generate weak ETags and answer If-None-Match with 304. |
 | `http.bodyLimit` | size | `1mb` | Maximum request body size. |
 | `http.accessLog` | boolean | `false` | Log every request at info level. |
-| `http.keepAliveTimeout` | duration | `65s` | How long idle keep-alive connections stay open (node transport). |
+| `http.keepAliveTimeout` | duration | `65s` | How long idle keep-alive connections stay open (node and bun transports). |
 | `http.headersTimeout` | duration | `66s` | How long a client may take to send request headers (node transport). |
-| `http.receiveTimeout` | duration | `5m` | How long a client may take to send a whole request (node transport); 0 disables. |
-| `http.sendTimeout` | duration | `1m` | How long a client may stop reading a response before its connection is closed (node transport); 0 disables. |
+| `http.receiveTimeout` | duration | `5m` | How long a client may take to send a whole request (node transport), or its body once read (bun transport); 0 disables. |
+| `http.sendTimeout` | duration | `1m` | How long a client may stop reading a response before its connection is closed (node transport, and streams on bun); 0 disables. |
 | `http.publicUrl` | string: an origin such as https://example.com |  | Where clients reach the server, such as `https://example.com`: what `publicUrl()` puts before a path. |
 | `http.trustProxy` | integer, 0 to 10 | `0` | Proxies in front of the server, trusted for client IPs. |
 | `http.requestTimeout` | duration | `30s` | Answer 503 and abort the request's signal when a handler takes longer than this; 0 disables. Routes streaming an `upload()` body are not timed. |

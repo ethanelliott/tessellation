@@ -152,7 +152,7 @@ export class HttpServer implements AsyncDisposable {
     return this.server?.port;
   }
 
-  /** The transport in use, once listening: `uws`, `node` or `none`. */
+  /** The transport in use, once listening: `uws`, `node`, `bun` or `none`. */
   get transport(): string | undefined {
     return this.transportName;
   }

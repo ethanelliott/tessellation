@@ -1,6 +1,9 @@
 const UWS_MODULE = 'uWebSockets.js';
 
-export async function testTransports(): Promise<('node' | 'uws')[]> {
+export async function testTransports(): Promise<('bun' | 'node' | 'uws')[]> {
+  if (process.versions['bun'] !== undefined) {
+    return ['node', 'bun'];
+  }
   try {
     await import(UWS_MODULE);
     return ['node', 'uws'];

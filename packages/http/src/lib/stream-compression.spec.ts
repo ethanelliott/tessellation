@@ -147,7 +147,11 @@ function fetchRaw(
   onText?: (text: string) => void,
 ): Promise<Raw> {
   return new Promise((resolve, reject) => {
-    get(url, { headers: { 'accept-encoding': encoding } }, (response) => {
+    const request = get(url, { headers: { 'accept-encoding': encoding } });
+    request.on('error', reject);
+    request.on('response', (response) => {
+      request.off('error', reject);
+      request.on('error', () => undefined);
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
       response.on('error', () => undefined);
@@ -164,7 +168,7 @@ function fetchRaw(
         gunzip.on('data', (chunk: Buffer) => onText(chunk.toString()));
         response.pipe(gunzip);
       }
-    }).on('error', reject);
+    });
   });
 }
 

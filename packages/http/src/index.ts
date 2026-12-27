@@ -251,6 +251,7 @@ export {
 export { subdomainOf, tenancy } from './lib/tenancy.js';
 export type { ToolOptions } from './lib/tool-options.js';
 export type { TraceOption } from './lib/trace-option.js';
+export { bunTransport } from './lib/transports/bun.js';
 export { nodeTransport } from './lib/transports/node.js';
 export type {
   ListeningServer,

@@ -50,7 +50,7 @@ run in that database too, so background work needs no other service. Add
 and rate limits.
 
 The core, HTTP, ORM, PostgreSQL and SQLite packages also run on Bun 1.5 or later,
-and CI runs their tests on it. HTTP then uses `node:http`, since Bun can't load
+and CI runs their tests on it. HTTP then uses `Bun.serve`, since Bun can't load
 uWebSockets.js, and there are no heap profiles. The other packages and the
 `tessellation` command are tested on Node.js alone.
 

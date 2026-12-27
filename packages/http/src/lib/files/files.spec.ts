@@ -461,7 +461,12 @@ describe.each(TRANSPORTS)('Files over %s', (transport) => {
       const response = await rawGet(url, path);
 
       expect(response.status).toBe(404);
-      expect(response.body).toContain('file_not_found');
+      const leavesSite = /^\/site\/(\.\.|%2e%2e)\//.test(path);
+      expect(response.body).toContain(
+        transport === 'bun' && leavesSite
+          ? 'route_not_found'
+          : 'file_not_found',
+      );
     });
 
     it('follows symlinks only within the directory, unless told otherwise', async () => {

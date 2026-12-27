@@ -1,6 +1,7 @@
 import type { Logger } from '@tessellation/core';
 
 import type { HttpSettings } from '../config.js';
+import { bunTransport } from './bun.js';
 import { certificateFiles, readCertificate } from './certificate.js';
 import { nodeTransport } from './node.js';
 import type { Transport, TransportOptions, TransportTls } from './transport.js';
@@ -10,11 +11,11 @@ export async function selectTransport(
   log: Logger,
 ): Promise<Transport> {
   const onBun = process.versions['bun'] !== undefined;
-  if (
-    transport === 'node' ||
-    (transport === 'auto' && (tls !== undefined || onBun))
-  ) {
+  if (transport === 'node' || (transport === 'auto' && tls !== undefined)) {
     return nodeTransport;
+  }
+  if (transport === 'bun' || (transport === 'auto' && onBun)) {
+    return bunTransport;
   }
 
   try {

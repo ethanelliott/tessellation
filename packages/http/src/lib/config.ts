@@ -7,8 +7,10 @@ const httpShape = {
   port: settings.integer(0, 65_535).default(8080),
   /** Interface to bind. Defaults to all interfaces. */
   host: settings.string(/\S/, 'a host name or address'),
-  /** `auto` (`node` with `tls` or on Bun, else `uws` if it loads, else `node`), `uws`, `node` or `none` (no socket). */
-  transport: settings.oneOf(['auto', 'uws', 'node', 'none']).default('auto'),
+  /** `auto` (`node` with `tls`, else `bun` on Bun, else `uws` if it loads, else `node`), `uws`, `node`, `bun` (`Bun.serve`, on Bun only) or `none` (no socket). */
+  transport: settings
+    .oneOf(['auto', 'uws', 'node', 'bun', 'none'])
+    .default('auto'),
   /** Serves HTTPS on `port` instead of HTTP. */
   tls: settings.nested({
     /** PEM file with the certificate, followed by any intermediate ones. */
@@ -28,13 +30,13 @@ const httpShape = {
   bodyLimit: settings.size().default('1mb'),
   /** Log every request at info level. */
   accessLog: settings.boolean().default(false),
-  /** How long idle keep-alive connections stay open (node transport). */
+  /** How long idle keep-alive connections stay open (node and bun transports). */
   keepAliveTimeout: settings.duration().default('65s'),
   /** How long a client may take to send request headers (node transport). */
   headersTimeout: settings.duration().default('66s'),
-  /** How long a client may take to send a whole request (node transport); 0 disables. */
+  /** How long a client may take to send a whole request (node transport), or its body once read (bun transport); 0 disables. */
   receiveTimeout: settings.duration().default('5m'),
-  /** How long a client may stop reading a response before its connection is closed (node transport); 0 disables. */
+  /** How long a client may stop reading a response before its connection is closed (node transport, and streams on bun); 0 disables. */
   sendTimeout: settings.duration().default('1m'),
   /**
    * Where clients reach the server, such as `https://example.com`: what
