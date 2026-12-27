@@ -1,3 +1,22 @@
+## 3.3.0 (2026-12-27)
+
+### 🚀 Features
+
+- **http:** use Bun.serve on Bun ([#316](https://github.com/ethanelliott/tessellation/pull/316))
+
+### 🩹 Fixes
+
+- **core:** hide all of a password in a URL ([#303](https://github.com/ethanelliott/tessellation/pull/303))
+- **core:** keep the password of an invalid URL out of the error ([#305](https://github.com/ethanelliott/tessellation/pull/305))
+- **core:** keep a failing ignore function from failing the logging code ([#307](https://github.com/ethanelliott/tessellation/pull/307))
+- **http:** hold an idempotency key while its request runs ([#306](https://github.com/ethanelliott/tessellation/pull/306))
+- **http:** keep one trace from filling the dashboard ([#311](https://github.com/ethanelliott/tessellation/pull/311))
+- **http:** never change a stored part of a resumable upload ([#313](https://github.com/ethanelliott/tessellation/pull/313))
+- **orm:** refuse conditions that have no value ([#301](https://github.com/ethanelliott/tessellation/pull/301))
+- **orm:** warn when a replaced column loses hand-written rules ([#312](https://github.com/ethanelliott/tessellation/pull/312))
+- **postgres:** record a job's error when its message has a NUL ([#302](https://github.com/ethanelliott/tessellation/pull/302))
+- **sqlite:** keep hand-written rules when a table is rebuilt ([#310](https://github.com/ethanelliott/tessellation/pull/310))
+
 ## 3.2.0 (2026-12-26)
 
 ### 🚀 Features

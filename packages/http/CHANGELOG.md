@@ -1,3 +1,15 @@
+## 3.3.0 (2026-12-27)
+
+### 🚀 Features
+
+- **http:** use Bun.serve on Bun ([#316](https://github.com/ethanelliott/tessellation/pull/316))
+
+### 🩹 Fixes
+
+- **http:** never change a stored part of a resumable upload ([#313](https://github.com/ethanelliott/tessellation/pull/313))
+- **http:** keep one trace from filling the dashboard ([#311](https://github.com/ethanelliott/tessellation/pull/311))
+- **http:** hold an idempotency key while its request runs ([#306](https://github.com/ethanelliott/tessellation/pull/306))
+
 ## 3.2.0 (2026-12-26)
 
 ### 🚀 Features

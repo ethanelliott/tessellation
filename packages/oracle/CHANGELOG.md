@@ -1,3 +1,10 @@
+## 3.3.0 (2026-12-27)
+
+### 🩹 Fixes
+
+- **orm:** warn when a replaced column loses hand-written rules ([#312](https://github.com/ethanelliott/tessellation/pull/312))
+- **core:** keep the password of an invalid URL out of the error ([#305](https://github.com/ethanelliott/tessellation/pull/305))
+
 ## 3.2.0 (2026-12-26)
 
 ### 🚀 Features

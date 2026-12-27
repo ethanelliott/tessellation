@@ -1,3 +1,10 @@
+## 3.3.0 (2026-12-27)
+
+### 🩹 Fixes
+
+- **orm:** warn when a replaced column loses hand-written rules ([#312](https://github.com/ethanelliott/tessellation/pull/312))
+- **postgres:** record a job's error when its message has a NUL ([#302](https://github.com/ethanelliott/tessellation/pull/302))
+
 ## 3.2.0 (2026-12-26)
 
 ### 🚀 Features

@@ -1,3 +1,9 @@
+## 3.3.0 (2026-12-27)
+
+### 🩹 Fixes
+
+- **core:** keep the password of an invalid URL out of the error ([#305](https://github.com/ethanelliott/tessellation/pull/305))
+
 ## 3.2.0 (2026-12-26)
 
 This was a version bump only for bullmq to align it with other projects, there were no code changes.

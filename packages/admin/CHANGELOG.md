@@ -1,3 +1,7 @@
+## 3.3.0 (2026-12-27)
+
+This was a version bump only for admin to align it with other projects, there were no code changes.
+
 ## 3.2.0 (2026-12-26)
 
 This was a version bump only for admin to align it with other projects, there were no code changes.

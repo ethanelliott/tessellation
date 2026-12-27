@@ -1,3 +1,10 @@
+## 3.3.0 (2026-12-27)
+
+### 🩹 Fixes
+
+- **sqlite:** keep hand-written rules when a table is rebuilt ([#310](https://github.com/ethanelliott/tessellation/pull/310))
+- **orm:** refuse conditions that have no value ([#301](https://github.com/ethanelliott/tessellation/pull/301))
+
 ## 3.2.0 (2026-12-26)
 
 ### 🚀 Features

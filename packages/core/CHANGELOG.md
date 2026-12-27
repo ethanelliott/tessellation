@@ -1,3 +1,11 @@
+## 3.3.0 (2026-12-27)
+
+### 🩹 Fixes
+
+- **core:** keep a failing ignore function from failing the logging code ([#307](https://github.com/ethanelliott/tessellation/pull/307))
+- **core:** keep the password of an invalid URL out of the error ([#305](https://github.com/ethanelliott/tessellation/pull/305))
+- **core:** hide all of a password in a URL ([#303](https://github.com/ethanelliott/tessellation/pull/303))
+
 ## 3.2.0 (2026-12-26)
 
 ### 🚀 Features
