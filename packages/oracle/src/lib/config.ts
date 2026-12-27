@@ -1,4 +1,5 @@
 import { settings } from '@tessellation/core';
+import { parsedUrl } from '@tessellation/core/integration';
 import type oracledb from 'oracledb';
 
 export const oracleShape = {
@@ -57,7 +58,10 @@ export type LoginSettings = Pick<
 >;
 
 export function loginOf(url: string): oracledb.ConnectionAttributes {
-  const { username, password, host, pathname, search } = new URL(url);
+  const { username, password, host, pathname, search } = parsedUrl(
+    url,
+    'The url of an Oracle database',
+  );
   if (host === '' || pathname.length < 2) {
     throw new TypeError(
       'An oracle:// URL needs a host and a service name: oracle://user:password@host:1521/service.',

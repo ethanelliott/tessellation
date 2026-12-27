@@ -8,6 +8,7 @@ import {
   readinessCheck,
 } from '@tessellation/core';
 import {
+  parsedUrl,
   provideCacheBackend,
   provideLockBackend,
 } from '@tessellation/core/integration';
@@ -44,7 +45,9 @@ export class RedisClient implements AsyncDisposable {
     const { url } = this.settings;
     const options = redisOptions(this.settings);
     this.redis =
-      url === undefined ? new Redis(options) : new Redis(url, options);
+      url === undefined
+        ? new Redis(options)
+        : new Redis(parsedUrl(url, 'redis.url').href, options);
     this.redis.on('error', (error: Error) => {
       if (error.message !== this.lastError) {
         this.lastError = error.message;

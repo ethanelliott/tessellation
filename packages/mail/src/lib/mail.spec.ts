@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import tls from 'node:tls';
+import { inspect } from 'node:util';
 
 import {
   type Application,
@@ -224,6 +225,14 @@ describe('Mailer', () => {
       { secure: true },
       { secure: true },
     ]);
+  });
+
+  it('refuses a URL it cannot read, without its password', async () => {
+    const failed = await start({ url: 'smtp://me:hun/ter2@mail:587' }).catch(
+      (error: unknown) => error,
+    );
+    expect(inspect(failed)).toContain('mail.url is not a valid URL');
+    expect(inspect(failed)).not.toContain('ter2');
   });
 
   it('says whether trying again may help', async () => {

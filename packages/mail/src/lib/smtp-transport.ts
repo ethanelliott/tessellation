@@ -1,4 +1,5 @@
 import { inject } from '@tessellation/core';
+import { parsedUrl } from '@tessellation/core/integration';
 import { createTransport, type Mail, type SMTPPoolOptions } from 'nodemailer';
 
 import { MailConfig, type MailSettings } from './config.js';
@@ -62,7 +63,9 @@ function attachment({
 
 function connect(settings: MailSettings): Mail {
   const url =
-    settings.url === undefined ? undefined : new URL(settings.url.reveal());
+    settings.url === undefined
+      ? undefined
+      : parsedUrl(settings.url.reveal(), 'mail.url');
   const host = url?.hostname.replace(/^\[(.*)\]$/, '$1') ?? settings.host;
   if (host === undefined) {
     throw new Error(
