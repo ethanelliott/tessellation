@@ -371,6 +371,8 @@ new tus.Upload(file, {
 - `finished` runs in the request that brings the last bytes. If it throws, the
   client sees the error, and it runs again when the client retries, so make it
   safe to repeat. The parts are deleted afterwards.
+- Every call of `stream()` reads the same bytes, whatever the client still sends,
+  so a file can be scanned first and stored after.
 - An upload that has not finished within `expires`, `24h` by default, is
   deleted, by the next one to start.
 - The metadata is whatever the client sent. Never use `filename` as a path.
