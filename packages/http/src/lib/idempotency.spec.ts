@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { currentTenant } from '@tessellation/core';
 import {
   createTestApplication,
   type TestApplication,
 } from '@tessellation/core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
@@ -54,9 +55,7 @@ async function start(
         },
         handler: async ({ request }) => {
           counters.payments += 1;
-          if (request.header('x-slow') !== undefined) {
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          }
+          await sleep(Number(request.header('x-slow') ?? 0));
           await gate.open;
           return created(
             { id: counters.payments, amount: 10, secret: 'stripped' },
@@ -167,7 +166,7 @@ describe('idempotent()', () => {
 
   it('answers 409 to a retry while the first request runs', async () => {
     const { client, counters } = await start();
-    const headers = { 'idempotency-key': 'slow', 'x-slow': '1', ...asAda };
+    const headers = { 'idempotency-key': 'slow', 'x-slow': '50', ...asAda };
     const [first, second] = await Promise.all([
       client.fetch('/payments', { method: 'POST', headers }),
       new Promise((resolve) => setTimeout(resolve, 10)).then(() =>
@@ -182,6 +181,40 @@ describe('idempotent()', () => {
       code: 'idempotency_key_in_use',
     });
     expect(counters.payments).toBe(1);
+  });
+
+  it('holds the key for as long as the request runs', async () => {
+    const { client, counters } = await start({ lockTimeout: 60 });
+    const store = app?.injector.get(IDEMPOTENCY_STORE);
+    const slow = { headers: { 'idempotency-key': 'k', 'x-slow': '300' } };
+    const first = client.post('/payments', undefined, slow);
+    await sleep(200);
+    const retry = await client.post('/payments', undefined, slow);
+    expect(retry.status).toBe(409);
+    expect((await first).status).toBe(201);
+    expect(counters.payments).toBe(1);
+
+    const complete = vi.spyOn(
+      store ?? new MemoryIdempotencyStore(),
+      'complete',
+    );
+    await sleep(100);
+    const replayed = await client.post('/payments', undefined, slow);
+    expect(replayed.headers.get('idempotency-replayed')).toBe('true');
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('answers a request whose key it could not go on holding', async () => {
+    const { client } = await start({ lockTimeout: 60 });
+    const store = app?.injector.get(IDEMPOTENCY_STORE);
+    vi.spyOn(
+      store ?? new MemoryIdempotencyStore(),
+      'complete',
+    ).mockRejectedValueOnce(new Error('The store is down.'));
+    const response = await client.post('/payments', undefined, {
+      headers: { 'idempotency-key': 'k', 'x-slow': '100' },
+    });
+    expect(response.status).toBe(201);
   });
 
   it('answers 422 when a key is reused for another request', async () => {

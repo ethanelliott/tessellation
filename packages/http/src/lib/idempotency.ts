@@ -8,6 +8,7 @@ import { principal } from './auth/strategy.js';
 import type { CompiledRoute } from './compile.js';
 import { documentErrors } from './documented-errors.js';
 import { badRequest, conflict, HttpError } from './errors.js';
+import { holdKey } from './idempotency-hold.js';
 import { encodeReply } from './payload.js';
 import { errorReply } from './problem-details.js';
 import { Reply } from './reply.js';
@@ -45,7 +46,10 @@ export interface IdempotencyStore {
     fingerprint: string,
     ttlMs: number,
   ) => Promise<IdempotencyRecord | undefined>;
-  /** Stores the response under `key` for `ttlMs`. */
+  /**
+   * Stores `record` under `key` for `ttlMs`, whatever it holds: the response,
+   * or that the request is still running, to go on holding the key.
+   */
   complete: (
     key: string,
     record: IdempotencyRecord,
@@ -163,7 +167,11 @@ export interface IdempotencyOptions {
   required?: boolean;
   /** How long a response is replayed for. Defaults to `24h`. */
   ttl?: settings.Duration;
-  /** How long a request holds its key before another may run, if it never finishes. Defaults to `1m`. */
+  /**
+   * How long a key stays held after the instance that runs its request is
+   * gone. While the request runs, it holds its key however long it takes.
+   * Defaults to `1m`.
+   */
   lockTimeout?: settings.Duration;
   /** The request header carrying the key. Defaults to `idempotency-key`. */
   header?: string;
@@ -271,14 +279,21 @@ async function runOnce(
     return answerHeld(held, fingerprint);
   }
 
+  const stopHolding = holdKey(store, {
+    key: scoped,
+    fingerprint,
+    lockTimeout: policy.lockTimeout,
+  });
   let response: Reply;
   try {
     response = await next();
   } catch (error) {
+    await stopHolding();
     await store.release(scoped);
     throw error;
   }
   const kept = keep(context, response);
+  await stopHolding();
   await (kept === undefined
     ? store.release(scoped)
     : store.complete(
