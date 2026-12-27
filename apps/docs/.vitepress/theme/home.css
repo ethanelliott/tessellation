@@ -73,7 +73,7 @@ html:has(.home) .VPLocalNav {
 }
 
 .home-hero h1 {
-  font-size: clamp(44px, 5.7vw, 82px);
+  font-size: clamp(42px, 5.2vw, 76px);
   line-height: 1;
   letter-spacing: -0.03em;
 }
@@ -81,6 +81,7 @@ html:has(.home) .VPLocalNav {
 .home-hero p {
   max-width: 29em;
   margin-top: 28px;
+  text-wrap: pretty;
   color: #c9d8e8;
   font-size: 18px;
   line-height: 1.6;
@@ -338,6 +339,7 @@ html:has(.home) .home .shiki .trace span {
 .home-band .home-width,
 .home-start .home-width {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px 48px;
 }
 
@@ -348,6 +350,14 @@ html:has(.home) .home .shiki .trace span {
 .home-band h3 {
   font-size: clamp(34px, 4.1vw, 56px);
   line-height: 1.05;
+}
+
+.home-band p {
+  max-width: 21em;
+  margin-top: 14px;
+  font-size: 18px;
+  line-height: 1.5;
+  text-wrap: balance;
 }
 
 .home-band ul {
@@ -377,6 +387,7 @@ html:has(.home) .home .shiki .trace span {
 .home-start.on-white p {
   max-width: 22em;
   margin: 20px 0 0;
+  text-wrap: balance;
   color: #34406e;
   font-size: 18px;
   line-height: 1.6;

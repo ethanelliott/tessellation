@@ -10,8 +10,8 @@ titleTemplate: A TypeScript framework for Node.js
 <section class="home-hero">
 <HeroMesh />
 <div class="home-width">
-<h1>The parts of a <br>Node.js app, <br>already put <br>together</h1>
-<p>Tessellation is a TypeScript framework with typed routes, a database, sign-in, background jobs and monitoring. Add the pieces you need. They share one configuration, one test setup and one clean shutdown.</p>
+<h1>Your whole <br>Node.js backend, <br>in one piece</h1>
+<p>Tessellation is a TypeScript framework that gives you typed routes, a database, sign-in, background jobs and monitoring. Start with the pieces you need and add more as you grow. They share one configuration, one test setup and one clean shutdown.</p>
 <div class="home-actions">
 <a class="home-button" href="./getting-started">Get started</a>
 <a class="home-link" href="./introduction">What is Tessellation?</a>
@@ -23,7 +23,7 @@ titleTemplate: A TypeScript framework for Node.js
 <div class="home-width">
 <div class="home-files">
 <div>
-<h2>Define it once</h2>
+<h2>Write it once</h2>
 <figure class="vp-doc">
 <figcaption>notes.ts</figcaption>
 
@@ -48,16 +48,16 @@ titleTemplate: A TypeScript framework for Node.js
 </div>
 <div class="home-claims">
 <div>
-<h3><span class="trace-1">A table</span></h3>
-<p>gives you typed rows and queries, and <a href="./orm/migrations">its migrations are generated</a>.</p>
+<h3><span class="trace-1">Your table</span></h3>
+<p>types your rows and queries. When you change it, <a href="./orm/migrations">the migration is generated for you</a>.</p>
 </div>
 <div>
-<h3><span class="trace-2">A route</span></h3>
-<p>validates its requests, types its handler, and becomes <a href="./http/openapi">OpenAPI</a> and a <a href="./http/client">typed client</a>.</p>
+<h3><span class="trace-2">Your route</span></h3>
+<p>checks every request and types its handler. You get <a href="./http/openapi">OpenAPI docs</a> and a <a href="./http/client">typed client</a> from it too.</p>
 </div>
 <div>
-<h3>A job</h3>
-<p>is saved in the same transaction as your data, so <a href="./core/job-queues">neither happens without the other</a>.</p>
+<h3>Your job</h3>
+<p>is saved in the same transaction as your data, so <a href="./core/job-queues">you never get one without the other</a>.</p>
 </div>
 </div>
 </div>
@@ -65,14 +65,17 @@ titleTemplate: A TypeScript framework for Node.js
 
 <section class="home-box">
 <div class="home-width">
-<h2>What is in the box</h2>
+<h2>Pick your pieces</h2>
 </div>
 </section>
 
 <FacetEdge class="into-navy" :index="0" />
 <section class="home-band on-navy">
 <div class="home-width">
+<div>
 <h3>HTTP</h3>
+<p>Typed from the request to the reply.</p>
+</div>
 <ul>
 <li><a href="./http/routes">Routes</a></li>
 <li><a href="./http/websockets">WebSockets</a></li>
@@ -89,7 +92,10 @@ titleTemplate: A TypeScript framework for Node.js
 <FacetEdge class="into-blue" :index="1" />
 <section class="home-band on-blue">
 <div class="home-width">
+<div>
 <h3>Sign-in</h3>
+<p>Your users stay in your own table.</p>
+</div>
 <ul>
 <li><a href="./accounts">User accounts</a></li>
 <li><a href="./accounts#api-keys">API keys</a></li>
@@ -105,7 +111,10 @@ titleTemplate: A TypeScript framework for Node.js
 <FacetEdge class="into-azure" :index="2" />
 <section class="home-band on-azure">
 <div class="home-width">
+<div>
 <h3>Data</h3>
+<p>One way to define your tables, whichever database you run.</p>
+</div>
 <ul>
 <li><a href="./postgres">PostgreSQL</a></li>
 <li><a href="./sqlite">SQLite</a></li>
@@ -122,7 +131,10 @@ titleTemplate: A TypeScript framework for Node.js
 <FacetEdge class="into-sky" :index="3" />
 <section class="home-band on-sky">
 <div class="home-width">
+<div>
 <h3>Background work</h3>
+<p>Your queues run in your database, so there is nothing else to host.</p>
+</div>
 <ul>
 <li><a href="./core/job-queues">Job queues</a></li>
 <li><a href="./core/job-queues#jobs-that-take-days">Long-running steps</a></li>
@@ -138,7 +150,10 @@ titleTemplate: A TypeScript framework for Node.js
 <FacetEdge class="into-ice" :index="4" />
 <section class="home-band on-ice">
 <div class="home-width">
+<div>
 <h3>Operations</h3>
+<p>See what your app is doing, and how well.</p>
+</div>
 <ul>
 <li><a href="./core/logging">Logs</a></li>
 <li><a href="./core/metrics">Metrics</a></li>
@@ -155,8 +170,8 @@ titleTemplate: A TypeScript framework for Node.js
 <section class="home-start on-white">
 <div class="home-width">
 <div>
-<h2>Start a project</h2>
-<p>This creates a small API with a database and tests. It needs Node.js 26 or later.</p>
+<h2>Start with an app that works</h2>
+<p>One command gives you a small API with a database and tests. You need Node.js 26 or later.</p>
 </div>
 <div class="vp-doc">
 
@@ -166,7 +181,7 @@ pnpm dlx @tessellation/cli new notes
 
 <div class="home-actions">
 <a class="home-button" href="./getting-started">Build it step by step</a>
-<a class="home-link" href="./existing-database">Use a database you already have</a>
+<a class="home-link" href="./existing-database">Bring your PostgreSQL database</a>
 </div>
 </div>
 </div>
