@@ -4,15 +4,13 @@ import { FLOATS_PER_VERTEX, trianglesOf } from './triangles.ts';
 interface Frame {
   readonly time: number;
   readonly assembly: number;
-  readonly scroll: number;
   readonly pointer: { readonly x: number; readonly y: number };
-  readonly glow: number;
+  readonly reach: number;
 }
 
 interface Size {
   readonly width: number;
   readonly height: number;
-  readonly travel: number;
 }
 
 export interface MeshRenderer {
@@ -55,20 +53,19 @@ function rendererOf(
     gl.getUniformLocation(program, name);
   const time = uniform('time');
   const assembly = uniform('assembly');
-  const scroll = uniform('scroll');
   const pointer = uniform('pointer');
-  const glow = uniform('glow');
+  const reach = uniform('reach');
   const size = uniform('size');
   let vertices = 0;
 
   return {
-    resize: ({ width, height, travel }) => {
+    resize: ({ width, height }) => {
       const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      const cell = Math.min(Math.max(width / 13, 72), 120);
-      const triangles = trianglesOf({ width, height: height + travel, cell });
+      const cell = Math.min(Math.max(width / 14, 58), 124);
+      const triangles = trianglesOf({ width, height, cell });
       gl.bufferData(gl.ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
       gl.uniform2f(size, width, height);
       vertices = triangles.length / FLOATS_PER_VERTEX;
@@ -76,9 +73,8 @@ function rendererOf(
     draw: (frame) => {
       gl.uniform1f(time, frame.time);
       gl.uniform1f(assembly, frame.assembly);
-      gl.uniform1f(scroll, frame.scroll);
       gl.uniform2f(pointer, frame.pointer.x, frame.pointer.y);
-      gl.uniform1f(glow, frame.glow);
+      gl.uniform1f(reach, frame.reach);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, vertices);
     },
