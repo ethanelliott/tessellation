@@ -1,3 +1,10 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **http:** serve stored files with ranges and caching, with storedFile() ([#342](https://github.com/ethanelliott/tessellation/pull/342))
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
 ## 3.4.0 (2026-12-28)
 
 This was a version bump only for storage to align it with other projects, there were no code changes.

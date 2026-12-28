@@ -1,3 +1,14 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- ⚠️  make mistakes loud and common code short ([#331](https://github.com/ethanelliott/tessellation/pull/331))
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
+### ⚠️  Breaking Changes
+
+- make mistakes loud and common code short  ([#331](https://github.com/ethanelliott/tessellation/pull/331))
+
 ## 3.4.0 (2026-12-28)
 
 This was a version bump only for admin to align it with other projects, there were no code changes.

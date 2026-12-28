@@ -1,3 +1,15 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** find missing providers before a request does ([#345](https://github.com/ethanelliott/tessellation/pull/345))
+- ⚠️  refuse what JSON can't hold, and type what it changes ([#343](https://github.com/ethanelliott/tessellation/pull/343))
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
+### ⚠️  Breaking Changes
+
+- refuse what JSON can't hold, and type what it changes  ([#343](https://github.com/ethanelliott/tessellation/pull/343))
+
 ## 3.4.0 (2026-12-28)
 
 This was a version bump only for bullmq to align it with other projects, there were no code changes.

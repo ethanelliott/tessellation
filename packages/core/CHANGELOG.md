@@ -1,3 +1,22 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** find missing providers before a request does ([#345](https://github.com/ethanelliott/tessellation/pull/345))
+- **core:** keep connections up with provideConnection() ([#344](https://github.com/ethanelliott/tessellation/pull/344))
+- ⚠️  refuse what JSON can't hold, and type what it changes ([#343](https://github.com/ethanelliott/tessellation/pull/343))
+- **core:** treat an empty placeholder as not set where a setting cannot be empty ([#340](https://github.com/ethanelliott/tessellation/pull/340))
+- **core:** let a scheduled job leave its runs out of traces ([#339](https://github.com/ethanelliott/tessellation/pull/339))
+- ⚠️  **http:** make uWebSockets.js an optional peer dependency ([#332](https://github.com/ethanelliott/tessellation/pull/332))
+- ⚠️  make mistakes loud and common code short ([#331](https://github.com/ethanelliott/tessellation/pull/331))
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
+### ⚠️  Breaking Changes
+
+- refuse what JSON can't hold, and type what it changes  ([#343](https://github.com/ethanelliott/tessellation/pull/343))
+- **http:** make uWebSockets.js an optional peer dependency  ([#332](https://github.com/ethanelliott/tessellation/pull/332))
+- make mistakes loud and common code short  ([#331](https://github.com/ethanelliott/tessellation/pull/331))
+
 ## 3.4.0 (2026-12-28)
 
 ### 🚀 Features

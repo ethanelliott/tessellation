@@ -1,3 +1,9 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
 ## 3.4.0 (2026-12-28)
 
 This was a version bump only for mcp to align it with other projects, there were no code changes.

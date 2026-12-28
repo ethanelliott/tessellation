@@ -1,3 +1,10 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** find missing providers before a request does ([#345](https://github.com/ethanelliott/tessellation/pull/345))
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
 ## 3.4.0 (2026-12-28)
 
 This was a version bump only for redis to align it with other projects, there were no code changes.

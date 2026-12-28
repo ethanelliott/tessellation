@@ -1,3 +1,21 @@
+# 4.0.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** find missing providers before a request does ([#345](https://github.com/ethanelliott/tessellation/pull/345))
+- ⚠️  refuse what JSON can't hold, and type what it changes ([#343](https://github.com/ethanelliott/tessellation/pull/343))
+- **http:** serve stored files with ranges and caching, with storedFile() ([#342](https://github.com/ethanelliott/tessellation/pull/342))
+- **http:** sign tokens in tests with testIssuer() ([#341](https://github.com/ethanelliott/tessellation/pull/341))
+- ⚠️  **http:** make uWebSockets.js an optional peer dependency ([#332](https://github.com/ethanelliott/tessellation/pull/332))
+- ⚠️  make mistakes loud and common code short ([#331](https://github.com/ethanelliott/tessellation/pull/331))
+- **core:** support nx migrate ([#333](https://github.com/ethanelliott/tessellation/pull/333))
+
+### ⚠️  Breaking Changes
+
+- refuse what JSON can't hold, and type what it changes  ([#343](https://github.com/ethanelliott/tessellation/pull/343))
+- **http:** make uWebSockets.js an optional peer dependency  ([#332](https://github.com/ethanelliott/tessellation/pull/332))
+- make mistakes loud and common code short  ([#331](https://github.com/ethanelliott/tessellation/pull/331))
+
 ## 3.4.0 (2026-12-28)
 
 ### 🚀 Features
