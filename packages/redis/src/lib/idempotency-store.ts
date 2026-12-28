@@ -1,4 +1,5 @@
 import { inject } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import { RedisClient } from './redis.js';
 
@@ -77,6 +78,8 @@ export class RedisIdempotencyStore {
     return this.client.key(`idempotency:${key}`);
   }
 }
+
+dependsOn(RedisIdempotencyStore, RedisClient);
 
 function milliseconds(ttlMs: number): number {
   return Math.max(1, Math.ceil(ttlMs));

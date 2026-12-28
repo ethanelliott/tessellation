@@ -1,5 +1,6 @@
 import { onStart } from '../application/hooks.js';
 import { provideConfig } from '../config/config-section.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
 import { provide } from '../di/provide.js';
@@ -383,6 +384,8 @@ export class Jobs {
       });
   }
 }
+
+dependsOn(Jobs, JobsConfig);
 
 function tracedAs<R>(trace: JobDefinition['trace'], run: () => R): R {
   if (trace === 'failures') {

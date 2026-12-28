@@ -9,6 +9,7 @@ import {
 } from '../config/config-section.js';
 import { integer } from '../config/numeric-settings.js';
 import { type Settings, string } from '../config/settings-schema.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
@@ -123,6 +124,8 @@ export class HealthServer implements AsyncDisposable {
     };
   }
 }
+
+dependsOn(HealthServer, HealthConfig);
 
 /**
  * Serves liveness and readiness probes on their own port. Wherever it is

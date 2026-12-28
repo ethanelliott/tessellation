@@ -13,6 +13,7 @@ import {
   duration,
   toMilliseconds,
 } from '../config/settings-schema.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { MetricsRegistry } from '../metrics/registry.js';
@@ -216,6 +217,8 @@ export class Threads implements AsyncDisposable {
     this.idle.set(thread, timer);
   }
 }
+
+dependsOn(Threads, ThreadsConfig);
 
 function signalOf({ signal, timeout }: ThreadOptions): AbortSignal | undefined {
   if (timeout === undefined) {

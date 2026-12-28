@@ -7,6 +7,7 @@ import {
   provideConfig,
   type Provider,
 } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import type { Html } from '../html.js';
 import { routes } from '../routes.js';
@@ -86,3 +87,5 @@ export function provideVite(
 export function viteTags(entry: string): Promise<Html> {
   return inject(WEB_APP).tags(entry);
 }
+
+dependsOn(viteTags, WEB_APP);

@@ -6,6 +6,7 @@ import {
   provideConfig,
 } from '../config/config-section.js';
 import { liveConfig } from '../config/live-config.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
@@ -41,6 +42,7 @@ export class Flags<Name extends string = string> {
     this.current = new InjectionToken('flags', {
       factory: () => liveConfig(this.config),
     });
+    dependsOn(this, this.config);
   }
 
   /**

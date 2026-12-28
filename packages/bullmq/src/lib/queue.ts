@@ -1,6 +1,7 @@
 import { inject, InjectionToken, type Span, Tracer } from '@tessellation/core';
 import {
   checkJobData,
+  dependsOn,
   formatTraceparent,
 } from '@tessellation/core/integration';
 import {
@@ -76,7 +77,7 @@ export function defineQueue<Data = unknown, Result = unknown>(
       );
     },
   });
-  return Object.assign(token, { queueName: name, options });
+  return dependsOn(Object.assign(token, { queueName: name, options }), BullMQ);
 }
 
 interface QueueNames {

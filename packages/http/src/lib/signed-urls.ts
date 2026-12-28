@@ -1,4 +1,5 @@
 import { Encryption, inject, settings } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import { annotate } from './annotate.js';
 import { VERIFIES_SENDER } from './auth/provide-auth.js';
@@ -55,6 +56,8 @@ export function signedUrl(
   return `${url}&${SIGNATURE}=${signature}`;
 }
 
+dependsOn(signedUrl, Encryption);
+
 const PURPOSE = 'http signed url';
 
 function signedText(
@@ -87,6 +90,8 @@ export function signed(): Middleware {
     403: 'The link is not valid, or has expired.',
   });
 }
+
+dependsOn(signed, Encryption);
 
 function checkSignature(request: HttpRequest): void {
   const query = new URLSearchParams(request.queryString);

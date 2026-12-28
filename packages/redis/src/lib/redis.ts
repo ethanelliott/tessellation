@@ -8,6 +8,7 @@ import {
   readinessCheck,
 } from '@tessellation/core';
 import {
+  dependsOn,
   parsedUrl,
   provideCacheBackend,
   provideLockBackend,
@@ -136,6 +137,8 @@ export class RedisClient implements AsyncDisposable {
     }
   }
 }
+
+dependsOn(RedisClient, RedisConfig);
 
 function withTimeout<T>(
   promise: Promise<T>,

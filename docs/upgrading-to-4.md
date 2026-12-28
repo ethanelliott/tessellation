@@ -59,6 +59,7 @@ of the workspace; with TypeScript 7, add `@typescript/typescript6` beside it.
 | In `createTestApplication()`, a body that doesn't fit its `response` schema is a 500                                                             | Fix the handler or the schema, or set `http.checkResponses: false` |
 | The OpenAPI document's title is the application's name                                                                                           | Set `http.docs.title` for another one                              |
 | `@tessellation/http` no longer installs uWebSockets.js, and uses `node:http` without it                                                          | On Node.js, [add it](../packages/http#the-faster-server)           |
+| The application warns about [missing providers](../packages/core#missing-providers) once it has started, and `tessellation doctor` fails on them | Add the provider, or inject with `{ optional: true }`              |
 | Health probes answer before every start hook, wherever `provideHealthServer()` is listed                                                         | Nothing                                                            |
 
 ### Undefined in a where

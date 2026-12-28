@@ -1,3 +1,5 @@
+import { hintFor, isClass, looksAbstract } from './class-token.js';
+import { dependenciesOf } from './depends-on.js';
 import {
   CircularDependencyError,
   InjectorDestroyedError,
@@ -53,6 +55,12 @@ export abstract class Injector implements AsyncDisposable {
     options: InjectOptions & { optional: true },
   ): T | undefined;
   abstract get<T>(token: ProviderToken<T>, options?: InjectOptions): T;
+
+  /**
+   * Whether `get()` finds a provider for `token`, here or in a parent.
+   * Creates nothing.
+   */
+  abstract has(token: ProviderToken<unknown>): boolean;
 
   /**
    * Destroys child injectors, then disposes created instances and runs
@@ -175,6 +183,20 @@ class StandardInjector extends Injector implements DestroyRef {
       token,
       [...resolutionPath, token],
       hintFor(token),
+    );
+  }
+
+  override has(token: unknown): boolean {
+    this.assertActive();
+    if (this.records.has(token)) {
+      return true;
+    }
+    if (this.parent instanceof StandardInjector) {
+      return this.parent.has(token);
+    }
+    return (
+      this.rootFactory(token) !== undefined &&
+      dependenciesOf(token).every((dependency) => this.has(dependency))
     );
   }
 
@@ -431,26 +453,6 @@ function isProviderList(provider: Provider): provider is readonly Provider[] {
   return Array.isArray(provider);
 }
 
-const EMPTY_CLASS = /^class(?:\s+[\w$]+)?(?:\s+extends\s[^{]*)?\s*\{\s*\}$/;
-
-function looksAbstract(cls: Type<unknown>): boolean {
-  const source = Function.prototype.toString
-    .call(cls)
-    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
-  if (!EMPTY_CLASS.test(source)) {
-    return false;
-  }
-  const parent: unknown = Reflect.getPrototypeOf(cls);
-  return !isClass(parent) || looksAbstract(parent);
-}
-
-function isClass(value: unknown): value is Type<unknown> {
-  return (
-    typeof value === 'function' &&
-    /^class[\s{]/.test(Function.prototype.toString.call(value))
-  );
-}
-
 function describe(value: unknown): string {
   if (value === null) {
     return 'null';
@@ -461,23 +463,4 @@ function describe(value: unknown): string {
   }
 
   return typeof value;
-}
-
-function hintFor(token: unknown): string | undefined {
-  if (token instanceof InjectionToken) {
-    return token.hint;
-  }
-  if (!isClass(token)) {
-    return undefined;
-  }
-
-  if (looksAbstract(token)) {
-    return `${token.name} has no members at runtime, so it looks abstract: list an implementation in providers, such as provide(${token.name}, { useClass: ... }).`;
-  }
-
-  if (token.length > 0) {
-    return `${token.name} takes constructor arguments, so it cannot be created automatically. Use inject() for its dependencies instead.`;
-  }
-
-  return undefined;
 }

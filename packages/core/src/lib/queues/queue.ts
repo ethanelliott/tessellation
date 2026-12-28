@@ -1,3 +1,4 @@
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { formatTraceparent, Tracer } from '../tracing/tracing.js';
@@ -210,5 +211,5 @@ export function defineQueue<Data = unknown, Result = unknown>(
   const token = new InjectionToken<Queue<Data, Result>>(`Queue(${name})`, {
     factory: () => new Queue<Data, Result>(name, options),
   });
-  return Object.assign(token, { queueName: name });
+  return dependsOn(Object.assign(token, { queueName: name }), Queues);
 }

@@ -1,4 +1,6 @@
-import { InjectionToken } from '@tessellation/core';
+import { Encryption, InjectionToken } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
+import { Mailer } from '@tessellation/mail';
 import type { z } from 'zod';
 
 import { Accounts } from './accounts.js';
@@ -18,6 +20,11 @@ export class AccountsToken<T extends UserTable> extends InjectionToken<
     super('Accounts', { factory: () => new Accounts(options) });
     this.signUp = options.signUp;
     this.password = options.password;
+    dependsOn(
+      this,
+      Encryption,
+      ...(options.deliver === undefined ? [Mailer] : []),
+    );
   }
 }
 

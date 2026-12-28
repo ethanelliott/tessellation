@@ -1,4 +1,5 @@
 import { inject, Logger } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import { RedisClient } from './redis.js';
 
@@ -70,3 +71,5 @@ export class RedisRateLimitStore {
     return [result[0], result[1]];
   }
 }
+
+dependsOn(RedisRateLimitStore, RedisClient);
