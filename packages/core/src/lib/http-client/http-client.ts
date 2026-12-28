@@ -5,7 +5,7 @@ import { MetricsRegistry } from '../metrics/registry.js';
 import { type Span, traceHeaders, Tracer } from '../tracing/tracing.js';
 import { errorMessage } from '../util/errors.js';
 import { timerDelay } from '../util/timeout.js';
-import { backoff, pause } from '../util/timing.js';
+import { pause } from '../util/timing.js';
 import { CircuitBreaker } from './circuit-breaker.js';
 import { type ConcurrencyLimit, concurrencyLimit } from './concurrency.js';
 import { durationOption } from './duration-option.js';
@@ -21,6 +21,7 @@ import {
   type PreparedRequest,
 } from './options.js';
 import { followRedirects, type Sent } from './redirects.js';
+import { RetryDelays } from './retry-delays.js';
 
 const IDEMPOTENT = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']);
 
@@ -45,8 +46,7 @@ export class HttpClient {
   private readonly headers: HttpClientHeaders;
   private readonly timeout: number;
   private readonly retries: number;
-  private readonly retryDelay: number;
-  private readonly maxRetryDelay: number;
+  private readonly retryDelays: RetryDelays;
   private readonly fetch: typeof fetch;
   private readonly tracer = inject(Tracer);
   private readonly log = inject(Logger).child('http-client');
@@ -62,9 +62,7 @@ export class HttpClient {
     this.headers = options.headers ?? {};
     this.timeout = durationOption(options.timeout, 'timeout') ?? 10_000;
     this.retries = options.retries ?? 2;
-    this.retryDelay = durationOption(options.retryDelay, 'retryDelay') ?? 200;
-    this.maxRetryDelay =
-      durationOption(options.maxRetryDelay, 'maxRetryDelay') ?? 10_000;
+    this.retryDelays = new RetryDelays(options);
     this.fetch = options.fetch ?? inject(FETCH);
     if (!Number.isInteger(this.retries) || this.retries < 0) {
       throw new TypeError(
@@ -165,7 +163,7 @@ export class HttpClient {
           error instanceof HttpClientError &&
           attempt < retries &&
           this.breaker?.open !== true
-            ? this.retryDelayFor(error, attempt)
+            ? this.retryDelays.after(error, attempt)
             : undefined;
         if (delay === undefined) {
           throw error;
@@ -233,21 +231,6 @@ export class HttpClient {
       return options.retries;
     }
     return (options.idempotent ?? IDEMPOTENT.has(method)) ? this.retries : 0;
-  }
-
-  private retryDelayFor(
-    error: HttpClientError,
-    attempt: number,
-  ): number | undefined {
-    if (!error.retryable) {
-      return undefined;
-    }
-    if (error.retryAfter !== undefined) {
-      return error.retryAfter <= this.maxRetryDelay
-        ? error.retryAfter
-        : undefined;
-    }
-    return backoff(attempt, this.retryDelay, this.maxRetryDelay);
   }
 
   private circuitBreaker(
