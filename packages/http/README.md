@@ -1686,6 +1686,34 @@ unexpected shape. `app.get(HttpServer).request(init)` dispatches one request
 with the same options and answers with a `TestResponse`, once the whole body is
 there. Its `json(schema)` checks the body the same way.
 
+### Tokens of an identity provider
+
+`testIssuer()` stands in for the provider whose tokens `jwtAuth({ jwksUrl })`
+accepts. It signs any token that a test needs, and the application finds its keys
+in memory, without a request:
+
+```ts
+import { testClient, testIssuer } from '@tessellation/http/testing';
+
+const issuer = testIssuer({ issuer: 'https://id.test', audience: 'notes' });
+
+await using running = await createTestApplication({
+  ...app,
+  providers: [...app.providers, issuer.provider],
+  config: { auth: { issuer: issuer.url, jwksUrl: issuer.jwksUrl } },
+});
+
+const ada = testClient(running, { headers: issuer.bearer({ sub: 'ada' }) });
+```
+
+- `token(claims, options)` returns the token, and `bearer()` the header with it.
+- For tokens that must be refused, pass another `aud` or `iss` among the claims,
+  or the options `expiresIn: '-1h'`, `type` or `algorithm`.
+- `rotate()` signs with new keys from then on. The application knows them at once,
+  without waiting for `jwksCooldown`.
+- `jwksUrl` is `/.well-known/jwks.json` under `issuer`. If the application makes
+  the address itself, pass the same one: `testIssuer({ issuer, jwksUrl })`.
+
 ## Configuration
 
 `provideHttp()` registers the `http` config section. Settings given to

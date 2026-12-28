@@ -4,6 +4,12 @@ import { TestClient, type TestClientOptions } from './lib/test-client.js';
 
 export { totpCode } from './lib/auth/one-time-codes.js';
 export {
+  type TestIssuer,
+  testIssuer,
+  type TestIssuerOptions,
+  type TestTokenOptions,
+} from './lib/auth/test-issuer.js';
+export {
   type TestClient,
   type TestClientOptions,
   type TestFetchOptions,
