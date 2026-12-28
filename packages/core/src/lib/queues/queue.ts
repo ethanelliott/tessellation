@@ -1,6 +1,7 @@
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { formatTraceparent, Tracer } from '../tracing/tracing.js';
+import type { Json } from '../util/json-type.js';
 import type { JobEvent } from './job-event.js';
 import {
   JOB_ID,
@@ -64,20 +65,24 @@ export class Queue<Data = unknown, Result = unknown> {
   }
 
   /** The job with this id, until it is cleaned up. */
-  async get(id: string): Promise<StoredJob<Data, Result> | undefined> {
+  async get(
+    id: string,
+  ): Promise<StoredJob<Json<Data>, Json<Result>> | undefined> {
     const job = JOB_ID.test(id)
       ? await this.backend.find(this.name, id)
       : undefined;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's own jobs hold the data they were added with and the results of its worker.
-    return job as StoredJob<Data, Result> | undefined;
+    return job as StoredJob<Json<Data>, Json<Result>> | undefined;
   }
 
   /** The jobs that failed for good, latest first. */
-  async failed({ limit = 100 } = {}): Promise<StoredJob<Data, Result>[]> {
+  async failed({ limit = 100 } = {}): Promise<
+    StoredJob<Json<Data>, Json<Result>>[]
+  > {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- as in get().
     return (await this.backend.failed(this.name, limit)) as StoredJob<
-      Data,
-      Result
+      Json<Data>,
+      Json<Result>
     >[];
   }
 

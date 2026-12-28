@@ -63,6 +63,25 @@ provideWorker({
 });
 ```
 
+To queue a whole message, use `storedMail()`. Jobs are kept as JSON, which can't hold
+the bytes of an attachment, so it makes them text and `send()` turns them back:
+
+```ts
+export const Mails = defineQueue<StoredMail>('mails');
+
+await inject(Mails).add(storedMail(message));
+
+provideWorker({
+  queue: Mails,
+  run: async ({ data }) => {
+    await inject(Mailer).send(data);
+  },
+});
+```
+
+Large attachments don't belong in a queue. Put them in a
+[storage](../storage), and attach them in the worker.
+
 ## Configuration
 
 | Setting          | Default    | Meaning                                                                                                                                      |

@@ -48,18 +48,6 @@ export const between = <T>(low: T, high: T): Condition<T> =>
 /** Equal to any of `values`; none matches an empty list. */
 export const anyOf = <T>(values: readonly T[]): Condition<T> =>
   new Condition('in', values);
-/**
- * Text that has `text` somewhere in it, ignoring case. Unlike with `ilike()`,
- * every character stands for itself, so it is safe with what someone typed.
- */
-export const includes = (text: string): Condition<string> =>
-  containing(`%${literally(text)}%`);
-/** Text that begins with `text`, ignoring case. */
-export const startsWith = (text: string): Condition<string> =>
-  containing(`${literally(text)}%`);
-/** Text that ends with `text`, ignoring case. */
-export const endsWith = (text: string): Condition<string> =>
-  containing(`%${literally(text)}`);
 /** Matches a pattern, `%` for any text and `_` for any character. */
 export const like = (pattern: string): Condition<string> =>
   new Condition('like', [pattern]);
@@ -72,14 +60,6 @@ export const overlaps = <const T>(values: readonly T[]): Condition<T[]> =>
 /** `like`, ignoring case. */
 export const ilike = (pattern: string): Condition<string> =>
   new Condition('ilike', [pattern]);
-
-function containing(pattern: string): Condition<string> {
-  return new Condition('containing', [pattern]);
-}
-
-function literally(text: string): string {
-  return text.replaceAll(/[\\%_]/g, String.raw`\$&`);
-}
 
 /** Conditions on the rows a `many()` relation leads to. */
 export interface ManyWhere<T extends AnyTable> {
@@ -119,6 +99,13 @@ export type Where<T extends AnyTable> = {
 } & {
   [K in Exclude<'matches', keyof ColumnsOf<T> | keyof RelationsOf<T>>]?:
     string | Absent;
+} & {
+  [
+    K in Exclude<
+      'orderBy' | 'where' | 'with',
+      keyof ColumnsOf<T> | keyof RelationsOf<T>
+    >
+  ]?: never;
 };
 
 export interface Scope<Q extends SqlFragment> {

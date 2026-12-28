@@ -28,6 +28,7 @@ import { type ApiOptions, describeApi, docsRoutes } from './docs.js';
 import { changesDataOpenly, routesCheck, settingsCheck } from './doctor.js';
 import { type EngineOptions, HttpEngine } from './engine.js';
 import { HTTP_ERROR_MAPPERS } from './error-mappers.js';
+import { missingDirectories } from './files/static-files.js';
 import {
   describeOverload,
   type LoadShedding,
@@ -38,6 +39,7 @@ import { openApiCommand } from './openapi-command.js';
 import { HTTP_APP, HTTP_MIDDLEWARE, HTTP_ROUTES } from './provide-routes.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import { RequestTracer } from './request-tracer.js';
+import { checkCacheProvided } from './response-cache.js';
 import { RouteTools } from './route-tools.js';
 import type { Middleware } from './routes.js';
 import { securityHeaders } from './security-headers.js';
@@ -121,6 +123,13 @@ export class HttpServer implements AsyncDisposable {
     this.shedding = this.createShedding();
     const routes = this.compile();
     checkStrategies(routes, this.authStrategies);
+    checkCacheProvided(routes);
+    for (const directory of missingDirectories(this.routes)) {
+      this.log.warn(
+        'staticFiles() serves a directory that does not exist, so it answers 404',
+        { directory },
+      );
+    }
     this.urls.register(routes);
     const engine = this.createEngine(routes);
     this.engine = engine;

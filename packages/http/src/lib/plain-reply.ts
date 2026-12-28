@@ -1,3 +1,5 @@
+import { explainNotJson, isNotJson } from '@tessellation/core/integration';
+
 import { Reply } from './reply.js';
 
 export interface PlainReplies {
@@ -47,6 +49,11 @@ export function toReply(value: unknown, route: Answering): Reply {
   if (status === undefined) {
     throw new TypeError(
       `${route.method} ${route.path} declares the responses ${declared.join(' and ')}, so its handler has to say which it sends: return reply(${declared[0]}, body).`,
+    );
+  }
+  if (isNotJson(value) && !(value instanceof Uint8Array)) {
+    throw new TypeError(
+      `${route.method} ${route.path} returned ${explainNotJson(value)}.`,
     );
   }
   return new Reply(status, value);

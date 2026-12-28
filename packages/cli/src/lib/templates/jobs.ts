@@ -38,7 +38,7 @@ export function jobProviders(): Provider[] {
 }
 `;
 
-export const MAILS_QUEUE = `export const Mails = defineQueue<MailMessage>('mails');
+export const MAILS_QUEUE = `export const Mails = defineQueue<StoredMail>('mails');
 `;
 
 export const MAILS_WORKER = `

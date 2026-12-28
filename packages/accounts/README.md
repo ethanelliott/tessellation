@@ -136,7 +136,12 @@ Mails go out in the background. To send them from a queue, which tries again
 after a failure, set `deliver`:
 
 ```ts
-deliver: (message) => inject(Mails).add(message),
+export const Mails = defineQueue<StoredMail>('mails');
+
+defineAccounts({
+  // ...
+  deliver: (message) => inject(Mails).add(storedMail(message)),
+});
 ```
 
 ## Two-factor codes

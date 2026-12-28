@@ -13,7 +13,7 @@ import {
 
 import { type Address, type Mailbox, mailbox, mailboxes } from './address.js';
 import { MailConfig } from './config.js';
-import type { MailMessage, OutgoingMessage } from './message.js';
+import type { Attachment, MailMessage, OutgoingMessage } from './message.js';
 import { MAIL_TRANSPORT, type MailReceipt } from './transport.js';
 
 /**
@@ -85,7 +85,7 @@ export class Mailer {
       subject,
       text,
       html: typeof html === 'object' ? html.value : html,
-      attachments: attachments ?? [],
+      attachments: (attachments ?? []).map(decoded),
       headers: headers ?? {},
     };
   }
@@ -134,4 +134,14 @@ export function provideMail(
       return undefined;
     }),
   ];
+}
+
+function decoded({ encoding, content, ...attachment }: Attachment): Attachment {
+  return {
+    ...attachment,
+    content:
+      encoding === 'base64' && typeof content === 'string'
+        ? Buffer.from(content, 'base64')
+        : content,
+  };
 }

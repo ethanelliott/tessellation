@@ -1,5 +1,8 @@
 import { inject, InjectionToken, type Span, Tracer } from '@tessellation/core';
-import { formatTraceparent } from '@tessellation/core/integration';
+import {
+  checkJobData,
+  formatTraceparent,
+} from '@tessellation/core/integration';
 import {
   type BulkJobOptions,
   type DefaultJobOptions,
@@ -105,6 +108,7 @@ class TracedQueue<Data, Result> extends Queue<
     data: Data,
     opts?: JobsOptions,
   ): Promise<Job<Data, Result>> {
+    checkJobData(data);
     return this.tracer.span(
       `queue add ${this.queueName}`,
       async (span) => {
@@ -122,6 +126,9 @@ class TracedQueue<Data, Result> extends Queue<
   override addBulk(
     jobs: { name: string; data: Data; opts?: BulkJobOptions }[],
   ): Promise<Job<Data, Result>[]> {
+    for (const { data } of jobs) {
+      checkJobData(data);
+    }
     return this.tracer.span(
       `queue add ${this.queueName}`,
       (span) => {

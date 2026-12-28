@@ -2,6 +2,7 @@ import {
   type Histogram,
   inject,
   Injector,
+  type Json,
   Logger,
   MetricsRegistry,
   onStart,
@@ -25,8 +26,8 @@ import { BullMQ } from './bullmq.js';
 import type { QueueDefinition } from './queue.js';
 
 export interface WorkerContext<Data> {
-  /** The data the job was added with. */
-  readonly data: Data;
+  /** The data the job was added with, as JSON keeps it: a `Date` is a string. */
+  readonly data: Json<Data>;
   readonly id: string;
   /** The name the job was added with, such as `welcome`. */
   readonly name: string;
@@ -206,7 +207,8 @@ class QueueWorkers {
     try {
       const result = await runInInjectionContext(this.injector, () =>
         process({
-          data: job.data,
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Redis kept the data as JSON.
+          data: job.data as Json<Data>,
           id: job.id ?? '',
           name: job.name,
           attempt: job.attemptsMade + 1,

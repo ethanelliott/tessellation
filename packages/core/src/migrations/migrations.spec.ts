@@ -329,7 +329,28 @@ const first = (rows: Repository<typeof notes>) => rows.findOne({ id: 1 });
 `);
   });
 
+  it('takes the conditions out of options that are nothing else', () => {
+    expect(
+      migrated(`const mine = { where: { ownerId } };
+const only = { where: { id } } as const;
+const all = await db.from(accounts).find(mine);
+const one = await db.from(snapshots).findOne(mine);
+const two = await db.from(snapshots).findOne(only);
+`),
+    ).toBe(`const mine = { where: { ownerId } };
+const only = { where: { id } } as const;
+const all = await db.from(accounts).find(mine);
+const one = await db.from(snapshots).findOne(mine.where);
+const two = await db.from(snapshots).findOne(only.where);
+`);
+  });
+
   it.each([
+    `const mine = { where: { id }, with: { a: true } };\ndb.from(notes).findOne(mine);`,
+    `let mine = { where: { id } };\ndb.from(notes).findOne(mine);`,
+    `const mine: Options = { where: { id } };\ndb.from(notes).findOne(mine);`,
+    `const mine = { id };\ndb.from(notes).findOne(mine);`,
+    `const first = (mine: Options) => db.from(notes).findOne(mine);`,
     `repository.findOne({ where: { id } });`,
     `import { Repository } from 'typeorm';\nconst get = (users: Repository<User>) => users.findOne({ where: { id } });`,
     `class Users {\n  @InjectRepository(User) private users: Repository<User>;\n  get = () => this.users.findOne({ where: { id } });\n}`,

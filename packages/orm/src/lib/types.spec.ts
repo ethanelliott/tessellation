@@ -227,6 +227,14 @@ describe('queries', () => {
       void repository.find({ where: { authorId: null } });
       // @ts-expect-error posts has no column title.
       void repository.find({ where: { title: 'x' } });
+      const options = {
+        where: { authorId: 1 },
+        with: { author: true },
+      } as const;
+      // @ts-expect-error findOne() takes its conditions first, also from a variable.
+      void repository.findOne(options);
+      void repository.findOne(options.where, { with: options.with });
+      void repository.find(options);
       // @ts-expect-error posts has no column title.
       void repository.find({ orderBy: { title: 'asc' } });
       // @ts-expect-error asc or desc.

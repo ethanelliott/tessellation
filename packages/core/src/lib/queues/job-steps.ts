@@ -2,6 +2,7 @@ import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { withLogFields } from '../logging/log-context.js';
 import { Tracer } from '../tracing/tracing.js';
+import type { Json } from '../util/json-type.js';
 import type { JobEvent } from './job-event.js';
 import type {
   ClaimedJob,
@@ -51,7 +52,7 @@ export interface DurableSteps {
     name: string,
     run: () => R | Promise<R>,
     options?: StepOptions,
-  ) => Promise<R>;
+  ) => Promise<Json<R>>;
   /** Lets go of the worker, and continues the job after a duration or at a time. */
   readonly sleep: (name: string, until: Duration | Date) => Promise<void>;
   /** Lets go of the worker until `emit()` sends the event, now or earlier. Resolves with its value, or with undefined after `timeout`. */
@@ -59,11 +60,11 @@ export interface DurableSteps {
 }
 
 export interface WaitFor {
-  <T>(event: JobEvent<T>): Promise<T>;
+  <T>(event: JobEvent<T>): Promise<Json<T>>;
   <T>(
     event: JobEvent<T>,
     options: { readonly timeout: Duration },
-  ): Promise<T | undefined>;
+  ): Promise<Json<T> | undefined>;
 }
 
 interface StepsOptions {
@@ -125,7 +126,7 @@ export class JobSteps {
     name: string,
     run: () => R | Promise<R>,
     { transaction = false }: StepOptions = {},
-  ): Promise<R> {
+  ): Promise<Json<R>> {
     const key = this.next('step', name);
     return this.track(async () => {
       const step = (await this.load()).get(idOf(key));
@@ -134,7 +135,7 @@ export class JobSteps {
           ? await this.take(key, run, transaction)
           : (step.value ?? undefined);
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- it is the JSON of what this step returned.
-      return parsed(value) as R;
+      return parsed(value) as Json<R>;
     });
   }
 

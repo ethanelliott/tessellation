@@ -10,6 +10,7 @@ import {
   type FinishedSpan,
   inject,
   type JobOptions,
+  type Json,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
@@ -82,7 +83,7 @@ async function start(
 async function finished<D, R>(
   queue: Queue<D, R>,
   id: string | undefined,
-): Promise<{ state: string; result: R | null; attempt: number }> {
+): Promise<{ state: string; result: Json<R> | null; attempt: number }> {
   return vi.waitFor(
     async () => {
       const job = await queue.get(id ?? '');
@@ -578,6 +579,28 @@ describe('queues', () => {
   it('starts on several instances at once', async () => {
     const started = await Promise.all([start(), start(), start()]);
     expect(await started[2].numbers.add(1)).toBeDefined();
+  });
+
+  it('refuses data that JSON does not keep', async () => {
+    const anything = defineQueue('anything');
+    const { app } = await start([]);
+
+    for (const [data, problem] of [
+      [
+        { files: [{ content: new Uint8Array([1]) }] },
+        'its data.files[0].content is an instance of Uint8Array, which JSON has no form for. Make it text with toString("base64")',
+      ],
+      [Buffer.from('x'), 'its data is an instance of Buffer'],
+      [{ seen: new Map() }, 'its data.seen is an instance of Map'],
+      [{ total: 1n }, 'its data.total is a bigint'],
+    ] as const) {
+      await expect(app.get(anything).add(data)).rejects.toThrow(
+        `A job is kept as JSON, but ${problem}`,
+      );
+    }
+    await expect(
+      app.get(anything).add({ at: new Date(), tags: [], none: undefined }),
+    ).resolves.toBeDefined();
   });
 
   it('refuses options that make no sense', async () => {

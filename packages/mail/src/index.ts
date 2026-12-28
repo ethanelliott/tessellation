@@ -7,6 +7,11 @@ export type {
   MailMessage,
   OutgoingMessage,
 } from './lib/message.js';
+export {
+  type StoredAttachment,
+  type StoredMail,
+  storedMail,
+} from './lib/stored-mail.js';
 export { provideTestMail, TestMailbox } from './lib/test-mailbox.js';
 export {
   MAIL_TRANSPORT,

@@ -7,6 +7,7 @@ import type { Histogram } from '../metrics/metrics.js';
 import { MetricsRegistry } from '../metrics/registry.js';
 import { parseTraceparent, type Span, Tracer } from '../tracing/tracing.js';
 import { Batcher } from '../util/batcher.js';
+import type { Json } from '../util/json-type.js';
 import {
   JobSteps,
   LOST,
@@ -161,8 +162,8 @@ export class JobRunner<Data, Result> {
         { backend, signal, inTransaction: this.worker.transaction === true },
       ).run((steps) =>
         this.worker.run({
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's add() took the data as Data.
-          data: data as Data,
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the queue's add() took a Data, and the backend kept it as JSON.
+          data: data as Json<Data>,
           id,
           attempt,
           signal,
