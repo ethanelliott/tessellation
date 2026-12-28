@@ -160,6 +160,7 @@ export const CONTENTS: readonly PageGroup[] = [
       ...parts(CORE, [
         ['core/job-queues', 'Job queues'],
         ['core/scheduled-jobs', 'Scheduled jobs'],
+        ['core/connections', 'Connections that drop'],
         ['core/topics', 'Topics'],
         ['core/caching', 'Caching'],
         ['core/locks', 'Locks'],

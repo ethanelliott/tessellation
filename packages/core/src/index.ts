@@ -95,6 +95,17 @@ export type {
   StandardSchemaIssue,
   StandardSchemaV1,
 } from './lib/config/standard-schema.js';
+export type {
+  ConnectionContext,
+  ConnectionDefinition,
+  ConnectionState,
+  ConnectionStatus,
+} from './lib/connections/connection.js';
+export { Connections } from './lib/connections/connections.js';
+export {
+  provideConnection,
+  type ProvidedConnection,
+} from './lib/connections/provide-connection.js';
 export { AsyncContext } from './lib/context/async-context.js';
 export { CsvError } from './lib/csv/csv-error.js';
 export {
