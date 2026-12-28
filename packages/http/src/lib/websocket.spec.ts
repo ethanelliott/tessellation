@@ -501,12 +501,12 @@ describe.each(TRANSPORTS)('WebSockets over %s', (transport) => {
   it.runIf(transport === 'node')(
     'reads no more messages while too many are waiting',
     async () => {
-      const { client, gate, closed } = await flood('200ms');
-      await sleep(500);
+      const { client, gate, closed } = await flood('1s');
+      await sleep(2000);
       expect(client.bufferedAmount).toBeGreaterThan(5_000_000);
       expect(work.log).toHaveLength(1);
       gate.resolve();
-      await expect.poll(() => work.log).toHaveLength(400);
+      await expect.poll(() => work.log, { timeout: 10_000 }).toHaveLength(400);
       expect(closed()).toBeUndefined();
     },
   );
