@@ -1,7 +1,7 @@
 import type { CompiledRoute } from './compile.js';
 import { describeValue } from './describe.js';
 import type { HttpError } from './errors.js';
-import { FileBody } from './files/file.js';
+import { isFileBody } from './files/file-sender.js';
 import { Html } from './html.js';
 import type { Reply } from './reply.js';
 import { StreamBody } from './streaming.js';
@@ -24,6 +24,10 @@ export function outgoing(reply: Reply): Outgoing {
   };
 }
 
+export function isSentInParts(body: unknown): boolean {
+  return body instanceof StreamBody || isFileBody(body);
+}
+
 export function encodeReply(
   reply: Reply,
   route: CompiledRoute | undefined,
@@ -33,7 +37,7 @@ export function encodeReply(
       readonly payload: string | Uint8Array | undefined;
     }
   | undefined {
-  if (reply.body instanceof StreamBody || reply.body instanceof FileBody) {
+  if (isSentInParts(reply.body)) {
     return undefined;
   }
   const response = outgoing(reply);

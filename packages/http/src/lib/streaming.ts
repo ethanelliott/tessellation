@@ -84,7 +84,7 @@ export function stream(
   });
 }
 
-function releaseSource(source: AsyncIterable<StreamChunk>): unknown {
+export function releaseSource(source: AsyncIterable<StreamChunk>): unknown {
   if (source instanceof Readable) {
     return source.destroy();
   }

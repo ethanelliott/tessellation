@@ -1,14 +1,13 @@
 import type { CompiledRoute } from './compile.js';
 import { describeValue } from './describe.js';
-import { FileBody } from './files/file.js';
 import { Html } from './html.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { isJsonObject } from './json.js';
 import { compileMatcher } from './match-schema.js';
+import { isSentInParts } from './payload.js';
 import { hasToJson } from './projections.js';
 import type { Reply } from './reply.js';
 import type { JsonSchema } from './serializer.js';
-import { StreamBody } from './streaming.js';
 
 type Check = (body: unknown) => string | undefined;
 
@@ -43,8 +42,7 @@ export class ResponseChecks {
 function isRaw(body: unknown): boolean {
   return (
     body === undefined ||
-    body instanceof StreamBody ||
-    body instanceof FileBody ||
+    isSentInParts(body) ||
     body instanceof Html ||
     body instanceof Uint8Array
   );

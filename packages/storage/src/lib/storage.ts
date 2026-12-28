@@ -72,12 +72,11 @@ export class FileStorage {
    * A file with its content, or undefined.
    *
    * ```ts
-   * const avatar = await inject(Storage).get(`avatars/${id}`);
-   * if (avatar === undefined) {
-   *   throw notFound();
-   * }
-   * return stream(avatar.body, { contentType: avatar.contentType });
+   * const report = await inject(Storage).get(`reports/${id}`);
+   * const text = await report?.text();
    * ```
+   *
+   * To answer a request with a file, use `storedFile()` of `@tessellation/http`.
    */
   async get(
     key: string,

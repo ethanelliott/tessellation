@@ -18,6 +18,8 @@ export interface FileOptions {
   contentType?: string;
   /** Sends the file as a download, named after the file or this name. */
   download?: boolean | string;
+  /** The name to save the file under, when browsers show it instead of downloading it. */
+  filename?: string;
   /** How long clients and caches may reuse the file without asking, such as `1h`. */
   maxAge?: settings.Duration;
   /** Marks the file as never changing at this URL, for names that carry a hash. */
@@ -51,20 +53,32 @@ export function fileReply(
   body: FileBody,
   options: FileOptions,
 ): Reply<FileBody> {
-  const { path } = body;
+  const { contentType = contentTypeOf(body.path) } = options;
+  const name = basename(body.path);
+  return replyWithFile(body, { ...options, contentType, name });
+}
+
+interface NamedFileOptions extends FileOptions {
+  readonly contentType: string;
+  readonly name: string;
+}
+
+export function replyWithFile<Body>(
+  body: Body,
+  options: NamedFileOptions,
+): Reply<Body> {
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(options.headers ?? {})) {
     headers[name.toLowerCase()] = value;
   }
-  headers['content-type'] = options.contentType ?? contentTypeOf(path);
+  headers['content-type'] = options.contentType;
   const cache = cacheControl(options);
   if (cache !== undefined) {
     headers['cache-control'] ??= cache;
   }
-  if (options.download !== undefined && options.download !== false) {
-    headers['content-disposition'] = attachment(
-      options.download === true ? basename(path) : options.download,
-    );
+  const disposition = dispositionOf(options);
+  if (disposition !== undefined) {
+    headers['content-disposition'] = disposition;
   }
   return new Reply(200, body, { headers });
 }
@@ -104,7 +118,26 @@ export function cacheControl(
   return `public, max-age=${seconds}${immutable ? ', immutable' : ''}`;
 }
 
+function dispositionOf({
+  download = false,
+  filename,
+  name,
+}: NamedFileOptions): string | undefined {
+  if (download !== false) {
+    return attachment(download === true ? (filename ?? name) : download);
+  }
+  return filename === undefined ? undefined : disposition('inline', filename);
+}
+
 export function attachment(name: string): string {
-  const fallback = name.replaceAll(/[^\x20-\x7e]|["\\]/g, '_');
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return disposition('attachment', name);
+}
+
+function disposition(type: 'attachment' | 'inline', name: string): string {
+  const fallback = name.replaceAll(/[^\x20-\x7e]|["\\%]/g, '_');
+  const encoded = encodeURIComponent(name.toWellFormed()).replaceAll(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${type}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }

@@ -15,10 +15,7 @@ const storage = inject(Storage);
 await storage.put(`avatars/${user.id}`, body.image);
 
 const avatar = await storage.get(`avatars/${user.id}`);
-if (avatar === undefined) {
-  throw notFound();
-}
-return stream(avatar.body, { contentType: avatar.contentType });
+const bytes = await avatar?.bytes();
 ```
 
 ```yaml
@@ -47,6 +44,19 @@ A key is a path such as `avatars/7.png`. Keys with `..`, empty parts,
 backslashes or control characters are refused, so that they cannot reach other
 files. The content type is whatever the upload said: before showing users'
 files on your own site, allow only types you expect.
+
+## Send files to browsers
+
+`storedFile()` of [`@tessellation/http`](../http#files-and-static-assets) answers
+a request with a stored file. Browsers can then seek in audio and video, and
+don't download what they have:
+
+```ts
+r.get('/avatars/:id', {
+  handler: ({ params }) =>
+    storedFile(inject(Storage), `avatars/${params.id}`, { maxAge: '1h' }),
+});
+```
 
 ## Let browsers upload and download directly
 

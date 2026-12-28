@@ -480,7 +480,8 @@ Validate file names as above before using them in a path.
 
 With more than one server, keep files in
 [`@tessellation/storage`](../packages/storage) instead, which takes the same
-body: `await inject(Storage).put(params.name, body)`.
+body: `await inject(Storage).put(params.name, body)`. Send them back with
+`storedFile(inject(Storage), params.name)`.
 
 ## Push live updates
 

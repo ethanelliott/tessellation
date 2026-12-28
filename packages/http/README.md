@@ -488,8 +488,28 @@ provideRoutes(
 `file()` streams a file from disk with a type found from its extension. It
 answers `If-None-Match` and `If-Modified-Since` with 304 and a single `Range`
 with 206 or 416, honouring `If-Range`. It rejects with a 404 if the path is not
-a file. Options: `contentType`, `download` (`true` or a file name), `maxAge`,
-`immutable` and `headers`.
+a file. Options: `contentType`, `download` (`true` or a file name), `filename`
+(the name to save it under when browsers show it), `maxAge`, `immutable` and
+`headers`.
+
+`storedFile()` does the same for a file in a
+[storage](../storage), with the same options:
+
+```ts
+r.get('/clips/:id', {
+  handler: ({ params }) =>
+    storedFile(inject(Storage), `clips/${params.id}`, {
+      filename: 'Clip 7.mp4',
+      maxAge: '1h',
+    }),
+});
+```
+
+It reads only the bytes that it sends, and none for a 304. The content type is
+the stored one, which may be whatever an uploader said. Pages, SVG and XML are
+therefore sent with `content-security-policy: sandbox`, so that their scripts
+don't run on your site. Pass `contentType`, or the header, to decide yourself.
+Any object with `stat()` and `get()` like those of a storage works.
 
 `staticFiles(path, options)` serves a directory as routes left out of the
 OpenAPI document. It never serves paths that leave the directory, or names
