@@ -24,7 +24,7 @@ import {
   resolveTemplates,
   type TemplateContext,
 } from './template.js';
-import { writtenValue } from './written-value.js';
+import { removeAt, setAt, valueAt, writtenValue } from './tree-path.js';
 
 export interface ConfigInputs extends LoadOptions, TemplateContext {
   readonly issues: readonly ConfigIssue[];
@@ -54,6 +54,8 @@ export class ConfigState {
   private readonly written: LoadedConfig['tree'];
   private readonly tree: LoadedConfig['tree'];
   private readonly origins: LoadedConfig['origins'];
+  private readonly replaced: LoadedConfig['replaced'];
+  private readonly templateContext: TemplateContext;
   private readonly templates: ResolvedTemplates;
   private readonly globalIssues: readonly ConfigIssue[];
   private readonly cache = new Map<ConfigSection<unknown>, unknown>();
@@ -67,6 +69,8 @@ export class ConfigState {
     this.profiles = profiles;
     this.files = loaded.files;
     this.origins = loaded.origins;
+    this.replaced = loaded.replaced;
+    this.templateContext = inputs;
     this.written = loaded.tree;
     this.templates = resolveTemplates(loaded.tree, inputs);
     this.tree = this.templates.tree;
@@ -196,6 +200,7 @@ export class ConfigState {
 
   private sectionIssues(section: ConfigSection<unknown>): ConfigIssue[] {
     const sectionPath = [section.key];
+    this.leaveOutRefusedBlanks(section);
     const issues: ConfigIssue[] = this.templates.issues
       .filter((issue) => isWithin(issue.path, sectionPath))
       .map((issue) => this.templateIssue(issue));
@@ -234,6 +239,65 @@ export class ConfigState {
     return issues;
   }
 
+  private leaveOutRefusedBlanks(section: ConfigSection<unknown>): void {
+    let refused = this.refusedBlanks(section);
+    while (refused.length > 0) {
+      for (const path of refused) {
+        this.leaveOut(path);
+      }
+      refused = this.refusedBlanks(section);
+    }
+  }
+
+  private refusedBlanks(section: ConfigSection<unknown>): ConfigPath[] {
+    const blanks = [...this.templates.blanks.values()].filter((path) =>
+      isWithin(path, [section.key]),
+    );
+    if (blanks.length === 0) {
+      return [];
+    }
+    const result = section.schema['~standard'].validate(this.tree[section.key]);
+    if (result instanceof Promise) {
+      // eslint-disable-next-line tessellation/require-error-cause -- sectionIssues() reports asynchronous schemas; this marks the rejection handled.
+      result.catch(() => undefined);
+      return [];
+    }
+    const refused = new Set(
+      result.issues?.map((issue) =>
+        pathKey([section.key, ...normalizePath(issue)]),
+      ),
+    );
+    return blanks.filter((path) => refused.has(pathKey(path)));
+  }
+
+  private leaveOut(path: ConfigPath): void {
+    const key = pathKey(path);
+    const { blanks, failed, issues } = this.templates;
+    blanks.delete(key);
+    const beneath = this.replaced.get(key)?.pop();
+    if (beneath === undefined) {
+      removeAt(this.tree, path);
+      return;
+    }
+
+    setAt(this.written, path, beneath.value);
+    if (beneath.origin !== undefined) {
+      this.origins.set(key, beneath.origin);
+    }
+    const resolved = resolveTemplates(this.written, this.templateContext);
+    setAt(this.tree, path, valueAt(resolved.tree, path));
+    this.templates.sources.set(key, resolved.sources.get(key) ?? []);
+    if (resolved.blanks.has(key)) {
+      blanks.set(key, path);
+    }
+    if (resolved.failed.has(key)) {
+      failed.add(key);
+      issues.push(
+        ...resolved.issues.filter((issue) => isWithin(issue.path, path)),
+      );
+    }
+  }
+
   private isFailedTemplate(path: ConfigPath): boolean {
     for (let length = path.length; length > 0; length -= 1) {
       if (this.templates.failed.has(pathKey(path.slice(0, length)))) {
@@ -251,7 +315,7 @@ export class ConfigState {
     const fromPlaceholder = sources.some(
       (source) => source.startsWith('env ') || source.startsWith('file '),
     );
-    const typed = typedValue(this.valueAt(path));
+    const typed = typedValue(valueAt(this.tree, path));
 
     return fromPlaceholder &&
       typed !== undefined &&
@@ -277,18 +341,6 @@ export class ConfigState {
     return !(result.issues ?? []).some(
       (issue) => formatPath([section.key, ...normalizePath(issue)]) === failing,
     );
-  }
-
-  private valueAt(path: ConfigPath): unknown {
-    let node: unknown = this.tree;
-    for (const segment of path) {
-      if (Array.isArray(node) || isPlainObject(node)) {
-        node = Reflect.get(node, segment);
-      } else {
-        return undefined;
-      }
-    }
-    return node;
   }
 
   private describeSource(path: ConfigPath): string | undefined {
@@ -375,18 +427,4 @@ function typedValue(value: unknown): number | boolean | undefined {
     return text === 'true';
   }
   return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : undefined;
-}
-
-function setAt(tree: unknown, path: ConfigPath, value: unknown): void {
-  let node = tree;
-  for (const [index, segment] of path.entries()) {
-    if (!Array.isArray(node) && !isPlainObject(node)) {
-      return;
-    }
-    if (index === path.length - 1) {
-      Reflect.set(node, segment, value);
-      return;
-    }
-    node = Reflect.get(node, segment);
-  }
 }

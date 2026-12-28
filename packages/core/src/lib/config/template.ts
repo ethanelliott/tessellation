@@ -14,6 +14,7 @@ export interface ResolvedTemplates {
   issues: TemplateIssue[];
   failed: Set<string>;
   sources: Map<string, string[]>;
+  blanks: Map<string, ConfigPath>;
 }
 
 export interface TemplateContext {
@@ -37,6 +38,7 @@ export function resolveTemplates(
     issues: resolver.issues,
     failed: resolver.failed,
     sources: resolver.sources,
+    blanks: resolver.blanks,
   };
 }
 
@@ -48,6 +50,7 @@ class TemplateResolver {
   readonly issues: TemplateIssue[] = [];
   readonly failed = new Set<string>();
   readonly sources = new Map<string, string[]>();
+  readonly blanks = new Map<string, ConfigPath>();
 
   private readonly memo = new Map<string, unknown>();
   private readonly resolving = new Set<string>();
@@ -107,7 +110,7 @@ class TemplateResolver {
     }
 
     if (parts.length === 1 && typeof parts[0] === 'object') {
-      return this.evaluate(parts[0].expression, path);
+      return this.evaluateAlone(parts[0].expression, path);
     }
 
     let result = '';
@@ -131,6 +134,18 @@ class TemplateResolver {
     }
 
     return result;
+  }
+
+  private evaluateAlone(expression: string, path: ConfigPath): unknown {
+    const value = this.evaluate(expression, path);
+    if (
+      value === '' &&
+      splitDefault(expression).fallback === '' &&
+      typeof path.at(-1) === 'string'
+    ) {
+      this.blanks.set(pathKey(path), path);
+    }
+    return value;
   }
 
   private evaluate(expression: string, path: ConfigPath): unknown {

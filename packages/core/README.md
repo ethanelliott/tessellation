@@ -113,6 +113,7 @@ lists every setting of every package.
 | `${file:path}`    | file contents (secrets) |
 | `${a.b.c}`        | another config value    |
 | `${...:-default}` | fallback when missing   |
+| `${...:-}`        | may be left empty       |
 | `$${`             | a literal `${`          |
 
 ```yaml
@@ -122,6 +123,11 @@ database:
   url: postgres://${env:DB_HOST:-localhost}:5432/app
   password: ${file:/var/run/secrets/db/password}
 ```
+
+A setting whose whole value is a placeholder ending in `:-}` may stay empty. If
+it can't be empty, such as a number, a URL or a key with a pattern, it
+then counts as not set: a value from a file or code beneath it applies, or its
+default. `${env:NAME}` without `:-` stays strict, also when `NAME` is empty.
 
 Each module defines its section and registers it with `provideConfig()`.
 Every section is validated before startup, and all problems are reported
