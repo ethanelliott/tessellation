@@ -37,6 +37,10 @@ const tracingShape = {
   ignore: list(
     string(/^\/(?:[^*]*|(?:[^*]*\/)?\*)$/, 'a path such as /up or /up/*'),
   ).default([]),
+  /** Clients whose requests are not traced, by a part of their `User-Agent` in any case, such as `kube-probe`. */
+  ignoreUserAgents: list(
+    string(/\S/, 'a part of a user agent, such as kube-probe'),
+  ).default([]),
 };
 
 /** Settings under the `tracing` config section. */
