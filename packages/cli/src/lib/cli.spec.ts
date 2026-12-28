@@ -44,6 +44,29 @@ describe('runCli', () => {
     expect(output.err()).toContain('--database must be one of');
   });
 
+  it('says which database db is about when it cannot tell', async () => {
+    const output = captured();
+    const cwd = mkdtempSync(join(tmpdir(), 'tessellation-db-'));
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+
+    expect(await runCli(['db', 'status'])).toBe(1);
+    expect(output.err()).toContain('The application has no database: add');
+
+    writeFileSync(
+      join(cwd, 'package.json'),
+      '{"dependencies":{"@tessellation/sqlite":"4","@tessellation/postgres":"4"}}',
+    );
+    expect(await runCli(['db', 'status'])).toBe(1);
+    expect(output.err()).toContain(
+      'The application has several databases: choose one with --dialect sqlite|postgres.',
+    );
+    expect(await runCli(['db', 'status', '--dialect', 'mongo'])).toBe(2);
+    expect(await runCli(['db', 'status', '--dialect=sqlite'])).toBe(1);
+    expect(output.err()).toContain(
+      '@tessellation/sqlite is not installed here.',
+    );
+  });
+
   it('runs a command with source maps, so stack traces show the source', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'tessellation-run-'));
     writeFileSync(

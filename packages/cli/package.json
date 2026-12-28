@@ -63,6 +63,10 @@
       "test": {
         "dependsOn": [
           "build"
+        ],
+        "inputs": [
+          "...",
+          "{workspaceRoot}/docs/getting-started.md"
         ]
       }
     }

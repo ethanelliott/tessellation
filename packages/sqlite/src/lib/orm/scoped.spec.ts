@@ -124,7 +124,7 @@ describe('scopedTo()', () => {
           where: { or: [{ tenantId: 'acme' }, { slug: 'site' }] },
         }),
       ).toEqual([]);
-      expect(await repository.findOne({ where: { id: 1 } })).toBeUndefined();
+      expect(await repository.findOne({ id: 1 })).toBeUndefined();
       expect(await repository.withDeleted().count()).toBe(1);
       expect(await repository.exists({ slug: 'site' })).toBe(false);
       expect(

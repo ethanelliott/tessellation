@@ -143,7 +143,7 @@ Registered by `provideTracing()`.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `tracing.sampleRate` | `number` | `1` | Fraction of new traces that are recorded, from 0 to 1. |
+| `tracing.sampleRate` | number, 0 to 1 | `1` | Fraction of new traces that are recorded, from 0 to 1. |
 | `tracing.ignore` | list of string: a path such as /up or /up/* | `[]` | Paths whose requests are not traced, such as `/wp-login.php`. One that ends in `/*` stands for all that is below it. |
 | `tracing.ignoreUserAgents` | list of string: a part of a user agent, such as kube-probe | `[]` | Clients whose requests are not traced, by a part of their `User-Agent` in any case, such as `kube-probe`. |
 
@@ -237,7 +237,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.websocket.origins` | list of string: an origin such as https://app.example.com, or * |  | Origins whose pages may open WebSockets, besides the server's own host: exact, `https://*.example.com` or `*` for any. Defaults to `cors.origins`. Requests without an `Origin` header (not from a browser) are always let through. |
 | `http.docs.enabled` | boolean | `false` | Serve Swagger UI and the OpenAPI document. Off by default; turn it on where the API should be browsable, such as in development. |
 | `http.docs.path` | string: a path starting with "/" | `/docs` | Where Swagger UI is served. |
-| `http.docs.title` | string | `API` | `info.title` of the OpenAPI document. |
+| `http.docs.title` | string |  | `info.title` of the OpenAPI document. Defaults to the application's name. |
 | `http.docs.version` | string | `1.0.0` | `info.version` of the OpenAPI document. |
 | `http.docs.description` | string |  | `info.description` of the OpenAPI document. |
 

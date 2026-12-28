@@ -9,9 +9,12 @@ pnpm add @tessellation/core @tessellation/http
 ```
 
 ```ts
-import { inject } from '@tessellation/core';
 import {
-  created,
+  bootstrapApplication,
+  inject,
+  provideObservability,
+} from '@tessellation/core';
+import {
   notFound,
   provideHttp,
   provideRoutes,
@@ -30,8 +33,7 @@ export const userRoutes = routes('/users', { tags: ['users'] }, (r) => [
   r.post('/', {
     body: z.object({ name: z.string().min(1) }),
     response: { 201: User },
-    handler: async ({ body }) =>
-      created(await inject(UserService).create(body)),
+    handler: ({ body }) => inject(UserService).create(body),
   }),
   r.group('/:userId', { params: z.object({ userId: z.uuid() }) }, (r) => [
     r.get('/', {
@@ -47,7 +49,7 @@ export const userRoutes = routes('/users', { tags: ['users'] }, (r) => [
 
 await bootstrapApplication({
   providers: [
-    provideHealthServer(),
+    provideObservability(),
     provideRoutes(userRoutes),
     provideHttp({ prefix: '/api' }),
   ],
@@ -68,7 +70,7 @@ export const taskRoutes = routes('/tasks', { tags: ['tasks'] }, (r) => [
   r.post('/', {
     body: NewTask,
     response: { 201: Task },
-    handler: async ({ body }) => created(await inject(TaskStore).add(body)),
+    handler: ({ body }) => inject(TaskStore).add(body),
   }),
 ]);
 
@@ -89,9 +91,9 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
   handlers; placing it elsewhere is a type error and fails on start.
 - `query`, `body` and `params` schemas validate the request; problems are
   reported in one 400 response.
-- Handlers run in the injection context. Return a value (200), `undefined`
-  (204), a string, bytes, or a `Reply` from `created()`, `noContent()`,
-  `redirect()`, `reply()`, `stream()` or `sse()`.
+- Handlers run in the injection context. Return a value, a string, bytes, or a
+  `Reply` from `created()`, `noContent()`, `redirect()`, `reply()`, `stream()` or
+  `sse()`.
 - A handler that returns a value rather than a promise is answered at once,
   the fastest path. To read the request after that, in a timer or work left
   running, take `request` from the handler's context before it returns.
@@ -101,10 +103,13 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
   also the route's OpenAPI `operationId` unless one is set.
 - `publicUrl(path)` puts `http.publicUrl` before a path, for a link in a mail.
 - With a `response` schema, only declared properties are sent, and the
-  handler may only return the statuses it declares: a single schema is the
-  200 response, and `{ 201: Item, 409: Problem }` allows `created(item)` and
-  `reply(409, problem)` but not a plain 200 body. `undefined`, `noContent()`
-  and `redirect()` are always allowed.
+  handler may only return the statuses it declares. A single schema is the
+  200 response. With `{ 201: Item, 409: Problem }` a plain value is an `Item` sent
+  with 201, the only 2xx status there is, and `reply(409, problem)` is allowed too.
+  `noContent()` and `redirect()` always are.
+- A route that declares no 2xx response may return `undefined`, which is sent as
+  204, such as after a delete. One that does can't: throw `notFound()`, or read the
+  row with [`get()`](../orm#one-row), which does that for you.
   What a transform returns is sent whole, since its schema doesn't say what
   that is: use `transform(…).pipe(Item)` to declare it.
 
@@ -142,6 +147,9 @@ provideErrorMappers(
   ),
 );
 ```
+
+Some errors say themselves how to answer them, unless you map them otherwise: the
+ORM's `RowNotFoundError` is a 404, `StaleRowError` a 409 and `CursorError` a 400.
 
 `http.errors.exposeInternal: true` lists internal causes in responses, for
 development. `http.errors.stack: true` also adds the stack of the error
@@ -799,6 +807,10 @@ tokens, and for the same audience when that is the client id. Set
 nothing else it signs is accepted. Many providers write `JWT` in every token;
 look at the `typ` header of one before you set it.
 
+An application with routes that use `authenticated()`, `requireRoles()` or
+`authorize()` doesn't start without `provideAuth()`, since they would refuse
+everyone.
+
 `principal()` returns the current request's principal and throws 401 when
 there is none; `principal({ optional: true })` returns `undefined` instead.
 With `jwtAuth()`, that 401 has `WWW-Authenticate: Bearer`. API keys and session
@@ -875,7 +887,6 @@ r.delete('/:id', {
     const project = await inject(Projects).byId(params.id);
     await projectPolicy.check('delete', project);
     await inject(Projects).delete(project);
-    return noContent();
   },
 });
 ```
@@ -1625,10 +1636,8 @@ port is opened; set it in the test's `config` to serve over a real socket.
 import { createTestApplication } from '@tessellation/core/testing';
 import { readJson, testClient } from '@tessellation/http/testing';
 
-await using app = await createTestApplication({
-  providers: appProviders(),
-});
-const ada = testClient(app, { headers: { 'x-api-key': adaKey } });
+await using running = await createTestApplication(app);
+const ada = testClient(running, { headers: { 'x-api-key': adaKey } });
 
 const response = await ada.post('/api/projects', { name: 'Launch' });
 expect(response.status).toBe(201);

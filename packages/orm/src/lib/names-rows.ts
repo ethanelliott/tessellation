@@ -1,18 +1,18 @@
 import { Condition } from './comparison.js';
-import { checkGiven } from './given.js';
 import { namesValues } from './json-where.js';
-import { type AnyTable, metaOf } from './table.js';
+import {
+  asList,
+  asWhere,
+  type Conditions,
+  isRelation,
+  settleWhere,
+} from './settle-where.js';
+import { type AnyTable, columnOf, metaOf, tableName } from './table.js';
 
-function namesRows(
-  where: Readonly<Record<string, unknown>>,
-  table: AnyTable,
-): boolean {
+function namesRows(where: Conditions, table: AnyTable): boolean {
   const named = (item: unknown, of = table): boolean =>
-    namesRows(asWhere(item), of);
+    asWhere(item, (conditions) => namesRows(conditions, of));
   return Object.entries(where).some(([key, value]) => {
-    if (value === undefined) {
-      return false;
-    }
     if (key === 'and') {
       return asList(value, key).some((item) => named(item));
     }
@@ -23,10 +23,11 @@ function namesRows(
       const { kind, target } = metaOf(table).relations[key];
       return kind === 'one'
         ? named(value, target)
-        : Object.entries(asWhere(value)).some(
-            ([quantifier, related]) =>
-              related !== undefined &&
-              (quantifier !== 'every' || named(related, target)),
+        : asWhere(value, (quantifiers) =>
+            Object.entries(quantifiers).some(
+              ([quantifier, related]) =>
+                quantifier !== 'every' || named(related, target),
+            ),
           );
     }
     return !(value instanceof Condition) || namesValues(value);
@@ -34,67 +35,75 @@ function namesRows(
 }
 
 export function checkNamesRows(
-  where: Readonly<Record<string, unknown>>,
+  where: Conditions,
   table: AnyTable,
-  { action, otherwise }: { action: string; otherwise: string },
+  action: string,
 ): void {
-  if (!namesRows(where, table)) {
+  if (!namesRows(settleWhere(where, table) ?? {}, table)) {
     throw new TypeError(
-      `${action}() needs a where that names the rows; ${otherwise}.`,
+      `${action}() needs a where that names the rows; to ${action} every row, write the query with sql.`,
     );
   }
 }
 
 export function checkAnyRow(
-  where: Readonly<Record<string, unknown>> | undefined,
+  where: Conditions | undefined,
   table: AnyTable,
   action: string,
 ): void {
-  if (where !== undefined) {
-    checkNamesRows(where, table, {
-      action,
-      otherwise: 'for any row, leave the where out',
-    });
+  if (where !== undefined && settleWhere(where, table) === undefined) {
+    throw new TypeError(
+      `${action}() has no condition left: optional() left out every one of them.`,
+    );
   }
 }
 
-export function checkConditions(
-  where: Readonly<Record<string, unknown>> | undefined,
-): void {
-  if (where !== undefined) {
-    checkGiven(conditionsOf(where));
+interface OneRow {
+  readonly table: AnyTable;
+  readonly withDeleted: boolean;
+  readonly action: string;
+}
+
+export function checkNamesOneRow(where: Conditions, one: OneRow): void {
+  const { table, action } = one;
+  const { scoped } = metaOf(table);
+  const equal = new Set([
+    ...scoped,
+    ...Object.entries(settleWhere(where, table) ?? {})
+      .filter(([, value]) => isOneValue(value))
+      .map(([key]) => key),
+  ]);
+  if (!uniqueKeys(one).some((keys) => keys.every((key) => equal.has(key)))) {
+    throw new TypeError(
+      `${action}() is about one row, so its where needs the primary key of ${tableName(table)} or the columns of a unique index. For the first of several rows, use findOne().`,
+    );
   }
 }
 
-function conditionsOf(
-  where: Readonly<Record<string, unknown>>,
-): [string, unknown][] {
-  return Object.entries(where).flatMap(([key, value]) =>
-    key === 'and' && value !== undefined
-      ? asList(value, key).flatMap((item) => conditionsOf(asWhere(item)))
-      : [[key, value]],
-  );
+function isOneValue(value: unknown): boolean {
+  return value instanceof Condition
+    ? value.operator === '=' && value.operands[0] !== null
+    : value !== null;
 }
 
-export function isRelation(key: string, table: AnyTable): boolean {
-  return !hasColumn(table, key) && Object.hasOwn(metaOf(table).relations, key);
-}
-
-export function hasColumn(table: AnyTable, key: string): boolean {
-  return Object.hasOwn(metaOf(table).columns, key);
-}
-
-export function asList(value: unknown, joiner: string): readonly unknown[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`where.${joiner} takes a list of conditions.`);
-  }
-  return value;
-}
-
-export function asWhere(value: unknown): Readonly<Record<string, unknown>> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError('A where is an object of conditions.');
-  }
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- checked to be a plain object above.
-  return value as Readonly<Record<string, unknown>>;
+function uniqueKeys({ table, withDeleted }: OneRow): readonly string[][] {
+  const { primaryKey, keys, indexes, deletedAt } = metaOf(table);
+  const live =
+    deletedAt === undefined || withDeleted
+      ? undefined
+      : `"${columnOf(table, deletedAt).binding?.name ?? deletedAt}" is null`;
+  return [
+    [...primaryKey],
+    ...keys
+      .filter((key) => columnOf(table, key).config.unique)
+      .map((key) => [key]),
+    ...indexes
+      .filter(
+        ({ unique, predicate }) =>
+          unique && (predicate === undefined || predicate === live),
+      )
+      .map(({ columns }) =>
+        columns.map(({ column }) => column.binding?.key ?? ''),
+      ),
+  ].filter((columns) => columns.length > 0);
 }

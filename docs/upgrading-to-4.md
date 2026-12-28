@@ -1,0 +1,111 @@
+# Upgrading from 3 to 4
+
+Version 4 is about mistakes that version 3 let pass, and about code that every
+application had to repeat. [Design principles](design.md) has the reasons.
+
+TypeScript finds most of what has to change. Start with what it can't find, then
+upgrade all `@tessellation/*` packages together, fix what `tsc` reports, and run
+your tests. Your data and your migrations need no change.
+
+## Changes that TypeScript doesn't report
+
+| Change                                                                                   | What to do                                                    |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| A `where` with an `undefined` value throws, also next to other conditions                | [`optional()`](#undefined-in-a-where) where it may be missing |
+| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`      | Compare with `undefined`, or use `??`                         |
+| `CursorError` answers 400 and `StaleRowError` 409 without a mapper                       | Remove yours, unless it says something else                   |
+| An application with `authenticated()` or `requireRoles()` needs `provideAuth()` to start | Add it, or remove the middleware: it answered 401 to everyone |
+| `exists({})` and `findOne({})` take any row                                              | Nothing: conditions that all went missing are still refused   |
+| The OpenAPI document's title is the application's name                                   | Set `http.docs.title` for another one                         |
+| Health probes answer before every start hook, wherever `provideHealthServer()` is listed | Nothing                                                       |
+
+### Undefined in a where
+
+Version 3 left out a condition whose value was `undefined` when there were others,
+and threw when there were none. So a missing `ownerId` could show the rows of
+everyone. Now it always throws, and names the condition.
+
+To leave it out on purpose, say so:
+
+```ts
+// 3
+where: {
+  ...(q === undefined ? {} : { name: ilike(`%${q}%`) }),
+  ...(minServings === undefined ? {} : { servings: gte(minServings) }),
+}
+
+// 4
+where: {
+  name: optional(q, includes),
+  servings: optional(minServings, gte),
+}
+```
+
+`includes()` takes `%` and `_` for what they are, unlike `ilike()`.
+
+## Changes that TypeScript reports
+
+### Reading one row
+
+`findOne()` takes its conditions first, as `exists()`, `count()`, `update()` and
+`delete()` do:
+
+```ts
+await db.from(notes).findOne({ where: { slug }, with: { author: true } }); // 3
+await db.from(notes).findOne({ slug }, { with: { author: true } }); // 4
+```
+
+When a row that isn't there is an error, `get()` is shorter. It throws a
+`RowNotFoundError`, which is answered with a 404:
+
+```ts
+// 3
+const note = await db.from(notes).findOne({ where: { id } });
+if (note === undefined) {
+  throw notFound('No such note.');
+}
+
+// 4
+const note = await db.from(notes).get({ id }, { missing: 'No such note.' });
+```
+
+`updateOne()` and `deleteOne()` do the same for writes.
+
+### Handlers that return nothing
+
+A handler whose route declares a `response` can't return `undefined`. In version 3
+that was a 204, so a row that wasn't found looked like a success. Throw
+`notFound()`, or return `noContent()` if you mean it.
+
+## What you can remove
+
+None of this has to change, but it is why the version exists.
+
+- **`created()`**, where all it does is set the status. A value gets the only 2xx
+  status its route declares:
+
+  ```ts
+  response: { 201: Note },
+  handler: async ({ body }) => created(await inject(Notes).add(body)), // 3
+  handler: ({ body }) => inject(Notes).add(body), // 4
+  ```
+
+- **`noContent()`** after a delete. A handler that returns nothing, on a route
+  without a `response`, answers 204.
+- **Schemas that repeat a table.** [`@tessellation/orm/zod`](../packages/orm#schemas-for-routes)
+  makes them from it.
+- **`appProviders()`.** [`defineApplication()`](../packages/core#lifecycle) describes
+  the application as a value, for `main.ts` and for tests:
+
+  ```ts
+  export const app = defineApplication({ name: 'notes', providers: [...] });
+
+  await bootstrapApplication(app);
+  await createTestApplication({ ...app, config });
+  ```
+
+- **`provideHealthServer()`, `provideMetrics()` and `provideTracing()`**, if you list
+  all three: `provideObservability()` is all of them.
+- **`tessellation-postgres`** and the others. `tessellation db generate add_tags`
+  finds the database, reads `src/schema.ts`, and loads `.env` and the `dev`
+  profile as `tessellation dev` does. The old commands still work.

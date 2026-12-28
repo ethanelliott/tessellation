@@ -2,6 +2,7 @@ import type { ColumnConfig } from './columns.js';
 import { comparison, type Match } from './comparison.js';
 import type { QueryDialect, SqlFragment } from './dialect.js';
 import { compileRows } from './live-rows.js';
+import { settleValues } from './settle-where.js';
 import { sliced } from './sliced.js';
 import {
   type AnyTable,
@@ -172,9 +173,8 @@ export class AggregateQuery<Q extends SqlFragment> {
 
   private having(options: AnyAggregateOptions): Q[] {
     const { dialect } = this;
-    return Object.entries(options.having ?? {})
-      .filter(([, value]) => value !== undefined)
-      .map(([key, value]) => {
+    return Object.entries(settleValues(options.having ?? {})).map(
+      ([key, value]) => {
         if (options.groupBy?.includes(key) === true) {
           return compareColumn(columnOf(this.table, key), value, {
             dialect,
@@ -193,7 +193,8 @@ export class AggregateQuery<Q extends SqlFragment> {
           key,
           driver: (operand) => this.operand(aggregate, operand),
         });
-      });
+      },
+    );
   }
 
   private operand({ fn, column }: Aggregate, value: unknown): unknown {

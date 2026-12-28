@@ -1,8 +1,8 @@
 import { defineConfig } from '../config/config-section.js';
+import { integer } from '../config/numeric-settings.js';
 import {
   boolean,
   duration,
-  integer,
   nested,
   record,
   type Settings,

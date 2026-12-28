@@ -12,11 +12,13 @@ import {
   CursorError,
   deletedAt,
   encrypted,
+  endsWith,
   factory,
   gt,
   gte,
   id,
   ilike,
+  includes,
   type Insert,
   integer,
   json,
@@ -27,13 +29,17 @@ import {
   min,
   ne,
   oneOf,
+  optional,
   relations,
   Repository,
   type Row,
+  RowNotFoundError,
+  startsWith,
   sum,
   table,
   text,
   timestamp,
+  unique,
   type Update,
   updatedAt,
   uuid,
@@ -258,7 +264,7 @@ describe('Repository', () => {
     await expect(repository.update({}, { name: 'x' })).rejects.toThrow(
       'update() needs a where',
     );
-    await expect(repository.delete({ id: undefined })).rejects.toThrow(
+    await expect(repository.delete({})).rejects.toThrow(
       'delete() needs a where',
     );
     expect(() => table('bad', { or: text() })).toThrow(
@@ -269,14 +275,15 @@ describe('Repository', () => {
   it('refuses updates and deletes whose nested conditions name no rows', async () => {
     const { executor, queries } = recording();
     const repository = new Repository(recipes, dialect, executor);
-    const missing: number | undefined = undefined;
+    const absent = optional<number>(undefined);
 
     for (const where of [
-      { and: [{ id: missing }] },
+      { id: absent },
       { and: [] },
+      { and: [{ id: absent }] },
       { and: [{}, { and: [] }] },
-      { or: [{ id: 1 }, { id: missing }] },
-      { id: missing, and: [{ or: [{}] }] },
+      { or: [{ id: 1 }, {}] },
+      { id: absent, and: [{ or: [{}] }] },
     ]) {
       await expect(repository.delete(where)).rejects.toThrow(
         'delete() needs a where',
@@ -288,48 +295,32 @@ describe('Repository', () => {
     expect(queries).toEqual([]);
   });
 
-  it('refuses to find one row with conditions that name none', async () => {
+  it('refuses one row or its existence when every condition was left out', async () => {
     const { executor, queries } = recording();
     const repository = new Repository(recipes, dialect, executor);
-    const missing: number | undefined = undefined;
+    const where = { id: optional<number>(undefined) };
 
-    for (const where of [
-      {},
-      { id: missing },
-      { and: [{ id: missing }] },
-      { or: [{ id: 1 }, { id: missing }] },
-      { author: { id: missing } },
-    ]) {
-      await expect(repository.findOne({ where })).rejects.toThrow(
-        'findOne() needs a where that names the rows; for any row, leave the where out.',
-      );
-    }
+    await expect(repository.findOne(where)).rejects.toThrow(
+      'findOne() has no condition left: optional() left out every one of them.',
+    );
+    await expect(repository.exists(where)).rejects.toThrow(
+      'exists() has no condition left',
+    );
     expect(queries).toEqual([]);
 
     await repository.findOne();
-    await repository.findOne({ where: { id: 1, name: undefined } });
-    expect(queries).toHaveLength(2);
-  });
-
-  it('refuses to say whether rows exist with conditions that name none', async () => {
-    const { executor, queries } = recording();
-    const repository = new Repository(recipes, dialect, executor);
-    const missing: number | undefined = undefined;
-
-    for (const where of [{}, { id: missing }, { and: [{ id: missing }] }]) {
-      await expect(repository.exists(where)).rejects.toThrow(
-        'exists() needs a where that names the rows; for any row, leave the where out.',
-      );
-    }
-    expect(queries).toEqual([]);
-
+    await repository.findOne({}, { orderBy: { id: 'desc' } });
     await repository.exists();
     expect(queries.map((query) => query.text)).toEqual([
+      expect.stringMatching(/from "recipes" limit \? offset \?$/),
+      expect.stringMatching(
+        /from "recipes" order by "id" desc limit \? offset \?$/,
+      ),
       'select 1 as found from "recipes" limit 1',
     ]);
   });
 
-  it('refuses to read with conditions that have no value', async () => {
+  it('refuses undefined in every read, also next to other conditions', async () => {
     const { executor, queries } = recording();
     const missing = undefined;
     const posts = table('posts', {
@@ -355,11 +346,17 @@ describe('Repository', () => {
       },
     );
     const where = { id: missing };
-    const needsValue = 'A where needs a value for id, not undefined';
+    const undefinedId = 'where.id is undefined';
 
     for (const read of [
       () => repository.find({ where }),
+      () => repository.find({ where: { name: 'Soup', id: missing } }),
       () => repository.find({ where: { and: [{}, where] } }),
+      () =>
+        repository.find({ where: { id: gt(missing as unknown as number) } }),
+      () => repository.findOne(where),
+      () => repository.get(where),
+      () => repository.exists(where),
       () => repository.count(where),
       () => repository.page({ where, limit: 1 }),
       () => repository.aggregate({ where, select: { rows: count() } }),
@@ -371,7 +368,7 @@ describe('Repository', () => {
           limit: 1,
         }),
     ]) {
-      await expect(read()).rejects.toThrow(needsValue);
+      await expect(read()).rejects.toThrow(undefinedId);
     }
     expect(queries).toEqual([]);
 
@@ -380,10 +377,10 @@ describe('Repository', () => {
       new Repository(repository.table, dialect, finding).find({
         with: { steps: { where } },
       }),
-    ).rejects.toThrow(needsValue);
+    ).rejects.toThrow(undefinedId);
   });
 
-  it('refuses nested conditions that have no value, in reads and writes', async () => {
+  it('says where an undefined condition is, in reads and writes', async () => {
     const { executor, queries } = recording();
     const repository = new Repository(recipes, dialect, executor);
     const settings = new Repository(
@@ -393,41 +390,166 @@ describe('Repository', () => {
     );
     const missing: number | undefined = undefined;
 
-    for (const where of [
-      { steps: { some: { id: missing } } },
-      { steps: { none: { id: missing } } },
-      { steps: { none: { not: { id: missing } } } },
-      { not: { id: missing } },
-      { not: { not: { id: missing } } },
-      { not: { or: [{ id: missing }] } },
-    ]) {
-      await expect(repository.find({ where })).rejects.toThrow('needs a value');
-      await expect(repository.delete(where)).rejects.toThrow('needs a value');
+    for (const [where, path] of [
+      [{ steps: { some: { id: missing } } }, 'steps.some.id'],
+      [{ steps: { none: { not: { id: missing } } } }, 'steps.none.not.id'],
+      [{ author: { id: undefined } }, 'author.id'],
+      [{ not: { or: [{ id: missing }] } }, 'not.id'],
+    ] as const) {
+      const message = `where.${path} is undefined, which would match more rows than you asked for. Use optional() if it may be missing.`;
+      await expect(repository.find({ where })).rejects.toThrow(message);
+      await expect(repository.delete(where)).rejects.toThrow(message);
     }
     const data = matching<Settings>({ a: { b: missing } });
     await expect(settings.find({ where: { data } })).rejects.toThrow(
-      'A where needs a value for b, not undefined',
+      'where.data.a.b is undefined',
     );
-    for (const pattern of [data, matching<Settings>({})]) {
-      await expect(settings.delete({ data: pattern })).rejects.toThrow(
-        'delete() needs a where that names the rows',
-      );
-    }
+    await expect(
+      settings.delete({ data: matching<Settings>({}) }),
+    ).rejects.toThrow('delete() needs a where that names the rows');
     expect(queries).toEqual([]);
   });
 
-  it('leaves out conditions without a value next to others', async () => {
+  it('leaves out optional() conditions, and groups left with nothing', async () => {
+    const { executor, queries } = recording();
+    const repository = new Repository(recipes, dialect, executor);
+    const none: string | undefined = undefined;
+    const name = optional(none, includes);
+
+    await repository.count({ id: 1, name });
+    await repository.count({ id: 1, or: [{ name }, { notes: name }] });
+    await repository.count({ id: 1, or: [{ name }, { servings: 2 }] });
+    await repository.count({ id: 1, not: { name } });
+    await repository.count({ id: 1, steps: { some: { text: name } } });
+    await repository.count({ name });
+    await repository.count({ name: optional('a', includes) });
+
+    const all = 'select count(*) as count from "recipes"';
+    expect(queries.map((query) => query.text)).toEqual([
+      `${all} where "id" = ?`,
+      `${all} where "id" = ?`,
+      `${all} where "id" = ? and ("servings" = ?)`,
+      `${all} where "id" = ?`,
+      `${all} where "id" = ?`,
+      all,
+      `${all} where lower("name") like lower(?) escape '\\'`,
+    ]);
+  });
+
+  it('leaves out optional() conditions within JSON and on groups', async () => {
+    const { executor, queries } = recording();
+    const settings = new Repository(
+      table('settings', { id: id(), data: json<Settings>() }),
+      dialect,
+      executor,
+    );
+
+    await settings.count({
+      data: matching<Settings>({ a: { b: optional<number>(undefined) } }),
+    });
+    await settings.aggregate({
+      select: { rows: count() },
+      having: { rows: optional<number>(undefined) },
+    });
+
+    expect(queries.map((query) => query.text)).toEqual([
+      'select count(*) as count from "settings"',
+      'select count(*) as "rows" from "settings"',
+    ]);
+  });
+
+  it('takes the text of includes(), startsWith() and endsWith() literally', async () => {
     const { executor, queries } = recording();
     const repository = new Repository(recipes, dialect, executor);
 
-    await repository.count({ id: 1, name: undefined });
-    await repository.count({ and: [{ id: 1 }, { name: undefined }] });
-    await repository.count({});
+    await repository.count({ name: includes('50%_\\') });
+    await repository.count({ name: startsWith('a') });
+    await repository.count({ name: endsWith('z') });
+
+    expect(queries.map((query) => query.values)).toEqual([
+      [String.raw`%50\%\_\\%`],
+      ['a%'],
+      ['%z'],
+    ]);
+  });
+
+  it('gets, updates and deletes the one row a unique key names', async () => {
+    const row = { id: 1, tenant: 'a', slug: 's', email: 'e', deletedAt: null };
+    const { executor, queries } = recording(() => [row]);
+    const pages = new Repository(
+      table(
+        'pages',
+        {
+          id: id(),
+          tenant: text(),
+          slug: text(),
+          email: text().unique(),
+          deletedAt: deletedAt(),
+        },
+        {
+          indexes: (c) => [
+            unique(c.tenant, c.slug).where(`${c.deletedAt.sql} is null`),
+          ],
+        },
+      ),
+      dialect,
+      executor,
+    );
+
+    await expect(pages.get({ id: 1 })).resolves.toEqual(row);
+    await expect(pages.get({ email: 'e', slug: ne('x') })).resolves.toEqual(
+      row,
+    );
+    await expect(pages.get({ tenant: 'a', slug: 's' })).resolves.toEqual(row);
+    await expect(pages.updateOne({ id: 1 }, { slug: 't' })).resolves.toEqual(
+      row,
+    );
+    await expect(pages.deleteOne({ id: 1 })).resolves.toBeUndefined();
+    const run = queries.length;
+
+    for (const where of [{}, { slug: 's' }, { id: gt(1) }]) {
+      await expect(pages.get(where)).rejects.toThrow(
+        'get() is about one row, so its where needs the primary key of pages or the columns of a unique index. For the first of several rows, use findOne().',
+      );
+      await expect(pages.updateOne(where, { slug: 't' })).rejects.toThrow(
+        'updateOne() is about one row',
+      );
+      await expect(pages.deleteOne(where)).rejects.toThrow(
+        'deleteOne() is about one row',
+      );
+    }
+    await expect(
+      pages.withDeleted().get({ tenant: 'a', slug: 's' }),
+    ).rejects.toThrow('get() is about one row');
+    expect(queries).toHaveLength(run);
+  });
+
+  it('throws RowNotFoundError when there is no such row', async () => {
+    const repository = new Repository(recipes, dialect, recording().executor);
+
+    await expect(repository.get({ id: 7 })).rejects.toThrow(
+      new RowNotFoundError('recipes'),
+    );
+    await expect(repository.updateOne({ id: 7 }, {})).rejects.toBeInstanceOf(
+      RowNotFoundError,
+    );
+    await expect(
+      repository.deleteOne({ id: 7 }, { missing: 'No such recipe.' }),
+    ).rejects.toThrow('No such recipe.');
+  });
+
+  it('returns the row as it is when updateOne() has nothing to set', async () => {
+    const { executor, queries } = recording(() => [{ id: 1 }]);
+    const labels = new Repository(
+      table('labels', { id: id(), text: text().nullable() }),
+      dialect,
+      executor,
+    );
+
+    await labels.updateOne({ id: 1 }, { text: undefined });
 
     expect(queries.map((query) => query.text)).toEqual([
-      'select count(*) as count from "recipes" where "id" = ?',
-      'select count(*) as count from "recipes" where ("id" = ? and 1 = 1)',
-      'select count(*) as count from "recipes"',
+      'select "id", "text" from "labels" where "id" = ?',
     ]);
   });
 

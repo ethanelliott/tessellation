@@ -3,12 +3,8 @@ import {
   defineConfig,
   provideConfig,
 } from '../config/config-section.js';
-import {
-  field,
-  list,
-  type Settings,
-  string,
-} from '../config/settings-schema.js';
+import { number } from '../config/numeric-settings.js';
+import { list, type Settings, string } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
@@ -17,22 +13,9 @@ import { otlpTarget } from '../otlp/otel-config.js';
 import { OtlpExporter } from './otlp-exporter.js';
 import { SPAN_EXPORTERS, type SpanExporter, TRACING } from './tracing.js';
 
-const sampleRate = field<number>((value, path, issues) => {
-  if (value === undefined) {
-    return undefined;
-  }
-  const number =
-    typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  if (typeof number === 'number' && number >= 0 && number <= 1) {
-    return number;
-  }
-  issues.push({ message: 'Expected a number from 0 to 1.', path });
-  return undefined;
-});
-
 const tracingShape = {
   /** Fraction of new traces that are recorded, from 0 to 1. */
-  sampleRate: sampleRate.default(1),
+  sampleRate: number(0, 1).default(1),
   /** Paths whose requests are not traced, such as `/wp-login.php`. One that ends in `/*` stands for all that is below it. */
   ignore: list(
     string(/^\/(?:[^*]*|(?:[^*]*\/)?\*)$/, 'a path such as /up or /up/*'),
@@ -51,6 +34,11 @@ export const TracingConfig = defineConfig('tracing', tracingShape, {
   registeredBy: 'provideTracing()',
 });
 
+/** The `tracing` settings, and where finished spans go. */
+export type TracingOptions = ConfigValues<typeof TracingConfig> & {
+  exporters?: SpanExporter[];
+};
+
 /**
  * Turns tracing on, exporting spans to `exporters`, and over OTLP when the
  * `otel` section sets an endpoint. Other options are defaults that the
@@ -60,11 +48,7 @@ export const TracingConfig = defineConfig('tracing', tracingShape, {
  * provideTracing({ sampleRate: 0.1 })
  * ```
  */
-export function provideTracing(
-  options: ConfigValues<typeof TracingConfig> & {
-    exporters?: SpanExporter[];
-  } = {},
-): Provider[] {
+export function provideTracing(options: TracingOptions = {}): Provider[] {
   const { exporters, ...settings } = options;
   return [
     provideConfig(TracingConfig, settings),

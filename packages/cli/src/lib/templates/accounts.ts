@@ -268,21 +268,15 @@ button {
 `;
 
 export const OWNED_ROUTES = `import { inject } from '@tessellation/core';
-import {
-  authenticated,
-  created,
-  notFound,
-  principal,
-  routes,
-} from '@tessellation/http';
+import { authenticated, principal, routes } from '@tessellation/http';
+import { paramsSchema, rowSchema } from '@tessellation/orm/zod';
 import { Database } from '@tessellation/__DIALECT__';
 import { z } from 'zod';
 
 __JOBS_IMPORT__import { notes } from './schema.ts';
 
-const Note = z
-  .object({ id: z.number().int(), text: z.string(), pinned: z.boolean() })
-  .meta({ id: 'Note' });
+const Note = rowSchema(notes, ['id', 'text', 'pinned']).meta({ id: 'Note' });
+const NewNote = z.object({ text: z.string().trim().min(1) });
 
 export const noteRoutes = routes(
   '/notes',
@@ -298,23 +292,18 @@ export const noteRoutes = routes(
     }),
     r.post('/', {
       summary: 'Add a note',
-      body: z.object({ text: z.string().trim().min(1) }),
+      body: NewNote,
       response: { 201: Note },
       handler: __ADD_NOTE__,
     }),
     r.get('/:id', {
       summary: 'Get a note of yours',
-      params: z.object({ id: z.coerce.number().int() }),
+      params: paramsSchema(notes, ['id']),
       response: Note,
-      handler: async ({ params }) => {
-        const note = await inject(Database)
+      handler: ({ params }) =>
+        inject(Database)
           .from(notes)
-          .findOne({ where: { id: params.id, ownerId: principal().id } });
-        if (note === undefined) {
-          throw notFound(\`No note \${params.id}.\`);
-        }
-        return note;
-      },
+          .get({ id: params.id, ownerId: principal().id }),
     }),
   ],
 );
@@ -330,13 +319,14 @@ import { testClient } from '@tessellation/http/testing';
 import { provideTestMail, TestMailbox } from '@tessellation/mail';
 import { describe, expect, it, vi } from 'vitest';
 
-import { appProviders } from './app.ts';
+import { app } from './app.ts';
 __SPEC_DATABASE__
 const mailbox = new TestMailbox();
 
 function start(): Promise<TestApplication> {
   return createTestApplication({
-    providers: [...appProviders(), provideTestMail(mailbox)],
+    ...app,
+    providers: [...app.providers, provideTestMail(mailbox)],
     config: {
       __DIALECT__: database,
       http: { publicUrl: 'https://notes.example.com' },
@@ -354,8 +344,8 @@ async function mailedToken(address: string): Promise<string> {
   return /token=([^\\s"]+)/.exec(mail?.text ?? '')?.[1] ?? '';
 }
 
-async function signUp(app: TestApplication): Promise<string> {
-  const client = testClient(app);
+async function signUp(running: TestApplication): Promise<string> {
+  const client = testClient(running);
   const email = \`\${randomUUID()}@example.com\`;
   const account = { name: 'Ada', email, password: 'correct horse battery' };
   await client.post('/api/account/sign-up', account);
@@ -367,10 +357,10 @@ async function signUp(app: TestApplication): Promise<string> {
 
 describe__SPEC_SKIP__('notes', () => {
   it('keeps the notes of one user from another', async () => {
-    await using app = await start();
-    const client = testClient(app);
-    const ada = { headers: { cookie: await signUp(app) } };
-    const bo = { headers: { cookie: await signUp(app) } };
+    await using running = await start();
+    const client = testClient(running);
+    const ada = { headers: { cookie: await signUp(running) } };
+    const bo = { headers: { cookie: await signUp(running) } };
 
     const added = await client.post('/api/notes', { text: 'Buy milk' }, ada);
     expect(added.status).toBe(201);
@@ -381,9 +371,9 @@ describe__SPEC_SKIP__('notes', () => {
   });
 
   it('asks who is calling', async () => {
-    await using app = await start();
+    await using running = await start();
 
-    const response = await testClient(app).get('/api/notes');
+    const response = await testClient(running).get('/api/notes');
 
     expect(response.status).toBe(401);
   });
@@ -419,12 +409,13 @@ export const makeAdmin = provideCommand({
   description: 'Lets a user into /admin, from the next time they sign in',
   usage: '<email>',
   run: async ({ args: [email = ''] }) => {
-    const changed = await inject(Database)
+    await inject(Database)
       .from(users)
-      .update({ email: email.toLowerCase() }, { role: 'admin' });
-    if (changed.length === 0) {
-      throw new Error(\`No user has the address "\${email}".\`);
-    }
+      .updateOne(
+        { email: email.toLowerCase() },
+        { role: 'admin' },
+        { missing: \`No user has the address "\${email}".\` },
+      );
   },
 });
 `;

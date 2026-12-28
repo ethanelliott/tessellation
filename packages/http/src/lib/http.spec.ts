@@ -844,9 +844,27 @@ describe('route types', () => {
         // @ts-expect-error a single schema declares 200, not 201
         handler: () => created({ id: 'a' }),
       }),
+      r.post('/plain', {
+        response: { 201: Item, 409: Problem },
+        handler: () => ({ id: 'a' }),
+      }),
+      r.post('/ambiguous', {
+        response: { 201: Item, 202: Item },
+        // @ts-expect-error it could be either
+        handler: () => ({ id: 'a' }),
+      }),
+      r.get('/maybe', {
+        response: Item,
+        // @ts-expect-error there may be nothing to send
+        handler: (): { id: string } | undefined => undefined,
+      }),
+      r.delete('/nothing', {
+        response: { 409: Problem },
+        handler: () => undefined,
+      }),
       r.post('/undeclared', {
-        response: { 201: Item },
-        // @ts-expect-error 200 is not declared
+        response: { 409: Problem },
+        // @ts-expect-error no 2xx body is declared
         handler: () => ({ id: 'a' }),
       }),
       r.post('/wrong-body', {

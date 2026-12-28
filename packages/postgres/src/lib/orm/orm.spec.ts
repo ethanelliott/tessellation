@@ -381,9 +381,10 @@ describe('postgres schema', () => {
 
     const { db, logs } = await start([notes], { migrations });
     expect(differences(logs)).toEqual([]);
-    await expect(db.from(notes).findOne({ where: { id: 1 } })).resolves.toEqual(
-      { id: 1, tags: ['a', 'b'] },
-    );
+    await expect(db.from(notes).findOne({ id: 1 })).resolves.toEqual({
+      id: 1,
+      tags: ['a', 'b'],
+    });
   });
 
   it('writes modules whose down steps undo their up steps', async () => {
@@ -1271,7 +1272,7 @@ describe('postgres repository', () => {
     const { db } = await start(tables, { migrations });
     await db.from(users).insert({ email: 'ada', name: 'Ada' });
     const claim = (): Promise<unknown> =>
-      db.from(users).findOne({ forUpdate: 'skip locked' });
+      db.from(users).findOne({}, { forUpdate: 'skip locked' });
 
     await expect(claim()).rejects.toThrow('needs a transaction()');
     expect(await db.transaction(claim)).toMatchObject({ name: 'Ada' });

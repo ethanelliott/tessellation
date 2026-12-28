@@ -147,7 +147,7 @@ false`, or a leading `-- tessellation: no-transaction` line in a `.sql`
 - During a rolling deploy, old and new versions run together. Make changes in
   steps that both can live with: add a column, deploy code that writes it,
   then deploy code that needs it.
-- `tessellation-postgres migrate` and `status` run the same migrations from a
+- `tessellation db migrate` and `status` run the same migrations from a
   shell or a CI job, if you prefer to migrate before deploying.
 
 ### Undo a migration

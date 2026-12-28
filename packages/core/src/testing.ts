@@ -1,16 +1,14 @@
 import {
   type Application,
+  type ApplicationOptions,
   createApplication,
 } from './lib/application/application.js';
 import { provideConfigValues, TEST_MODE } from './lib/config/config-options.js';
 import { provide } from './lib/di/provide.js';
-import type { Provider } from './lib/di/provider.js';
 import type { LogRecord } from './lib/logging/format.js';
 import { LOG_SINK } from './lib/logging/logger.js';
 
-export interface TestApplicationOptions {
-  /** The application's providers, such as `appProviders()`. */
-  providers: readonly Provider[];
+export interface TestApplicationOptions extends ApplicationOptions {
   /** The whole configuration: no config files, profiles or environment are read. */
   config?: Record<string, unknown>;
 }
@@ -29,11 +27,11 @@ export interface TestApplication extends Application {
  * the test, or declare it with `await using`.
  *
  * ```ts
- * await using app = await createTestApplication({
- *   providers: appProviders(),
+ * await using test = await createTestApplication({
+ *   ...app,
  *   config: { postgres: { url } },
  * });
- * expect(app.logs).toContainEqual(expect.objectContaining({ level: 'info' }));
+ * expect(test.logs).toContainEqual(expect.objectContaining({ level: 'info' }));
  * ```
  */
 export async function createTestApplication(
@@ -41,8 +39,9 @@ export async function createTestApplication(
 ): Promise<TestApplication> {
   const logs: LogRecord[] = [];
   const app = createApplication({
+    ...(options.name === undefined ? {} : { name: options.name }),
     providers: [
-      ...options.providers,
+      ...(options.providers ?? []),
       provideConfigValues(options.config ?? {}),
       provide(TEST_MODE, { useValue: true }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),

@@ -96,8 +96,9 @@ provide(MAIL_TRANSPORT, { useFactory: () => new PostmarkTransport() });
 
 ```ts
 const mailbox = new TestMailbox();
-const app = createApplication({
-  providers: [...appProviders, provideTestMail(mailbox)],
+const running = await createTestApplication({
+  ...app,
+  providers: [...app.providers, provideTestMail(mailbox)],
 });
 
 await signUp('ada@example.com');

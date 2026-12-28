@@ -132,6 +132,26 @@ export interface FindOptions<
   forUpdate?: true | 'skip locked' | 'nowait';
 }
 
+/** How `findOne()` reads the row that its `where` names. */
+export type FindOneOptions<
+  T extends AnyTable,
+  W,
+  S extends KeyOf<T> = KeyOf<T>,
+> = Omit<FindOptions<T, W, S>, 'distinct' | 'limit' | 'where'>;
+
+/** What `get()`, `updateOne()` and `deleteOne()` say when there is no such row. */
+export interface MissingOption {
+  /** The message of the `RowNotFoundError`, which HTTP sends to the client with a 404. */
+  missing?: string;
+}
+
+/** How `get()` reads the row that its `where` names. */
+export type GetOptions<
+  T extends AnyTable,
+  W,
+  S extends KeyOf<T> = KeyOf<T>,
+> = MissingOption & Omit<FindOneOptions<T, W, S>, 'offset' | 'orderBy'>;
+
 /** How `search()` reads rows. The best matches come first. */
 export type RankedOptions<
   T extends AnyTable,

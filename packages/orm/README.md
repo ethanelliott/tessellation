@@ -52,7 +52,8 @@ export type NewRecipe = Insert<typeof recipes>;
 ```
 
 `Row` is a row as read, `Insert` leaves out what has a default or may be null,
-and `Update` makes every column optional. Keys become `snake_case` column
+and `Update` makes every column optional. `Loaded<typeof recipes, { author: true }>`
+is a row with its relations, as `with: { author: true }` loads it. Keys become `snake_case` column
 names; `.named()` overrides one, and `casing: 'preserve'` a table.
 
 | Column                       | PostgreSQL                 | SQLite                   | Oracle                              | TypeScript   |
@@ -348,7 +349,7 @@ const recent = await db.from(recipes).find({
   where: {
     authorId,
     servings: gte(2),
-    or: [{ name: ilike('%soup%') }, { servings: gt(4) }],
+    or: [{ name: includes('soup') }, { servings: gt(4) }],
   },
   orderBy: { createdAt: 'desc' },
   limit: 20,
@@ -366,21 +367,60 @@ Without `orderBy`, `find()` returns rows in whatever order the database reads
 them, which can change from one query to the next.
 
 A value in `where` matches by equality, `null` by `is null`. The operators are
-`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `anyOf`, `like` and `ilike`,
-combined with `and`, `or` and `not`. `findOne`, `count`, `exists` and
-`insertMany` round it out. `findOne`, `update` and `delete` refuse a `where` that
-names no rows, such as `{}` or `{ id: undefined }`, and so does `exists`.
-`findOne()` and `exists()` without one take any row.
+`eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between` and `anyOf`, combined with `and`,
+`or` and `not`. Text also has:
 
-A condition whose value is undefined is left out. Where that would leave nothing,
-as in `find({ where: { ownerId: undefined } })` or
-`{ steps: { some: { id: undefined } } }`, the query is refused rather than
-matching every row. A `where` for optional filters leaves out the keys that have
-no value, and `{}` finds every row:
+- `includes`, `startsWith` and `endsWith`, which ignore case and take every
+  character for what it is. Use these for what somebody typed.
+- `like` and `ilike`, which take a pattern: `%` is any text and `_` any character.
+
+`count` and `exists` answer without reading rows, and `insertMany` inserts several.
+
+### Conditions that may be missing
+
+A condition whose value is `undefined` throws, whatever is beside it, so that a
+value which went missing by mistake can't show more rows than you asked for. For
+filters that a client may leave out, say so with `optional()`:
 
 ```ts
-await db.from(recipes).find({ where: name === undefined ? {} : { name } });
+await db.from(recipes).find({
+  where: {
+    authorId: optional(query.author),
+    name: optional(query.q, includes),
+    or: [
+      { servings: optional(query.servings, gte) },
+      { createdAt: optional(query.since, gte) },
+    ],
+  },
+});
 ```
+
+The second argument makes the condition from the value. An `and`, `or`, `not` or
+relation with nothing left in it is left out too. `{}` finds every row, but
+`update`, `delete` and the like need a `where` that names some.
+
+### One row
+
+```ts
+const note = await db.from(notes).get({ id });
+await db.from(notes).updateOne({ id }, { pinned: true });
+await db.from(notes).deleteOne({ id }, { missing: 'That note is gone.' });
+```
+
+- `get`, `updateOne` and `deleteOne` are for a row that should be there. Without
+  one they throw a `RowNotFoundError`, which HTTP answers with a 404. `missing` is
+  what it says to the client.
+- Their `where` has to name the primary key or a unique index, so that it can't
+  mean several rows. More conditions can stand beside it:
+  `get({ id, ownerId: principal().id })`.
+- `findOne(where, options)` is the first of the rows that match, or `undefined`:
+  `findOne({ ownerId }, { orderBy: { createdAt: 'desc' } })`.
+- `updateOne` with nothing to set returns the row as it is.
+- The 404 is for the row that a request names. For one that has to exist whatever
+  the client sent, such as a row of settings, use `findOne()` and throw an error of
+  your own, or a mistake of yours looks like one of theirs.
+
+### Related rows
 
 A relation in `where` takes conditions on the related rows. A `one()` relation
 takes them directly, and a `many()` or `manyToMany()` relation takes `some`,
@@ -447,11 +487,12 @@ row:
 
 ```ts
 await db.transaction(async () => {
-  const job = await db.from(jobs).findOne({
-    where: { doneAt: null },
-    orderBy: { id: 'asc' },
-    forUpdate: 'skip locked',
-  });
+  const job = await db
+    .from(jobs)
+    .findOne(
+      { doneAt: null },
+      { orderBy: { id: 'asc' }, forUpdate: 'skip locked' },
+    );
   if (job !== undefined) {
     await run(job);
     await db.from(jobs).update({ id: job.id }, { doneAt: new Date() });
@@ -475,7 +516,7 @@ const titles = await db.from(recipes).find({ select: ['id', 'name'] });
 are added and deep pages stay fast. Rows are sorted by `orderBy` and then the
 primary key; pass the `next` cursor back as `after` for the next page.
 Cursors are opaque strings, safe to hand to clients, and a cursor that
-cannot be read throws `CursorError`:
+cannot be read throws `CursorError`, which HTTP answers with a 400:
 
 ```ts
 const page = await db.from(recipes).page({
@@ -656,14 +697,12 @@ thing, the second doesn't silently undo the first one's work:
 ```ts
 const pages = table('pages', { id: id(), body: text(), version: version() });
 
-const page = await db.from(pages).findOne({ where: { id } });
-if (page === undefined) {
-  throw notFound();
-}
+const page = await db.from(pages).get({ id });
 await db.from(pages).updateUnchanged(page, { body });
 ```
 
-It throws `StaleRowError` if the row was changed or deleted since. The row can
+It throws `StaleRowError` if the row was changed or deleted since, which HTTP
+answers with a 409. The row can
 come from a client too, as `{ id: params.id, version: body.version }`. Every
 update through the ORM adds one to the version, but one written with `sql` has
 to do so itself.
@@ -707,6 +746,56 @@ await withTenant('acme', async () => {
 - **Queries written with `sql`** are not limited: compare the column yourself.
 - **No value:** when the function returns undefined there is no limit, as inside
   `acrossTenants()`. Without a tenant `tenantScope` throws.
+
+## Schemas for routes
+
+`@tessellation/orm/zod` makes [zod](https://zod.dev) objects from a table, so that
+a route doesn't repeat its columns. Install `zod` to use it:
+
+```ts
+import {
+  insertSchema,
+  paramsSchema,
+  rowSchema,
+  updateSchema,
+} from '@tessellation/orm/zod';
+
+const Note = rowSchema(notes, ['id', 'text', 'pinned']).meta({ id: 'Note' });
+
+routes('/notes', (r) => [
+  r.get('/', {
+    query: paramsSchema(notes, ['pinned']).partial(),
+    response: z.array(Note),
+    handler: ({ query }) =>
+      inject(Database)
+        .from(notes)
+        .find({ where: { pinned: optional(query.pinned) } }),
+  }),
+  r.patch('/:id', {
+    params: paramsSchema(notes, ['id']),
+    body: updateSchema(notes, ['text', 'pinned']),
+    response: Note,
+    handler: ({ params, body }) =>
+      inject(Database).from(notes).updateOne(params, body),
+  }),
+]);
+```
+
+| Function       | For                 | What it does                                                                         |
+| -------------- | ------------------- | ------------------------------------------------------------------------------------ |
+| `rowSchema`    | `response`          | The columns as rows have them                                                        |
+| `insertSchema` | `body` of a `POST`  | Columns with a default or that may be null are optional. Reads dates from ISO 8601   |
+| `updateSchema` | `body` of a `PATCH` | Every column is optional                                                             |
+| `paramsSchema` | `params`, `query`   | Reads numbers and booleans from text, and refuses numbers that the column can't hold |
+
+- **You list the columns**, always. A column that is added to the table later isn't
+  sent to clients, or set by them, until you list it.
+- **They are zod objects.** Add rules and fields with `extend()`:
+  `insertSchema(notes, ['pinned']).extend({ text: z.string().trim().min(1) })`.
+- **`json()`, `mapped()`, `encrypted()` and `bytes()`** columns hold what the table
+  can't describe, so `insertSchema` refuses them. Add them with `extend()`.
+- JSON has no `bigint`. A `bigint()` column is read from text in a `body`; to send
+  one, convert it to text yourself.
 
 ## Broken constraints
 
@@ -786,20 +875,26 @@ application with `bootstrapApplication()` and calls them inside
 
 ## Migrations
 
-Each database package has a command: `tessellation-postgres`,
-`tessellation-sqlite` or `tessellation-oracle`. It reads the migrations directory and the database
-from the application's config files, as the application would: the
-`postgres`, `sqlite` or `oracle` section, or another with `--config <section>`.
-`--migrations` and `--database` override them.
+The [`tessellation`](../cli#tessellation-db) command makes migrations and applies
+them. It reads the tables that `src/schema.ts` exports, and the migrations directory
+and the database from the application's config files:
 
 ```sh
-bun tessellation-postgres generate add_recipe_tags --schema src/schema.ts
-bun tessellation-postgres check --schema src/schema.ts
-bun tessellation-postgres migrate
-bun tessellation-postgres status
-bun tessellation-postgres rollback --steps 2
-TESSELLATION_PROFILES=prod bun tessellation-postgres migrate --config reporting
+bun tessellation db generate add_recipe_tags
+bun tessellation db check
+bun tessellation db migrate
+bun tessellation db status
+bun tessellation db rollback --steps 2
+bun tessellation db migrate --profile prod --config reporting
 ```
+
+- `--schema <module>` names another module with the tables.
+- `--config <section>` names another section than `postgres`, `sqlite` or `oracle`.
+- `--migrations` and `--database` override what the section says.
+
+Each database package has the same command by itself, without `.env` and the `dev`
+profile, for where `@tessellation/cli` isn't installed: `tessellation-postgres`,
+`tessellation-sqlite` and `tessellation-oracle`.
 
 Set `migrations` in the config files rather than only in
 `provideDatabase()`, so the command finds it.
@@ -810,7 +905,7 @@ migrations directory, which exports all of them for
 it up to date, and `check` fails when it isn't.
 
 `generate` applies the existing migrations to a scratch database, compares it
-with the tables `--schema` exports, and writes the next numbered module, with
+with the tables, and writes the next numbered module, with
 an `up` that makes the change and a `down` that reverses it:
 
 ```ts
@@ -880,5 +975,5 @@ command. A driver package supplies the connection, its `QueryDialect` and
 `SchemaDialect`, and a `MigrationStore`.
 
 Applications import only `@tessellation/orm`: columns, `table`, `index`,
-`unique`, `relations`, conditions such as `eq`, `Repository` and the row types.
-They never import `/dialect`.
+`unique`, `relations`, conditions such as `eq`, `Repository` and the row types,
+and `@tessellation/orm/zod`. They never import `/dialect`.

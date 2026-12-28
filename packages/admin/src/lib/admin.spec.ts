@@ -372,9 +372,11 @@ describe('rows', () => {
     await db.from(orders).update({ id: key }, { status: 'sent' });
     const changed = { ...form, 'to:note': 'line\r\ntwo' };
     expect(location(await post(path, changed))).toBe(`${path}?done=saved`);
-    expect(await db.from(orders).findOne({ where: { id: key } })).toMatchObject(
-      { note: 'line\ntwo', status: 'sent', version: 3 },
-    );
+    expect(await db.from(orders).findOne({ id: key })).toMatchObject({
+      note: 'line\ntwo',
+      status: 'sent',
+      version: 3,
+    });
     expect(audited.at(-1)).toMatchObject({
       action: 'admin.updated',
       details: { columns: ['note'] },

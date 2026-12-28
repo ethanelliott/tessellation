@@ -978,21 +978,27 @@ describe('the challenge of a 401 without credentials', () => {
     }
   });
 
-  it('is left out without strategies, or outside of a request', async () => {
-    const { url } = await start([]);
-
-    const response = await fetch(`${url}/me`);
-
-    expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toBeNull();
+  it('is left out outside of a request', () => {
     expect(() => principal()).toThrow('Authentication is required.');
+  });
+});
+
+describe('an application without provideAuth()', () => {
+  it('does not start when a route needs a signed-in caller', async () => {
+    await expect(start([])).rejects.toThrow(
+      'GET /me needs a signed-in caller, but nothing signs anyone in, so it would answer 401 to everyone. Add provideAuth() to providers.',
+    );
   });
 });
 
 describe('request metrics', () => {
   it('records request durations by route pattern when metrics are provided', async () => {
     const { app, url } = await start(
-      [provideHealthServer(), provideMetrics({ processMetrics: false })],
+      [
+        provideHealthServer(),
+        provideMetrics({ processMetrics: false }),
+        provideAuth(apiKeyAuth({ keys: {} })),
+      ],
       {
         config: { health: { port: 0, host: '127.0.0.1' } },
       },

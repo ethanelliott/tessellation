@@ -8,33 +8,31 @@ import { convertingDialect } from './converting-dialect.js';
 import { afterCursor, encodeCursor, pageOrder } from './cursor.js';
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import type {
+  FindOneOptions,
   FindOptions,
+  GetOptions,
   KeyOf,
+  MissingOption,
   NearestOptions,
   Neighbor,
   NoRelations,
   Page,
   PageOptions,
   RankedOptions,
-  ReadOptions,
   Selected,
   Values,
   VectorKeyOf,
   WithOption,
 } from './find-options.js';
 import type { PlannedRow } from './insert-batches.js';
-import { loadRelations } from './load-relations.js';
-import { checkAnyRow, checkConditions } from './names-rows.js';
-import { rowReader, wholeRowReader } from './row-reader.js';
+import { checkAnyRow, checkNamesOneRow } from './names-rows.js';
+import { RowNotFoundError } from './row-not-found-error.js';
+import { wholeRowReader } from './row-reader.js';
+import { RowReads } from './row-reads.js';
 import { RowWrites } from './row-writes.js';
 import { allUpserted } from './scoped-upsert.js';
 import { StaleRowError } from './stale-row-error.js';
-import {
-  checkDistinct,
-  DISTANCE,
-  preciseAlias,
-  Statements,
-} from './statements.js';
+import { DISTANCE, preciseAlias, Statements } from './statements.js';
 import { batchSize, DEFAULT_BATCH, type StreamOptions } from './stream.js';
 import {
   type AnyTable,
@@ -93,21 +91,55 @@ export class Repository<
     const S extends KeyOf<T> = KeyOf<T>,
   >(options: FindOptions<T, W, S> = {}): Promise<Selected<T, W, S>[]> {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    return (await this.load(options)) as Selected<T, W, S>[];
+    return (await this.reads.load(options)) as Selected<T, W, S>[];
   }
 
   /**
-   * The first row matching, or undefined. Without a `where` that is any row,
-   * but one that names no rows, such as `{ id: undefined }`, is refused.
+   * The first row matching `where`, or undefined. Without a `where`, or with
+   * `{}`, that is the first of all rows.
+   *
+   * ```ts
+   * const latest = await db.from(orders).findOne({ customerId }, { orderBy: { createdAt: 'desc' } });
+   * ```
    */
   async findOne<
     const W extends WithOption<T> = NoRelations,
     const S extends KeyOf<T> = KeyOf<T>,
   >(
-    options: Omit<FindOptions<T, W, S>, 'limit'> = {},
+    where?: Where<T>,
+    options: FindOneOptions<T, W, S> = {},
   ): Promise<Selected<T, W, S> | undefined> {
-    checkAnyRow(options.where, this.table, 'findOne');
-    return (await this.find({ ...options, limit: 1 })).at(0);
+    checkAnyRow(where, this.table, 'findOne');
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
+    const rows = (await this.reads.load({
+      ...options,
+      where,
+      limit: 1,
+    })) as Selected<T, W, S>[];
+    return rows.at(0);
+  }
+
+  /**
+   * The one row that `where` names by its primary key or a unique index.
+   * Throws `RowNotFoundError` when there is none, which HTTP answers with a
+   * 404, so there is nothing to check.
+   *
+   * ```ts
+   * const order = await db.from(orders).get({ id }, { with: { lines: true } });
+   * ```
+   */
+  async get<
+    const W extends WithOption<T> = NoRelations,
+    const S extends KeyOf<T> = KeyOf<T>,
+  >(
+    where: Where<T>,
+    { missing, ...options }: GetOptions<T, W, S> = {},
+  ): Promise<Selected<T, W, S>> {
+    this.checkOne(where, 'get');
+    return this.found(
+      await this.findOne<W, S>(where, options as FindOneOptions<T, W, S>),
+      missing,
+    );
   }
 
   /**
@@ -127,8 +159,7 @@ export class Repository<
     options: RankedOptions<T, W, S> = {},
   ): Promise<Selected<T, W, S>[]> {
     const { where = {} } = options;
-    checkConditions(where);
-    const rows = await this.load({
+    const rows = await this.reads.load({
       ...options,
       where: { and: [{ matches: text }, where] },
       rankBy: text,
@@ -160,15 +191,14 @@ export class Repository<
     options: NearestOptions<T, W, S>,
   ): Promise<Neighbor<Selected<T, W, S>>[]> {
     const { within, where = {}, ...rest } = options;
-    checkConditions(where);
     const nearest = { key: column, to };
-    const { rows, raw } = await this.read({
+    const { rows, raw } = await this.reads.read({
       ...rest,
       nearest,
       where: { and: [where, this.statements.near(nearest, within)] },
     });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    const found = this.trimmed(rows, rest) as Selected<T, W, S>[];
+    const found = this.reads.trimmed(rows, rest) as Selected<T, W, S>[];
     return found.map((row, index) => ({
       row,
       distance: Number(raw[index][DISTANCE] ?? Number.NaN),
@@ -196,13 +226,13 @@ export class Repository<
     if (this.executor.batches === undefined) {
       throw new Error('This database cannot stream rows.');
     }
-    const keys = this.keysOf(rest);
+    const keys = this.reads.keysOf(rest);
     const batches = this.executor.batches(
       this.statements.select({ ...rest, columns: keys }),
       {
         size: batchSize(batch),
         read: async (raw) =>
-          this.trimmed(await this.loaded(raw, rest, keys), rest),
+          this.reads.trimmed(await this.reads.loaded(raw, rest, keys), rest),
       },
     );
     for await (const rows of batches) {
@@ -224,13 +254,12 @@ export class Repository<
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new TypeError(`page() needs a limit of 1 or more, not ${limit}.`);
     }
-    checkConditions(options.where);
     const order = pageOrder(this.table, options.orderBy);
     const where =
       after === undefined
         ? options.where
         : { and: [options.where ?? {}, afterCursor(order, after)] };
-    const { rows, raw } = await this.read(
+    const { rows, raw } = await this.reads.read(
       {
         ...rest,
         where,
@@ -246,7 +275,8 @@ export class Repository<
         ? encodeCursor(order, last, (key) => raw[limit - 1][preciseAlias(key)])
         : undefined;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column, and relations attached by name.
-    return { items: this.trimmed(items, options) as Selected<T, W, S>[], next };
+    const page = this.reads.trimmed(items, options) as Selected<T, W, S>[];
+    return { items: page, next };
   }
 
   /**
@@ -283,8 +313,8 @@ export class Repository<
   }
 
   /**
-   * Whether any row matches. Without a `where` that is any row at all, but one
-   * that names no rows, such as `{ id: undefined }`, is refused.
+   * Whether any row matches. Without a `where`, or with `{}`, that is any row
+   * at all.
    */
   async exists(where?: Where<T>): Promise<boolean> {
     checkAnyRow(where, this.table, 'exists');
@@ -376,6 +406,29 @@ export class Repository<
   }
 
   /**
+   * Updates the one row that `where` names by its primary key or a unique
+   * index, and returns it as stored. Throws `RowNotFoundError` when there is
+   * none, which HTTP answers with a 404. With nothing to set it returns the row
+   * as it is.
+   *
+   * ```ts
+   * await db.from(notes).updateOne({ id: params.id }, body);
+   * ```
+   */
+  async updateOne(
+    where: Where<T>,
+    values: Update<T>,
+    { missing }: MissingOption = {},
+  ): Promise<Row<T>> {
+    this.checkOne(where, 'updateOne');
+    const updated = Object.values(values).every((value) => value === undefined)
+      ? await this.reads.load({ where })
+      : await this.update(where, values);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column.
+    return this.found((updated as Row<T>[]).at(0), missing);
+  }
+
+  /**
    * Updates a row by its primary key if its `version()` is still that of
    * `row`, and returns it as stored. Throws `StaleRowError` if the row was
    * changed or deleted since, so that no one's changes are lost.
@@ -416,6 +469,26 @@ export class Repository<
   }
 
   /**
+   * Deletes the one row that `where` names by its primary key or a unique
+   * index, as `delete()` does. Throws `RowNotFoundError` when there is none,
+   * which HTTP answers with a 404.
+   *
+   * ```ts
+   * r.delete('/:id', {
+   *   handler: ({ params }) => inject(Database).from(notes).deleteOne({ id: params.id }),
+   * });
+   * ```
+   */
+  async deleteOne(
+    where: Where<T>,
+    { missing }: MissingOption = {},
+  ): Promise<void> {
+    this.checkOne(where, 'deleteOne');
+    const deleted = await this.delete(where);
+    this.found(deleted === 0 ? undefined : deleted, missing);
+  }
+
+  /**
    * Brings back the rows matching `where` that `delete()` marked in a
    * `deletedAt()` column, and returns them as stored.
    */
@@ -440,6 +513,17 @@ export class Repository<
     return new Repository(table, this.dialect, this.executor);
   }
 
+  private get reads(): RowReads<Q> {
+    const { table, dialect, executor, statements } = this;
+    return new RowReads({
+      table,
+      dialect,
+      executor,
+      statements,
+      related: (target) => this.related(target).reads,
+    });
+  }
+
   private get writes(): RowWrites<Q> {
     return new RowWrites(this.statements);
   }
@@ -461,8 +545,16 @@ export class Repository<
     await this.executor.query(this.statements.refresh(concurrently));
   }
 
-  private async load(options: ReadOptions): Promise<Record<string, unknown>[]> {
-    return this.trimmed((await this.read(options)).rows, options);
+  private checkOne(where: Where<T>, action: string): void {
+    const { withDeleted } = this.statements;
+    checkNamesOneRow(where, { table: this.table, withDeleted, action });
+  }
+
+  private found<R>(row: R | undefined, missing: string | undefined): R {
+    if (row === undefined) {
+      throw new RowNotFoundError(tableName(this.table), missing);
+    }
+    return row;
   }
 
   private async countOf(query: Q): Promise<number> {
@@ -487,90 +579,5 @@ export class Repository<
   private asRows(rows: readonly Values[]): Row<T>[] {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reader reads and converts every column.
     return rows.map(wholeRowReader(this.table, this.dialect)) as Row<T>[];
-  }
-
-  private async read(
-    options: ReadOptions,
-    precise: readonly string[] = [],
-  ): Promise<{ rows: Record<string, unknown>[]; raw: readonly Values[] }> {
-    if (
-      options.forUpdate !== undefined &&
-      this.executor.inTransaction === false
-    ) {
-      throw new Error(
-        'forUpdate locks rows until the transaction ends, so it needs a transaction().',
-      );
-    }
-    const keys = this.keysOf(options, precise);
-    const { rows: raw } = await this.executor.query(
-      this.statements.select({ ...options, columns: keys, precise }),
-    );
-    return { rows: await this.loaded(raw, options, keys), raw };
-  }
-
-  private keysOf(
-    options: ReadOptions,
-    precise: readonly string[] = [],
-  ): string[] | undefined {
-    checkDistinct(options);
-    return options.select === undefined
-      ? undefined
-      : [
-          ...new Set([
-            ...options.select,
-            ...precise,
-            ...this.relationKeys(options.with),
-          ]),
-        ];
-  }
-
-  private async loaded(
-    raw: readonly Values[],
-    options: ReadOptions,
-    keys: readonly string[] | undefined,
-  ): Promise<Record<string, unknown>[]> {
-    const rows = raw.map(
-      keys === undefined
-        ? wholeRowReader(this.table, this.dialect)
-        : rowReader(this.table, this.dialect, keys),
-    );
-    if (options.with !== undefined) {
-      await loadRelations(
-        {
-          table: this.table,
-          concurrent: this.executor.inTransaction === false,
-          related: (table) => {
-            const repository = this.related(table);
-            return { load: async (wanted) => repository.load(wanted) };
-          },
-        },
-        rows,
-        options.with,
-      );
-    }
-    return rows;
-  }
-
-  private trimmed(
-    rows: Record<string, unknown>[],
-    options: ReadOptions,
-  ): Record<string, unknown>[] {
-    if (options.select === undefined) {
-      return rows;
-    }
-    const kept = new Set<string>([
-      ...options.select,
-      ...Object.keys(options.with ?? {}),
-    ]);
-    return rows.map((row) =>
-      Object.fromEntries(Object.entries(row).filter(([key]) => kept.has(key))),
-    );
-  }
-
-  private relationKeys(wanted: object | undefined): string[] {
-    const { relations } = metaOf(this.table);
-    return Object.keys(wanted ?? {})
-      .filter((name) => Object.hasOwn(relations, name))
-      .map((name) => relations[name].from);
   }
 }

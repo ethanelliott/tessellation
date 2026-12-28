@@ -49,9 +49,12 @@ export {
 } from './lib/constraint-violation.js';
 export { CursorError } from './lib/cursor.js';
 export type {
+  FindOneOptions,
   FindOptions,
+  GetOptions,
   Loaded,
   ManyRelationOptions,
+  MissingOption,
   NearestOptions,
   Neighbor,
   OneRelationOptions,
@@ -70,8 +73,10 @@ export type {
   Migrations,
 } from './lib/migrations/files.js';
 export type { MigrationStatus } from './lib/migrations/migrator.js';
+export { type Absent, optional } from './lib/optional.js';
 export { relations } from './lib/relations.js';
 export { Repository } from './lib/repository.js';
+export { RowNotFoundError } from './lib/row-not-found-error.js';
 export type {
   SchemaChange,
   TableChange,
@@ -104,16 +109,19 @@ export {
   anyOf,
   between,
   contains,
+  endsWith,
   eq,
   gt,
   gte,
   ilike,
+  includes,
   like,
   lt,
   lte,
   type ManyWhere,
   ne,
   overlaps,
+  startsWith,
   type Where,
 } from './lib/where.js';
 export type {

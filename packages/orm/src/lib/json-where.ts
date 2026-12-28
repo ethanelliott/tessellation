@@ -5,7 +5,6 @@ import {
   type Match,
 } from './comparison.js';
 import type { JsonType, QueryDialect, SqlFragment } from './dialect.js';
-import { checkGiven } from './given.js';
 
 type JsonMatch<V> = V extends readonly unknown[]
   ? Condition<V>
@@ -38,7 +37,7 @@ export const matching = <T>(pattern: NoInfer<JsonPattern<T>>): Condition<T> =>
 export function namesValues(condition: Condition<unknown>): boolean {
   return (
     condition.operator !== 'matching' ||
-    entriesOf(condition.operands[0]).some(([, value]) => value !== undefined)
+    entriesOf(condition.operands[0]).length > 0
   );
 }
 
@@ -80,9 +79,6 @@ export function matchColumn<Q extends SqlFragment>(
   },
 ): Q {
   const { operator } = condition;
-  if (operator === 'matching') {
-    checkGiven(entriesOf(condition));
-  }
   return operator === 'matching' || isListOperator(operator)
     ? matchValue(condition, { dialect, column, path: [] })
     : comparison(column, condition, { dialect, key, driver });
@@ -96,11 +92,9 @@ function matchJson<Q extends SqlFragment>(
   if (typeof pattern !== 'object' || pattern === null) {
     throw new TypeError('matching() takes an object of values to look for.');
   }
-  const parts = Object.entries(pattern)
-    .filter(([, value]) => value !== undefined)
-    .map(([key, value]) =>
-      matchValue(value, { ...place, path: [...place.path, key] }),
-    );
+  const parts = Object.entries(pattern).map(([key, value]) =>
+    matchValue(value, { ...place, path: [...place.path, key] }),
+  );
   return parts.length === 0
     ? sql`1 = 1`
     : sql`(${sql.join(parts, sql` and `)})`;

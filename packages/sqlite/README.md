@@ -142,7 +142,7 @@ export async function down(db: MigrationContext): Promise<void> {
 `-- tessellation: no-transaction`, for statements such as `vacuum`.
 
 A program that is bundled or compiled, such as with `bun compile`, has no
-directory to read. `tessellation-sqlite index` writes `migrations/index.ts`, which
+directory to read. `tessellation db index` writes `migrations/index.ts`, which
 exports all of them:
 
 ```ts
@@ -156,7 +156,7 @@ provideDatabase({ migrations, tables });
 - You can also list them yourself, each under the name of its file:
   `{ '0001_create_projects.ts': createProjects }`, with the text of the file for
   `.sql`.
-- Keep `sqlite.migrations` in the config files: the `tessellation-sqlite` command
+- Keep `sqlite.migrations` in the config files: the `tessellation db` command
   works on that directory. Where it's there, the application warns on start about
   migrations that the list leaves out, and `doctor` reports them.
 - A database can go from the directory to the list and back. The program doesn't
@@ -190,7 +190,7 @@ const recent = await db.from(recipes).find({
 });
 ```
 
-`tessellation-sqlite generate <name> --schema <module>` writes the migration
+`tessellation db generate <name>` writes the migration
 the tables need ([commands](../orm#migrations)). With `provideDatabase({ tables })`, the
 database is compared with them on start: differences are logged at warn, or
 fail the start with `checkSchema: fail`.

@@ -179,7 +179,7 @@ describe('generate()', () => {
     });
 
     expect(remaining).toEqual([
-      'Generate the migration: tessellation-sqlite generate create_tags --schema src/schema.ts',
+      'Generate the migration: tessellation db generate create_tags',
       'Add tags from src/schema.ts to the tables of provideDatabase().',
       'Pass tagRoutes from src/tag-routes.ts to provideRoutes().',
     ]);
@@ -210,7 +210,7 @@ describe('tessellation generate', () => {
       await runCli(['generate', 'table', 'people', 'name', '--no-migration']),
     ).toBe(0);
     expect(out.mock.calls.join('')).toBe(
-      'Changed src/schema.ts\nChanged src/app.ts\n\nLeft to do:\n  Generate the migration: tessellation-sqlite generate create_people --schema src/schema.ts\n',
+      'Changed src/schema.ts\nChanged src/app.ts\n\nLeft to do:\n  Generate the migration: tessellation db generate create_people\n',
     );
 
     for (const [args, message] of [

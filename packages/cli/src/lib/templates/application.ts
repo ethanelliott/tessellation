@@ -77,15 +77,19 @@ export function applicationFiles(app: Application): Files {
     ...configFiles(app),
     ...deploymentFiles(app),
     'src/main.ts': MAIN,
-    ...(app.dialect === undefined ? HELLO_FILES : notesFiles(app, app.dialect)),
+    ...(app.dialect === undefined
+      ? helloFiles(app)
+      : notesFiles(app, app.dialect)),
   };
 }
 
-const HELLO_FILES: Files = {
-  'src/app.ts': HELLO_APP,
-  'src/hello-routes.ts': HELLO_ROUTES,
-  'src/app.spec.ts': HELLO_SPEC,
-};
+function helloFiles({ name }: Application): Files {
+  return {
+    'src/app.ts': fill(HELLO_APP, { NAME: name }),
+    'src/hello-routes.ts': HELLO_ROUTES,
+    'src/app.spec.ts': HELLO_SPEC,
+  };
+}
 
 function when(wanted: boolean, text: string): string {
   return wanted ? text : '';
@@ -187,7 +191,7 @@ function deploymentFiles(app: Application): Files {
       CHECK:
         dialect === undefined
           ? ''
-          : `      - run: ${EXEC} tessellation-${dialect} check --schema src/schema.ts${DIALECTS[dialect].checkOptions}\n`,
+          : `      - run: ${EXEC} tessellation db check${DIALECTS[dialect].checkOptions}\n`,
     }),
   };
 }

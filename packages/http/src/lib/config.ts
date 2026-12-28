@@ -200,8 +200,8 @@ const httpShape = {
       enabled: settings.boolean().default(false),
       /** Where Swagger UI is served. */
       path: path.default('/docs'),
-      /** `info.title` of the OpenAPI document. */
-      title: settings.string().default('API'),
+      /** `info.title` of the OpenAPI document. Defaults to the application's name. */
+      title: settings.string(),
       /** `info.version` of the OpenAPI document. */
       version: settings.string().default('1.0.0'),
       /** `info.description` of the OpenAPI document. */

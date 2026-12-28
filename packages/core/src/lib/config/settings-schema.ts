@@ -187,7 +187,7 @@ function validateShape<S extends Shape>(
       { value: settings as Settings<S> };
 }
 
-function fail(
+export function fail(
   issues: StandardSchemaIssue[],
   path: readonly PropertyKey[],
   message: string,
@@ -196,7 +196,7 @@ function fail(
   return undefined;
 }
 
-function optional<T>(parse: Parse<T>): Parse<T> {
+export function optional<T>(parse: Parse<T>): Parse<T> {
   return (value, path, issues) =>
     value === undefined ? undefined : parse(value, path, issues);
 }
@@ -236,30 +236,6 @@ export function duration(): FieldParser<number, Duration, false> {
           'Expected a duration such as 5000, "500ms", "5s" or "1m".',
         ),
     ),
-  );
-}
-
-export function integer(
-  min: number,
-  max: number,
-): FieldParser<number, number, false> {
-  return field<number>(
-    optional((value, path, issues) => {
-      const number =
-        typeof value === 'string' && /^\s*-?\d+\s*$/.test(value)
-          ? Number(value)
-          : value;
-      if (
-        typeof number === 'number' &&
-        Number.isInteger(number) &&
-        number >= min &&
-        number <= max
-      ) {
-        return number;
-      }
-      fail(issues, path, `Expected an integer from ${min} to ${max}.`);
-      return;
-    }),
   );
 }
 

@@ -117,7 +117,7 @@ export function otlpTarget(
   signalName: OtelSignal,
 ): OtlpTargetSettings | undefined {
   const otel = inject(OtelConfig, { optional: true });
-  if (otel === null || otel[signalName].exporter === 'none') {
+  if (otel === undefined || otel[signalName].exporter === 'none') {
     return undefined;
   }
   const target = signalUrl(otel, signalName);

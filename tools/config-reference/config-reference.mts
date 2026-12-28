@@ -164,7 +164,9 @@ class Reader {
           ? `secret: ${literalText(args[1])}`
           : 'secret string';
       case 'integer':
-        return `integer, ${numberText(args[0])} to ${numberText(args[1])}`;
+        return rangeText('integer', args);
+      case 'number':
+        return rangeText('number', args);
       case 'boolean':
         return 'boolean';
       case 'duration':
@@ -258,6 +260,16 @@ function literalText(expression: ts.Expression): string {
 
 function numberText(expression: ts.Expression): string {
   return expression.getText().replaceAll('_', '');
+}
+
+function rangeText(kind: string, args: readonly ts.Expression[]): string {
+  const [min, max] = args.map((bound) => numberText(bound));
+  if (args.length === 0) {
+    return kind;
+  }
+  return args.length === 1
+    ? `${kind}, ${min} or more`
+    : `${kind}, ${min} to ${max}`;
 }
 
 function cell(text: string): string {

@@ -97,7 +97,7 @@ function checkScopes(apiKey: unknown, needed: readonly string[]): void {
  *   prefix: 'harbour',
  *   scopes: ['orders:read', 'orders:write'],
  *   owner: async (id) => {
- *     const user = await inject(Database).from(users).findOne({ where: { id } });
+ *     const user = await inject(Database).from(users).findOne({ id });
  *     return user && { roles: [user.role] };
  *   },
  * });

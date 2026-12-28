@@ -129,6 +129,7 @@ export {
   type StaticFilesOptions,
 } from './lib/files/static-files.js';
 export { forMethods, WRITE_METHODS } from './lib/for-methods.js';
+export type { HandlerResult, ResponseSchemas } from './lib/handler-result.js';
 export { html, Html } from './lib/html.js';
 export {
   IDEMPOTENCY_STORE,
@@ -143,6 +144,7 @@ export {
 export { localized, type LocalizedOptions } from './lib/localized.js';
 export { type MultipartOptions, MultipartPart } from './lib/multipart.js';
 export type { ProblemCause, ProblemDetails } from './lib/problem-details.js';
+export { provideHttpMiddleware, provideRoutes } from './lib/provide-routes.js';
 export {
   forward,
   type ForwardContext,
@@ -205,14 +207,12 @@ export {
   type EventRouteOptions,
   type GroupDefinition,
   type GroupOptions,
-  type HandlerResult,
   type HttpMethod,
   type Middleware,
   type MiddlewareContext,
   type PathParams,
   type RawQuery,
   type RequestContext,
-  type ResponseSchemas,
   RouteBuilder,
   type RouteDefinition,
   type RouteNode,
@@ -229,13 +229,7 @@ export {
   type WebhookEndpoint,
   type WebhookEvent,
 } from './lib/send-webhook.js';
-export {
-  type HttpOptions,
-  HttpServer,
-  provideHttp,
-  provideHttpMiddleware,
-  provideRoutes,
-} from './lib/server.js';
+export { type HttpOptions, HttpServer, provideHttp } from './lib/server.js';
 export { signed, signedUrl, type SignedUrlOptions } from './lib/signed-urls.js';
 export {
   encodeEvent,

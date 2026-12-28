@@ -1,5 +1,6 @@
 import { COMMAND_MODE } from '../commands/command-mode.js';
 import { inject } from '../di/inject.js';
+import type { Injector } from '../di/injector.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
@@ -24,7 +25,15 @@ export interface StartHookOptions {
   commands?: boolean;
 }
 
-export const START_HOOKS = new InjectionToken<StartHook[]>('START_HOOKS');
+const START_HOOKS = new InjectionToken<StartHook[]>('START_HOOKS');
+
+const FIRST_START_HOOKS = new InjectionToken<StartHook[]>('FIRST_START_HOOKS');
+
+export function startHooks(injector: Injector): readonly StartHook[] {
+  return [FIRST_START_HOOKS, START_HOOKS].flatMap(
+    (token) => injector.get(token, { optional: true }) ?? [],
+  );
+}
 
 /**
  * Runs `hook` on start. Start hooks run one at a time, in provider order.
@@ -46,8 +55,17 @@ export function onStart(
   hook: StartHook,
   { commands = true }: StartHookOptions = {},
 ): Provider {
-  const useValue: StartHook = commands
-    ? hook
-    : () => (inject(COMMAND_MODE) ? undefined : hook());
+  const useValue = commands ? hook : outsideCommands(hook);
   return provide(START_HOOKS, { useValue, multi: true });
+}
+
+export function onStartBeforeOthers(hook: StartHook): Provider {
+  return provide(FIRST_START_HOOKS, {
+    useValue: outsideCommands(hook),
+    multi: true,
+  });
+}
+
+function outsideCommands(hook: StartHook): StartHook {
+  return () => (inject(COMMAND_MODE) ? undefined : hook());
 }

@@ -1266,7 +1266,7 @@ describe('oracle repository', () => {
     });
     await db.from(users).insert({ email: 'ada', name: 'Ada' });
     const claim = (): Promise<unknown> =>
-      db.from(users).findOne({ forUpdate: 'skip locked' });
+      db.from(users).findOne({}, { forUpdate: 'skip locked' });
 
     await expect(claim()).rejects.toThrow('needs a transaction()');
     expect(await db.transaction(claim)).toMatchObject({ name: 'Ada' });

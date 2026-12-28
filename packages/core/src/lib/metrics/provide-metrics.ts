@@ -84,7 +84,10 @@ function startMetrics(): StopHook {
     : undefined;
   const exporter = inject(OTLP_METRIC_EXPORTER);
   exporter?.start();
-  if (exporter === null && inject(HealthConfig, { optional: true }) === null) {
+  if (
+    exporter === null &&
+    inject(HealthConfig, { optional: true }) === undefined
+  ) {
     inject(Logger)
       .child('metrics')
       .warn(

@@ -13,7 +13,7 @@ import { OtelConfig, otelEnvironmentDefaults } from '../otlp/otel-config.js';
 import { TopicBroker, TopicsConfig } from '../topics/topic-backend.js';
 import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
-import { START_HOOKS, type StopHook } from './hooks.js';
+import { startHooks, type StopHook } from './hooks.js';
 
 /** `failed`: invalid configuration or a start hook threw; it has been shut down. */
 export type ApplicationState =
@@ -27,6 +27,11 @@ export interface ApplicationOptions {
    * `OTEL_SERVICE_NAME` environment variable and config files override it.
    */
   name?: string;
+}
+
+/** An application described by `defineApplication()`: values, with nothing started. */
+export interface ApplicationDefinition extends ApplicationOptions {
+  readonly providers: readonly Provider[];
 }
 
 /** `stop()` did not finish within the shutdown timeout. */
@@ -68,11 +73,32 @@ export abstract class Application implements AsyncDisposable {
   get<T>(
     token: ProviderToken<T>,
     options: InjectOptions & { optional: true },
-  ): T | null;
+  ): T | undefined;
   get<T>(token: ProviderToken<T>, options?: InjectOptions): T;
-  get<T>(token: ProviderToken<T>, options?: InjectOptions): T | null {
+  get<T>(token: ProviderToken<T>, options?: InjectOptions): T | undefined {
     return this.injector.get(token, options);
   }
+}
+
+/**
+ * Describes an application once, for `bootstrapApplication()` to run and for
+ * `createTestApplication()` to test. Nothing starts here.
+ *
+ * ```ts
+ * // src/app.ts
+ * export const app = defineApplication({
+ *   name: 'notes',
+ *   providers: [provideDatabase(), provideRoutes(noteRoutes), provideHttp()],
+ * });
+ *
+ * // src/main.ts
+ * await bootstrapApplication(app);
+ * ```
+ */
+export function defineApplication(
+  application: ApplicationOptions,
+): ApplicationDefinition {
+  return { ...application, providers: application.providers ?? [] };
 }
 
 /** Creates an application without starting it. */
@@ -157,8 +183,7 @@ class StandardApplication extends Application {
       this.log?.info('Starting', {
         profiles: this.injector.get(ConfigService).profiles,
       });
-      for (const hook of this.injector.get(START_HOOKS, { optional: true }) ??
-        []) {
+      for (const hook of startHooks(this.injector)) {
         if (this.stopRequested) {
           break;
         }

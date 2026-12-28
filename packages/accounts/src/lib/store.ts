@@ -22,11 +22,11 @@ export class AccountStore {
   }
 
   async byId(id: string): Promise<Account | undefined> {
-    return this.rows().findOne({ where: { id } });
+    return this.rows().findOne({ id });
   }
 
   async byEmail(email: string): Promise<Account | undefined> {
-    return this.rows().findOne({ where: { email: normalized(email) } });
+    return this.rows().findOne({ email: normalized(email) });
   }
 
   async add(values: Partial<Account>): Promise<Account | undefined> {

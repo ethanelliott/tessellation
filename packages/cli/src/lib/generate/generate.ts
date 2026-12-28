@@ -1,9 +1,7 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 
-import { envFile, withProfile } from '../dev.js';
+import { database, databaseDependency, isInstalled } from '../database.js';
 import { type Dialect, DIALECTS } from '../templates/dialects.js';
 import { fill } from '../templates/fill.js';
 import {
@@ -110,12 +108,10 @@ function contextOf(options: GenerateOptions): Context {
 }
 
 function dialectOf(cwd: string): Dialect | undefined {
-  const manifest = read(cwd, 'package.json');
-  if (manifest === undefined) {
+  if (!existsSync(join(cwd, 'package.json'))) {
     throw new Error(`${cwd} has no package.json.`);
   }
-  const dialects = ['sqlite', 'postgres', 'oracle'] as const;
-  return dialects.find((name) => manifest.includes(`"@tessellation/${name}"`));
+  return databaseDependency(cwd);
 }
 
 function read(cwd: string, path: string): string | undefined {
@@ -207,16 +203,7 @@ function addRoutes(
     ...placeholders(names),
     DIALECT: dialect ?? '',
     EXTENSION: extensionOf(app),
-    OUTPUT: lines(
-      fields,
-      ({ name, output, optional }) =>
-        `    ${name}: ${output}${optional ? '.nullable()' : ''},`,
-    ),
-    INPUT: lines(
-      fields,
-      ({ name, input, optional }) =>
-        `  ${name}: ${input}${optional ? '.nullish()' : ''},`,
-    ),
+    COLUMNS: fields.map(({ name }) => `'${name}'`).join(', '),
     SAMPLE: lines(fields, ({ name, sample }) => `  ${name}: ${sample},`),
     PREFIX:
       /\bprovideHttp\(\{[^{}]*?\bprefix: '([^']*)'/.exec(app ?? '')?.[1] ??
@@ -272,31 +259,14 @@ function addMigration(
   { cwd, names, dialect = 'sqlite' }: Context,
   wanted: boolean,
 ): string[] {
-  const args = ['generate', `create_${names.table}`, '--schema', SCHEMA];
-  const program = `tessellation-${dialect}`;
-  const byHand = `Generate the migration: ${program} ${args.join(' ')}`;
-  const bin = wanted ? programOf(cwd, dialect) : undefined;
-  if (bin === undefined) {
-    return [byHand];
-  }
-  const { status } = spawnSync(
-    process.execPath,
-    [...envFile(cwd), bin, ...args],
-    { cwd, env: withProfile(process.env, undefined), stdio: 'inherit' },
-  );
-  return status === 0 ? [] : [byHand];
-}
-
-function programOf(cwd: string, dialect: Dialect): string | undefined {
-  try {
-    const manifest = createRequire(join(cwd, 'package.json')).resolve(
-      `@tessellation/${dialect}/package.json`,
-    );
-    return join(dirname(manifest), `dist/bin/tessellation-${dialect}.js`);
-    // eslint-disable-next-line tessellation/require-error-cause -- the package is not installed yet, so the migration is left to the reader.
-  } catch {
-    return undefined;
-  }
+  const args = ['generate', `create_${names.table}`];
+  const done =
+    wanted &&
+    isInstalled(cwd, dialect) &&
+    database({ args, dialect, cwd }) === 0;
+  return done
+    ? []
+    : [`Generate the migration: tessellation db ${args.join(' ')}`];
 }
 
 function placeholders(names: Names): Record<string, string> {

@@ -40,7 +40,7 @@ export class RequestTracer {
 }
 
 function requestMatcher(
-  settings: TracingSettings | null,
+  settings: TracingSettings | undefined,
 ): (request: HttpRequest) => boolean {
   const ignoresPath = pathMatcher(settings?.ignore ?? []);
   const ignoresAgent = agentMatcher(settings?.ignoreUserAgents ?? []);

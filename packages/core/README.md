@@ -92,8 +92,9 @@ and in everything the framework runs for you: route handlers, middleware,
 lifecycle hooks, jobs, workers and health checks. The injection context
 carries across `await`, so inject wherever it reads best. Code the framework
 didn't start, such as a module-level timer, has no context; wrap it in
-`runInInjectionContext(injector, fn)`. Its options are `optional`, `self` and
-`skipSelf`.
+`runInInjectionContext(injector, fn)`. With `{ optional: true }` it returns
+`undefined` when there is no provider; `self` and `skipSelf` say which injectors to
+look in.
 
 `injector.destroy()` releases what the injector created; see
 [Lifecycle](#lifecycle).
@@ -136,11 +137,13 @@ export const SearchConfig = defineConfig('search', {
   url: settings.string(/^https?:\/\//, 'an http(s) URL'),
   timeout: settings.duration().default('5s'),
   retries: settings.integer(0, 5).default(2),
+  sampleRate: settings.number(0, 1).default(1),
   limits: settings.nested({ results: settings.integer(1, 100).default(20) }),
 });
 ```
 
-A setting without a default is `undefined` when nothing sets it. Where the
+The bounds of `integer()` and `number()` can be left out. A setting without a
+default is `undefined` when nothing sets it. Where the
 application can't do without, end it with `.required()`: a missing value is
 then a problem in the `ConfigError`, and the type has no `undefined`:
 
@@ -239,9 +242,24 @@ Core reads the `application`, `logging`, `otel`, `health`, `metrics`, `tracing`,
 
 ## Lifecycle
 
-`bootstrapApplication()` starts the application and stops it gracefully on
-SIGTERM or SIGINT. `createApplication()` does the same without touching the
-process.
+`defineApplication()` describes an application, and nothing starts:
+
+```ts
+// src/app.ts
+export const app = defineApplication({
+  name: 'orders',
+  providers: [
+    provideObservability(),
+    provideDatabase({ tables: [orders] }),
+    provideRoutes(orderRoutes),
+    provideHttp(),
+  ],
+});
+```
+
+`bootstrapApplication(app)` starts it and stops it gracefully on SIGTERM or
+SIGINT. `createApplication(app)` does the same without touching the process, and
+[tests](#testing) start it with a configuration of their own.
 
 `application.processes` runs the application in several processes that share its
 ports, to use more than one CPU. See
@@ -275,14 +293,13 @@ Stopping happens in two steps:
 
 ```yaml
 application:
-  name: orders # service.name in exported telemetry; default "app"
+  name: orders # service.name in exported telemetry, and the title of the API's docs
   shutdownDelay: 5s
   shutdownTimeout: 20s
 ```
 
-`createApplication({ name })` and `bootstrapApplication({ name })` set the
-default for `application.name`; `OTEL_SERVICE_NAME` and config files override
-it.
+The `name` in `defineApplication()` is the default for `application.name`;
+`OTEL_SERVICE_NAME` and config files override it.
 
 ## Commands
 
@@ -347,8 +364,10 @@ with `--connect`. Start hooks have not run, so open what it needs in the check.
 
 ## Health probes
 
-`provideHealthServer()` serves `/livez` and `/readyz` on port 8081. List it
-first so probes answer during startup.
+`provideHealthServer()` serves `/livez` and `/readyz` on port 8081. It starts
+before everything else, wherever you list it, so probes answer during startup.
+`provideObservability()` is the health server, [metrics](#metrics) and
+[tracing](#tracing) in one.
 
 ```ts
 readinessCheck('database', () => inject(Database).ping(), {
@@ -839,7 +858,8 @@ const events = await inject(Weather).request('/stream');
 ```
 
 `get`, `post`, `put`, `patch` and `delete` send `json` and read JSON, checked
-against `schema` (any Standard Schema). `request()` returns the `Response` as
+against `schema` (any Standard Schema). To send a form instead, pass
+`body: new URLSearchParams({ ... })`, which sets the content type. `request()` returns the `Response` as
 soon as its headers arrive, for streaming; the timeout stops applying then.
 
 - Each attempt has a `timeout` (default 10s) and its own client span, which
@@ -1455,7 +1475,7 @@ answers a request with it.
 
 `createTestApplication()` from `@tessellation/core/testing` starts an
 application configured only by `config` (no files, profiles or environment)
-and keeps its log records in `app.logs`. `app.get(token)` resolves from the
+and keeps its log records in `logs`. `get(token)` resolves from the
 root injector. Packages add test defaults beneath `config`: the HTTP server
 serves in memory and opens no port, and the health server listens on a free
 port on `127.0.0.1`.
@@ -1464,14 +1484,14 @@ port on `127.0.0.1`.
 import { createTestApplication } from '@tessellation/core/testing';
 
 it('reports projects', async () => {
-  await using app = await createTestApplication({
-    providers: appProviders(),
+  await using running = await createTestApplication({
+    ...app,
     config: { postgres: { url } },
   });
 
-  await app.get(Jobs).trigger('project-report');
+  await running.get(Jobs).trigger('project-report');
 
-  expect(app.logs).toContainEqual(
+  expect(running.logs).toContainEqual(
     expect.objectContaining({ message: 'Project report' }),
   );
 });

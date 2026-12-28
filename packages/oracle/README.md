@@ -205,7 +205,7 @@ end;
 ```
 
 A program that is bundled or compiled, such as with `bun compile`, has no
-directory to read. `tessellation-oracle index` writes `migrations/index.ts`, which
+directory to read. `tessellation db index` writes `migrations/index.ts`, which
 exports all of them:
 
 ```ts
@@ -219,7 +219,7 @@ provideDatabase({ migrations, tables });
 - You can also list them yourself, each under the name of its file:
   `{ '0001_create_projects.ts': createProjects }`, with the text of the file for
   `.sql`.
-- Keep `oracle.migrations` in the config files: the `tessellation-oracle` command
+- Keep `oracle.migrations` in the config files: the `tessellation db` command
   works on that directory. Where it's there, the application warns on start about
   migrations that the list leaves out, and `doctor` reports them.
 - A database can go from the directory to the list and back. The program doesn't
@@ -250,7 +250,7 @@ const recent = await db.from(recipes).find({
 });
 ```
 
-`tessellation-oracle generate <name> --schema <module>` writes the migration the
+`tessellation db generate <name>` writes the migration the
 tables need, and `check` tells whether one is missing
 ([commands](../orm#migrations)). Both build the existing migrations first, in the
 schema of a user made for this alone, whose schema has to be empty and is
@@ -263,7 +263,7 @@ grant db_developer_role to scratch;
 
 ```sh
 ORACLE_SCRATCH_URL=oracle://scratch:scratch@localhost:1521/FREEPDB1 \
-  pnpm exec tessellation-oracle generate create_projects --schema src/schema.ts
+  pnpm exec tessellation db generate create_projects
 ```
 
 Oracle changes the type of a column in place only to make it wider. For any other

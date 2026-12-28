@@ -189,6 +189,45 @@ describe('settings', () => {
     });
   });
 
+  describe('numbers', () => {
+    const problemOf = (
+      setting: ReturnType<typeof settings.number>,
+      value: unknown,
+    ): string | undefined =>
+      validate(settingsSchema({ setting }), { setting: value }).issues?.[0]
+        ?.message;
+
+    it('takes any whole number without bounds', () => {
+      const schema = settingsSchema({ retries: settings.integer() });
+
+      expect(validate(schema, { retries: '-12' }).value).toEqual({
+        retries: -12,
+      });
+      expect(problemOf(settings.integer(), 1.5)).toBe('Expected an integer.');
+    });
+
+    it('takes fractions', () => {
+      const schema = settingsSchema({ share: settings.number(0, 1) });
+
+      expect(validate(schema, { share: '0.25' }).value).toEqual({
+        share: 0.25,
+      });
+      expect(problemOf(settings.number(), ' ')).toBe('Expected a number.');
+    });
+
+    it('names the bounds it has', () => {
+      expect(problemOf(settings.number(0, 1), 2)).toBe(
+        'Expected a number from 0 to 1.',
+      );
+      expect(problemOf(settings.integer(1), 0)).toBe(
+        'Expected an integer of 1 or more.',
+      );
+      expect(problemOf(settings.integer(undefined, 5), 6)).toBe(
+        'Expected an integer of 5 or less.',
+      );
+    });
+  });
+
   describe('required settings', () => {
     const AuthConfig = defineConfig('auth', {
       issuer: settings.string().required(),

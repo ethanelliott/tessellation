@@ -1,5 +1,4 @@
 application:
-  name: example-projects
   shutdownDelay: ${env:SHUTDOWN_DELAY:-0}
 
 logging:

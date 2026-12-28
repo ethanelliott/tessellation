@@ -12,8 +12,9 @@ import {
   type EventSchemas,
   type TypedEventSink,
 } from './event-routes.js';
+import type { HandlerResult, ResponseSchemas } from './handler-result.js';
 import { messageCodec } from './message-codec.js';
-import type { RedirectStatus, Reply } from './reply.js';
+import type { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 import type { RouteDocs } from './route-docs.js';
 import type { SseOptions, StreamCleanup } from './streaming.js';
@@ -46,26 +47,6 @@ export type PathParams<Path extends string> =
 type OwnParams<Path extends string, ParamsSchema> = ParamsSchema extends Schema
   ? Omit<PathParams<Path>, keyof Output<ParamsSchema>> & Output<ParamsSchema>
   : PathParams<Path>;
-
-/** A route's response schema, or schemas by status. */
-export type ResponseSchemas = Schema | Readonly<Record<number, Schema>>;
-
-type DeclaredResult<R> = R extends Schema
-  ? Output<R> | Reply<Output<R>, 200>
-  : R extends Readonly<Record<number, Schema>>
-    ? | { [S in keyof R & number]: Reply<Output<R[S]>, S> }[keyof R & number]
-      | (R extends { readonly 200: infer Ok extends Schema }
-          ? Output<Ok>
-          : never)
-    : unknown;
-
-/**
- * What a handler returns: a body (200) or a `Reply` with a status its
- * `response` declares, or a reply without a body: `undefined` (204),
- * `noContent()` or `redirect()`.
- */
-export type HandlerResult<R> =
-  DeclaredResult<R> | Reply<undefined, 204 | RedirectStatus> | undefined;
 
 /** A request body format a route accepts. */
 export type BodyType = 'json' | 'form' | 'multipart';
@@ -118,7 +99,11 @@ export interface RouteOptions<
    * strings, files are `File`s, and repeated fields become arrays.
    */
   accepts?: readonly BodyType[];
-  /** Response schemas. Only declared properties are serialized. */
+  /**
+   * The schema of the body, or schemas by status. Only declared properties are
+   * sent. A handler's plain value gets the only 2xx status there is, so with
+   * `{ 201: Note }` it can return the note itself.
+   */
   response?: Response;
   /** The API versions the route is in, with `provideApiVersions()`. Defaults to all of them. */
   versions?: VersionRange;

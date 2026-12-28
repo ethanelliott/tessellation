@@ -201,6 +201,15 @@
     "packages/orm": {
       "name": "@tessellation/orm",
       "version": "3.4.0",
+      "devDependencies": {
+        "zod": "^4.6.7",
+      },
+      "peerDependencies": {
+        "zod": ">=4.4.0",
+      },
+      "optionalPeers": [
+        "zod",
+      ],
     },
     "packages/postgres": {
       "name": "@tessellation/postgres",

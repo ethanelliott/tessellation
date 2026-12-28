@@ -213,7 +213,7 @@ export class HealthService {
 }
 
 function uniqueChecks(
-  checks: readonly HealthCheck[] | null,
+  checks: readonly HealthCheck[] | undefined,
   kind: string,
 ): readonly HealthCheck[] {
   const seen = new Set<string>();

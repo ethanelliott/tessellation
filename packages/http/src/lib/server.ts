@@ -1,7 +1,7 @@
 import {
+  ApplicationConfig,
   type ConfigValues,
   inject,
-  InjectionToken,
   Injector,
   Logger,
   MetricsRegistry,
@@ -18,6 +18,7 @@ import {
 } from '@tessellation/core/integration';
 
 import { API_VERSIONS } from './api-versions.js';
+import { checkStrategies } from './auth/check-strategies.js';
 import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
@@ -34,10 +35,11 @@ import {
 } from './load-shedding.js';
 import { startedEngines } from './memory-exchange.js';
 import { openApiCommand } from './openapi-command.js';
+import { HTTP_APP, HTTP_MIDDLEWARE, HTTP_ROUTES } from './provide-routes.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import { RequestTracer } from './request-tracer.js';
 import { RouteTools } from './route-tools.js';
-import type { Middleware, RouteTree } from './routes.js';
+import type { Middleware } from './routes.js';
 import { securityHeaders } from './security-headers.js';
 import { securitySummary } from './security-summary.js';
 import { SEPARATE_ROUTES } from './separate-routes.js';
@@ -63,48 +65,6 @@ export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
   prefix?: string;
 }
 
-interface HttpApp {
-  readonly prefix: string | undefined;
-}
-
-const HTTP_ROUTES = new InjectionToken<RouteTree[]>('HTTP_ROUTES');
-
-/**
- * Adds route trees to the HTTP server, from whichever module provides them.
- * Routes are matched in provider order.
- *
- * @example
- * ```ts
- * export function provideProjects(): Provider[] {
- *   return [provideRoutes(projectRoutes, taskRoutes), ProjectStore];
- * }
- * ```
- */
-export function provideRoutes(...trees: RouteTree[]): Provider[] {
-  return trees.map((tree) =>
-    provide(HTTP_ROUTES, { useValue: tree, multi: true }),
-  );
-}
-
-const HTTP_MIDDLEWARE = new InjectionToken<Middleware[]>('HTTP_MIDDLEWARE');
-
-/**
- * Adds middleware that runs for every route. Middleware runs in provider
- * order, outermost first, from whichever module provides it.
- *
- * @example
- * ```ts
- * providers: [provideHttpMiddleware(serverTiming), provideHttp()]
- * ```
- */
-export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
-  return middleware.map((entry) =>
-    provide(HTTP_MIDDLEWARE, { useValue: entry, multi: true }),
-  );
-}
-
-const HTTP_APP = new InjectionToken<HttpApp>('HTTP_APP');
-
 const ABORT_GRACE = 1000;
 
 /** The HTTP server. Listens on start and drains gracefully on shutdown. */
@@ -112,6 +72,7 @@ export class HttpServer implements AsyncDisposable {
   /** The `http` config section, over the settings given to `provideHttp()`. */
   readonly settings: HttpSettings = inject(HttpConfig);
   private readonly app = inject(HTTP_APP);
+  private readonly name = inject(ApplicationConfig).name;
   private readonly routes = inject(HTTP_ROUTES, { optional: true }) ?? [];
   private readonly separate = (
     inject(SEPARATE_ROUTES, { optional: true }) ?? []
@@ -159,6 +120,7 @@ export class HttpServer implements AsyncDisposable {
     }
     this.shedding = this.createShedding();
     const routes = this.compile();
+    checkStrategies(routes, this.authStrategies);
     this.urls.register(routes);
     const engine = this.createEngine(routes);
     this.engine = engine;
@@ -264,7 +226,7 @@ export class HttpServer implements AsyncDisposable {
   }
 
   private apiOptions(): ApiOptions {
-    const { title, version, description } = this.settings.docs;
+    const { title = this.name, version, description } = this.settings.docs;
     return {
       title,
       version,

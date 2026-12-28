@@ -33,7 +33,7 @@ websocat ws://localhost:3000/api/projects/<id>/live
 
 ## Code
 
-- `src/app.ts`: every provider, in one list. `src/main.ts` boots it.
+- `src/app.ts`: the application: every provider, in one list. `src/main.ts` runs it.
 - `src/config.ts`: the `auth` and `projects` config sections, as zod schemas.
 - `src/projects/schema.ts`: the tables, with `@tessellation/orm`. Start-up
   compares them with the database after migrations run.

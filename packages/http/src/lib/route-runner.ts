@@ -3,6 +3,7 @@ import { type Logger, runInInjectionContext } from '@tessellation/core';
 import { describeValue } from './describe.js';
 import type { ErrorResponder } from './error-responder.js';
 import { badRequest, serviceUnavailable } from './errors.js';
+import { toReply } from './plain-reply.js';
 import { Reply } from './reply.js';
 import { openUpload, readBody } from './request-body.js';
 import { RequestDeadlines } from './request-deadlines.js';
@@ -122,8 +123,19 @@ export class RouteRunner {
           ? inputs.then((resolved) => this.handle(call, resolved))
           : this.handle(call, inputs);
       return result instanceof Promise
-        ? result.then(toReply, (error: unknown) => this.failed(call, error))
-        : toReply(result);
+        ? result.then(
+            (value: unknown) => this.answer(call, value),
+            (error: unknown) => this.failed(call, error),
+          )
+        : toReply(result, call.route);
+    } catch (error) {
+      return this.failed(call, error);
+    }
+  }
+
+  private answer(call: RouteCall, value: unknown): Reply {
+    try {
+      return toReply(value, call.route);
     } catch (error) {
       return this.failed(call, error);
     }
@@ -181,19 +193,6 @@ export class RouteRunner {
     }
     return checked({ params, query: validQuery, body }, issues);
   }
-}
-
-function isReply(value: unknown): value is Reply {
-  return value instanceof Reply;
-}
-
-function toReply(value: unknown): Reply {
-  if (isReply(value)) {
-    return value;
-  }
-  return value === undefined
-    ? new Reply(204, undefined)
-    : new Reply(200, value);
 }
 
 interface PartialInputs {

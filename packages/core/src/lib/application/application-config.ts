@@ -1,10 +1,6 @@
 import { defineConfig } from '../config/config-section.js';
-import {
-  duration,
-  integer,
-  type Settings,
-  string,
-} from '../config/settings-schema.js';
+import { integer } from '../config/numeric-settings.js';
+import { duration, type Settings, string } from '../config/settings-schema.js';
 
 const shape = {
   /** The service's name: `service.name` in everything exported over OTLP. */

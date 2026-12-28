@@ -256,7 +256,9 @@ export function columnOf(table: AnyTable, key: string): AnyColumn {
 export function scopeOf(table: AnyTable): Record<string, unknown> {
   const { scoped } = metaOf(table);
   return Object.fromEntries(
-    scoped.map((key) => [key, columnOf(table, key).config.scopedTo?.()]),
+    scoped
+      .map((key) => [key, columnOf(table, key).config.scopedTo?.()] as const)
+      .filter(([, value]) => value !== undefined),
   );
 }
 

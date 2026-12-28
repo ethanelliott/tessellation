@@ -56,14 +56,14 @@ blockExoticSubdeps: false
 `tessellation new` writes that file for you.
 
 [What is Tessellation?](docs/introduction.md) says how it works and when to use
-something else. [Getting started](docs/getting-started.md) builds a small API step by step,
+something else, and [design principles](docs/design.md) why it is the way it is. [Getting started](docs/getting-started.md) builds a small API step by step,
 from the first route to tests and production probes. The [cookbook](docs/cookbook.md)
 has recipes for common tasks, and the [security](docs/security.md) and
 [deployment](docs/deployment.md) guides cover going to production. The
 [configuration reference](docs/config-reference.md) lists every setting.
 
-Release notes are in [CHANGELOG.md](CHANGELOG.md). If you come from version 2,
-read [Upgrading from 2.4 to 3.0](docs/upgrading-to-3.md).
+Release notes are in [CHANGELOG.md](CHANGELOG.md). If you come from version 3,
+read [Upgrading from 3 to 4](docs/upgrading-to-4.md).
 
 In an Nx workspace, `nx migrate @tessellation/core@latest` updates all the
 packages together, and `nx migrate --run-migrations` then rewrites your code for

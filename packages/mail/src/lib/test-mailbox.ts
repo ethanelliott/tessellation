@@ -12,8 +12,9 @@ import {
  *
  * ```ts
  * const mailbox = new TestMailbox();
- * const app = createApplication({
- *   providers: [...appProviders, provideTestMail(mailbox)],
+ * const running = await createTestApplication({
+ *   ...app,
+ *   providers: [...app.providers, provideTestMail(mailbox)],
  * });
  * expect(mailbox.messages[0]?.subject).toBe('Welcome');
  * ```

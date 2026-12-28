@@ -1,8 +1,9 @@
 # @tessellation/cli
 
 The `tessellation` command: `new` scaffolds an application, `dev` runs it and
-restarts it when its files change, `run` runs one of its commands, `doctor`
-looks for mistakes before production, and `generate` adds tables and routes. Needs Node.js 26 or later.
+restarts it when its files change, `run` runs one of its commands, `db` makes and
+applies migrations, `doctor` looks for mistakes before production, and `generate`
+adds tables and routes. Needs Node.js 26 or later.
 
 ```sh
 pnpm dlx @tessellation/cli new notes
@@ -20,8 +21,8 @@ tessellation new <directory> [--database sqlite|postgres|oracle|none]
 Creates the application that [getting started](../../docs/getting-started.md)
 builds, ready to run:
 
-- `src/app.ts`, the application's providers: a health server with metrics, the
-  database, the routes and the HTTP server under `/api`.
+- `src/app.ts`, the application: health probes, metrics and tracing, the database,
+  the routes and the HTTP server under `/api`.
 - Routes with request and response schemas: notes backed by the database, or
   a hello route with `--database none`.
 - `src/app.spec.ts`, tests that start the application in memory.
@@ -86,6 +87,24 @@ Runs a command that the application adds with
 It loads `.env`, selects the config profile and enables source maps like `dev`. Without a command it
 lists them. `tessellation run openapi openapi.json` comes with
 `@tessellation/http`.
+
+## `tessellation db`
+
+```sh
+tessellation db generate <name> [--schema <module>]
+tessellation db check
+tessellation db migrate
+tessellation db status
+tessellation db rollback [--steps <n>]
+tessellation db index
+```
+
+Makes [migrations](../orm#migrations) from the tables in `src/schema.ts`, and
+applies them. It finds the application's database package by itself. When there are
+several, choose one with `--dialect sqlite`, `postgres` or `oracle`.
+
+It loads `.env` and selects the `dev` config profile, or `--profile`, like `dev`
+does. `tessellation db help` lists every option.
 
 ## `tessellation doctor`
 
@@ -161,8 +180,8 @@ those that shouldn't be.
 
 ## From code
 
-`scaffold()`, `generate()`, `dev()`, `runInApplication()` and `runCli()` are exported for tools that build on
-them:
+`scaffold()`, `generate()`, `database()`, `dev()`, `runInApplication()` and
+`runCli()` are exported for tools that build on them:
 
 ```ts
 import { scaffold } from '@tessellation/cli';

@@ -212,15 +212,15 @@ describe('Injector', () => {
       );
     });
 
-    it('returns null for a missing optional dependency', () => {
+    it('returns undefined for a missing optional dependency', () => {
       class MaybeDb {
         readonly url = inject(URL_TOKEN, { optional: true });
       }
 
       const injector = Injector.create({ providers: [MaybeDb] });
 
-      expect(injector.get(MaybeDb).url).toBeNull();
-      expect(injector.get(URL_TOKEN, { optional: true })).toBeNull();
+      expect(injector.get(MaybeDb).url).toBeUndefined();
+      expect(injector.get(URL_TOKEN, { optional: true })).toBeUndefined();
     });
 
     it('detects circular dependencies', () => {
@@ -440,7 +440,9 @@ describe('Injector', () => {
 
       expect(child.get(URL_TOKEN, { skipSelf: true })).toBe('parent');
       expect(child.get(URL_TOKEN, { self: true })).toBe('child');
-      expect(empty.get(URL_TOKEN, { self: true, optional: true })).toBeNull();
+      expect(
+        empty.get(URL_TOKEN, { self: true, optional: true }),
+      ).toBeUndefined();
       expect(() => empty.get(URL_TOKEN, { self: true })).toThrow(
         NoProviderError,
       );
@@ -530,7 +532,7 @@ describe('Injector', () => {
       expect(() => injector.get(PreciseClock)).toThrow(
         'PreciseClock has no members at runtime',
       );
-      expect(injector.get(Clock, { optional: true })).toBeNull();
+      expect(injector.get(Clock, { optional: true })).toBeUndefined();
     });
 
     it('creates classes with members only from a base class or fields', () => {
@@ -597,7 +599,9 @@ describe('Injector', () => {
       }
       const root = Injector.create();
 
-      expect(root.get(Service, { skipSelf: true, optional: true })).toBeNull();
+      expect(
+        root.get(Service, { skipSelf: true, optional: true }),
+      ).toBeUndefined();
     });
 
     it('creates root-provided tokens for self only at the root', () => {
@@ -608,7 +612,9 @@ describe('Injector', () => {
       const child = Injector.create({ parent: root });
 
       expect(root.get(Service, { self: true })).toBeInstanceOf(Service);
-      expect(child.get(Service, { self: true, optional: true })).toBeNull();
+      expect(
+        child.get(Service, { self: true, optional: true }),
+      ).toBeUndefined();
     });
 
     it('disposes root-provided instances when the root is destroyed', async () => {

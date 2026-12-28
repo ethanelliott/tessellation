@@ -1,17 +1,14 @@
 import { inject } from '@tessellation/core';
-import { created, principal, routes } from '@tessellation/http';
+import { principal, routes } from '@tessellation/http';
+import { rowSchema } from '@tessellation/orm/zod';
 import { z } from 'zod';
 
 import { ProjectStore } from './project-store.ts';
+import { tasks } from './schema.ts';
 
-const Task = z
-  .object({
-    id: z.uuid(),
-    title: z.string(),
-    done: z.boolean(),
-    createdBy: z.string(),
-  })
-  .meta({ id: 'Task' });
+const Task = rowSchema(tasks, ['id', 'title', 'done', 'createdBy']).meta({
+  id: 'Task',
+});
 
 export const taskRoutes = routes(
   '/tasks',
@@ -30,14 +27,12 @@ export const taskRoutes = routes(
       operationId: 'addTask',
       body: z.object({ title: z.string().trim().min(1).max(200) }),
       response: { 201: Task },
-      handler: async ({ params, body }) => {
-        const task = await inject(ProjectStore).addTask(
+      handler: ({ params, body }) =>
+        inject(ProjectStore).addTask(
           params.projectId,
           body.title,
           principal().id,
-        );
-        return created(task);
-      },
+        ),
     }),
     r.patch('/:taskId', {
       summary: 'Update a task',

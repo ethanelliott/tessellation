@@ -2,6 +2,7 @@ import type { ListOperator, QueryDialect, SqlFragment } from './dialect.js';
 
 type Operator =
   | ListOperator
+  | 'absent'
   | '='
   | '<>'
   | '>'
@@ -12,7 +13,8 @@ type Operator =
   | 'like'
   | 'ilike'
   | 'between'
-  | 'matching';
+  | 'matching'
+  | 'containing';
 
 /** A comparison in a `where`, from `gt()`, `anyOf()` and the like. */
 export class Condition<T> {
@@ -64,6 +66,8 @@ export function comparison<Q extends SqlFragment>(
       );
     case 'like':
       return sql`${name} like ${first}`;
+    case 'containing':
+      return sql`lower(${name}) like lower(${first}) escape '\\'`;
     case 'ilike':
       return sql`lower(${name}) like lower(${first})`;
     case '<>':

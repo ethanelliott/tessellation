@@ -46,34 +46,24 @@ r.get('/', {
   handler: ({ query }) =>
     inject(Database)
       .from(notes)
-      .page({
-        orderBy: { id: 'desc' },
-        limit: query.limit,
-        after: query.after,
-      }),
+      .page({ orderBy: { id: 'desc' }, ...query }),
 });
 ```
 
 Rows are sorted by `orderBy`, then by the primary key, so any column works,
 such as a `createdAt` timestamp. The client passes
 `next` back as `after` until there is none. A cursor that was changed, or made
-for another order, throws `CursorError`; map it to a 400 once:
-
-```ts
-provideErrorMappers(
-  mapError(CursorError, (error) => badRequest(error.message)),
-);
-```
+for another order, is answered with a 400.
 
 For numbered pages, `find()` takes `limit` and `offset`, and `count()` gives
 the total.
 
 ## Filter and search
 
-Optional query parameters become conditions only when they are given:
+`optional()` makes a condition of a query parameter only when it is given:
 
 ```ts
-import { gte, ilike } from '@tessellation/orm';
+import { gte, includes, optional } from '@tessellation/orm';
 
 const Filters = z.object({
   q: z.string().min(1).optional(),
@@ -85,17 +75,16 @@ handler: ({ query }) =>
     .from(recipes)
     .find({
       where: {
-        ...(query.q === undefined ? {} : { name: ilike(`%${query.q}%`) }),
-        ...(query.minServings === undefined
-          ? {}
-          : { servings: gte(query.minServings) }),
+        name: optional(query.q, includes),
+        servings: optional(query.minServings, gte),
       },
       orderBy: { name: 'asc' },
     }),
 ```
 
-Values are always sent as parameters, so a `q` of `'; drop table` is just a
-string that matches nothing. `or`, `and` and `not` combine conditions; see
+Without `optional()`, a value that is `undefined` throws, so that a filter that
+went missing by mistake doesn't show every row. Values are always sent as
+parameters, and `includes()` takes them literally: a `q` of `50%` finds that text. `or`, `and` and `not` combine conditions; see
 [queries](../packages/orm#queries).
 
 ## Report totals
@@ -151,11 +140,12 @@ export const Receipts = defineQueue<{ orderId: string }>('receipts');
 
 r.post('/orders', {
   body: NewOrder,
+  response: { 201: Order },
   handler: ({ body }) =>
     inject(Database).transaction(async () => {
       const order = await inject(Orders).create(body);
       await inject(Receipts).add({ orderId: order.id });
-      return created(order);
+      return order;
     }),
 });
 
@@ -206,8 +196,11 @@ into responses in one place, instead of every handler catching them:
 
 ```ts
 export class OutOfStock extends Error {
-  constructor(readonly sku: string) {
+  readonly sku: string;
+
+  constructor(sku: string) {
     super(`${sku} is out of stock.`);
+    this.sku = sku;
   }
 }
 
@@ -236,17 +229,11 @@ development, `http.errors.stack: true` puts the stack in the response too.
 ## Keep edits from overwriting each other
 
 Give the table a `version()` column, send it with the row, and have clients
-send it back. An edit of a row that someone else has changed since is refused:
+send it back. An edit of a row that someone else has changed since is refused with a 409:
 
 ```ts
-provideErrorMappers(
-  mapError(StaleRowError, () =>
-    conflict('Someone else changed this page. Reload it and try again.'),
-  ),
-);
-
 r.patch('/pages/:id', {
-  params: z.object({ id: z.coerce.number() }),
+  params: paramsSchema(pages, ['id']),
   body: z.object({ version: z.int(), body: z.string() }),
   handler: ({ params, body: { version, ...changes } }) =>
     inject(Database)
@@ -313,9 +300,10 @@ methods), and checked against the schema. In tests, answer for the service
 with `FETCH`:
 
 ```ts
-await using app = await createTestApplication({
+await using running = await createTestApplication({
+  ...app,
   providers: [
-    ...appProviders(),
+    ...app.providers,
     provide(FETCH, {
       useValue: async () => Response.json({ id: 'inv-1', total: 42 }),
     }),
@@ -575,9 +563,9 @@ needs. SQLite in memory gives every test its own empty database, with the
 migrations applied:
 
 ```ts
-async function start(): Promise<TestApplication> {
+function start(): Promise<TestApplication> {
   return createTestApplication({
-    providers: appProviders(),
+    ...app,
     config: {
       sqlite: { path: ':memory:', migrations: 'migrations' },
       signup: { allowedDomains: ['example.com'] },
@@ -586,9 +574,9 @@ async function start(): Promise<TestApplication> {
 }
 
 it('refuses other domains', async () => {
-  await using app = await start();
+  await using running = await start();
 
-  const response = await testClient(app).post('/api/signup', {
+  const response = await testClient(running).post('/api/signup', {
     email: 'ada@elsewhere.org',
   });
 
@@ -616,9 +604,9 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => database[Symbol.asyncDispose]());
 
-async function start(): Promise<TestApplication> {
+function start(): Promise<TestApplication> {
   return createTestApplication({
-    providers: appProviders(),
+    ...app,
     config: { postgres: { ...database.settings, migrations: 'migrations' } },
   });
 }

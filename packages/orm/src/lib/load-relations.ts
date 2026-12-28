@@ -1,4 +1,4 @@
-import { checkConditions } from './names-rows.js';
+import { settleWhere } from './settle-where.js';
 import { type AnyRelation, type AnyTable, metaOf, tableName } from './table.js';
 import { anyOf, LinkedTo } from './where.js';
 
@@ -115,7 +115,7 @@ async function fetch(
     ).values(),
   ];
   const { select, where = {} } = options;
-  checkConditions(where);
+  settleWhere(where, relation.target);
   const hidden = select !== undefined && !select.includes(relation.to);
   const target = repository.related(relation.target);
   const grouped = new Map<unknown, Loaded[]>();

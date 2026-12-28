@@ -7,8 +7,10 @@ import { checkUploadLimit, ownBodyLimit } from './body-limit-option.js';
 import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
+import type { ResponseSchemas } from './handler-result.js';
 import { checkIdempotent } from './idempotency.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { type PlainReplies, plainReplies } from './plain-reply.js';
 import { checkCached } from './response-cache.js';
 import type { RouteDocs } from './route-docs.js';
 import { parsePattern } from './router.js';
@@ -17,7 +19,6 @@ import type {
   GroupDefinition,
   HttpMethod,
   Middleware,
-  ResponseSchemas,
   RouteDefinition,
   RouteNode,
 } from './routes.js';
@@ -47,6 +48,7 @@ export interface CompiledRoute {
   readonly upload: UploadBody | undefined;
   readonly bodyLimit: number | undefined;
   readonly responses: ReadonlyMap<number, Schema>;
+  readonly plain: PlainReplies;
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
   readonly handler: RouteDefinition['options']['handler'];
@@ -211,6 +213,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     upload,
     bodyLimit: upload?.limit ?? scope.bodyLimit,
     responses,
+    plain: plainReplies(responses),
     middleware,
     providers: scope.providers,
     versions: scope.versions,

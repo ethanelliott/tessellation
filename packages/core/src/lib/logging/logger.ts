@@ -190,7 +190,7 @@ function rootState(): LoggerState {
 function withExport(sink: LogSink): LogSink {
   const target = otlpTarget('logs');
   const otel = inject(OtelConfig, { optional: true });
-  if (target === undefined || otel === null) {
+  if (target === undefined || otel === undefined) {
     return sink;
   }
   const exporting = otlpLogSink(sink, { ...target, level: otel.logs.level });

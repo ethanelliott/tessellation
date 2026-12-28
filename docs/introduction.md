@@ -6,7 +6,11 @@ sign-in, background jobs, logs and metrics) as packages that are made to work
 together.
 
 ```ts
-import { bootstrapApplication, inject } from '@tessellation/core';
+import {
+  bootstrapApplication,
+  defineApplication,
+  inject,
+} from '@tessellation/core';
 import { provideHttp, provideRoutes, routes } from '@tessellation/http';
 
 class Greeter {
@@ -21,9 +25,12 @@ const greetings = routes('/hello', (r) => [
   }),
 ]);
 
-await bootstrapApplication({
+const app = defineApplication({
+  name: 'greeter',
   providers: [provideRoutes(greetings), provideHttp()],
 });
+
+await bootstrapApplication(app);
 ```
 
 ## How it works
@@ -36,9 +43,12 @@ await bootstrapApplication({
   [dependency injection](../packages/core#dependency-injection).
 - **Types come from what you already wrote.** A route's schemas type its
   handler, its OpenAPI document and its [client](../packages/http#typed-client).
-  A table's definition types its rows and queries, and
-  [generates its migrations](../packages/orm#migrations).
+  A table's definition types its rows and queries,
+  [generates its migrations](../packages/orm#migrations) and makes the
+  [schemas of the routes](../packages/orm#schemas-for-routes) that use it.
 - **There is no build step.** Node.js runs the TypeScript files as they are.
+
+[Design principles](design.md) says why.
 
 ## What it runs on
 

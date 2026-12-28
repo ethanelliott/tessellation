@@ -209,7 +209,11 @@ export class Jobs {
     if (this.states.has(job.name)) {
       throw new Error(`Two jobs are named "${job.name}".`);
     }
-    if (job.exclusive === true && !backend.exclusive && this.lock === null) {
+    if (
+      job.exclusive === true &&
+      !backend.exclusive &&
+      this.lock === undefined
+    ) {
       throw new Error(
         `Job "${job.name}" is exclusive, which needs a backend that runs each occurrence once, such as jobs.backend: bullmq, or a JOB_LOCK shared by every instance, such as provideJobLock() from @tessellation/postgres or @tessellation/oracle.`,
       );
