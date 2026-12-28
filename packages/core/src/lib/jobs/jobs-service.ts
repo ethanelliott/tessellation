@@ -8,8 +8,9 @@ import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
 import { MetricsRegistry } from '../metrics/registry.js';
 import { supervisedProcess } from '../processes/supervised-process.js';
+import { tracedOnFailure } from '../tracing/failure-trace.js';
 import { randomHex } from '../tracing/ids.js';
-import { type Span, Tracer } from '../tracing/tracing.js';
+import { type Span, Tracer, untraced } from '../tracing/tracing.js';
 import {
   abortAfter,
   describeSchedule,
@@ -276,18 +277,22 @@ export class Jobs {
 
     const traced = withLogFields(
       { job: job.name, runId: run.context.runId },
-      () =>
-        this.tracer.span(
-          `job ${job.name}`,
-          (span) => this.runTraced(run, span),
-          { kind: 'consumer' },
-        ),
+      () => this.inSpan(job, (span) => this.runTraced(run, span)),
     );
     state.running = traced.finally(() => {
       clearTimeout(timer);
       this.finishRun(run);
     });
     return state.running;
+  }
+
+  private inSpan(
+    { name, trace }: JobDefinition,
+    run: (span: Span) => Promise<void>,
+  ): Promise<void> {
+    return tracedAs(trace, () =>
+      this.tracer.span(`job ${name}`, run, { kind: 'consumer' }),
+    );
   }
 
   private skipOverlapping(
@@ -377,6 +382,13 @@ export class Jobs {
         outcome: state.lastOutcome ?? 'success',
       });
   }
+}
+
+function tracedAs<R>(trace: JobDefinition['trace'], run: () => R): R {
+  if (trace === 'failures') {
+    return tracedOnFailure(run);
+  }
+  return trace === false ? untraced(run) : run();
 }
 
 function schedulesHere(): boolean {

@@ -5,6 +5,7 @@ import { withLogFields } from '../logging/log-context.js';
 import { Logger } from '../logging/logger.js';
 import { RECORDERS } from '../recording/recorder.js';
 import { errorMessage } from '../util/errors.js';
+import { CurrentFailureTrace } from './failure-trace.js';
 import { randomHex } from './ids.js';
 
 /** Identifies a span within a trace (W3C Trace Context). */
@@ -159,14 +160,17 @@ export class Tracer {
     }
 
     const parent = options.parent ?? ActiveSpan.get();
+    const sampled =
+      Untraced.get() !== true &&
+      (parent?.sampled ?? Math.random() < sampleRate);
+    const failureTrace = CurrentFailureTrace.get();
     const span = new SpanRecord(name, options.kind ?? 'internal', {
       traceId: parent?.traceId ?? randomHex(16),
       spanId: randomHex(8),
       parentSpanId: parent?.spanId,
-      sampled:
-        Untraced.get() !== true &&
-        (parent?.sampled ?? Math.random() < sampleRate),
+      sampled: sampled && failureTrace === undefined,
     });
+    failureTrace?.begin(span, sampled);
     if (options.attributes !== undefined) {
       Object.assign(span.attributes, options.attributes);
     }
@@ -204,14 +208,16 @@ export class Tracer {
       span.status = 'error';
       span.statusMessage ??= errorMessage(error);
     }
-    const exporters = span.sampled ? this.exporters : [];
-    if (exporters.length > 0 || this.recorders.length > 0) {
-      const finished = span.finish();
-      for (const recorder of this.recorders) {
-        recorder?.span?.(finished);
-      }
-      for (const exporter of exporters) {
-        this.exportTo(exporter, finished);
+    if (this.exporters.length === 0 && this.recorders.length === 0) {
+      return;
+    }
+    const finished = span.finish();
+    for (const recorder of this.recorders) {
+      recorder?.span?.(finished);
+    }
+    for (const exported of spansToExport(finished)) {
+      for (const exporter of this.exporters) {
+        this.exportTo(exporter, exported);
       }
     }
   }
@@ -229,6 +235,14 @@ export class Tracer {
       }
     }
   }
+}
+
+function spansToExport(span: FinishedSpan): readonly FinishedSpan[] {
+  const failureTrace = CurrentFailureTrace.get();
+  if (failureTrace !== undefined && Untraced.get() !== true) {
+    return failureTrace.end(span);
+  }
+  return span.sampled ? [span] : [];
 }
 
 export function dropSpan(span: Span): void {
