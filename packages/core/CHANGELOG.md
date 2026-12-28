@@ -1,3 +1,11 @@
+## 3.4.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** send min and max with OTLP histogram deltas ([#328](https://github.com/ethanelliott/tessellation/pull/328))
+- **core:** let an HTTP client wait longer after a 429 ([#322](https://github.com/ethanelliott/tessellation/pull/322))
+- **http:** leave clients out of traces by user agent ([#320](https://github.com/ethanelliott/tessellation/pull/320))
+
 ## 3.3.0 (2026-12-27)
 
 ### 🩹 Fixes

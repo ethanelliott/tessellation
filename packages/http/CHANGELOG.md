@@ -1,3 +1,11 @@
+## 3.4.0 (2026-12-28)
+
+### 🚀 Features
+
+- **http:** let testClient() read a stream as it comes ([#329](https://github.com/ethanelliott/tessellation/pull/329))
+- **http:** limit the body per route or group ([#327](https://github.com/ethanelliott/tessellation/pull/327))
+- **http:** leave clients out of traces by user agent ([#320](https://github.com/ethanelliott/tessellation/pull/320))
+
 ## 3.3.0 (2026-12-27)
 
 ### 🚀 Features

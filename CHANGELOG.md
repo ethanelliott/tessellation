@@ -1,3 +1,18 @@
+## 3.4.0 (2026-12-28)
+
+### 🚀 Features
+
+- **core:** let an HTTP client wait longer after a 429 ([#322](https://github.com/ethanelliott/tessellation/pull/322))
+- **core:** send min and max with OTLP histogram deltas ([#328](https://github.com/ethanelliott/tessellation/pull/328))
+- **http:** leave clients out of traces by user agent ([#320](https://github.com/ethanelliott/tessellation/pull/320))
+- **http:** limit the body per route or group ([#327](https://github.com/ethanelliott/tessellation/pull/327))
+- **http:** let testClient() read a stream as it comes ([#329](https://github.com/ethanelliott/tessellation/pull/329))
+- **orm:** add timestamp({ timeZone: false }) ([#330](https://github.com/ethanelliott/tessellation/pull/330))
+
+### 🩹 Fixes
+
+- **postgres:** write baselines that compile with noUncheckedIndexedAccess ([#319](https://github.com/ethanelliott/tessellation/pull/319))
+
 ## 3.3.0 (2026-12-27)
 
 ### 🚀 Features

@@ -1,3 +1,9 @@
+## 3.4.0 (2026-12-28)
+
+### 🩹 Fixes
+
+- **postgres:** write baselines that compile with noUncheckedIndexedAccess ([#319](https://github.com/ethanelliott/tessellation/pull/319))
+
 ## 3.3.0 (2026-12-27)
 
 This was a version bump only for cli to align it with other projects, there were no code changes.

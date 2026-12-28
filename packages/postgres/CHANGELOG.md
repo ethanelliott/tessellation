@@ -1,3 +1,13 @@
+## 3.4.0 (2026-12-28)
+
+### 🚀 Features
+
+- **orm:** add timestamp({ timeZone: false }) ([#330](https://github.com/ethanelliott/tessellation/pull/330))
+
+### 🩹 Fixes
+
+- **postgres:** write baselines that compile with noUncheckedIndexedAccess ([#319](https://github.com/ethanelliott/tessellation/pull/319))
+
 ## 3.3.0 (2026-12-27)
 
 ### 🩹 Fixes
