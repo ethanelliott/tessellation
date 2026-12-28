@@ -56,6 +56,14 @@
     "bullmq": "^6.7.10",
     "ioredis": "^6.1.0"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

@@ -11,6 +11,9 @@
       ],
       "project": ["tools/**/*.{ts,mts}"]
     },
+    "packages/core": {
+      "entry": ["src/migrations/v*/*.ts"]
+    },
     "benchmarks/http": {
       "entry": ["engine.mjs", "servers/*.mjs"],
       "project": ["**/*.mjs"]

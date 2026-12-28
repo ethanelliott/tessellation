@@ -10,18 +10,38 @@ const Manifest = z.object({
     z.union([z.string(), z.object({ [SOURCE]: z.string() })]),
   ),
   bin: z.record(z.string(), z.string()).default({}),
+  'nx-migrations': z.object({ migrations: z.string().optional() }).optional(),
 });
 
-function sourceOfBin(output: string): string {
+const Migrations = z.object({
+  generators: z.record(z.string(), z.object({ implementation: z.string() })),
+});
+
+function sourceOf(output: string): string {
   return output.replace('./dist/', './src/').replace(/\.js$/, '.ts');
 }
 
-export function entryPoints(manifest: unknown): string[] {
+export function migrationsFile(manifest: unknown): string | undefined {
+  return Manifest.parse(manifest)['nx-migrations']?.migrations;
+}
+
+export function implementations(migrations: unknown): string[] {
+  const { generators } = Migrations.parse(migrations);
+  return Object.values(generators).map(
+    ({ implementation }) => implementation.split('#')[0],
+  );
+}
+
+export function entryPoints(manifest: unknown, migrations?: unknown): string[] {
   const { exports, bin } = Manifest.parse(manifest);
   const modules = Object.values(exports).flatMap((target) =>
     typeof target === 'string' ? [] : [target[SOURCE]],
   );
-  return [...modules, ...Object.values(bin).map(sourceOfBin)];
+  const outputs = [
+    ...Object.values(bin),
+    ...(migrations === undefined ? [] : implementations(migrations)),
+  ];
+  return [...new Set([...modules, ...outputs.map(sourceOf)])];
 }
 
 export function bundle(directory: string, entries: string[]): void {

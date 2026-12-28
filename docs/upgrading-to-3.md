@@ -12,6 +12,40 @@ the application with each of its profiles.
 - Node.js 26 is still the oldest version supported.
 - Upgrade all `@tessellation/*` packages together. They share one version.
 
+## In an Nx workspace
+
+`nx migrate` updates all `@tessellation/*` packages of the root `package.json`
+together, and rewrites the changes in the tables below that it can:
+
+```sh
+nx migrate @tessellation/core@latest
+npm install
+nx migrate --run-migrations
+```
+
+| Migration                    | Rewrites                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `3.0.0-integration-imports`  | Imports of what moved to `@tessellation/core/integration`                                        |
+| `3.0.0-job-schedules`        | The `schedule` of `provideJob()`, where it is written as text                                    |
+| `3.0.0-optional-principal`   | `principal()` to `principal({ optional: true })`, and then `requirePrincipal()` to `principal()` |
+| `3.0.0-reply-helpers`        | `ok()` and `accepted()` to `reply()`, and `redirect(url)` to `redirect(url, 302)`                |
+| `3.0.0-websocket-connection` | The type `WebSocket` to `WebSocketConnection`                                                    |
+
+They follow named imports from `@tessellation/*` in TypeScript files. Look
+yourself for uses through `import * as http`, or through a file that exports the
+functions again. The rest of this guide is still yours to do. Run your formatter
+afterwards.
+
+- The migrations need `typescript` 5.8 to 6 in the root of the workspace. With
+  TypeScript 7, add `@typescript/typescript6` beside it.
+- Run them once. `3.0.0-optional-principal` cannot tell the `principal()` of 3.0
+  from that of 2.4, so a second run would make sign-in optional in code that
+  requires it.
+- If you upgraded the packages before without `nx migrate`, name the version you
+  came from: `nx migrate @tessellation/core@latest --from=@tessellation/core@2.4.0`.
+  Leave `3.0.0-optional-principal` out of `migrations.json` if you have changed
+  those calls already.
+
 ## Changes that nothing reports
 
 Check these by hand.

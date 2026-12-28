@@ -99,6 +99,7 @@
       "command": "node ../../tools/build/build-package.mts",
       "inputs": [
         "...",
+        "{projectRoot}/migrations.json",
         "{workspaceRoot}/tools/build/*.mts",
         "{workspaceRoot}/package.json",
         {

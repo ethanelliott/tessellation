@@ -1,0 +1,29 @@
+{
+  "generators": {
+    "3.0.0-integration-imports": {
+      "version": "3.0.0-0",
+      "description": "Import what moved to @tessellation/core/integration from there.",
+      "implementation": "./dist/migrations/v3/integration-imports.js#integrationImports"
+    },
+    "3.0.0-job-schedules": {
+      "version": "3.0.0-0",
+      "description": "Write the schedule of provideJob() as { cron } or { every }.",
+      "implementation": "./dist/migrations/v3/job-schedules.js#jobSchedules"
+    },
+    "3.0.0-optional-principal": {
+      "version": "3.0.0-0",
+      "description": "Replace principal() with principal({ optional: true }), and requirePrincipal() with principal().",
+      "implementation": "./dist/migrations/v3/optional-principal.js#optionalPrincipal"
+    },
+    "3.0.0-reply-helpers": {
+      "version": "3.0.0-0",
+      "description": "Replace ok() and accepted() with reply(), and write the status of redirect().",
+      "implementation": "./dist/migrations/v3/reply-helpers.js#replyHelpers"
+    },
+    "3.0.0-websocket-connection": {
+      "version": "3.0.0-0",
+      "description": "Rename the type WebSocket of @tessellation/http to WebSocketConnection.",
+      "implementation": "./dist/migrations/v3/websocket-connection.js#websocketConnection"
+    }
+  }
+}

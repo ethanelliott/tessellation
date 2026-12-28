@@ -26,6 +26,22 @@ describe('entryPoints', () => {
       }),
     ).toEqual(['./src/index.ts', './src/testing.ts', './src/bin/sample.ts']);
   });
+
+  it('lists the source of each migration once', () => {
+    expect(
+      entryPoints(
+        { exports: {} },
+        {
+          generators: {
+            first: { implementation: './dist/migrations/v4/renames.js#first' },
+            second: {
+              implementation: './dist/migrations/v4/renames.js#second',
+            },
+          },
+        },
+      ),
+    ).toEqual(['./src/migrations/v4/renames.ts']);
+  });
 });
 
 describe('bundle', () => {

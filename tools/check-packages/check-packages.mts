@@ -14,6 +14,8 @@ import { join, posix, resolve } from 'node:path';
 
 import { z } from 'zod';
 
+import { implementations } from '../build/bundle.mts';
+
 const PACKAGES = [
   'core',
   'http',
@@ -30,6 +32,7 @@ const PACKAGES = [
   'accounts',
   'admin',
 ];
+const CORE = '@tessellation/core';
 const REQUIRED_FILES = [
   'package.json',
   'README.md',
@@ -63,6 +66,14 @@ const Manifest = z.object({
   dependencies: Dependencies,
   optionalDependencies: Dependencies,
   peerDependencies: Dependencies,
+  'nx-migrations': z
+    .object({
+      migrations: z.string().optional(),
+      packageGroup: z.array(
+        z.object({ package: z.string(), version: z.string() }),
+      ),
+    })
+    .optional(),
 });
 type Manifest = z.infer<typeof Manifest>;
 
@@ -125,6 +136,8 @@ function checkTarball(tarball: string): void {
   checkSourceMaps(tarball, label, files);
   checkDependencies(label, manifest);
   checkMetadata(label, manifest);
+  checkPackageGroup(label, manifest);
+  checkMigrations(tarball, manifest, files);
   console.log(`  ${label}: ${files.size} files`);
 }
 
@@ -196,6 +209,51 @@ function checkMetadata(label: string, manifest: Manifest): void {
       'git+https://github.com/ethanelliott/tessellation.git',
     `${label}: repository.url must be the GitHub repository.`,
   );
+}
+
+function checkPackageGroup(label: string, manifest: Manifest): void {
+  const isCore = manifest.name === CORE;
+  const expected = isCore
+    ? PACKAGES.map((name) => `@tessellation/${name}`).filter(
+        (name) => name !== CORE,
+      )
+    : [CORE];
+  const group = manifest['nx-migrations']?.packageGroup ?? [];
+  const updated = new Set(
+    group
+      .filter(({ version }) => version === '*')
+      .map(({ package: name }) => name),
+  );
+  for (const name of expected) {
+    check(
+      updated.has(name),
+      `${label}: nx-migrations.packageGroup must list ${name} with version "*", so that nx migrate updates the packages together.`,
+    );
+  }
+}
+
+function checkMigrations(
+  tarball: string,
+  manifest: Manifest,
+  files: ReadonlySet<string>,
+): void {
+  const label = `${manifest.name}@${manifest.version}`;
+  const path = manifest['nx-migrations']?.migrations;
+  if (path === undefined) {
+    return;
+  }
+  const file = posix.normalize(path);
+  if (!files.has(file)) {
+    problems.push(`${label}: ${file} is missing.`);
+    return;
+  }
+  const migrations: unknown = JSON.parse(readFromTarball(tarball, file));
+  for (const implementation of implementations(migrations)) {
+    check(
+      files.has(posix.normalize(implementation)),
+      `${label}: ${file} names ${implementation}, which is missing.`,
+    );
+  }
 }
 
 function installTarballs(tarballs: string[]): void {

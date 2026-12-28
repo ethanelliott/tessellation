@@ -53,6 +53,14 @@
   "dependencies": {
     "@tessellation/core": "workspace:*"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

@@ -63,6 +63,14 @@
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

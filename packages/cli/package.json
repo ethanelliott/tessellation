@@ -70,6 +70,14 @@
   "bin": {
     "tessellation": "./dist/bin/tessellation.js"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

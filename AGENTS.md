@@ -20,3 +20,21 @@ Run these before committing. CI runs the same.
 
 Lint is strict. Fix what it reports; don't add a disable unless there is no
 other way.
+
+## Breaking changes
+
+Applications in Nx workspaces upgrade with `nx migrate`. Give a breaking change
+a migration when code can be rewritten for it without guessing. The migrations
+of all packages live in `packages/core`:
+
+1. Add a codemod to `src/migrations/v<major>/`, built with `codemod()`. Test it
+   in `src/migrations/migrations.spec.ts`.
+2. Add it to `migrations.json`. Its `version` is the release that breaks, with
+   `-0` at the end, such as `4.0.0-0`, so that prereleases run it too.
+
+A migration must leave code alone that it does not understand. List what is left
+to do by hand in the upgrade guide.
+
+A new package needs `nx-migrations` in its `package.json`, and a place in the
+`packageGroup` of `packages/core/package.json`. `bun nx check-packages` checks
+both.
