@@ -1714,47 +1714,29 @@ http:
   docs: { enabled: true, path: /docs, title: Users API, version: 1.0.0 }
 ```
 
-`transport: auto` uses uWebSockets.js when it loads and falls back to
-`node:http`. On Bun it uses `Bun.serve`. With `tls` it uses Node's server from
-the start.
+`transport: auto` uses `Bun.serve` on Bun. On Node.js it uses uWebSockets.js
+where the application has it, and `node:http` otherwise. With `tls` it uses
+Node's server from the start.
 
-### Leave out the native module
+### The faster server
 
-uWebSockets.js takes 91 MB, since it has binaries for every platform. Leave it
-out where it isn't used: on Bun, with `tls`, or with `transport: node`. Set
-`transport: node` when you do, or the server logs a warning when it starts on
-Node.js.
+uWebSockets.js answers more requests than `node:http` on the same machine
+([benchmarks](../../benchmarks/http)). It is an optional peer dependency, so an
+application on Node.js adds it for itself:
 
-With npm or Bun, in the `package.json` at the root:
-
-```json
-{ "overrides": { "uWebSockets.js": "file:./none" } }
+```sh
+pnpm add uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
 ```
 
-There is no `none` directory, so nothing is installed for this optional
-dependency.
-
-A lock file that already has the package needs a change too. Without it, Bun
-keeps the package, and `npm ci` fails. Delete `node_modules` and the package's
-own entry in the lock file, then install again:
-
-| Lock file           | Entry to delete                        |
-| ------------------- | -------------------------------------- |
-| `bun.lock`          | `"uWebSockets.js": ["uWebSockets.js@…` |
-| `package-lock.json` | `"node_modules/uWebSockets.js": { … }` |
-
-With Yarn:
-
-```json
-{ "resolutions": { "uWebSockets.js": "link:./none" } }
-```
-
-With pnpm, in `pnpm-workspace.yaml`. It then needs no `blockExoticSubdeps: false`:
-
-```yaml
-overrides:
-  uWebSockets.js: '-'
-```
+- It comes from GitHub, since its author doesn't publish it to npm. This is
+  version 20.72.0, the one that `@tessellation/http` is tested with.
+- `tessellation new` adds it to the applications it makes. In an Nx workspace,
+  `nx migrate` adds it to those that come from version 3.
+- It takes 91 MB, since it has binaries for every platform. It is of no use on
+  Bun, with `tls`, or with `transport: node`.
+- Without it, the server logs a warning when it starts on Node.js. If `node:http`
+  is what you want, set `transport: node`.
+- `transport: uws` refuses to start without it.
 
 ### HTTPS and HTTP/2
 

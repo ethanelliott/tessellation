@@ -44,16 +44,9 @@ Tessellation needs Node.js 26 or later.
 pnpm add @tessellation/core @tessellation/http
 ```
 
-`@tessellation/http` installs uWebSockets.js from GitHub as an optional
-dependency. If your package manager skips it, the server falls back to
-`node:http`. pnpm 11 and later refuse such a dependency until you allow it, in
-`pnpm-workspace.yaml`:
-
-```yaml
-blockExoticSubdeps: false
-```
-
-`tessellation new` writes that file for you.
+On Node.js, add uWebSockets.js for a
+[faster server](packages/http#the-faster-server). `tessellation new` does that for
+you.
 
 [What is Tessellation?](docs/introduction.md) says how it works and when to use
 something else, and [design principles](docs/design.md) why it is the way it is. [Getting started](docs/getting-started.md) builds a small API step by step,

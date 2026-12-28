@@ -106,8 +106,7 @@ export interface PackageManager {
 
 const NODE = 'node:26-slim';
 
-const PNPM_WORKSPACE = `blockExoticSubdeps: false
-allowBuilds:
+const PNPM_WORKSPACE = `allowBuilds:
   '@scarf/scarf': false
 `;
 

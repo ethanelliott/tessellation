@@ -17,13 +17,13 @@ yourself instead, step by step:
 ```sh
 mkdir notes && cd notes
 pnpm init
-echo 'blockExoticSubdeps: false' > pnpm-workspace.yaml
 pnpm add @tessellation/core @tessellation/http @tessellation/orm @tessellation/sqlite zod
+pnpm add uWebSockets.js@https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712
 pnpm add -D @tessellation/cli typescript vitest @types/node
 ```
 
-The setting lets pnpm install uWebSockets.js, which `@tessellation/http` takes
-from GitHub. Without it, pnpm 11 and later stop with `ERR_PNPM_EXOTIC_SUBDEP`.
+uWebSockets.js is the [faster server](../packages/http#the-faster-server) of
+`@tessellation/http`. It is optional, and comes from GitHub since it isn't on npm.
 
 Make it an ES module project with scripts to start and test it. In
 `package.json`:

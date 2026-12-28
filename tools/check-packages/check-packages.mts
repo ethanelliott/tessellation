@@ -66,6 +66,7 @@ const Manifest = z.object({
   dependencies: Dependencies,
   optionalDependencies: Dependencies,
   peerDependencies: Dependencies,
+  devDependencies: Dependencies,
   'nx-migrations': z
     .object({
       migrations: z.string().optional(),
@@ -268,18 +269,27 @@ function installTarballs(tarballs: string[]): void {
       2,
     ),
   );
+  install(`@types/node@${nodeTypes}`, ...tarballs);
+}
+
+function install(...packages: string[]): void {
   run(
     'npm',
-    [
-      'install',
-      '--no-audit',
-      '--no-fund',
-      '--ignore-scripts',
-      `@types/node@${nodeTypes}`,
-      ...tarballs,
-    ],
+    ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...packages],
     consumer,
   );
+}
+
+function installUwebsockets(): void {
+  const { devDependencies } = Manifest.parse(
+    JSON.parse(readFileSync(join(root, 'packages/http/package.json'), 'utf8')),
+  );
+  install(`uWebSockets.js@${devDependencies?.['uWebSockets.js']}`);
+}
+
+function runApplication(transport: 'node' | 'uws'): void {
+  const output = run(process.execPath, ['smoke.mts', transport], consumer);
+  console.log(`  ${output.trim()}`);
 }
 
 function entryPoints(name: string): string[] {
@@ -348,10 +358,12 @@ try {
   typeCheck();
 
   step('Running an application from the installed packages');
-  for (const transport of ['node', 'uws']) {
-    const output = run(process.execPath, ['smoke.mts', transport], consumer);
-    console.log(`  ${output.trim()}`);
-  }
+  runApplication('node');
+
+  step('Running it again with uWebSockets.js, which it adds for itself');
+  installUwebsockets();
+  typeCheck();
+  runApplication('uws');
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
 } finally {

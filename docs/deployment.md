@@ -43,12 +43,11 @@ CMD ["node", "--enable-source-maps", "src/main.ts"]
   of `node_modules/@tessellation` in the image.
 - Run as a user other than root, with a read-only root filesystem if the
   platform allows it. Mount a writable `/tmp` if anything needs one.
-- `@tessellation/http` installs uWebSockets.js as an optional dependency, a
-  native module built for one platform. Install the dependencies in an image
-  of the same OS and architecture as the one that runs, as above. When
-  uWebSockets.js is missing, the server falls back to `node:http` and logs a
-  warning; `http.transport: node` chooses it outright. It takes 91 MB, so
-  [leave it out](../packages/http#leave-out-the-native-module) if you don't use it.
+- [uWebSockets.js](../packages/http#the-faster-server) is a native module with a
+  binary for each platform. Without it, or without one for the platform that the
+  application runs on, the server falls back to `node:http` and logs a warning.
+  `http.transport: uws` refuses to start instead, and `node` chooses `node:http`
+  outright.
 - With [`provideVite()`](../packages/http#web-apps-with-vite), run `vite build web` in
   a stage with the development dependencies, and copy `web/dist` from it.
 - Leave the `*.spec.ts` files out of the image, or keep them: they are only

@@ -35,8 +35,8 @@ interface SocketState {
 
 /**
  * A transport on uWebSockets.js: native networking and HTTP parsing, much
- * faster than `node:http`. Throws if the native module cannot be loaded on
- * this platform or Node version.
+ * faster than `node:http`. Throws if the application has not installed it, or
+ * it cannot be loaded on this platform or Node version.
  */
 export async function uwsTransport(): Promise<Transport> {
   const uws: UwsModule = await import('uWebSockets.js');

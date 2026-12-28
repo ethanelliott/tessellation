@@ -20,6 +20,7 @@ nx migrate --run-migrations
 
 | Migration                   | Rewrites                                                                                                                      |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `4.0.0-add-uwebsockets`     | Adds uWebSockets.js to each `package.json` that has `@tessellation/http`                                                      |
 | `4.0.0-find-one-conditions` | `findOne({ where, with })` to `findOne(where, { with })`                                                                      |
 | `4.0.0-grouped-relations`   | The `relations()` calls of a file to one, which names its tables. Comments move with their table                              |
 | `4.0.0-optional-inject`     | `inject(X, { optional: true })` to `inject(X, { optional: true }) ?? null`, where the code could tell `null` from `undefined` |
@@ -33,6 +34,8 @@ They leave alone what they can't be sure of, and TypeScript reports most of that
   or to be a `Repository` of `@tessellation/orm`. Other ORMs have a `findOne()` that
   looks the same.
 - `findOne()` with options that are spread or kept in a variable.
+- uWebSockets.js in a workspace that overrides it. Remove an override that was there to
+  leave it out: npm refuses one for a package that the application adds itself.
 - The relations of a file where one of them isn't a plain `const`, or where a table is
   used before the last of them.
 
@@ -51,6 +54,7 @@ of the workspace; with TypeScript 7, add `@typescript/typescript6` beside it.
 | `exists({})` and `findOne({})` take any row                                              | Nothing: conditions that all went missing are still refused        |
 | In `createTestApplication()`, a body that doesn't fit its `response` schema is a 500     | Fix the handler or the schema, or set `http.checkResponses: false` |
 | The OpenAPI document's title is the application's name                                   | Set `http.docs.title` for another one                              |
+| `@tessellation/http` no longer installs uWebSockets.js, and uses `node:http` without it  | On Node.js, [add it](../packages/http#the-faster-server)           |
 | Health probes answer before every start hook, wherever `provideHealthServer()` is listed | Nothing                                                            |
 
 ### Undefined in a where

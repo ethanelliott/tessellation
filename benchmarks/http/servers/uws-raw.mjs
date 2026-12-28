@@ -1,10 +1,7 @@
-import { createRequire } from 'node:module';
+import uws from 'uWebSockets.js';
 
 import { filler, PORT, user } from './common.mjs';
 
-const uws = createRequire(import.meta.resolve('@tessellation/http'))(
-  'uWebSockets.js',
-);
 const app = uws.App();
 for (const path of filler) {
   app.get(path, (response) => response.end('null'));

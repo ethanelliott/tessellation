@@ -25,6 +25,11 @@
       "description": "Rename the type WebSocket of @tessellation/http to WebSocketConnection.",
       "implementation": "./dist/migrations/v3/websocket-connection.js#websocketConnection"
     },
+    "4.0.0-add-uwebsockets": {
+      "version": "4.0.0-0",
+      "description": "Add uWebSockets.js beside @tessellation/http, which no longer installs it.",
+      "implementation": "./dist/migrations/v4/add-uwebsockets.js#addUwebsockets"
+    },
     "4.0.0-find-one-conditions": {
       "version": "4.0.0-0",
       "description": "Give findOne() its conditions first: findOne({ where, with }) becomes findOne(where, { with }).",
