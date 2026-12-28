@@ -1195,6 +1195,57 @@ provideLeaderTask({
 });
 ```
 
+## Connections that drop
+
+A WebSocket to another service, a device on a serial port or a child process can
+end at any time. `provideConnection()` keeps one up for as long as the application
+runs:
+
+```ts
+provideConnection({
+  name: 'sensor-feed',
+  silentAfter: '2m',
+  run: async ({ signal, up, alive }) => {
+    await using feed = await connect({ signal });
+    up();
+    for await (const message of feed) {
+      alive();
+      await inject(Readings).save(message);
+    }
+  },
+});
+```
+
+- When `run` returns or throws, the connection has dropped, and it runs again. The
+  wait before that grows from 1 second to 1 minute, and starts from the beginning
+  once a connection was up for 30 seconds. `backoff: { from, to }` and
+  `settledAfter` change this.
+- Many connections die without an error. With `silentAfter`, one that calls
+  neither `up()` nor `alive()` for that long counts as dropped.
+- `signal` aborts when it was silent for too long, and when the application stops.
+  Pass it on, or close what you opened when it aborts.
+- `readiness: true` makes the application ready only while the connection is up.
+
+`inject(Connections).status('sensor-feed')` says whether it is `connecting`, `up`,
+`waiting` to try again or `stopped`, since when, and what went wrong last. Without
+a name, it lists all of them. The metrics `connection_up` and
+`connection_drops_total` have the name as `connection`. The log has a line when a
+connection comes up and when it is lost, not for each attempt.
+
+A connection can also come and go while the application runs, such as one for each
+device that a user adds. `start()` takes the same options, and returns what stops
+it:
+
+```ts
+const stop = inject(Connections).start({
+  name: `device-${device.id}`,
+  run: (connection) => inject(Devices).follow(device, connection),
+});
+```
+
+Every instance keeps its own connection. For one that only a single instance may
+have, see [`provideLeaderTask()`](#locks).
+
 ## Scheduled jobs
 
 ```ts
