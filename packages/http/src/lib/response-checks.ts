@@ -1,3 +1,5 @@
+import { findNotJson } from '@tessellation/core/integration';
+
 import type { CompiledRoute } from './compile.js';
 import { describeValue } from './describe.js';
 import { Html } from './html.js';
@@ -20,8 +22,17 @@ export class ResponseChecks {
 
   verify(reply: Reply, route: CompiledRoute): Reply {
     const { body, status } = reply;
+    if (isRaw(body)) {
+      return reply;
+    }
     const schema = route.responses.get(status);
-    if (schema === undefined || isRaw(body)) {
+    if (schema === undefined) {
+      const lost = findNotJson(body, 'body');
+      if (lost !== undefined) {
+        throw new TypeError(
+          `${route.method} ${route.path} returned a body that can't be sent: ${lost}.`,
+        );
+      }
       return reply;
     }
     let check = this.checks.get(schema);

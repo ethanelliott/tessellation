@@ -33,7 +33,8 @@ They leave alone what they can't be sure of, and TypeScript reports most of that
 - `findOne()` on something that the file doesn't show to come from `db.from(table)`,
   or to be a `Repository` of `@tessellation/orm`. Other ORMs have a `findOne()` that
   looks the same.
-- `findOne()` with options that are spread or kept in a variable.
+- `findOne()` with options that are spread, or that a variable keeps together with
+  others.
 - uWebSockets.js in a workspace that overrides it. Remove an override that was there to
   leave it out: npm refuses one for a package that the application adds itself.
 - The relations of a file where one of them isn't a plain `const`, or where a table is
@@ -45,17 +46,20 @@ of the workspace; with TypeScript 7, add `@typescript/typescript6` beside it.
 
 ## Changes that TypeScript doesn't report
 
-| Change                                                                                   | What to do                                                         |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| A `where` with an `undefined` value throws, also next to other conditions                | [`optional()`](#undefined-in-a-where) where it may be missing      |
-| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`      | Compare with `undefined`, or use `??`. The migration keeps `null`  |
-| `CursorError` answers 400 and `StaleRowError` 409 without a mapper                       | Remove yours, unless it says something else                        |
-| An application with `authenticated()` or `requireRoles()` needs `provideAuth()` to start | Add it, or remove the middleware: it answered 401 to everyone      |
-| `exists({})` and `findOne({})` take any row                                              | Nothing: conditions that all went missing are still refused        |
-| In `createTestApplication()`, a body that doesn't fit its `response` schema is a 500     | Fix the handler or the schema, or set `http.checkResponses: false` |
-| The OpenAPI document's title is the application's name                                   | Set `http.docs.title` for another one                              |
-| `@tessellation/http` no longer installs uWebSockets.js, and uses `node:http` without it  | On Node.js, [add it](../packages/http#the-faster-server)           |
-| Health probes answer before every start hook, wherever `provideHealthServer()` is listed | Nothing                                                            |
+| Change                                                                                                                                           | What to do                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| A `where` with an `undefined` value throws, also next to other conditions                                                                        | [`optional()`](#undefined-in-a-where) where it may be missing      |
+| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`                                                              | Compare with `undefined`, or use `??`. The migration keeps `null`  |
+| `CursorError` answers 400 and `StaleRowError` 409 without a mapper                                                                               | Remove yours, unless it says something else                        |
+| An application with `authenticated()` or `requireRoles()` needs `provideAuth()` to start                                                         | Add it, or remove the middleware: it answered 401 to everyone      |
+| `getOrSet()` of `Cache` returns a copy the first time too, where a `Date` is a string                                                            | Read it with `new Date()`, as cached values needed already         |
+| An application with `cached()` needs `provideCache()` to start                                                                                   | Add it: without it nothing was cached                              |
+| A handler that returns a `Map`, a `Set` or a `Response` is a 500, and no longer `{}`. Inside an object they are found with `http.checkResponses` | Return plain data, `reply()`, `stream()` or `forward()`            |
+| `exists({})` and `findOne({})` take any row                                                                                                      | Nothing: conditions that all went missing are still refused        |
+| In `createTestApplication()`, a body that doesn't fit its `response` schema is a 500                                                             | Fix the handler or the schema, or set `http.checkResponses: false` |
+| The OpenAPI document's title is the application's name                                                                                           | Set `http.docs.title` for another one                              |
+| `@tessellation/http` no longer installs uWebSockets.js, and uses `node:http` without it                                                          | On Node.js, [add it](../packages/http#the-faster-server)           |
+| Health probes answer before every start hook, wherever `provideHealthServer()` is listed                                                         | Nothing                                                            |
 
 ### Undefined in a where
 
@@ -140,6 +144,13 @@ export const { users, posts } = relations(
 
 The schema stays the same, so `tessellation db check` should find nothing to
 generate afterwards.
+
+### What was kept as JSON
+
+A job's `data`, the results of `step()` and `waitFor()`, and what `getOrSet()`
+returns are typed as what they are once they were JSON. A `Date` in them was always a
+string by then, though its type said otherwise. `Json<T>` is that type, if you need to
+name it.
 
 ### Handlers that return nothing
 

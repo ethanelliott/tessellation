@@ -354,7 +354,6 @@ export {
 } from './lib/topics/presence.js';
 export type { PresenceEvent, PresenceMember } from './lib/topics/roster.js';
 export { TopicsConfig } from './lib/topics/topic-backend.js';
-
 export {
   defineTopic,
   type SubscribeOptions,
@@ -365,6 +364,7 @@ export {
   type TopicSource,
   type WatchOptions,
 } from './lib/topics/topic.js';
+
 export {
   logSpanExporter,
   provideTracing,
@@ -387,4 +387,5 @@ export {
   Tracer,
   untraced,
 } from './lib/tracing/tracing.js';
+export type { Json } from './lib/util/json-type.js';
 export * as settings from './settings.js';

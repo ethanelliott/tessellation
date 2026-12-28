@@ -182,8 +182,13 @@ provideWorker({
 });
 
 r.post('/expenses/:id/approve', {
-  handler: ({ params, user }) =>
-    inject(Expenses).emit({ key: params.id }, Approved, { by: user.id }),
+  middleware: [requireRoles('manager')],
+  handler: async ({ params }) => {
+    const by = principal().id;
+    if (!(await inject(Expenses).emit({ key: params.id }, Approved, { by }))) {
+      throw notFound('Nobody is waiting for this approval.');
+    }
+  },
 });
 ```
 

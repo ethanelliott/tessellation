@@ -97,8 +97,12 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
 - A handler that returns a value rather than a promise is answered at once,
   the fastest path. To read the request after that, in a timer or work left
   running, take `request` from the handler's context before it returns.
+- A value that JSON has no form for, such as a `Map` or a `Response`, is a 500 that
+  says what to return instead. Pass on another service's answer with
+  [`forward()`](#reverse-proxy).
 - `http.checkResponses: true` answers 500 when what a handler returns doesn't fit
-  its `response` schema, and logs which field is wrong. TypeScript finds most of
+  its `response` schema, or has such a value anywhere inside, and logs which field is
+  wrong. TypeScript finds most of
   these first, but not what comes from an `any` or an untyped query. It takes time
   for each response, so turn it on in development. In `createTestApplication()` it
   is on.
@@ -705,6 +709,7 @@ With `receives` and `sends`, messages are JSON checked against a schema, and the
 r.websocket('/rooms/:room', {
   receives: z.object({ text: z.string().max(500) }),
   sends: z.object({ from: z.string(), text: z.string() }),
+  upgrade: ({ params }) => ({ room: params.room }),
   open: (socket) =>
     socket.subscribe(inject(ChatMessages), { key: socket.data.room }),
   message: (socket, { text }) => inject(Chat).say(socket.data, text),
@@ -745,7 +750,10 @@ const RoomPresence = definePresence<{ name: string }>('rooms', { grace: '5s' });
 
 r.websocket('/rooms/:room', {
   middleware: [authenticated()],
-  upgrade: ({ params }) => ({ room: params.room, user: principal() }),
+  upgrade: async ({ params }) => ({
+    room: params.room,
+    user: await inject(Users).get(principal().id),
+  }),
   open: (socket) => {
     const { room: key, user } = socket.data;
     socket.join(inject(RoomPresence), {
@@ -1365,7 +1373,7 @@ from `@tessellation/redis`.
 
 ## Response caching
 
-`cached()` keeps the responses of a `GET` route and answers from there, without
+With `provideCache()` in the providers, `cached()` keeps the responses of a `GET` route and answers from there, without
 running the handler. It uses [`Cache`](../core#caching) from core, so add
 `provideCache()`. Responses are in memory, or shared by every instance with
 `cache.backend: redis`:

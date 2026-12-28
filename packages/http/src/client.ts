@@ -10,9 +10,9 @@ export type {
   CallOptions,
   Client,
   ClientEvent,
-  Json,
   QueryValue,
   ResponseBody,
 } from './lib/client-types.js';
 export { type ClientOptions, createClient } from './lib/client.js';
 export type { ReconnectOptions } from './lib/reconnect.js';
+export type { Json } from '@tessellation/core';

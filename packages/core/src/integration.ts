@@ -80,4 +80,10 @@ export {
   parseTraceparent,
 } from './lib/tracing/tracing.js';
 export { Batcher } from './lib/util/batcher.js';
+export {
+  checkJobData,
+  explainNotJson,
+  findNotJson,
+  isNotJson,
+} from './lib/util/not-json.js';
 export { parsedUrl } from './lib/util/parsed-url.js';

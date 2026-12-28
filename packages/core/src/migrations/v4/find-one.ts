@@ -113,6 +113,38 @@ function takeWhere(source: Source, written: OptionsLiteral): void {
   }
 }
 
+function takeKept(source: Source, call: ts.CallExpression): void {
+  const { compiler } = source;
+  const [options, ...others] = call.arguments;
+  if (
+    call.arguments.length === 0 ||
+    others.length > 0 ||
+    !compiler.isIdentifier(options)
+  ) {
+    return;
+  }
+  const kept = source.symbolOf(options)?.valueDeclaration;
+  if (
+    kept === undefined ||
+    !compiler.isVariableDeclaration(kept) ||
+    kept.type !== undefined ||
+    (kept.parent.flags & compiler.NodeFlags.Const) === 0 ||
+    kept.initializer === undefined
+  ) {
+    return;
+  }
+  const literal = compiler.isAsExpression(kept.initializer)
+    ? kept.initializer.expression
+    : kept.initializer;
+  const names = compiler.isObjectLiteralExpression(literal)
+    ? literal.properties.map((property) => property.name?.getText())
+    : [];
+  if (names.length !== 1 || names[0] !== 'where') {
+    return;
+  }
+  source.insertAfter(options, '.where');
+}
+
 export const findOneConditions = codemod('@tessellation/', (source) => {
   const { compiler } = source;
   for (const call of source.nodes(compiler.isCallExpression)) {
@@ -123,7 +155,9 @@ export const findOneConditions = codemod('@tessellation/', (source) => {
       isRepository(source, expression.expression)
     ) {
       const written = writtenOptions(source, call);
-      if (written !== undefined) {
+      if (written === undefined) {
+        takeKept(source, call);
+      } else {
         takeWhere(source, written);
       }
     }

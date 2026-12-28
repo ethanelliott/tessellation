@@ -1,4 +1,5 @@
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
+import { checkJobData } from '../util/not-json.js';
 
 /** Where a job is: waiting for other jobs, ready to run now or later, running, or finished. */
 export type JobState =
@@ -80,6 +81,7 @@ export function newJob(
   trace: string | undefined,
 ): NewJob {
   const { key, runAt, priority = 0, attempts = 5 } = options;
+  checkJobData(data);
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > LARGEST) {
     throw new TypeError(`A job needs at least 1 attempt, not ${attempts}.`);
   }

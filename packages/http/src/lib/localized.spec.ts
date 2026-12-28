@@ -86,6 +86,7 @@ async function start(
   const app = await createTestApplication({
     providers: [
       ...extra,
+      provideCache(),
       provideHttpMiddleware(localized({ locales, ...options })),
       provideRoutes(greetings),
       provideHttp(),
@@ -148,7 +149,7 @@ describe('localized()', () => {
   });
 
   it('keeps cached responses apart', async () => {
-    const client = await start({}, [provideCache()]);
+    const client = await start({});
     const get = async (language: string): Promise<string> => {
       const response = await client.get('/cached', {
         headers: { 'accept-language': language },

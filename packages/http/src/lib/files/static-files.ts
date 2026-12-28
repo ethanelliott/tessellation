@@ -1,4 +1,4 @@
-import type { Stats } from 'node:fs';
+import { existsSync, type Stats } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
@@ -8,7 +8,7 @@ import { type Encoding, negotiateEncoding } from '../accept-encoding.js';
 import { notFound } from '../errors.js';
 import { redirect, type Reply } from '../reply.js';
 import type { HttpRequest } from '../request.js';
-import { routes, type RouteTree } from '../routes.js';
+import { type RouteNode, routes, type RouteTree } from '../routes.js';
 import { contentTypeOf } from './content-types.js';
 import { FileMemory } from './file-memory.js';
 import {
@@ -263,9 +263,22 @@ export function staticFiles(
   options: StaticFilesOptions,
 ): RouteTree {
   const directory = new StaticDirectory(options);
-  return routes(path, { hidden: true }, (r) => [
+  const tree = routes(path, { hidden: true }, (r) => [
     r.get('/*file', {
       handler: ({ params, request }) => directory.serve(params.file, request),
     }),
   ]);
+  served.set(tree, resolve(options.root));
+  return tree;
+}
+
+const served = new WeakMap<object, string>();
+
+export function missingDirectories(trees: readonly RouteNode[]): string[] {
+  return trees.flatMap((tree) => {
+    const root = served.get(tree);
+    const inside =
+      tree.kind === 'group' ? missingDirectories(tree.children) : [];
+    return root === undefined || existsSync(root) ? inside : [root, ...inside];
+  });
 }

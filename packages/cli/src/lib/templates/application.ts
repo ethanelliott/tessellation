@@ -246,10 +246,14 @@ function addNote(accounts: boolean, jobs: boolean): string {
 function accountsModule(values: Files, jobs: boolean): string {
   return fill(ACCOUNTS, {
     ...values,
+    STORED_MAIL_IMPORT: when(
+      jobs,
+      "import { storedMail } from '@tessellation/mail';\n",
+    ),
     MAILS_IMPORT: when(jobs, "import { Mails } from './jobs.ts';\n"),
     DELIVER: when(
       jobs,
-      '\n  deliver: (message) => inject(Mails).add(message),',
+      '\n  deliver: (message) => inject(Mails).add(storedMail(message)),',
     ),
   });
 }
@@ -263,7 +267,7 @@ function jobsModule(dialect: Dialect, accounts: boolean): string {
     EXCLUSIVE: when(locks, '\n      exclusive: true,'),
     MAIL_IMPORTS: when(
       accounts,
-      "import { Mailer, type MailMessage } from '@tessellation/mail';\n",
+      "import { Mailer, type StoredMail } from '@tessellation/mail';\n",
     ),
     MAILS_QUEUE: when(accounts, MAILS_QUEUE),
     MAILS_WORKER: when(accounts, MAILS_WORKER),

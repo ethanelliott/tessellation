@@ -4,6 +4,8 @@ export interface Attachment {
   /** The name to show and to save it under. */
   readonly filename: string;
   readonly content: string | Uint8Array;
+  /** Set to `base64` when `content` is bytes as base64 text, as `storedMail()` makes it. */
+  readonly encoding?: 'base64';
   /** Such as `application/pdf`. Defaults to one that fits the file name. */
   readonly contentType?: string;
   /** Shows it inside the message, where `html` has `<img src="cid:...">` with this id. */

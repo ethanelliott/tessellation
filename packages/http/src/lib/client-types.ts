@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from '@tessellation/core';
+import type { Json, StandardSchemaV1 } from '@tessellation/core';
 
 import type { EventsOptions } from './client-events.js';
 import type {
@@ -18,15 +18,6 @@ type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 /** Headers in any form `new Headers()` accepts. */
 export type HeaderValues = ConstructorParameters<typeof Headers>[0];
-
-/** The type `T` has once sent as JSON and parsed: a `Date` becomes a string. */
-export type Json<T> = T extends { toJSON: () => infer J }
-  ? J
-  : T extends readonly (infer Item)[]
-    ? Json<Item>[]
-    : T extends object
-      ? { [K in keyof T]: Json<T[K]> }
-      : T;
 
 type SuccessStatus = 200 | 201 | 202 | 203 | 204 | 206;
 

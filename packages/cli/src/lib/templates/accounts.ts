@@ -41,7 +41,7 @@ export type Note = Row<typeof notes>;
 
 export const ACCOUNTS = `import { accountRoutes, defineAccounts } from '@tessellation/accounts';
 import { inject } from '@tessellation/core';
-import { Database } from '@tessellation/__DIALECT__';
+__STORED_MAIL_IMPORT__import { Database } from '@tessellation/__DIALECT__';
 import { z } from 'zod';
 
 __MAILS_IMPORT__import { users } from './schema.ts';

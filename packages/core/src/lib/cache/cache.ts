@@ -1,6 +1,7 @@
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
+import type { Json } from '../util/json-type.js';
 import { CacheConfig, createCacheBackend } from './cache-backend.js';
 import {
   type CachedValue,
@@ -111,17 +112,20 @@ export class Cache implements AsyncDisposable {
    * calls for the same key in this process share one `load`. A `set()`,
    * `delete()` or `deleteByTag()` of the key while it loads wins: the result
    * is returned to those already waiting, but not cached.
+   *
+   * It returns a copy, as JSON keeps it, whether it was cached or not: a `Date`
+   * is a string.
    */
   getOrSet<T>(
     key: string,
     load: () => T | Promise<T>,
     options: CacheLoadOptions = {},
-  ): Promise<T> {
+  ): Promise<Json<T>> {
     this.checkTags(options);
     const pending = this.loading.get(key);
     if (pending !== undefined) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- calls for one key load one type.
-      return pending.result as Promise<T>;
+      return pending.result as Promise<Json<T>>;
     }
     const current: { load?: PendingLoad } = {};
     const isCurrent = (): boolean => this.loading.get(key) === current.load;
@@ -151,7 +155,7 @@ export class Cache implements AsyncDisposable {
       options,
       isCurrent,
     }: { options: CacheLoadOptions; isCurrent: () => boolean },
-  ): Promise<T> {
+  ): Promise<Json<T>> {
     const cached = await this.read(key);
     if (cached === undefined) {
       return this.loadAndStore(key, load, { options, isCurrent });
@@ -160,7 +164,7 @@ export class Cache implements AsyncDisposable {
       this.refresh(key, load, options);
     }
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- calls for one key load one type.
-    return cached.value as T;
+    return cached.value as Json<T>;
   }
 
   private refresh(
@@ -197,12 +201,12 @@ export class Cache implements AsyncDisposable {
       options,
       isCurrent,
     }: { options: CacheLoadOptions; isCurrent: () => boolean },
-  ): Promise<T> {
+  ): Promise<Json<T>> {
     const value: T = await load();
     if (value !== undefined && isCurrent()) {
       await this.store(key, value, options);
     }
-    return value;
+    return copyOf(value);
   }
 
   private async read(key: string): Promise<CachedValue | undefined> {
@@ -254,4 +258,18 @@ function noTags(): Error {
   return new Error(
     'This cache backend has no tags: it needs setTagged() and deleteByTag().',
   );
+}
+
+function copyOf<T>(value: T): Json<T> {
+  try {
+    const text: unknown = JSON.stringify(value);
+    const copy: unknown =
+      typeof text === 'string' ? JSON.parse(text) : undefined;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Json is what this does to a type.
+    return copy as Json<T>;
+    // eslint-disable-next-line tessellation/require-error-cause -- store() logs that the value cannot be written as JSON.
+  } catch {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- there is no copy to give.
+    return value as Json<T>;
+  }
 }

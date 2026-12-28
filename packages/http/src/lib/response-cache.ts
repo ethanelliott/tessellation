@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import {
   Cache,
+  CacheConfig,
   type CacheLoadOptions,
   currentLocale,
   inject,
@@ -94,6 +95,26 @@ export function cached(options: CachedOptions = {}): Middleware {
       isCacheable(context, policy) ? answer(context, next, policy) : next(),
     { [CACHES]: options.shared === true ? 'shared' : 'own' },
   );
+}
+
+export function checkCacheProvided(
+  routes: readonly {
+    readonly method: string;
+    readonly path: string;
+    readonly middleware: readonly Middleware[];
+  }[],
+): void {
+  const caching = routes.find(({ middleware }) =>
+    middleware.some((entry) => CACHES in entry),
+  );
+  if (
+    caching !== undefined &&
+    inject(CacheConfig, { optional: true }) === undefined
+  ) {
+    throw new Error(
+      `${caching.method} ${caching.path} uses cached(), but there is no cache to keep its responses in. Add provideCache() to providers.`,
+    );
+  }
 }
 
 export function checkCached(

@@ -111,25 +111,23 @@ export {
   type FactoryTarget,
   type TestTransaction,
 } from './lib/testing.js';
+export { endsWith, includes, startsWith } from './lib/text-conditions.js';
 export type { VectorDistance } from './lib/vector.js';
 export { type View, view, type ViewOptions } from './lib/view.js';
 export {
   anyOf,
   between,
   contains,
-  endsWith,
   eq,
   gt,
   gte,
   ilike,
-  includes,
   like,
   lt,
   lte,
   type ManyWhere,
   ne,
   overlaps,
-  startsWith,
   type Where,
 } from './lib/where.js';
 export type {

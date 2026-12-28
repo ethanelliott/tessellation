@@ -8,6 +8,7 @@ import {
   type FinishedSpan,
   inject,
   type JobOptions,
+  type Json,
   LOG_SINK,
   type LogRecord,
   MetricsRegistry,
@@ -92,7 +93,7 @@ async function start(
 async function finished<D, R>(
   queue: Queue<D, R>,
   id: string | undefined,
-): Promise<{ state: string; result: R | null; attempt: number }> {
+): Promise<{ state: string; result: Json<R> | null; attempt: number }> {
   return vi.waitFor(
     async () => {
       const job = await queue.get(id ?? '');
