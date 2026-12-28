@@ -1,28 +1,51 @@
-import type { HistogramValue, Labels, MetricSeries } from './metrics.js';
+import {
+  type Extremes,
+  type ExtremesByLabels,
+  type HistogramValue,
+  type Labels,
+  type MetricSeries,
+  widest,
+} from './metrics.js';
 
 interface Reported {
   readonly time: number;
   readonly values: ReadonlyMap<string, unknown>;
 }
 
+interface ReportedSeries extends MetricSeries<unknown> {
+  readonly extremes?: Extremes | undefined;
+}
+
 export interface Report {
   readonly since: number;
-  readonly series: readonly MetricSeries<unknown>[];
+  readonly series: readonly ReportedSeries[];
 }
 
 export class DeltaReports {
   private readonly reported = new Map<string, Reported>();
+  private readonly extremes = new Map<string, Map<string, Extremes>>();
 
   constructor(private readonly startTime: number) {}
 
+  observed(metric: string, extremes: ExtremesByLabels): void {
+    const waiting = this.extremes.get(metric) ?? new Map<string, Extremes>();
+    for (const [labels, found] of extremes) {
+      const key = keyOf(labels);
+      waiting.set(key, widest(waiting.get(key), found));
+    }
+    this.extremes.set(metric, waiting);
+  }
+
   report(metric: string, series: readonly MetricSeries<unknown>[]): Report {
     const last = this.reported.get(metric);
+    const extremes = this.extremes.get(metric);
     return {
       since: last?.time ?? this.startTime,
       series: series
         .map(({ labels, value }) => ({
           labels,
           value: increase(value, last?.values.get(keyOf(labels))),
+          extremes: extremes?.get(keyOf(labels)),
         }))
         .filter(({ value }) => !isNothing(value)),
     };
@@ -33,6 +56,7 @@ export class DeltaReports {
     series: readonly MetricSeries<unknown>[],
     time: number,
   ): void {
+    this.extremes.delete(metric);
     this.reported.set(metric, {
       time,
       values: new Map(series.map((one) => [keyOf(one.labels), one.value])),

@@ -1,11 +1,12 @@
 import type { Logger } from '../logging/logger.js';
 import { nanos, otlpAttributes, postOtlp, resource } from '../otlp/otlp.js';
-import { DeltaReports } from './delta.js';
+import { DeltaReports, type Report } from './delta.js';
 import {
   Histogram,
   type HistogramValue,
   type Metric,
   type MetricSeries,
+  takeExtremes,
 } from './metrics.js';
 import type { MetricsRegistry } from './registry.js';
 
@@ -66,6 +67,7 @@ export class OtlpMetricExporter {
       metric,
       series: metric.seriesValues(),
     }));
+    this.noteExtremes(metrics);
     const failure = await postOtlp(this.settings, () => ({
       resourceMetrics: [
         {
@@ -93,18 +95,26 @@ export class OtlpMetricExporter {
     }
   }
 
+  private noteExtremes(metrics: readonly Metric<unknown>[]): void {
+    for (const metric of metrics) {
+      if (metric instanceof Histogram && this.isDelta(metric)) {
+        this.deltas.observed(metric.name, takeExtremes(metric));
+      }
+    }
+  }
+
   private metric({ metric, series }: Collected, now: number): unknown {
     const isDelta = this.isDelta(metric);
-    const report = isDelta
+    const report: Report = isDelta
       ? this.deltas.report(metric.name, series)
       : { since: this.startTime, series };
     const defaults = this.registry.defaultLabels;
-    const dataPoints = report.series.map(({ labels, value }) => ({
+    const dataPoints = report.series.map(({ labels, value, extremes }) => ({
       startTimeUnixNano: nanos(report.since),
       timeUnixNano: nanos(now),
       attributes: otlpAttributes({ ...defaults, ...labels }),
       ...(metric instanceof Histogram
-        ? histogramPoint(metric, value)
+        ? { ...histogramPoint(metric, value), ...extremes }
         : { asDouble: Number(value) }),
     }));
     return {

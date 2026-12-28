@@ -199,10 +199,41 @@ export interface HistogramOptions extends MetricOptions<Histogram> {
   buckets?: readonly number[];
 }
 
+export interface Extremes {
+  readonly min: number;
+  readonly max: number;
+}
+
+export type ExtremesByLabels = ReadonlyMap<Labels, Extremes>;
+
+let takeFrom: (histogram: Histogram) => ExtremesByLabels;
+
+export function takeExtremes(histogram: Histogram): ExtremesByLabels {
+  return takeFrom(histogram);
+}
+
+export function widest(one: Extremes | undefined, other: Extremes): Extremes {
+  return one === undefined
+    ? other
+    : {
+        min: Math.min(one.min, other.min),
+        max: Math.max(one.max, other.max),
+      };
+}
+
 /** The distribution of observed values, such as request durations in seconds. */
 export class Histogram extends Metric<HistogramValue> {
   readonly type = 'histogram';
   readonly buckets: readonly number[];
+  #extremes = new Map<Labels, Extremes>();
+
+  static {
+    takeFrom = (histogram) => {
+      const taken = histogram.#extremes;
+      histogram.#extremes = new Map();
+      return taken;
+    };
+  }
 
   constructor(name: string, help: string, options: HistogramOptions = {}) {
     super(name, help, options);
@@ -215,11 +246,11 @@ export class Histogram extends Metric<HistogramValue> {
   }
 
   observe(value: number, labels?: Labels): void {
-    const series = this.entry(labels, () => ({
+    const { labels: key, value: series } = this.entry(labels, () => ({
       counts: new Array<number>(this.buckets.length + 1).fill(0),
       sum: 0,
       count: 0,
-    })).value;
+    }));
 
     const { buckets } = this;
     let index = 0;
@@ -229,6 +260,19 @@ export class Histogram extends Metric<HistogramValue> {
     series.counts[index] = series.counts[index] + 1;
     series.sum += value;
     series.count += 1;
+    this.widen(key, value);
+  }
+
+  override reset(): void {
+    super.reset();
+    this.#extremes.clear();
+  }
+
+  private widen(key: Labels, value: number): void {
+    const known = this.#extremes.get(key);
+    if (known === undefined || value < known.min || value > known.max) {
+      this.#extremes.set(key, widest(known, { min: value, max: value }));
+    }
   }
 
   /** Starts timing; call the result to observe the elapsed seconds. */

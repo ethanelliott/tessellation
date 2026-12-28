@@ -718,7 +718,8 @@ Counters and histograms are exported as totals since the start. A backend that
 stores each point as a row, such as ClickHouse, is easier to query with
 `otel.metrics.temporality: delta`: each export then has only what was added
 since the last one that arrived, so a count is a sum. An export that fails is
-made up for by the next.
+made up for by the next. With deltas, histograms also have the exact `min` and
+`max` of the period.
 
 The process metrics have the names that Prometheus sets for client libraries,
 such as `process_cpu_seconds_total` and `process_resident_memory_bytes`.
