@@ -24,6 +24,8 @@ const clientShape = {
   retryDelay: duration(),
   /** Longest wait before a retry. Defaults to 10s. */
   maxRetryDelay: duration(),
+  /** Wait before each retry of a 429 that has no `Retry-After`. `maxRetryDelay` does not limit it. Defaults to the exponential backoff. */
+  rateLimitDelay: duration(),
   /** Headers sent with every request, over those given in code. */
   headers: record(string()),
   circuitBreaker: nested({

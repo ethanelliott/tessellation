@@ -272,6 +272,28 @@ describe('HttpClient', () => {
     expect(server.requests).toHaveLength(3);
   });
 
+  it('waits for rateLimitDelay after a 429 without Retry-After', async () => {
+    server.respond(
+      json(429, {}),
+      json(503, {}),
+      json(429, {}, { 'retry-after': '0' }),
+      json(200, { ok: true }),
+    );
+    const { client, logs } = setup();
+
+    await expect(
+      client({ retries: 3, maxRetryDelay: 5, rateLimitDelay: 80 }).get(
+        '/limited',
+      ),
+    ).resolves.toEqual({ ok: true });
+
+    const delays = logs
+      .filter(({ message }) => message === 'Retrying request')
+      .map(({ fields }) => fields['delayMs']);
+    expect(delays).toEqual([80, expect.any(Number), 0]);
+    expect(delays[1]).toBeLessThanOrEqual(5);
+  });
+
   it('times out each attempt', async () => {
     server.respond(() => undefined);
     const { client } = setup();

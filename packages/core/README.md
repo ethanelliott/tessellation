@@ -845,8 +845,12 @@ soon as its headers arrive, for streaming; the timeout stops applying then.
 - Failed `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` requests are retried
   `retries` times (default 2), with exponential backoff from `retryDelay`
   (200ms), after no response, a timeout, or a 408, 429, 500, 502, 503 or 504.
-  `Retry-After` is honoured up to `maxRetryDelay` (10s). A `POST` or `PATCH`
-  is retried only with `idempotent: true`.
+  A `POST` or `PATCH` is retried only with `idempotent: true`.
+- A `Retry-After` is waited for up to `maxRetryDelay` (10s). A longer one means
+  no retry at all, so raise it to `1m` or more for an API with a limit per
+  minute. When such an API answers 429 without `Retry-After`, `rateLimitDelay`
+  says how long to wait. Without it, the retries of a 429 are over within about
+  a second, and count against the limit too.
 - Failures throw `HttpClientError`, whose `kind` is `status`, `timeout`,
   `network`, `invalid_response`, `circuit_open` or `overloaded`. Its message names the
   client, method and URL, without the query string. An abort rejects with the

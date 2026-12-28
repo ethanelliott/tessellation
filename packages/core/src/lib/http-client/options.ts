@@ -51,6 +51,8 @@ export interface HttpClientOptions {
   retryDelay?: Duration;
   /** Longest wait before a retry; a longer `Retry-After` is not waited for. Defaults to 10s. */
   maxRetryDelay?: Duration;
+  /** Wait before each retry of a 429 that has no `Retry-After`. `maxRetryDelay` does not limit it. Defaults to the exponential backoff. */
+  rateLimitDelay?: Duration;
   /** Replaces the global `fetch`. Defaults to `inject(FETCH)`. */
   fetch?: typeof fetch;
   /** Fails requests fast, with `kind: 'circuit_open'`, after repeated failures. Off unless given. */

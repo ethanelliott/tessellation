@@ -157,6 +157,7 @@ Registered by `provideHttpClient()`.
 | `httpClients.<name>.retries` | integer, 0 to 10 |  | Times to retry a failed idempotent request. Defaults to 2. |
 | `httpClients.<name>.retryDelay` | duration |  | Base of the exponential backoff between retries. Defaults to 200ms. |
 | `httpClients.<name>.maxRetryDelay` | duration |  | Longest wait before a retry. Defaults to 10s. |
+| `httpClients.<name>.rateLimitDelay` | duration |  | Wait before each retry of a 429 that has no `Retry-After`. `maxRetryDelay` does not limit it. Defaults to the exponential backoff. |
 | `httpClients.<name>.headers` | map of string |  | Headers sent with every request, over those given in code. |
 | `httpClients.<name>.circuitBreaker.enabled` | boolean |  | Set false to turn the breaker off. The breaker is on once it is configured here or in code. |
 | `httpClients.<name>.circuitBreaker.failures` | integer, 1 to 1000 |  | Failed attempts in a row that open the circuit. Defaults to 5. |
