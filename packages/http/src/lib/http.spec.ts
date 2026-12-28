@@ -26,6 +26,7 @@ import {
   reply,
   routes,
   type RouteTree,
+  upload,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 
@@ -276,6 +277,51 @@ describe.each(TRANSPORTS)('HTTP over %s', (transport) => {
     });
 
     expect(response.status).toBe(413);
+  });
+
+  it('takes the body limit of the route or its group instead', async () => {
+    const Text = z.object({ text: z.string() });
+    const length = {
+      handler: ({ body }: { body: { text: string } }) => body.text.length,
+    };
+    const tree = routes('/', (r) => [
+      r.post('/global', { body: Text, ...length }),
+      r.post('/large', { bodyLimit: '4kb', body: Text, ...length }),
+      r.post('/small', { bodyLimit: 100, body: Text, ...length }),
+      r.group('/group', { bodyLimit: '4kb' }, (r) => [
+        r.post('/', { body: Text, ...length }),
+        r.post('/small', { bodyLimit: 100, body: Text, ...length }),
+        r.post('/upload', {
+          body: upload(),
+          handler: async ({ body }) => (await body.bytes()).byteLength,
+        }),
+        r.post('/small-upload', {
+          body: upload({ limit: 100 }),
+          handler: async ({ body }) => (await body.bytes()).byteLength,
+        }),
+      ]),
+    ]);
+    const { url } = await start(transport, [tree], {
+      config: { bodyLimit: '1kb' },
+    });
+    const post = async (path: string, size: number): Promise<number> => {
+      const response = await fetch(url + path, {
+        method: 'POST',
+        body: JSON.stringify({ text: 'x'.repeat(size) }),
+        headers: { 'content-type': 'application/json' },
+      });
+      await response.arrayBuffer();
+      return response.status;
+    };
+
+    await expect(post('/global', 2000)).resolves.toBe(413);
+    await expect(post('/large', 2000)).resolves.toBe(200);
+    await expect(post('/large', 5000)).resolves.toBe(413);
+    await expect(post('/small', 200)).resolves.toBe(413);
+    await expect(post('/group', 2000)).resolves.toBe(200);
+    await expect(post('/group/small', 200)).resolves.toBe(413);
+    await expect(post('/group/upload', 2000)).resolves.toBe(200);
+    await expect(post('/group/small-upload', 200)).resolves.toBe(413);
   });
 
   it('answers 404, 405 and HEAD', async () => {

@@ -290,6 +290,21 @@ r.post('/avatar', {
 
 Routes that accept forms and authenticate with cookies need CSRF protection.
 
+A body can have `http.bodyLimit` bytes, `1mb` by default. Give a route that
+takes more a `bodyLimit` of its own, so that the others stay small. On a group
+it applies to every route inside:
+
+```ts
+r.post('/snapshot', {
+  bodyLimit: '64mb',
+  body: Snapshot,
+  handler: ({ body }) => inject(Snapshots).save(body),
+});
+```
+
+The whole body is held in memory while it is read and validated, and the time
+it takes to arrive counts towards `http.requestTimeout`.
+
 `body: upload()` streams the body to the handler instead of reading it into
 memory:
 

@@ -163,7 +163,7 @@ export class RouteRunner {
     const body =
       route.upload === undefined
         ? undefined
-        : openUpload(route.upload, call, this.bodyLimit);
+        : openUpload(route.upload, call, route.bodyLimit ?? this.bodyLimit);
     return checked({ params, query, body }, issues);
   }
 
@@ -175,7 +175,7 @@ export class RouteRunner {
     const validQuery = query instanceof Pending ? await query.result : query;
     let body: unknown;
     if (route.upload !== undefined) {
-      body = openUpload(route.upload, call, this.bodyLimit);
+      body = openUpload(route.upload, call, route.bodyLimit ?? this.bodyLimit);
     } else if (route.body !== undefined) {
       body = await readBody(route, request, issues);
     }

@@ -362,9 +362,10 @@ export class HttpEngine {
     const scope = new RequestScope(exchange.sink);
     exchange.scope = scope;
     this.scopes.add(scope);
+    if (route.bodyLimit !== undefined) {
+      requestState(exchange.request).bodyLimit = route.bodyLimit;
+    }
     if (route.upload !== undefined) {
-      requestState(exchange.request).bodyLimit =
-        route.upload.limit ?? this.bodyLimit;
       scope.upload = exchange.request.stream();
     }
     return scope;

@@ -11,7 +11,7 @@ import {
 } from './multipart.js';
 
 export interface UploadOptions {
-  /** The largest body accepted, such as `"5gb"`. Defaults to `http.bodyLimit`. */
+  /** The largest body accepted, such as `"5gb"`. Defaults to the `bodyLimit` of the route or its group, or `http.bodyLimit`. */
   limit?: settings.Size;
   /** Content types accepted, such as `['image/*']`. Defaults to any. */
   types?: readonly string[];
@@ -19,7 +19,7 @@ export interface UploadOptions {
 
 /** A route body declared with `upload()`. */
 export class UploadBody {
-  /** The limit in bytes, or undefined for `http.bodyLimit`. */
+  /** The limit in bytes, or undefined for the `bodyLimit` of the route, its group or `http`. */
   readonly limit: number | undefined;
   readonly types: readonly string[] | undefined;
 

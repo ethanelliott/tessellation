@@ -490,6 +490,29 @@ describe('upload()', () => {
     expect(() => compileRoutes([tree])).toThrow(/upload\(\{ types \}\)/);
   });
 
+  it('refuses two limits, and one that is not a size', () => {
+    const handler = (): string => 'ok';
+
+    expect(() =>
+      compileRoutes([
+        routes('/', (r) => [
+          r.put('/file', {
+            bodyLimit: '1mb',
+            body: upload({ limit: '2mb' }),
+            handler,
+          }),
+        ]),
+      ]),
+    ).toThrow('PUT /file has two limits for its body');
+    expect(() =>
+      compileRoutes([
+        routes('/api', { bodyLimit: 'lots' as never }, (r) => [
+          r.put('/file', { handler }),
+        ]),
+      ]),
+    ).toThrow('Invalid bodyLimit of /api "lots"');
+  });
+
   it('is documented as a binary request body', () => {
     const tree = routes('/files', (r) => [
       r.put('/any', { body: upload(), handler: () => undefined }),

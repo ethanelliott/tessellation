@@ -98,8 +98,9 @@ export abstract class HttpRequest {
   }
 
   /**
-   * The largest body this request may send, in bytes: the route's `upload`
-   * limit, or `http.bodyLimit`. Transports enforce it in `body()` and
+   * The largest body this request may send, in bytes: that of the route's
+   * `upload()`, the `bodyLimit` of the route or its group, or
+   * `http.bodyLimit`. Transports enforce it in `body()` and
    * `stream()`.
    */
   protected get bodyLimit(): number {

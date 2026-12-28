@@ -273,7 +273,7 @@ async function* chunks(
 export interface ProxyOptions extends ForwardOptions {
   /** The upstream's base URL; the rest of the path and the query are appended. */
   target: string;
-  /** The largest request body passed on, such as `"50mb"`. Defaults to `http.bodyLimit`. */
+  /** The largest request body passed on, such as `"50mb"`. Defaults to the `bodyLimit` of the group it is in, or `http.bodyLimit`. */
   bodyLimit?: settings.Size;
 }
 

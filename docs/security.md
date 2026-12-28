@@ -75,8 +75,9 @@ http:
   websocket: { maxPayload: 64kb }
 ```
 
-- `bodyLimit` applies to JSON and form bodies. `upload({ limit })` sets the
-  limit for a streamed upload, and `z.file().max()` for a file in a form.
+- `bodyLimit` applies to JSON and form bodies. A route or a group that takes
+  more sets its own `bodyLimit`, so keep this one small. `upload({ limit })`
+  sets the limit for a streamed upload, and `z.file().max()` for a file in a form.
 - `websocket.maxRunning` is how many messages of one connection are handled at
   the same time, 100 by default. The others wait.
 - `headersTimeout` and `receiveTimeout` stop clients that send a request very

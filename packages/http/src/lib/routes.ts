@@ -5,6 +5,7 @@ import type {
 } from '@tessellation/core';
 
 import type { VersionRange } from './api-versions.js';
+import type { BodyLimitOption } from './body-limit-option.js';
 import type { Endpoint, EndpointsUnder, SocketEndpoint } from './endpoints.js';
 import {
   eventRoute,
@@ -106,7 +107,7 @@ export interface RouteOptions<
   BodySchema,
   Response,
 >
-  extends RouteDocs, TraceOption {
+  extends RouteDocs, TraceOption, BodyLimitOption {
   /** Validates (and may convert) this route's own path parameters. */
   params?: ParamsSchema;
   query?: QuerySchema;
@@ -137,7 +138,8 @@ export interface RouteOptions<
   ) => MaybePromise<HandlerResult<Response>>;
 }
 
-export interface GroupOptions<ParamsSchema> extends TraceOption {
+export interface GroupOptions<ParamsSchema>
+  extends TraceOption, BodyLimitOption {
   /** Validates the group's own path parameters, for every route inside. */
   params?: ParamsSchema;
   /** The API versions the routes inside are in, narrowed by their own. */
@@ -244,7 +246,7 @@ export interface WebSocketRouteOptions<
   ) => Data | Promise<Data>;
 }
 
-interface ErasedRouteOptions extends RouteDocs, TraceOption {
+interface ErasedRouteOptions extends RouteDocs, TraceOption, BodyLimitOption {
   readonly params?: Schema;
   readonly query?: Schema;
   readonly body?: Schema | UploadBody;
