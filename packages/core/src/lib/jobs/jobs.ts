@@ -44,6 +44,12 @@ export interface JobDefinition {
    * does; the `local` backend needs a `JOB_LOCK`. Defaults to false.
    */
   exclusive?: boolean;
+  /**
+   * Set false to leave the runs, and all that they do, out of traces, or
+   * `'failures'` to export only the traces of runs that fail. Services that
+   * such a run calls are told not to record the trace. Defaults to true.
+   */
+  trace?: boolean | 'failures';
 }
 
 /** A job as a backend schedules it, with the `jobs` config applied. */

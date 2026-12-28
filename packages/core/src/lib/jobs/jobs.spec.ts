@@ -21,6 +21,9 @@ import {
   provideMetrics,
   type Provider,
   provideTracing,
+  traceHeaders,
+  Tracer,
+  untraced,
 } from '../../index.js';
 import {
   type JobBackend,
@@ -364,6 +367,104 @@ describe('jobs', () => {
       name: 'job report',
       kind: 'consumer',
       attributes: { 'job.name': 'report' },
+    });
+  });
+
+  describe('trace', () => {
+    async function runs(
+      trace: JobDefinition['trace'],
+      { fails = false, sampleRate = 1 } = {},
+    ): Promise<{ spans: FinishedSpan[]; logs: string[]; told: string }> {
+      const spans: FinishedSpan[] = [];
+      let told = '';
+      const { app, logs } = await start(
+        [
+          {
+            name: 'scan',
+            schedule: { cron: '@yearly' },
+            trace,
+            run: () => {
+              const tracer = inject(Tracer);
+              tracer.span('read', () => {
+                told = traceHeaders()['traceparent'];
+              });
+              untraced(() => {
+                tracer.span('hidden', () => undefined);
+              });
+              if (fails) {
+                throw new Error('No sensor.');
+              }
+            },
+          },
+        ],
+        { tracing: { sampleRate } },
+        [
+          provideTracing({
+            exporters: [{ export: (span) => spans.push(span) }],
+          }),
+        ],
+      );
+      await app.injector.get(Jobs).trigger('scan');
+      return { spans, logs: logs.map(({ message }) => message), told };
+    }
+
+    const names = (spans: readonly FinishedSpan[]): string[] =>
+      spans.map(({ name }) => name);
+
+    it('leaves the runs out, but not the log of a failure', async () => {
+      const { spans, logs, told } = await runs(false, { fails: true });
+
+      expect(spans).toEqual([]);
+      expect(told).toMatch(/-00$/);
+      expect(logs).toContain('Job failed');
+    });
+
+    it('exports the whole trace of a run that fails, and only of those', async () => {
+      expect((await runs('failures')).spans).toEqual([]);
+
+      const { spans, told } = await runs('failures', { fails: true });
+
+      expect(names(spans)).toEqual(['read', 'job scan']);
+      const [read, job] = spans;
+      expect(read).toMatchObject({ parentSpanId: job.spanId, sampled: true });
+      expect(job).toMatchObject({ status: 'error', sampled: true });
+      expect(told).toBe(`00-${job.traceId}-${read.spanId}-00`);
+    });
+
+    it('samples the traces of failures like others', async () => {
+      const { spans } = await runs('failures', { fails: true, sampleRate: 0 });
+      expect(spans).toEqual([]);
+    });
+
+    it('keeps the end of a long run', async () => {
+      const spans: FinishedSpan[] = [];
+      const { app } = await start(
+        [
+          {
+            name: 'import',
+            schedule: { cron: '@yearly' },
+            trace: 'failures',
+            run: () => {
+              const tracer = inject(Tracer);
+              for (let row = 0; row < 2000; row += 1) {
+                tracer.span(`row ${row}`, () => undefined);
+              }
+              throw new Error('Bad row.');
+            },
+          },
+        ],
+        {},
+        [
+          provideTracing({
+            exporters: [{ export: (span) => spans.push(span) }],
+          }),
+        ],
+      );
+
+      await app.injector.get(Jobs).trigger('import');
+
+      expect(spans).toHaveLength(1000);
+      expect(names(spans.slice(-2))).toEqual(['row 1999', 'job import']);
     });
   });
 

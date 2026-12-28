@@ -783,7 +783,7 @@ await untraced(async () => inject(Outbox).sendPending());
 ```
 
 The `collect` hooks of metrics run like that. In HTTP, `trace: false` does it
-for a [route or a group](../http#tracing). Logs keep their `traceId`, and the
+for a [route or a group](../http#tracing), and for a [job](#scheduled-jobs). Logs keep their `traceId`, and the
 development dashboard still shows these spans.
 
 ## OpenTelemetry export
@@ -1209,6 +1209,20 @@ provideJob({ name: 'refresh', schedule: { every: '30s' }, run: refresh });
 Runs of a job never overlap in one instance, and shutdown aborts and awaits
 running jobs. `inject(Jobs).trigger(name)` runs one now, and `status()`
 reports each job's last run.
+
+A job that runs often makes many traces that nobody looks at. `trace: false`
+leaves its runs out. `trace: 'failures'` exports the traces of the runs that
+fail, as far as `tracing.sampleRate` lets them through, with the last 1,000
+spans of each. Metrics and logs stay either way:
+
+```ts
+provideJob({
+  name: 'scan',
+  schedule: { every: '30s' },
+  trace: 'failures',
+  run: () => inject(Scanner).scan(),
+});
+```
 
 Cron expressions follow the clocks of their time zone. With the `local`
 backend, a job at a set hour that the clocks skip runs as soon as they have
