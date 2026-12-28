@@ -275,6 +275,7 @@ export class HttpServer implements AsyncDisposable {
       tracer: this.tracer,
       errorMappers: this.errorMappers,
       exposeInternalErrors: settings.errors.exposeInternal,
+      checkResponses: settings.checkResponses,
       webSocketOrigins: new WebSocketOrigins(
         settings.websocket.origins ?? settings.cors.origins,
         settings.trustProxy,
@@ -422,7 +423,7 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
   return [
     provide(HTTP_APP, { useValue: { prefix } }),
     provideConfig(HttpConfig, settings),
-    provideTestConfig(HttpConfig, { transport: 'none' }),
+    provideTestConfig(HttpConfig, { transport: 'none', checkResponses: true }),
     HttpServer,
     provideDoctorCheck(settingsCheck),
     provideDoctorCheck(routesCheck(() => inject(HttpServer).openRoutes())),

@@ -97,6 +97,11 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
 - A handler that returns a value rather than a promise is answered at once,
   the fastest path. To read the request after that, in a timer or work left
   running, take `request` from the handler's context before it returns.
+- `http.checkResponses: true` answers 500 when what a handler returns doesn't fit
+  its `response` schema, and logs which field is wrong. TypeScript finds most of
+  these first, but not what comes from an `any` or an untyped query. It takes time
+  for each response, so turn it on in development. In `createTestApplication()` it
+  is on.
 - `name` names a route; `urlFor(name, params, query?)` builds its path with
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is

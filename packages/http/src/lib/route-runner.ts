@@ -13,6 +13,7 @@ import {
   MiddlewareContextImpl,
   type RouteCall,
 } from './request-scope.js';
+import { ResponseChecks } from './response-checks.js';
 import {
   invalidRequestDetail,
   parseQuery,
@@ -27,6 +28,7 @@ export interface RunnerOptions {
   readonly logger: Logger;
   readonly requestTimeout: number;
   readonly bodyLimit: number;
+  readonly checkResponses: boolean;
 }
 
 export class RouteRunner {
@@ -35,6 +37,7 @@ export class RouteRunner {
   private readonly requestTimeout: number;
   private readonly deadlines: RequestDeadlines;
   private readonly bodyLimit: number;
+  private readonly checks: ResponseChecks | undefined;
 
   constructor(options: RunnerOptions) {
     this.errors = options.errors;
@@ -42,6 +45,7 @@ export class RouteRunner {
     this.requestTimeout = options.requestTimeout;
     this.deadlines = new RequestDeadlines(options.requestTimeout);
     this.bodyLimit = options.bodyLimit;
+    this.checks = options.checkResponses ? new ResponseChecks() : undefined;
   }
 
   run(call: RouteCall): Reply | Promise<Reply> {
@@ -127,15 +131,20 @@ export class RouteRunner {
             (value: unknown) => this.answer(call, value),
             (error: unknown) => this.failed(call, error),
           )
-        : toReply(result, call.route);
+        : this.replyOf(call, result);
     } catch (error) {
       return this.failed(call, error);
     }
   }
 
+  private replyOf({ route }: RouteCall, value: unknown): Reply {
+    const reply = toReply(value, route);
+    return this.checks === undefined ? reply : this.checks.verify(reply, route);
+  }
+
   private answer(call: RouteCall, value: unknown): Reply {
     try {
-      return toReply(value, call.route);
+      return this.replyOf(call, value);
     } catch (error) {
       return this.failed(call, error);
     }

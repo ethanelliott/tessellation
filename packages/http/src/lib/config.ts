@@ -162,6 +162,8 @@ const httpShape = {
       maxAge: settings.duration(),
     })
     .default({}),
+  /** Answer 500, with the reason in the log, when what a handler returns doesn't fit its `response` schema. It takes time for each response, so it is for development, and on in `createTestApplication()`. */
+  checkResponses: settings.boolean().default(false),
   errors: settings
     .nested({
       /** List non-`HttpError` causes in error responses. Development only. */

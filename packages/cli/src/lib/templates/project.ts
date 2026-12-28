@@ -84,6 +84,7 @@ export const DEV_YAML = `logging:
   level: debug
 
 http:
+  checkResponses: true
   docs:
     enabled: true
   errors:

@@ -9,15 +9,16 @@ your tests. Your data and your migrations need no change.
 
 ## Changes that TypeScript doesn't report
 
-| Change                                                                                   | What to do                                                    |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| A `where` with an `undefined` value throws, also next to other conditions                | [`optional()`](#undefined-in-a-where) where it may be missing |
-| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`      | Compare with `undefined`, or use `??`                         |
-| `CursorError` answers 400 and `StaleRowError` 409 without a mapper                       | Remove yours, unless it says something else                   |
-| An application with `authenticated()` or `requireRoles()` needs `provideAuth()` to start | Add it, or remove the middleware: it answered 401 to everyone |
-| `exists({})` and `findOne({})` take any row                                              | Nothing: conditions that all went missing are still refused   |
-| The OpenAPI document's title is the application's name                                   | Set `http.docs.title` for another one                         |
-| Health probes answer before every start hook, wherever `provideHealthServer()` is listed | Nothing                                                       |
+| Change                                                                                   | What to do                                                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| A `where` with an `undefined` value throws, also next to other conditions                | [`optional()`](#undefined-in-a-where) where it may be missing      |
+| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`      | Compare with `undefined`, or use `??`                              |
+| `CursorError` answers 400 and `StaleRowError` 409 without a mapper                       | Remove yours, unless it says something else                        |
+| An application with `authenticated()` or `requireRoles()` needs `provideAuth()` to start | Add it, or remove the middleware: it answered 401 to everyone      |
+| `exists({})` and `findOne({})` take any row                                              | Nothing: conditions that all went missing are still refused        |
+| In `createTestApplication()`, a body that doesn't fit its `response` schema is a 500     | Fix the handler or the schema, or set `http.checkResponses: false` |
+| The OpenAPI document's title is the application's name                                   | Set `http.docs.title` for another one                              |
+| Health probes answer before every start hook, wherever `provideHealthServer()` is listed | Nothing                                                            |
 
 ### Undefined in a where
 

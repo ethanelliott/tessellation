@@ -228,6 +228,7 @@ Registered by `provideHttp()` from `@tessellation/http`.
 | `http.cors.credentials` | boolean | `false` | Allow cookies and authorization headers. |
 | `http.cors.allowAnyOriginWithCredentials` | boolean | `false` | Allow `*` together with `credentials`, echoing back every request's origin: any website can then send requests with your users' cookies. Refused at startup unless this is set. |
 | `http.cors.maxAge` | duration |  | How long browsers may cache preflight responses, such as 10m. |
+| `http.checkResponses` | boolean | `false` | Answer 500, with the reason in the log, when what a handler returns doesn't fit its `response` schema. It takes time for each response, so it is for development, and on in `createTestApplication()`. |
 | `http.errors.exposeInternal` | boolean | `false` | List non-`HttpError` causes in error responses. Development only. |
 | `http.errors.stack` | boolean | `false` | Add the stack of the error behind each error response, and list internal causes. Development only. |
 | `http.websocket.maxPayload` | size | `64kb` | Largest accepted message. |
