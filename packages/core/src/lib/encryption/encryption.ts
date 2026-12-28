@@ -16,6 +16,7 @@ import {
 } from '../config/config-section.js';
 import { type Secret, secret } from '../config/secret.js';
 import { field, list } from '../config/settings-schema.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
@@ -175,6 +176,8 @@ export class Encryption {
     return this.keys.find((key) => key.id.equals(id));
   }
 }
+
+dependsOn(Encryption, EncryptionConfig);
 
 function rootKey(key: Secret): RootKey {
   const value = key.reveal();

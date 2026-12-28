@@ -8,6 +8,7 @@ import { provide } from '../di/provide.js';
 import { Logger } from '../logging/logger.js';
 import { superviseApplication } from '../processes/supervise-application.js';
 import { supervisedProcess } from '../processes/supervised-process.js';
+import { warnAboutMissingProviders } from '../provider-check/provider-check.js';
 import { withTimeout } from '../util/timeout.js';
 import { ApplicationConfig } from './application-config.js';
 import {
@@ -82,6 +83,9 @@ export async function bootstrapApplication(
     supervised?.onStop(guard.stop);
     await app.start();
     supervised?.started();
+    if ((supervised?.number ?? 1) === 1) {
+      void warnAboutMissingProviders(app, app.get(Logger).child('application'));
+    }
   } catch (error) {
     guard.remove();
     if (guard.signalled && error instanceof ApplicationStateError) {

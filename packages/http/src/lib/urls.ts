@@ -1,4 +1,5 @@
 import { inject } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import type { CompiledRoute } from './compile.js';
 import { HttpConfig } from './config.js';
@@ -118,3 +119,5 @@ export function publicUrl(path: string): string {
   }
   return origin + path;
 }
+
+dependsOn(publicUrl, HttpConfig);

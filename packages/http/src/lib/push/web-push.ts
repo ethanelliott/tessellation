@@ -13,6 +13,7 @@ import {
   settings,
   Tracer,
 } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import { encryptPush, LONGEST_MESSAGE, type PushKeys } from './encrypt-push.js';
 import { Vapid } from './vapid.js';
@@ -192,6 +193,8 @@ export class WebPush {
     }
   }
 }
+
+dependsOn(WebPush, WebPushConfig);
 
 function headersOf({
   ttl = '28d',

@@ -5,6 +5,7 @@ import { ConfigError } from '../config/config-error.js';
 import { ConfigService } from '../config/config-service.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
 import { Injector } from '../di/injector.js';
+import { providerCheck } from '../provider-check/provider-check.js';
 import { errorMessage } from '../util/errors.js';
 import { configCheck, loggingCheck } from './config-check.js';
 import {
@@ -34,6 +35,7 @@ async function examine(connect: boolean): Promise<DoctorFinding[]> {
   const checks = [
     configCheck,
     loggingCheck,
+    providerCheck,
     ...(inject(DOCTOR_CHECKS, { optional: true }) ?? []),
   ].filter(({ connects }) => connect || connects !== true);
   const context = inject(Injector);

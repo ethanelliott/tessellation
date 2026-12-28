@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
 import { type HeldLock, Lease } from './lease.js';
@@ -109,6 +110,8 @@ export class Locks {
     }
   }
 }
+
+dependsOn(Locks, LocksConfig);
 
 function pause(attempt: number): number {
   const longest = Math.min(FIRST_PAUSE_MS * 2 ** attempt, LONGEST_PAUSE_MS);

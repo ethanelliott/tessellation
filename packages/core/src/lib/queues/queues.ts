@@ -1,5 +1,6 @@
 import { onStart } from '../application/hooks.js';
 import { type ConfigValues, provideConfig } from '../config/config-section.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';
@@ -78,6 +79,8 @@ export class Queues implements AsyncDisposable {
     }
   }
 }
+
+dependsOn(Queues, QUEUE_BACKEND, QueuesConfig);
 
 /**
  * Keeps the jobs of `defineQueue()` in the backend that `create` makes, in

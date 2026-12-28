@@ -14,6 +14,7 @@ export {
 } from './lib/config/config-section.js';
 export { CONFIG_FORMATS } from './lib/config/formats.js';
 export { readConfigSection } from './lib/config/read-config-section.js';
+export { dependsOn } from './lib/di/depends-on.js';
 export { PROVIDED_ENCRYPTION } from './lib/encryption/encryption.js';
 export {
   HEALTH_SERVER_ROUTES,
@@ -45,6 +46,7 @@ export {
 } from './lib/logging/redact.js';
 export { DEFAULT_BUCKETS } from './lib/metrics/metrics.js';
 export { registerProcessMetrics } from './lib/metrics/process-metrics.js';
+export { provideScopedProviders } from './lib/provider-check/scoped-providers.js';
 export type { NewJob } from './lib/queues/job.js';
 export type {
   ClaimedJob,

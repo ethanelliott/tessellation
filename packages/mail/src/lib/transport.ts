@@ -1,4 +1,5 @@
 import { inject, InjectionToken, Logger } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import { MailConfig } from './config.js';
 import type { OutgoingMessage } from './message.js';
@@ -34,6 +35,8 @@ export const MAIL_TRANSPORT = new InjectionToken<MailTransport>(
         : new SmtpTransport(),
   },
 );
+
+dependsOn(MAIL_TRANSPORT, MailConfig);
 
 function logTransport(log: Logger): MailTransport {
   return {

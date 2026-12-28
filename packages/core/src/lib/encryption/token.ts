@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { DecryptionError, Encryption } from './encryption.js';
 
@@ -33,6 +34,7 @@ export class TokenDefinition<T> {
       options.expiresIn,
       `defineToken('${name}') expiresIn`,
     );
+    dependsOn(this, Encryption);
   }
 
   /** A token that holds `data`, encrypted, for use in a URL or a message. */

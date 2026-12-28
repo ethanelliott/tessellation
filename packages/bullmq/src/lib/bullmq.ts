@@ -10,6 +10,7 @@ import {
   readinessCheck,
 } from '@tessellation/core';
 import {
+  dependsOn,
   parsedUrl,
   provideJobBackend,
   provideTopicBackend,
@@ -210,6 +211,8 @@ export class BullMQ implements AsyncDisposable {
     }
   }
 }
+
+dependsOn(BullMQ, BullMQConfig);
 
 function withTimeout<T>(
   promise: Promise<T>,

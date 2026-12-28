@@ -10,6 +10,7 @@ import {
   type Provider,
   Tracer,
 } from '@tessellation/core';
+import { dependsOn } from '@tessellation/core/integration';
 
 import { type Address, type Mailbox, mailbox, mailboxes } from './address.js';
 import { MailConfig } from './config.js';
@@ -100,6 +101,8 @@ export class Mailer {
     return mailbox(sender);
   }
 }
+
+dependsOn(Mailer, MailConfig);
 
 /**
  * Sends email with `Mailer`, over SMTP or `MAIL_TRANSPORT`. `settings` are

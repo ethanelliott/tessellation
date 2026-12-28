@@ -14,6 +14,8 @@ import {
 } from '@tessellation/core';
 import {
   COMMAND_MODE,
+  dependsOn,
+  provideScopedProviders,
   provideTestConfig,
 } from '@tessellation/core/integration';
 
@@ -40,6 +42,7 @@ import { HTTP_APP, HTTP_MIDDLEWARE, HTTP_ROUTES } from './provide-routes.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import { RequestTracer } from './request-tracer.js';
 import { checkCacheProvided } from './response-cache.js';
+import { routeProviders } from './route-providers.js';
 import { RouteTools } from './route-tools.js';
 import type { Middleware } from './routes.js';
 import { securityHeaders } from './security-headers.js';
@@ -416,6 +419,8 @@ export class HttpServer implements AsyncDisposable {
   }
 }
 
+dependsOn(HttpServer, HTTP_APP, HttpConfig);
+
 /**
  * Serves the routes from {@link provideRoutes} over HTTP for the lifetime of
  * the application. Settings other than `prefix` are defaults that the `http`
@@ -436,6 +441,7 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
     HttpServer,
     provideDoctorCheck(settingsCheck),
     provideDoctorCheck(routesCheck(() => inject(HttpServer).openRoutes())),
+    provideScopedProviders(routeProviders),
     openApiCommand((version) => inject(HttpServer).openApi(version)),
     readinessCheck('http-load', () => {
       inject(HttpServer).checkLoad();

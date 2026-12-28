@@ -1,4 +1,5 @@
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
+import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
 import type { Json } from '../util/json-type.js';
@@ -253,6 +254,8 @@ export class Cache implements AsyncDisposable {
     this.refreshing.delete(key);
   }
 }
+
+dependsOn(Cache, CacheConfig);
 
 function noTags(): Error {
   return new Error(

@@ -51,13 +51,17 @@
     "implicitDependencies": [
       "accounts",
       "admin",
+      "bullmq",
       "core",
       "http",
       "mail",
+      "mcp",
       "oracle",
       "orm",
       "postgres",
-      "sqlite"
+      "redis",
+      "sqlite",
+      "storage"
     ],
     "targets": {
       "test": {

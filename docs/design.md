@@ -26,6 +26,11 @@ await db.from(orders).find({
 });
 ```
 
+Some mistakes only show when a handler runs. Where the framework can look ahead, it
+does: `inject(Cache)` without `provideCache()` is
+[reported once the application has started](../packages/core#missing-providers), with
+the line that needs it, and not by the first user who gets there.
+
 An error message names the thing, says what is wrong with it and what to do next.
 `No provider for config section "cache"` alone would be a riddle. `Add
 provideCache() to providers` is an answer.

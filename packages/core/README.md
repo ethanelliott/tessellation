@@ -96,8 +96,38 @@ didn't start, such as a module-level timer, has no context; wrap it in
 `undefined` when there is no provider; `self` and `skipSelf` say which injectors to
 look in.
 
-`injector.destroy()` releases what the injector created; see
+`injector.has(token)` says whether `inject()` would find a provider, without
+creating anything. `injector.destroy()` releases what the injector created; see
 [Lifecycle](#lifecycle).
+
+### Missing providers
+
+`inject()` in a handler runs when a request comes in, so a `provide*` function that
+you forgot would show on the first request that needs it. The application looks for
+those itself, right after it has started, and logs a warning for each:
+
+```
+Cache, used in src/notes/note-store.ts:12 and 2 other places, lacks a provider.
+Add provideCache() to providers: it registers the "cache" section.
+```
+
+[`doctor`](#checks-before-production) reports the same as a problem, so CI stops
+before a release does.
+
+It reads your source from the entry file on, through the imports that the application
+uses, and asks the injector about each token. It creates nothing, and takes a few
+milliseconds. Routes with `providers` of their own are taken into account.
+
+- **Where a provider may be missing on purpose**, say so with
+  `inject(Cache, { optional: true })`.
+- **What it can't see:** `injector.get()`, a token that is in a variable or isn't
+  exported, modules loaded with `import()`, and installed packages other than
+  Tessellation's. Once your code calls `Injector.create()`, tokens with a `provide()`
+  anywhere are left out too. No warning is not a proof, so keep testing your routes.
+- **In a bundle** it recognises only what comes from packages outside it, so run
+  `doctor` on the source.
+- **Tests:** `createTestApplication()` doesn't look, since a test may leave out what
+  it doesn't use.
 
 ## Configuration
 
@@ -350,8 +380,8 @@ and `provideHttp()` adds `openapi`. A command of yours with the name `migrations
 
 ### Checks before production
 
-Every application has a `doctor` command, which looks for unsafe settings
-without starting it. [`tessellation doctor`](../cli#tessellation-doctor) runs it,
+Every application has a `doctor` command, which looks for unsafe settings and
+[missing providers](#missing-providers) without starting it. [`tessellation doctor`](../cli#tessellation-doctor) runs it,
 and lists what it finds. `provideDoctorCheck()` adds a check:
 
 ```ts
@@ -1585,6 +1615,11 @@ and apps usually don't:
 - the config tokens behind `provideConfig*()`
 - `provideTestConfig()`, for section values that apply only in
   `createTestApplication()`
+- `dependsOn(Search, SearchConfig)`, which says what a class, a token or a function
+  can't do without, so that [the check for missing providers](#missing-providers)
+  finds an application that forgot your `provideSearch()`
+- `provideScopedProviders()`, for a package that makes child injectors, so that the
+  check knows what is in them
 - `provideRecorder()`, which receives every log record and finished span,
   sampled or not, for tools such as the
   [development dashboard](../http#development-dashboard)
