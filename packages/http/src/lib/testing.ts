@@ -48,7 +48,7 @@ export interface TestResponse {
   json: TestJson;
 }
 
-class TestRequest extends HttpRequest {
+export class TestRequest extends HttpRequest {
   readonly method: string;
   readonly path: string;
   readonly queryString: string;
@@ -160,7 +160,7 @@ export function dispatch(
   });
 }
 
-function abortReason({ reason }: AbortSignal): Error {
+export function abortReason({ reason }: AbortSignal): Error {
   return reason instanceof Error
     ? reason
     : new DOMException('The request was aborted.', 'AbortError');
@@ -229,17 +229,24 @@ function testResponse({
   cookies,
   incomplete,
 }: Received): TestResponse {
-  const setCookie = headers['set-cookie'] as string | undefined;
   return {
     status,
     headers: { ...headers },
-    cookies: [...(setCookie === undefined ? [] : [setCookie]), ...cookies],
+    cookies: setCookies(headers, cookies),
     body: bytes,
     incomplete,
     text: () => bytes.toString('utf8'),
 
     json: (schema?: StandardSchemaV1) => parseJson(bytes, schema),
   };
+}
+
+export function setCookies(
+  headers: Readonly<Record<string, string>>,
+  cookies: readonly string[] = [],
+): string[] {
+  const own = headers['set-cookie'] as string | undefined;
+  return [...(own === undefined ? [] : [own]), ...cookies];
 }
 
 function toBuffer(body: string | Uint8Array | undefined): Buffer {

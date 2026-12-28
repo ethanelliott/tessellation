@@ -23,6 +23,10 @@ export {
  * application must be started. An application from `createTestApplication()`
  * opens no port unless its config sets `http.transport`.
  *
+ * A response arrives as soon as its headers are known, and its body can be
+ * read as it comes. Cancelling the body, or aborting the request's `signal`,
+ * is like the client disconnecting.
+ *
  * ```ts
  * const client = testClient(app, { headers: { 'x-api-key': key } });
  * const response = await client.post('/api/projects', { name: 'Launch' });
@@ -64,6 +68,7 @@ export function testFetch(
       method: request.method,
       headers: Object.fromEntries(request.headers),
       body,
+      signal: request.signal,
     });
   };
 }

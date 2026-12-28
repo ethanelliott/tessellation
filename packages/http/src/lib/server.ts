@@ -32,6 +32,7 @@ import {
   type LoadShedding,
   loadShedding,
 } from './load-shedding.js';
+import { startedEngines } from './memory-exchange.js';
 import { openApiCommand } from './openapi-command.js';
 import { checkRateLimits, globalRateLimit } from './rate-limit.js';
 import { RequestTracer } from './request-tracer.js';
@@ -55,6 +56,7 @@ import {
 import type { ListeningServer, TransportTls } from './transports/transport.js';
 import { RouteUrls } from './urls.js';
 import { WebSocketOrigins } from './websocket-origins.js';
+import { within } from './within.js';
 
 export interface HttpOptions extends ConfigValues<typeof HttpConfig> {
   /** Path prefix for every route, such as `/api`. */
@@ -104,18 +106,6 @@ export function provideHttpMiddleware(...middleware: Middleware[]): Provider[] {
 const HTTP_APP = new InjectionToken<HttpApp>('HTTP_APP');
 
 const ABORT_GRACE = 1000;
-
-async function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<false>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms);
-  });
-  try {
-    return await Promise.race([promise.then(() => true), timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** The HTTP server. Listens on start and drains gracefully on shutdown. */
 export class HttpServer implements AsyncDisposable {
@@ -172,6 +162,7 @@ export class HttpServer implements AsyncDisposable {
     this.urls.register(routes);
     const engine = this.createEngine(routes);
     this.engine = engine;
+    startedEngines.set(this, engine);
     this.tools.register(
       routes,
       (init, options) => this.request(init, options),
@@ -392,7 +383,8 @@ export class HttpServer implements AsyncDisposable {
 
   /**
    * Sends a request through the full pipeline in memory, without a socket.
-   * Aborting `signal` is like the client disconnecting, and rejects.
+   * Resolves once the whole body is there. Aborting `signal` is like the
+   * client disconnecting, and rejects.
    */
   request(
     init: TestRequestInit,

@@ -1,8 +1,9 @@
+import { inject, LOG_SINK, provide } from '@tessellation/core';
 import {
   createTestApplication,
   type TestApplication,
 } from '@tessellation/core/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
@@ -15,6 +16,8 @@ import {
   provideHttp,
   provideRoutes,
   routes,
+  sse,
+  stream,
 } from '../index.js';
 import { readJson, testClient } from '../testing.js';
 
@@ -44,6 +47,86 @@ async function start(
     ],
     config,
   });
+}
+
+class Ticks {
+  readonly next = Promise.withResolvers<undefined>();
+  readonly ended = vi.fn<() => void>();
+  isWaiting = false;
+  produced = 0;
+}
+
+async function* endless(ticks: Ticks): AsyncGenerator<Uint8Array> {
+  for (;;) {
+    ticks.produced += 1;
+    yield await Promise.resolve(new Uint8Array(64 * 1024));
+  }
+}
+
+async function* failing(): AsyncGenerator<string> {
+  yield await Promise.resolve('some');
+  throw new Error('broken');
+}
+
+async function startTicking(): Promise<TestApplication> {
+  const ticking = routes('/', (r) => [
+    r.get('/ticks', {
+      handler: () => {
+        const { ended, next } = inject(Ticks);
+        return sse((events) => {
+          events.signal.addEventListener('abort', ended);
+          events.send({ data: 1 });
+          void next.promise.then(() => events.send({ data: 2 }));
+        });
+      },
+    }),
+    r.get('/never', {
+      handler: async ({ signal }) => {
+        const ticks = inject(Ticks);
+        signal.addEventListener('abort', ticks.ended);
+        ticks.isWaiting = true;
+        return new Promise(() => undefined);
+      },
+    }),
+    r.get('/endless', {
+      handler: () => {
+        const ticks = inject(Ticks);
+        return stream(endless(ticks));
+      },
+    }),
+    r.get('/failing', { handler: () => stream(failing()) }),
+  ]);
+  return createTestApplication({
+    providers: [
+      Ticks,
+      provide(LOG_SINK, { useValue: { write: () => undefined } }),
+      provideRoutes(ticking),
+      provideHttp(),
+    ],
+    config: { http: { drainTimeout: 50 } },
+  });
+}
+
+function readerOf(response: Response): {
+  until: (expected: string) => Promise<void>;
+  cancel: () => Promise<void>;
+} {
+  const reader = response.body
+    ?.pipeThrough(new TextDecoderStream())
+    .getReader();
+  return {
+    until: async (expected) => {
+      let text = '';
+      while (!text.includes(expected)) {
+        const read = await reader?.read();
+        if (read?.value === undefined) {
+          throw new Error(`The body ended without ${expected}.`);
+        }
+        text += read.value;
+      }
+    },
+    cancel: async () => reader?.cancel(),
+  };
 }
 
 describe('testClient', () => {
@@ -152,6 +235,89 @@ describe('testClient', () => {
     await expect(
       server.request({ path: '/notes', headers, body: 'a', json: 'b' }),
     ).rejects.toThrow('A test request takes `body` or `json`, not both.');
+  });
+
+  it('reads a stream that stays open as it comes', async () => {
+    await using app = await startTicking();
+    const { ended } = app.get(Ticks);
+
+    const response = await testClient(app).get('/ticks');
+    const events = readerOf(response);
+
+    expect(response.status).toBe(200);
+    await events.until('data: 1');
+    app.get(Ticks).next.resolve(undefined);
+    await events.until('data: 2');
+    expect(ended).not.toHaveBeenCalled();
+
+    await events.cancel();
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+  });
+
+  it('ends a stream when its signal is aborted, like a client that leaves', async () => {
+    await using app = await startTicking();
+    const { ended } = app.get(Ticks);
+    const controller = new AbortController();
+    const reason = new Error('left');
+
+    const response = await testClient(app).get('/ticks', {
+      signal: controller.signal,
+    });
+    const events = readerOf(response);
+    await events.until('data: 1');
+    controller.abort(reason);
+
+    await expect(events.until('data: 2')).rejects.toBe(reason);
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+  });
+
+  it('aborts a request that has not answered yet', async () => {
+    await using app = await startTicking();
+    const { ended } = app.get(Ticks);
+    const controller = new AbortController();
+    const reason = new Error('left');
+
+    const pending = testClient(app).get('/never', {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(app.get(Ticks).isWaiting).toBe(true));
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    expect(ended).toHaveBeenCalledOnce();
+    await expect(
+      testClient(app).get('/never', { signal: controller.signal }),
+    ).rejects.toBe(reason);
+  });
+
+  it('waits for the reader of a stream without an end', async () => {
+    await using app = await startTicking();
+
+    const response = await testClient(app).get('/endless');
+    const chunks = readerOf(response);
+    await chunks.until('\0');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const { produced } = app.get(Ticks);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(produced).toBeLessThan(40);
+    expect(app.get(Ticks).produced).toBe(produced);
+    await chunks.until('\0');
+    await vi.waitFor(() =>
+      expect(app.get(Ticks).produced).toBeGreaterThan(produced),
+    );
+    await chunks.cancel();
+  });
+
+  it('fails to read a stream that fails part-way', async () => {
+    await using app = await startTicking();
+
+    const response = await testClient(app).get('/failing');
+
+    expect(response.status).toBe(200);
+    await expect(response.text()).rejects.toThrow(
+      'The response ended before it was complete.',
+    );
   });
 
   it('serves in memory by default in a test application', async () => {

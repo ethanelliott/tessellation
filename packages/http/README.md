@@ -1651,12 +1651,26 @@ expect((await grace.delete(`/api/projects/${id}`)).status).toBe(403);
 application/json` unless a header sets it. The second argument of `post`,
   `put` and `patch` is this value.
 - `body`: a string or bytes, sent as is.
+- `signal`: aborting it is like the client disconnecting.
+
+A response arrives as soon as its headers are known, and its body can be read as
+it comes, so a stream that stays open can be tested too. Cancelling the body
+is like the client disconnecting:
+
+```ts
+const response = await ada.get('/api/ticks');
+for await (const text of response.body!.pipeThrough(new TextDecoderStream())) {
+  if (text.includes('data: 1')) {
+    break; // cancels the body, which aborts the `signal` of the stream
+  }
+}
+```
 
 `readJson(response, schema)` parses a response body and validates it with a
 Standard Schema such as Zod, so a test reads typed values and fails on an
 unexpected shape. `app.get(HttpServer).request(init)` dispatches one request
-with the same options and answers with a `TestResponse`, whose `json(schema)`
-checks the body the same way.
+with the same options and answers with a `TestResponse`, once the whole body is
+there. Its `json(schema)` checks the body the same way.
 
 ## Configuration
 
