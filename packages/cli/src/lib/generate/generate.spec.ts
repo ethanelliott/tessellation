@@ -113,7 +113,11 @@ describe('generate()', () => {
       expect(
         read(directory, 'migrations/0002_create_order_items.ts'),
       ).toContain('create table "order_items"');
-      run(directory, 'typescript/bin/tsc', ['-p', '.']);
+      run(directory, 'typescript/bin/tsc', [
+        '-p',
+        '.',
+        '--noUncheckedIndexedAccess',
+      ]);
       expect(run(directory, 'vitest/vitest.mjs', ['run'])).toMatch(
         database === 'postgres' && process.env['DATABASE_URL'] === undefined
           ? /4 skipped/

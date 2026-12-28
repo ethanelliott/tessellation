@@ -142,8 +142,8 @@ it('writes the tables of an existing database as the first migration', async () 
     import type { MigrationContext } from '@tessellation/postgres';
 
     export async function up(db: MigrationContext): Promise<void> {
-      const [{ exists }] = await db.query(\`select to_regclass('"Post"') is not null as exists\`);
-      if (exists === true) {
+      const [found] = await db.query(\`select to_regclass('"Post"') is not null as exists\`);
+      if (found?.exists === true) {
         return;
       }
       await db.query(\`create extension if not exists "uuid-ossp"\`);

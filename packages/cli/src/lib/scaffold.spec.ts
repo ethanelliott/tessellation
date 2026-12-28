@@ -319,7 +319,11 @@ describe('scaffold', () => {
       scaffold({ directory, database, name: 'app', ...options });
       linkWorkspacePackages(directory);
 
-      run(directory, 'typescript/bin/tsc', ['-p', '.']);
+      run(directory, 'typescript/bin/tsc', [
+        '-p',
+        '.',
+        '--noUncheckedIndexedAccess',
+      ]);
       const output = run(directory, 'vitest/vitest.mjs', ['run']);
 
       expect(output).toMatch(

@@ -58,10 +58,10 @@ bun tessellation-postgres generate existing --baseline \
 ```ts
 // migrations/0001_existing.ts
 export async function up(db: MigrationContext): Promise<void> {
-  const [{ exists }] = await db.query(
+  const [found] = await db.query(
     `select to_regclass('"post"') is not null as exists`,
   );
-  if (exists === true) {
+  if (found?.exists === true) {
     return;
   }
   await db.query(`create extension if not exists "uuid-ossp"`);
