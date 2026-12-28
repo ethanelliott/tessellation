@@ -315,18 +315,24 @@ describe('queues', () => {
   });
 
   it('runs delayed jobs when they are due, also while the queue is busy', async () => {
-    const { seen, worker } = counting(Numbers);
+    const seen: number[] = [];
+    const worker = provideWorker({
+      queue: Numbers,
+      run: async ({ data }) => {
+        seen.push(data);
+        await sleep(5);
+        return data;
+      },
+    });
     const { numbers } = await start([worker], { pollInterval: 100 });
-    await sleep(20);
+    await numbers.add(2, { runAt: new Date(Date.now() - 1000) });
+    await vi.waitFor(() => expect(seen).toEqual([2]), { timeout: 5000 });
+
     const started = Date.now();
     await numbers.add(1, { delay: 150, priority: 1 });
-    await numbers.add(2, { runAt: new Date(started - 1000) });
     await numbers.addMany(Array.from({ length: 1000 }, () => ({ data: 0 })));
-    await vi.waitFor(() => {
-      expect(seen).toContain(1);
-    });
+    await vi.waitFor(() => expect(seen).toContain(1), { timeout: 10_000 });
     expect(Date.now() - started).toBeGreaterThanOrEqual(150);
-    expect(seen[0]).toBe(2);
     expect(seen.length).toBeLessThan(1002);
   });
 

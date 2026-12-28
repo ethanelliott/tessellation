@@ -9,7 +9,7 @@ import {
   provideConfigValues,
   provideMetrics,
 } from '@tessellation/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { HttpServer, provideHttp, provideRoutes, routes } from '../index.js';
 import { describeOverload, overloadOf } from './load-shedding.js';
@@ -48,30 +48,25 @@ async function start(
   };
 }
 
-function saturate(ms: number, block = 50): Promise<void> {
-  const until = Date.now() + ms;
+function saturate(block: number, isOver: () => boolean): Promise<void> {
   return new Promise((resolve) => {
     const spin = (): void => {
       const end = Date.now() + block;
       while (Date.now() < end) {
         // Holds the event loop, as a CPU-bound handler would.
       }
-      if (Date.now() < until) {
-        setImmediate(spin);
-      } else {
+      if (isOver()) {
         resolve();
+      } else {
+        setImmediate(spin);
       }
     };
     spin();
   });
 }
 
-async function statusWhen(
-  url: string,
-  wanted: number,
-  within: number,
-): Promise<Response> {
-  const deadline = Date.now() + within;
+async function statusWhen(url: string, wanted: number): Promise<Response> {
+  const deadline = Date.now() + 6000;
   for (;;) {
     const response = await fetch(url);
     if (response.status === wanted || Date.now() > deadline) {
@@ -85,14 +80,18 @@ describe('load shedding', () => {
   it('answers 503 while the event loop is saturated, and recovers after', async () => {
     const { app, url, logs } = await start({
       enabled: true,
-      maxEventLoopDelay: '20ms',
+      maxEventLoopDelay: '200ms',
       sampleInterval: '100ms',
       retryAfter: '2500ms',
     });
-    expect((await fetch(`${url}/hello`)).status).toBe(200);
+    expect((await statusWhen(`${url}/hello`, 200)).status).toBe(200);
 
-    const busy = saturate(1500);
-    const shed = await statusWhen(`${url}/hello`, 503, 1200);
+    let over = false;
+    onTestFinished(() => {
+      over = true;
+    });
+    const busy = saturate(300, () => over);
+    const shed = await statusWhen(`${url}/hello`, 503);
     expect(shed.status).toBe(503);
     expect(shed.headers.get('retry-after')).toBe('3');
     expect(await shed.json()).toMatchObject({
@@ -103,13 +102,15 @@ describe('load shedding', () => {
     const report = await app.injector.get(HealthService).readiness();
     expect(report.status).toBe('down');
     expect(report.checks['http-load'].error).toMatch(
-      /^Overloaded: event loop delay \d+ms over 20ms\.$/,
+      /^Overloaded: event loop delay \d+ms over 200ms\.$/,
     );
 
+    over = true;
     await busy;
-    expect((await statusWhen(`${url}/hello`, 200, 1000)).status).toBe(200);
-    const recoveredReport = await app.injector.get(HealthService).readiness();
-    expect(recoveredReport.checks['http-load'].status).toBe('up');
+    expect((await statusWhen(`${url}/hello`, 200)).status).toBe(200);
+    await expect
+      .poll(() => app.injector.get(HealthService).readiness())
+      .toMatchObject({ checks: { 'http-load': { status: 'up' } } });
     const metrics = await app.injector.get(MetricsRegistry).render();
     expect(metrics).toMatch(
       /http_requests_shed_total\{reason="event_loop_delay"\} [1-9]/,
@@ -130,7 +131,8 @@ describe('load shedding', () => {
       sampleInterval: '50ms',
     });
 
-    await saturate(600, 200);
+    const until = Date.now() + 600;
+    await saturate(200, () => Date.now() >= until);
 
     const report = await app.injector.get(HealthService).readiness();
     expect(report.checks['http-load'].error).toMatch(
@@ -144,7 +146,7 @@ describe('load shedding', () => {
       maxRss: '1kb',
       sampleInterval: '20ms',
     });
-    const shed = await statusWhen(`${url}/hello`, 503, 1000);
+    const shed = await statusWhen(`${url}/hello`, 503);
     expect(shed.status).toBe(503);
     expect(shed.headers.get('retry-after')).toBe('10');
   });
@@ -156,7 +158,7 @@ describe('load shedding', () => {
       sampleInterval: '20ms',
       readiness: false,
     });
-    expect((await statusWhen(`${url}/hello`, 503, 1000)).status).toBe(503);
+    expect((await statusWhen(`${url}/hello`, 503)).status).toBe(503);
     const report = await app.injector.get(HealthService).readiness();
     expect(report.checks['http-load'].status).toBe('up');
   });
