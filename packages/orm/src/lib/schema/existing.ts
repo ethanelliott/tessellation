@@ -118,8 +118,8 @@ function baselineModule(
     `import type { MigrationContext } from '${importFrom}';`,
     '',
     'export async function up(db: MigrationContext): Promise<void> {',
-    `  const [{ exists }] = await db.query(${templateLiteral(probe)});`,
-    '  if (exists === true) {',
+    `  const [found] = await db.query(${templateLiteral(probe)});`,
+    '  if (found?.exists === true) {',
     '    return;',
     '  }',
     ...statements.map(
