@@ -1689,7 +1689,18 @@ With npm or Bun, in the `package.json` at the root:
 ```
 
 There is no `none` directory, so nothing is installed for this optional
-dependency. With Yarn:
+dependency.
+
+A lock file that already has the package needs a change too. Without it, Bun
+keeps the package, and `npm ci` fails. Delete `node_modules` and the package's
+own entry in the lock file, then install again:
+
+| Lock file           | Entry to delete                        |
+| ------------------- | -------------------------------------- |
+| `bun.lock`          | `"uWebSockets.js": ["uWebSockets.js@…` |
+| `package-lock.json` | `"node_modules/uWebSockets.js": { … }` |
+
+With Yarn:
 
 ```json
 { "resolutions": { "uWebSockets.js": "link:./none" } }
