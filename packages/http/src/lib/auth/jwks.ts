@@ -1,7 +1,17 @@
+import {
+  inject,
+  InjectionContextError,
+  InjectionToken,
+} from '@tessellation/core';
+
 import { HttpError } from '../errors.js';
 import { isJsonObject } from '../json.js';
 import { invalidToken } from './invalid-token.js';
 import { importJwk, type VerificationKey, weaknessOf } from './jwt-keys.js';
+
+type LocalJwks = (url: string) => unknown;
+
+export const LOCAL_JWKS = new InjectionToken<LocalJwks[]>('LOCAL_JWKS');
 
 export class Jwks {
   private keys = new Map<string, VerificationKey>();
@@ -16,6 +26,11 @@ export class Jwks {
   ) {}
 
   async key(kid: string | undefined): Promise<VerificationKey> {
+    const local = localJwks(this.url);
+    if (local !== undefined) {
+      return known(findKey(importKeys(local), kid));
+    }
+
     let failure: unknown;
     if (this.needsRefresh(kid)) {
       this.pending ??= this.refresh().finally(() => {
@@ -28,17 +43,14 @@ export class Jwks {
       }
     }
 
-    const key = this.find(kid);
-    if (key === undefined) {
-      if (failure !== undefined) {
-        throw new HttpError(503, 'The signing keys could not be loaded.', {
-          cause: failure,
-          code: 'signing_keys_unavailable',
-        });
-      }
-      throw invalidToken('The token was signed with an unknown key.');
+    const key = findKey(this.keys, kid);
+    if (key === undefined && failure !== undefined) {
+      throw new HttpError(503, 'The signing keys could not be loaded.', {
+        cause: failure,
+        code: 'signing_keys_unavailable',
+      });
     }
-    return key;
+    return known(key);
   }
 
   private needsRefresh(kid: string | undefined): boolean {
@@ -48,13 +60,6 @@ export class Jwks {
       now - this.fetched > this.timing.maxAge && !(this.failed && coolingDown);
     const unknown = kid !== undefined && !this.keys.has(kid) && !coolingDown;
     return stale || unknown;
-  }
-
-  private find(kid: string | undefined): VerificationKey | undefined {
-    if (kid !== undefined) {
-      return this.keys.get(kid);
-    }
-    return this.keys.size === 1 ? this.keys.values().next().value : undefined;
   }
 
   private async refresh(): Promise<void> {
@@ -76,6 +81,41 @@ export class Jwks {
       throw error;
     }
   }
+}
+
+function localJwks(url: string): unknown {
+  let sources: readonly LocalJwks[] | undefined;
+  try {
+    sources = inject(LOCAL_JWKS, { optional: true });
+  } catch (error) {
+    if (!(error instanceof InjectionContextError)) {
+      throw error;
+    }
+  }
+  for (const source of sources ?? []) {
+    const document = source(url);
+    if (document !== undefined) {
+      return document;
+    }
+  }
+  return undefined;
+}
+
+function findKey(
+  keys: ReadonlyMap<string, VerificationKey>,
+  kid: string | undefined,
+): VerificationKey | undefined {
+  if (kid !== undefined) {
+    return keys.get(kid);
+  }
+  return keys.size === 1 ? keys.values().next().value : undefined;
+}
+
+function known(key: VerificationKey | undefined): VerificationKey {
+  if (key === undefined) {
+    throw invalidToken('The token was signed with an unknown key.');
+  }
+  return key;
 }
 
 function importKeys(document: unknown): Map<string, VerificationKey> {
