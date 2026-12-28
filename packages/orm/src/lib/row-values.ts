@@ -58,7 +58,24 @@ export class RowValues {
     );
     const entries = [...this.given(values), ...scope];
     const given = new Set(entries.map(([key]) => key));
-    return [...entries, ...this.generated('defaultFn', given)];
+    return [
+      ...entries,
+      ...this.generated('defaultFn', given),
+      ...this.zonelessTimes(given),
+    ];
+  }
+
+  private zonelessTimes(given: ReadonlySet<string>): Entries {
+    return metaOf(this.table)
+      .keys.filter((key) => {
+        const { config } = columnOf(this.table, key);
+        return (
+          config.zoneless === true &&
+          config.default?.kind === 'now' &&
+          !given.has(key)
+        );
+      })
+      .map((key) => [key, DATABASE_TIME]);
   }
 
   onUpdate(given: ReadonlySet<string>): Entries {

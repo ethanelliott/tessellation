@@ -98,7 +98,7 @@ changes are usual:
 | `character varying`           | Becomes `text`, without its limit.                                                                                                                                       |
 | An enum type                  | Becomes `text`, for `oneOf()`. The type itself stays.                                                                                                                    |
 | `serial`                      | Becomes an identity column for `id()`, which goes on from the highest key.                                                                                               |
-| `timestamp without time zone` | Becomes `timestamp with time zone`. See below.                                                                                                                           |
+| `timestamp without time zone` | Becomes `timestamp with time zone`. See below for how to keep it.                                                                                                        |
 | A default that isn't defined  | Is dropped. Keep it with `default()`, `defaultNow()` or [`defaultSql()`](../packages/orm#tables), above all while the old version of the application still inserts rows. |
 
 **Check how times are converted.** A `timestamp without time zone` doesn't say
@@ -108,6 +108,19 @@ another zone, put that one there.
 
 Changing a column's type can rewrite the table, and locks it meanwhile. On a
 large table, plan for that.
+
+**Keep a type for now** where you want to adopt the tables unchanged and convert
+them later. `timeZone: false` keeps a `timestamp without time zone`, whose times
+are then read and written as UTC. It isn't for times that were stored in another
+zone:
+
+```ts
+createdAt: createdAt({ timeZone: false }),
+startsAt: timestamp({ timeZone: false }),
+```
+
+Remove the option when the old application is gone, and `generate` writes the
+conversion.
 
 ## 4. Apply both
 
@@ -122,6 +135,11 @@ bun tessellation-postgres check --schema src/schema.ts
 
 Turn the old ORM's migrations off from then on, so that only one tool changes
 the schema.
+
+**Going back to the old application** after a migration that changes a column's
+type takes a [`rollback`](../packages/orm#migrations) of that migration, before
+you start it. This matters most with TypeORM's `synchronize`: it finds the
+types changed, and drops the columns and their values to make them anew.
 
 ## Later migrations
 

@@ -177,7 +177,7 @@ export class RowWrites<Q extends SqlFragment> {
   ): string | undefined {
     const { table, dialect } = this.statements;
     const values = new Map(row);
-    return conflict.every((key) => values.has(key))
+    return conflict.every((key) => isKnown(values.get(key)))
       ? JSON.stringify(
           conflict.map((key) =>
             dialect.toDriver(columnOf(table, key).config, values.get(key)),
@@ -195,4 +195,8 @@ export class RowWrites<Q extends SqlFragment> {
     });
     return where;
   }
+}
+
+function isKnown(value: unknown): boolean {
+  return value !== undefined && value !== DATABASE_TIME;
 }

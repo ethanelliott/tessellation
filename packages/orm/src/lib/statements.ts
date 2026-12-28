@@ -371,11 +371,11 @@ export class Statements<Q extends SqlFragment> {
   }
 
   private value(key: string, value: unknown): Q {
-    if (value === DATABASE_TIME) {
-      return this.dialect.sql.unsafe(this.dialect.now);
-    }
-    const column = columnOf(this.table, key);
-    return this.dialect.sql`${this.dialect.toDriver(column.config, value)}`;
+    const { dialect } = this;
+    const { config } = columnOf(this.table, key);
+    return value === DATABASE_TIME
+      ? dialect.sql.unsafe(dialect.nowFor?.(config) ?? dialect.now)
+      : dialect.sql`${dialect.toDriver(config, value)}`;
   }
 
   private where(

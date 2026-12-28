@@ -1,6 +1,8 @@
 import { settings } from '@tessellation/core';
 import type pg from 'pg';
 
+import { valueTypes } from './zoneless-times.js';
+
 export const postgresShape = {
   /** Connection URL, such as `postgres://user:pass@host:5432/db`. */
   url: settings.secret(/^postgres(ql)?:\/\/\S+$/, 'a postgres:// URL'),
@@ -59,6 +61,7 @@ export function poolOptions(s: PostgresSettings, url = s.url): pg.PoolConfig {
     ...(s.statementTimeout === undefined
       ? {}
       : { statement_timeout: s.statementTimeout }),
+    types: valueTypes,
     max: s.max,
     idleTimeoutMillis: s.idleTimeout,
     connectionTimeoutMillis: s.connectionTimeout,
