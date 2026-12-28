@@ -85,6 +85,7 @@ export {
   type Principal,
   principal,
 } from './lib/auth/strategy.js';
+export type { BodyLimitOption } from './lib/body-limit-option.js';
 export { HttpConfig, type HttpSettings } from './lib/config.js';
 export {
   type CookieOptions,

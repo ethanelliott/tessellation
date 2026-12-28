@@ -3,6 +3,7 @@ import type { Provider, StandardSchemaV1 } from '@tessellation/core';
 import type { VersionRange } from './api-versions.js';
 import { acceptedAuth } from './auth/accept-auth.js';
 import { SECURED } from './auth/provide-auth.js';
+import { checkUploadLimit, ownBodyLimit } from './body-limit-option.js';
 import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
@@ -44,6 +45,7 @@ export interface CompiledRoute {
   readonly body: Schema | undefined;
   readonly bodyTypes: readonly BodyType[];
   readonly upload: UploadBody | undefined;
+  readonly bodyLimit: number | undefined;
   readonly responses: ReadonlyMap<number, Schema>;
   readonly middleware: readonly Middleware[];
   readonly providers: readonly Provider[];
@@ -75,6 +77,7 @@ interface Scope {
   hidden: boolean;
   tool: ToolOptions | undefined;
   traced: boolean;
+  bodyLimit: number | undefined;
 }
 
 export function compileRoutes(
@@ -92,6 +95,7 @@ export function compileRoutes(
     hidden: false,
     tool: undefined,
     traced: true,
+    bodyLimit: undefined,
   };
 
   for (const tree of trees) {
@@ -141,6 +145,7 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     hidden: scope.hidden || node.options.hidden === true,
     tool: toolOptions(node.options.tool, scope.tool),
     traced: node.options.trace ?? scope.traced,
+    bodyLimit: ownBodyLimit(node.options, path) ?? scope.bodyLimit,
   };
 }
 
@@ -190,6 +195,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
       `${node.method} ${path} streams its body with upload(), which takes content types itself: use upload({ types }) instead of accepts.`,
     );
   }
+  checkUploadLimit(options, upload, `${node.method} ${path}`);
   if (options.protocols !== undefined) {
     checkProtocols(path, options.protocols);
   }
@@ -203,6 +209,7 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     body: options.body instanceof UploadBody ? undefined : options.body,
     bodyTypes: upload === undefined ? bodyTypes(node) : [],
     upload,
+    bodyLimit: upload?.limit ?? scope.bodyLimit,
     responses,
     middleware,
     providers: scope.providers,
