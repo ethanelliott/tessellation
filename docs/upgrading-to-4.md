@@ -7,12 +7,45 @@ TypeScript finds most of what has to change. Start with what it can't find, then
 upgrade all `@tessellation/*` packages together, fix what `tsc` reports, and run
 your tests. Your data and your migrations need no change.
 
+## In an Nx workspace
+
+`nx migrate` updates all `@tessellation/*` packages of the root `package.json`
+together, and rewrites the changes below that it can:
+
+```sh
+nx migrate @tessellation/core@latest
+npm install
+nx migrate --run-migrations
+```
+
+| Migration                   | Rewrites                                                                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `4.0.0-find-one-conditions` | `findOne({ where, with })` to `findOne(where, { with })`                                                                      |
+| `4.0.0-grouped-relations`   | The `relations()` calls of a file to one, which names its tables. Comments move with their table                              |
+| `4.0.0-optional-inject`     | `inject(X, { optional: true })` to `inject(X, { optional: true }) ?? null`, where the code could tell `null` from `undefined` |
+
+Then run your formatter, and `tessellation db check`, which should find nothing to
+generate. A bare table that only `relations()` used can move into it by hand.
+
+They leave alone what they can't be sure of, and TypeScript reports most of that:
+
+- `findOne()` on something that the file doesn't show to come from `db.from(table)`,
+  or to be a `Repository` of `@tessellation/orm`. Other ORMs have a `findOne()` that
+  looks the same.
+- `findOne()` with options that are spread or kept in a variable.
+- The relations of a file where one of them isn't a plain `const`, or where a table is
+  used before the last of them.
+
+No migration finds an [`undefined` in a `where`](#undefined-in-a-where), since that
+shows only when the query runs. The migrations need `typescript` 5.8 to 6 in the root
+of the workspace; with TypeScript 7, add `@typescript/typescript6` beside it.
+
 ## Changes that TypeScript doesn't report
 
 | Change                                                                                   | What to do                                                         |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | A `where` with an `undefined` value throws, also next to other conditions                | [`optional()`](#undefined-in-a-where) where it may be missing      |
-| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`      | Compare with `undefined`, or use `??`                              |
+| `inject()` and `app.get()` with `{ optional: true }` return `undefined`, not `null`      | Compare with `undefined`, or use `??`. The migration keeps `null`  |
 | `CursorError` answers 400 and `StaleRowError` 409 without a mapper                       | Remove yours, unless it says something else                        |
 | An application with `authenticated()` or `requireRoles()` needs `provideAuth()` to start | Add it, or remove the middleware: it answered 401 to everyone      |
 | `exists({})` and `findOne({})` take any row                                              | Nothing: conditions that all went missing are still refused        |
