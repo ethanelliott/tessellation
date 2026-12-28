@@ -26,33 +26,39 @@ import {
   type Row,
 } from '@tessellation/orm';
 
-export const users = table('users', {
-  id: id(),
-  email: text().unique(),
-  name: text(),
-});
-
-const recipeTable = table('recipes', {
-  id: uuid().primaryKey().defaultFn(randomUUID),
-  name: text(),
-  servings: integer().default(2),
-  tags: json<string[]>().default([]),
-  authorId: integer(),
-  editorId: integer().nullable(),
-  createdAt: createdAt(),
-});
-
-export const recipes = relations(recipeTable, (r) => ({
-  author: r.one(users, 'authorId', { onDelete: 'cascade' }),
-  editor: r.one(users, 'editorId', { onDelete: 'set null' }),
-}));
+export const { users, recipes } = relations(
+  {
+    users: table('users', {
+      id: id(),
+      email: text().unique(),
+      name: text(),
+    }),
+    recipes: table('recipes', {
+      id: uuid().primaryKey().defaultFn(randomUUID),
+      name: text(),
+      servings: integer().default(2),
+      tags: json<string[]>().default([]),
+      authorId: integer(),
+      editorId: integer().nullable(),
+      createdAt: createdAt(),
+    }),
+  },
+  {
+    users: (r) => ({ recipes: r.many('recipes', 'authorId') }),
+    recipes: (r) => ({
+      author: r.one('users', 'authorId', { onDelete: 'cascade' }),
+      editor: r.one('users', 'editorId', { onDelete: 'set null' }),
+    }),
+  },
+);
 
 export type Recipe = Row<typeof recipes>;
 export type NewRecipe = Insert<typeof recipes>;
 ```
 
 `Row` is a row as read, `Insert` leaves out what has a default or may be null,
-and `Update` makes every column optional. `Loaded<typeof recipes, { author: true }>`
+and `Update` makes every column optional. A table without
+[relations](#relations-and-foreign-keys) needs only `table()`. `Loaded<typeof recipes, { author: true }>`
 is a row with its relations, as `with: { author: true }` loads it. Keys become `snake_case` column
 names; `.named()` overrides one, and `casing: 'preserve'` a table.
 
@@ -230,9 +236,10 @@ Indexes are named `<table>_<columns>_idx`, or `_key` when unique.
 
 ## Relations and foreign keys
 
-`relations(table, (r) => ({ ... }))` returns the table with its relations
-attached; export that, not the bare table. A relation is both how `with`
-loads rows and where the schema's foreign keys come from:
+`relations(tables, { ... })` takes tables by name, and for each a function that
+declares its relations. It returns the tables with their relations, so export those.
+A relation is both how `with` loads rows and where the schema's foreign keys come
+from:
 
 - `r.one(target, from)` points this table's `from` column at the target's
   primary key, and adds that foreign key to the schema. `onDelete` is
@@ -253,37 +260,56 @@ loads rows and where the schema's foreign keys come from:
   its column holding the target's. It adds nothing to the schema either; give
   the linking table a `r.one()` for each column.
 - Both take the order of the rows, which a query can override:
-  `r.many(steps, 'recipeId', { orderBy: { position: 'asc' } })`, and next to
+  `r.many('steps', 'recipeId', { orderBy: { position: 'asc' } })`, and next to
   `from` and `to` for `r.manyToMany()`. Without one, rows are in the order of
   their primary key. For `id()` that is the order they were inserted in. For a
   random `uuid()` it's an arbitrary one, so say which you want.
 
 ```ts
-export const recipeTags = relations(
-  table(
-    'recipe_tags',
-    { recipeId: uuid(), tagId: integer() },
-    { primaryKey: (c) => [c.recipeId, c.tagId] },
-  ),
-  (r) => ({
-    recipe: r.one(recipeTable, 'recipeId', { onDelete: 'cascade' }),
-    tag: r.one(tags, 'tagId', { onDelete: 'cascade' }),
-  }),
+export const { recipes, tags, recipeTags } = relations(
+  {
+    recipes: table('recipes', { id: id(), name: text() }),
+    tags: table('tags', { id: id(), name: text().unique() }),
+    recipeTags: table(
+      'recipe_tags',
+      { recipeId: integer(), tagId: integer() },
+      { primaryKey: (c) => [c.recipeId, c.tagId] },
+    ),
+  },
+  {
+    recipes: (r) => ({
+      tags: r.manyToMany('tags', 'recipeTags', {
+        from: 'recipeId',
+        to: 'tagId',
+        orderBy: { name: 'asc' },
+      }),
+    }),
+    recipeTags: (r) => ({
+      recipe: r.one('recipes', 'recipeId', { onDelete: 'cascade' }),
+      tag: r.one('tags', 'tagId', { onDelete: 'cascade' }),
+    }),
+  },
 );
-export const recipes = relations(recipeTable, (r) => ({
-  tags: r.manyToMany(tags, recipeTags, {
-    from: 'recipeId',
-    to: 'tagId',
-    orderBy: { name: 'asc' },
-  }),
-}));
 
 await db.from(recipeTags).insertOrIgnore([{ recipeId, tagId }]);
 ```
 
-Declaring foreign keys here rather than on the column means a table can point
-at one defined later, or at itself, without a callback, and the keys are
-typed by both tables.
+The names are those of the first argument, and the compiler checks them along with
+the keys. Tables can relate in both directions, and to themselves, in whatever order
+you list them.
+
+Tables that aren't related to each other can be in a `relations()` of their own.
+Where one feature's tables point at another's, give it the table that the other
+exports, which keeps the relations it has:
+
+```ts
+import { users } from '../users/schema.ts';
+
+export const { orders } = relations(
+  { users, orders: table('orders', { id: id(), userId: integer() }) },
+  { orders: (r) => ({ user: r.one('users', 'userId') }) },
+);
+```
 
 ## Views
 
@@ -329,7 +355,7 @@ editors complete it and a renamed or removed column is a type error at each
 use:
 
 - `r.one()` and `r.many()` take only keys whose values fit the other side:
-  `r.one(users, 'authorName')` fails when `users` has an integer primary key,
+  `r.one('users', 'authorName')` fails when `users` has an integer primary key,
   and a table with a composite primary key needs `to`.
 - `index()`, `unique()` and `primaryKey` take only the table's own columns,
   and `.using()` only the [methods of an index](#indexes).
@@ -465,7 +491,7 @@ in place of `true` choose the related rows' columns and relations of their
 own, and for `r.many()` and `r.manyToMany()` which rows and in what order:
 
 ```ts
-const posts = await db.from(postTable).find({
+const found = await db.from(posts).find({
   with: {
     author: { select: ['name'] },
     comments: {
@@ -477,9 +503,8 @@ const posts = await db.from(postTable).find({
 });
 ```
 
-Nesting follows the table a relation names, so relate to the table that
-`relations()` returned, `r.many(comments, 'postId')`, rather than the bare
-`table()`. Declare the inner relations first.
+It nests as deep as you like, also back to where it came from:
+`with: { author: { with: { posts: true } } }`.
 
 `forUpdate` locks the rows found until the transaction ends. With
 `'skip locked'`, workers can share a table as a queue without taking the same

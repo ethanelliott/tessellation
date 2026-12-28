@@ -47,6 +47,7 @@ import {
   type Where,
 } from '../index.js';
 import type { SqlFragment, SqlTag } from './dialect.js';
+import { metaOf } from './table.js';
 
 class Fragment implements SqlFragment {
   constructor(
@@ -127,11 +128,16 @@ const steps = table('steps', {
   text: text(),
 });
 
-const recipes = relations(recipeTable, (r) => ({
-  author: r.one(users, 'authorId'),
-  editor: r.one(users, 'editorId', 'id'),
-  steps: r.many(steps, 'recipeId'),
-}));
+const { recipes } = relations(
+  { recipes: recipeTable, users, steps },
+  {
+    recipes: (r) => ({
+      author: r.one('users', 'authorId'),
+      editor: r.one('users', 'editorId', 'id'),
+      steps: r.many('steps', 'recipeId'),
+    }),
+  },
+);
 
 interface Settings {
   a?: { b?: number };
@@ -330,13 +336,16 @@ describe('Repository', () => {
     });
     const repository = new Repository(
       relations(
-        table(
-          'dishes',
-          { id: id(), name: text() },
-          { search: { columns: ['name'] } },
-        ),
-        (r) => ({ steps: r.many(steps, 'recipeId') }),
-      ),
+        {
+          dishes: table(
+            'dishes',
+            { id: id(), name: text() },
+            { search: { columns: ['name'] } },
+          ),
+          steps,
+        },
+        { dishes: (r) => ({ steps: r.many('steps', 'recipeId') }) },
+      ).dishes,
       dialect,
       {
         ...executor,
@@ -623,18 +632,23 @@ describe('Repository', () => {
       recipeId: integer(),
       userId: uuid(),
     });
-    const stocked = relations(recipeTable, (r) => ({
-      ranked: r.many(places, 'recipeId', { orderBy: { rank: 'desc' } }),
-      boxed: r.many(places, 'recipeId', 'servings', {
-        orderBy: { box: 'desc' },
-      }),
-      plain: r.many(places, 'recipeId'),
-      people: r.manyToMany(users, placeOwners, {
-        from: 'recipeId',
-        to: 'userId',
-        orderBy: { displayName: 'asc' },
-      }),
-    }));
+    const { stocked } = relations(
+      { stocked: recipeTable, places, users, placeOwners },
+      {
+        stocked: (r) => ({
+          ranked: r.many('places', 'recipeId', { orderBy: { rank: 'desc' } }),
+          boxed: r.many('places', 'recipeId', 'servings', {
+            orderBy: { box: 'desc' },
+          }),
+          plain: r.many('places', 'recipeId'),
+          people: r.manyToMany('users', 'placeOwners', {
+            from: 'recipeId',
+            to: 'userId',
+            orderBy: { displayName: 'asc' },
+          }),
+        }),
+      },
+    );
     const { executor, queries } = recording(({ text: query }) => {
       if (query.includes('from "recipes"')) {
         return [{ id: 1, servings: 2 }];
@@ -658,11 +672,17 @@ describe('Repository', () => {
       '"display_name" asc, "id" asc',
       '"rank" asc, "shelf" asc, "box" asc',
     ]);
-    expect(() =>
-      relations(recipeTable, (r) => ({
-        // @ts-expect-error places has no column nope.
-        nope: r.many(places, 'recipeId', { orderBy: { nope: 'asc' } }),
-      })),
+    expect(
+      () =>
+        relations(
+          { recipeTable, places },
+          {
+            recipeTable: (r) => ({
+              // @ts-expect-error places has no column nope.
+              nope: r.many('places', 'recipeId', { orderBy: { nope: 'asc' } }),
+            }),
+          },
+        ).recipeTable,
     ).toThrow('nope');
   });
 });
@@ -1057,6 +1077,48 @@ describe('Repository queries', () => {
   });
 });
 
+describe('relations()', () => {
+  const people = table('people', { id: id(), bossId: integer().nullable() });
+
+  it('leads around a circle, and keeps relations declared before', () => {
+    const { people: related } = relations(
+      { people },
+      {
+        people: (r) => ({
+          boss: r.one('people', 'bossId'),
+          reports: r.many('people', 'bossId'),
+        }),
+      },
+    );
+    const { people: again, pets } = relations(
+      { people: related, pets: table('pets', { id: id(), of: integer() }) },
+      { pets: (r) => ({ owner: r.one('people', 'of') }) },
+    );
+
+    const { boss, reports } = metaOf(related).relations;
+    expect(boss.target).toBe(related);
+    expect(reports.target).toBe(related);
+    expect(again).toBe(related);
+    expect(metaOf(pets).relations['owner'].target).toBe(related);
+    expect(metaOf(people).relations).toEqual({});
+  });
+
+  it('names a table that it was not given', () => {
+    expect(() =>
+      relations(
+        { people },
+        { people: (r) => ({ a: r.one('x' as never, 'bossId') }) },
+      ),
+    ).toThrow('relations() was given no table x, only people.');
+    expect(() => relations({ people }, { x: () => ({}) } as never)).toThrow(
+      'relations() was given no table x, only people.',
+    );
+    expect(() => relations({ people: {} as AnyTable }, {})).toThrow(
+      'relations() needs a table() for people.',
+    );
+  });
+});
+
 describe('conditions on related rows', () => {
   async function whereOf(
     where: Where<typeof recipes>,
@@ -1097,11 +1159,13 @@ describe('conditions on related rows', () => {
   });
 
   it('nests, and combines with and, or and not', async () => {
-    const notes = relations(
-      table('notes', { id: id(), recipeId: integer() }),
-      (r) => ({
-        recipe: r.one(recipes, 'recipeId'),
-      }),
+    const { notes } = relations(
+      { notes: table('notes', { id: id(), recipeId: integer() }), recipes },
+      {
+        notes: (r) => ({
+          recipe: r.one('recipes', 'recipeId'),
+        }),
+      },
     );
     const { executor, queries } = recording();
 

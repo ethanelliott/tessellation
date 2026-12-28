@@ -71,6 +71,38 @@ const note = await db.from(notes).get({ id }, { missing: 'No such note.' });
 
 `updateOne()` and `deleteOne()` do the same for writes.
 
+### Relations
+
+`relations()` takes a group of tables and declares all of their relations together,
+naming tables instead of passing them. There is no bare table beside the one you
+export, no order to declare them in, and relations can go both ways:
+
+```ts
+// 3
+const postTable = table('posts', { id: id(), authorId: integer() });
+export const users = relations(userTable, (r) => ({
+  posts: r.many(postTable, 'authorId'),
+}));
+export const posts = relations(postTable, (r) => ({
+  author: r.one(users, 'authorId'),
+}));
+
+// 4
+export const { users, posts } = relations(
+  {
+    users: table('users', { id: id(), name: text() }),
+    posts: table('posts', { id: id(), authorId: integer() }),
+  },
+  {
+    users: (r) => ({ posts: r.many('posts', 'authorId') }),
+    posts: (r) => ({ author: r.one('users', 'authorId') }),
+  },
+);
+```
+
+The schema stays the same, so `tessellation db check` should find nothing to
+generate afterwards.
+
 ### Handlers that return nothing
 
 A handler whose route declares a `response` can't return `undefined`. In version 3

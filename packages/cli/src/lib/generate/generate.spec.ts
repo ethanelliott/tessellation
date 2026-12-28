@@ -195,6 +195,12 @@ describe('generate()', () => {
     expect(add('table', 'notes')).toThrow('has notes or Note already');
     writeFileSync(join(directory, 'src/tag-routes.ts'), '');
     expect(add('resource', 'tags')).toThrow('src/tag-routes.ts exists already');
+    writeFileSync(
+      join(directory, 'src/schema.ts'),
+      'export const { users, tags } = relations({});\n',
+    );
+    expect(add('table', 'tags')).toThrow('has tags or Tag already');
+    writeFileSync(join(directory, 'src/schema.ts'), schema);
     expect(read(directory, 'src/schema.ts')).toBe(schema);
   });
 });

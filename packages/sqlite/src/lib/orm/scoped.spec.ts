@@ -46,21 +46,33 @@ const projectTags = table('project_tags', {
   projectId: integer(),
   tagId: integer(),
 });
-const projects = relations(projectTable, (r) => ({
-  tags: r.manyToMany(tagTable, projectTags, { from: 'projectId', to: 'tagId' }),
-}));
-const tasks = relations(
-  table('tasks', {
-    id: id(),
-    tenantId: tenantId(),
-    projectId: integer(),
-    title: text(),
-  }),
-  (r) => ({ project: r.one(projects, 'projectId') }),
+
+const { projects, tasks, projectsWithTasks } = relations(
+  {
+    projects: projectTable,
+    tasks: table('tasks', {
+      id: id(),
+      tenantId: tenantId(),
+      projectId: integer(),
+      title: text(),
+    }),
+    projectsWithTasks: projectTable,
+    tagTable,
+    projectTags,
+  },
+  {
+    projects: (r) => ({
+      tags: r.manyToMany('tagTable', 'projectTags', {
+        from: 'projectId',
+        to: 'tagId',
+      }),
+    }),
+    tasks: (r) => ({ project: r.one('projects', 'projectId') }),
+    projectsWithTasks: (r) => ({
+      tasks: r.many('tasks', 'projectId'),
+    }),
+  },
 );
-const projectsWithTasks = relations(projectTable, (r) => ({
-  tasks: r.many(tasks, 'projectId'),
-}));
 
 async function start(): Promise<Database> {
   const app = createApplication({

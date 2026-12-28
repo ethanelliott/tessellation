@@ -28,16 +28,23 @@ import { migratedSchemaAt } from './scratch.js';
 
 const owners = table('owners', { id: id(), email: text().unique() });
 
-const pets = relations(
-  table(
-    'pets',
-    { id: id(), name: text(), age: integer(), ownerId: integer() },
-    {
-      checks: (c) => [check('pets_age', `${c.age.sql} >= 0`)],
-      indexes: (c) => [unique(c.ownerId, c.name)],
-    },
-  ),
-  (r) => ({ owner: r.one(owners, 'ownerId', { onDelete: 'restrict' }) }),
+const { pets } = relations(
+  {
+    pets: table(
+      'pets',
+      { id: id(), name: text(), age: integer(), ownerId: integer() },
+      {
+        checks: (c) => [check('pets_age', `${c.age.sql} >= 0`)],
+        indexes: (c) => [unique(c.ownerId, c.name)],
+      },
+    ),
+    owners,
+  },
+  {
+    pets: (r) => ({
+      owner: r.one('owners', 'ownerId', { onDelete: 'restrict' }),
+    }),
+  },
 );
 
 const tables = [owners, pets];

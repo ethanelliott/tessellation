@@ -12,26 +12,30 @@ import {
   uuid,
 } from '@tessellation/orm';
 
-export const users = table('users', {
-  id: uuid().primaryKey().defaultFn(randomUUID),
-  ...accountColumns(),
-  name: text(),
-  role: oneOf(['member', 'admin']).default('member'),
-});
+export const { users, notes } = relations(
+  {
+    users: table('users', {
+      id: uuid().primaryKey().defaultFn(randomUUID),
+      ...accountColumns(),
+      name: text(),
+      role: oneOf(['member', 'admin']).default('member'),
+    }),
+    notes: table('notes', {
+      id: id(),
+      ownerId: uuid(),
+      text: text(),
+      pinned: boolean().default(false),
+    }),
+  },
+  {
+    users: (r) => ({ notes: r.many('notes', 'ownerId') }),
+    notes: (r) => ({
+      owner: r.one('users', 'ownerId', { onDelete: 'cascade' }),
+    }),
+  },
+);
 
 export type User = Row<typeof users>;
-
-const noteTable = table('notes', {
-  id: id(),
-  ownerId: uuid(),
-  text: text(),
-  pinned: boolean().default(false),
-});
-
-export const notes = relations(noteTable, (r) => ({
-  owner: r.one(users, 'ownerId', { onDelete: 'cascade' }),
-}));
-
 export type Note = Row<typeof notes>;
 `;
 

@@ -73,14 +73,18 @@ const noteTags = table(
   { primaryKey: (c) => [c.noteId, c.tagId] },
 );
 
-const notes = relations(noteTable, (r) => ({
-  author: r.one(authors, 'authorId'),
-  tags: r.manyToMany(tags, noteTags, { from: 'noteId', to: 'tagId' }),
-}));
-
-const writers = relations(authors, (r) => ({
-  notes: r.many(notes, 'authorId'),
-}));
+const { notes, writers } = relations(
+  { notes: noteTable, writers: authors, tags, noteTags },
+  {
+    notes: (r) => ({
+      author: r.one('writers', 'authorId'),
+      tags: r.manyToMany('tags', 'noteTags', { from: 'noteId', to: 'tagId' }),
+    }),
+    writers: (r) => ({
+      notes: r.many('notes', 'authorId'),
+    }),
+  },
+);
 
 const tables = [writers, notes, tags, noteTags];
 

@@ -75,7 +75,7 @@ function relationOf(table: AnyTable, name: string): AnyRelation {
   const { relations } = metaOf(table);
   if (!Object.hasOwn(relations, name)) {
     throw new TypeError(
-      `${tableName(table)} has no relation ${name}; add it with relations(). To load a relation of a related table, relate to the table relations() returned.`,
+      `${tableName(table)} has no relation ${name}; add it with relations().`,
     );
   }
   return relations[name];

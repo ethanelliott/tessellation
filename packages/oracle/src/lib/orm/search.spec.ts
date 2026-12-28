@@ -37,13 +37,17 @@ const recipeTable = table(
   { search: { columns: ['title', 'body'] } },
 );
 
-const recipes = relations(recipeTable, (r) => ({
-  cook: r.one(cooks, 'cookId'),
-}));
-
-const cookbooks = relations(cooks, (r) => ({
-  recipes: r.many(recipes, 'cookId'),
-}));
+const { recipes, cookbooks } = relations(
+  { recipes: recipeTable, cookbooks: cooks },
+  {
+    recipes: (r) => ({
+      cook: r.one('cookbooks', 'cookId'),
+    }),
+    cookbooks: (r) => ({
+      recipes: r.many('recipes', 'cookId'),
+    }),
+  },
+);
 
 const tables = [cookbooks, recipes];
 

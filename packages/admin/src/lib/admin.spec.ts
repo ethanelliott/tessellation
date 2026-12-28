@@ -73,13 +73,17 @@ const orderTable = table(
   { checks: (c) => [check('positive', `${c.amount.sql} > 0`)] },
 );
 
-const customers = relations(customerTable, (r) => ({
-  orders: r.many(orderTable, 'customerId'),
-}));
-
-const orders = relations(orderTable, (r) => ({
-  customer: r.one(customerTable, 'customerId'),
-}));
+const { customers, orders } = relations(
+  { customers: customerTable, orders: orderTable },
+  {
+    customers: (r) => ({
+      orders: r.many('orders', 'customerId'),
+    }),
+    orders: (r) => ({
+      customer: r.one('customers', 'customerId'),
+    }),
+  },
+);
 
 const samples = table(
   'sample_values',

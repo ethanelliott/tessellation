@@ -160,7 +160,7 @@ function addTable({ names, fields, app }: Context, edits: Edits): string[] {
   const schema = edits.read(SCHEMA);
   if (
     new RegExp(
-      String.raw`\b(?:const|type) (?:${names.list}|${names.type})\b`,
+      String.raw`\b(?:const|type) (?:\{[^}]*)?\b(?:${names.list}|${names.type})\b`,
     ).test(schema ?? '')
   ) {
     throw new Error(`${SCHEMA} has ${names.list} or ${names.type} already.`);

@@ -52,7 +52,7 @@ export interface Many<Target extends AnyTable> {
 }
 
 export type AnyRelation = One<AnyTable, boolean> | Many<AnyTable>;
-export type Relations = Record<string, AnyRelation>;
+type Relations = Record<string, AnyRelation>;
 
 interface ViewSpec {
   readonly query: string;

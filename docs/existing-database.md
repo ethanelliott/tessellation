@@ -15,24 +15,29 @@ Define the tables the application uses, with the names they have.
 
 ```ts
 // src/schema.ts
-export const users = table(
-  'user',
+export const { users, posts } = relations(
   {
-    id: uuid().primaryKey().defaultSql('gen_random_uuid()'),
-    email: text().unique(),
-    displayName: text().nullable(),
-    createdAt: createdAt(),
+    users: table(
+      'user',
+      {
+        id: uuid().primaryKey().defaultSql('gen_random_uuid()'),
+        email: text().unique(),
+        displayName: text().nullable(),
+        createdAt: createdAt(),
+      },
+      { casing: 'preserve' },
+    ),
+    posts: table(
+      'post',
+      { id: id(), title: text(), authorId: uuid().nullable() },
+      { casing: 'preserve' },
+    ),
   },
-  { casing: 'preserve' },
-);
-
-export const posts = relations(
-  table(
-    'post',
-    { id: id(), title: text(), authorId: uuid().nullable() },
-    { casing: 'preserve' },
-  ),
-  (r) => ({ author: r.one(users, 'authorId', { onDelete: 'cascade' }) }),
+  {
+    posts: (r) => ({
+      author: r.one('users', 'authorId', { onDelete: 'cascade' }),
+    }),
+  },
 );
 ```
 

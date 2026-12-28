@@ -74,7 +74,15 @@ export type {
 } from './lib/migrations/files.js';
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { type Absent, optional } from './lib/optional.js';
-export { relations } from './lib/relations.js';
+export {
+  type ManyTo,
+  type OneTo,
+  type Related,
+  type RelatedTables,
+  type RelationBuilder,
+  relations,
+  type Resolved,
+} from './lib/relations.js';
 export { Repository } from './lib/repository.js';
 export { RowNotFoundError } from './lib/row-not-found-error.js';
 export type {
