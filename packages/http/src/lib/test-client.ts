@@ -1,7 +1,8 @@
 import type { Application } from '@tessellation/core';
 
+import { fetchInMemory } from './memory-exchange.js';
 import { HttpServer } from './server.js';
-import type { TestQuery, TestRequestInit, TestResponse } from './testing.js';
+import type { TestQuery } from './testing.js';
 
 export interface TestRequestOptions {
   /** Query parameters, appended to any query string in the path. */
@@ -13,6 +14,8 @@ export interface TestRequestOptions {
   json?: unknown;
   /** The client address the server sees. Defaults to `127.0.0.1`. */
   remoteAddress?: string;
+  /** Aborting it is like the client disconnecting: `fetch()` rejects, or reading the body does. */
+  signal?: AbortSignal;
 }
 
 export interface TestFetchOptions extends TestRequestOptions {
@@ -32,14 +35,21 @@ export class TestClient {
     private readonly defaults: TestClientOptions = {},
   ) {}
 
-  /** Sends a request, as `fetch` would, to a path such as `/users?page=2`. */
-  async fetch(path: string, options: TestFetchOptions = {}): Promise<Response> {
-    const init: TestRequestInit = {
-      ...options,
-      path,
-      headers: { ...this.defaults.headers, ...options.headers },
-    };
-    return toResponse(await this.app.get(HttpServer).request(init));
+  /**
+   * Sends a request, as `fetch` would, to a path such as `/users?page=2`. It
+   * resolves once the headers are known, and the body can be read as it comes.
+   * Cancelling the body is like the client disconnecting.
+   */
+  async fetch(
+    path: string,
+    { signal, ...options }: TestFetchOptions = {},
+  ): Promise<Response> {
+    const headers = { ...this.defaults.headers, ...options.headers };
+    return fetchInMemory(
+      this.app.get(HttpServer),
+      { ...options, path, headers },
+      signal,
+    );
   }
 
   get(path: string, options?: TestRequestOptions): Promise<Response> {
@@ -90,22 +100,4 @@ function withJson(
   json: unknown,
 ): TestRequestOptions {
   return json === undefined ? { ...options } : { ...options, json };
-}
-
-const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-
-function toResponse(response: TestResponse): Response {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(response.headers)) {
-    if (name !== 'set-cookie') {
-      headers.set(name, value);
-    }
-  }
-  for (const cookie of response.cookies) {
-    headers.append('set-cookie', cookie);
-  }
-  const body = NULL_BODY_STATUSES.has(response.status)
-    ? null
-    : new Uint8Array(response.body);
-  return new Response(body, { status: response.status, headers });
 }
