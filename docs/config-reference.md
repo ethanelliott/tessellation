@@ -145,6 +145,7 @@ Registered by `provideTracing()`.
 | --- | --- | --- | --- |
 | `tracing.sampleRate` | `number` | `1` | Fraction of new traces that are recorded, from 0 to 1. |
 | `tracing.ignore` | list of string: a path such as /up or /up/* | `[]` | Paths whose requests are not traced, such as `/wp-login.php`. One that ends in `/*` stands for all that is below it. |
+| `tracing.ignoreUserAgents` | list of string: a part of a user agent, such as kube-probe | `[]` | Clients whose requests are not traced, by a part of their `User-Agent` in any case, such as `kube-probe`. |
 
 ## httpClients
 

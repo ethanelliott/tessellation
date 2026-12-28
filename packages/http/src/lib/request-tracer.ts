@@ -1,12 +1,18 @@
-import { inject, type Span, Tracer, TracingConfig } from '@tessellation/core';
+import {
+  inject,
+  type Span,
+  Tracer,
+  TracingConfig,
+  type TracingSettings,
+} from '@tessellation/core';
 import { dropSpan, parseTraceparent } from '@tessellation/core/integration';
 
 import type { HttpRequest } from './request.js';
 
 export class RequestTracer {
   private readonly tracer = inject(Tracer);
-  private readonly ignores = pathMatcher(
-    inject(TracingConfig, { optional: true })?.ignore ?? [],
+  private readonly ignores = requestMatcher(
+    inject(TracingConfig, { optional: true }),
   );
 
   run<R>(request: HttpRequest, handle: (span: Span | undefined) => R): R {
@@ -16,7 +22,7 @@ export class RequestTracer {
     return this.tracer.span(
       request.method,
       (span) => {
-        if (this.ignores(request.path)) {
+        if (this.ignores(request)) {
           dropSpan(span);
         }
         return handle(span);
@@ -31,6 +37,27 @@ export class RequestTracer {
       },
     );
   }
+}
+
+function requestMatcher(
+  settings: TracingSettings | null,
+): (request: HttpRequest) => boolean {
+  const ignoresPath = pathMatcher(settings?.ignore ?? []);
+  const ignoresAgent = agentMatcher(settings?.ignoreUserAgents ?? []);
+  return (request) => ignoresPath(request.path) || ignoresAgent(request);
+}
+
+function agentMatcher(
+  parts: readonly string[],
+): (request: HttpRequest) => boolean {
+  if (parts.length === 0) {
+    return () => false;
+  }
+  const wanted = parts.map((part) => part.toLowerCase());
+  return (request) => {
+    const agent = request.header('user-agent')?.toLowerCase();
+    return agent !== undefined && wanted.some((part) => agent.includes(part));
+  };
 }
 
 function pathMatcher(patterns: readonly string[]): (path: string) => boolean {

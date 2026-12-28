@@ -1411,7 +1411,16 @@ tracing:
   ignore: [/favicon.ico, /wp-admin/*]
 ```
 
-The access log and the metrics still have these requests.
+A monitor may ask for a route that others use too, to check that all of it
+works. Leave its requests out by a part of its `User-Agent`, in any case:
+
+```yaml
+tracing:
+  ignoreUserAgents: [Blackbox Exporter, kube-probe]
+```
+
+Any client can choose its user agent, and so keep its requests out of the
+traces. The access log and the metrics still have all of these requests.
 
 ## API versions
 

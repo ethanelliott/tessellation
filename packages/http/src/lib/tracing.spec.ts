@@ -23,6 +23,7 @@ import {
   provideRoutes,
   routes,
 } from '../index.js';
+import type { TestResponse } from '../testing.js';
 
 const apps: Application[] = [];
 afterEach(async () => {
@@ -193,6 +194,59 @@ describe('HTTP tracing', () => {
     expect(
       poll.json(z.object({ traceparent: z.string() })).traceparent,
     ).toMatch(/-00$/);
+  });
+
+  it('leaves out requests of the clients in tracing.ignoreUserAgents', async () => {
+    const spans: FinishedSpan[] = [];
+    const tree = routes('/', (r) => [
+      r.get('/orders/:id', {
+        handler: async () => inject(Tracer).span('query', () => traceHeaders()),
+      }),
+    ]);
+    await using app = await createTestApplication({
+      config: {
+        tracing: { ignoreUserAgents: ['Blackbox Exporter', 'kube-probe'] },
+      },
+      providers: [
+        provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+        provideRoutes(tree),
+        provideHttp(),
+      ],
+    });
+    const server = app.get(HttpServer);
+    const requestAs = async (
+      id: string,
+      agent?: string,
+    ): Promise<TestResponse> =>
+      server.request({
+        path: `/orders/${id}`,
+        headers: agent === undefined ? {} : { 'user-agent': agent },
+      });
+
+    const probe = await requestAs('1', 'Blackbox Exporter/0.27.0');
+    await requestAs('2', 'Kube-Probe/1.34');
+    await requestAs('3', 'Mozilla/5.0');
+    await requestAs('4');
+
+    await expect
+      .poll(() =>
+        spans
+          .filter(({ kind }) => kind === 'server')
+          .map(({ attributes }) => attributes['url.path']),
+      )
+      .toEqual(['/orders/3', '/orders/4']);
+    expect(spans.filter(({ name }) => name === 'query')).toHaveLength(2);
+    expect(
+      probe.json(z.object({ traceparent: z.string() })).traceparent,
+    ).toMatch(/-00$/);
+  });
+
+  it.each(['', ' '])('refuses to ignore the user agent "%s"', async (agent) => {
+    await expect(
+      createTestApplication({
+        providers: [provideTracing({ ignoreUserAgents: [agent] })],
+      }),
+    ).rejects.toThrow('a part of a user agent, such as kube-probe');
   });
 
   it.each(['up', '/up*', '/*/up'])('refuses to ignore %s', async (path) => {
