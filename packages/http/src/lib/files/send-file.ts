@@ -6,6 +6,12 @@ import type { HttpRequest } from '../request.js';
 
 const CHUNK = 64 * 1024;
 
+export interface FileVersion {
+  readonly size: number;
+  readonly etag: string;
+  readonly lastModified: Date;
+}
+
 export interface FilePlan {
   readonly status: number;
   readonly headers: Record<string, string>;
@@ -22,11 +28,9 @@ interface ByteRange {
 export function planFile(
   request: HttpRequest,
   { status, headers }: { status: number; headers: Record<string, string> },
-  stats: Stats,
+  { size, etag, lastModified: modified }: FileVersion,
 ): FilePlan {
-  const { size } = stats;
-  const etag = etagOf(stats, headers['content-encoding']);
-  const lastModified = stats.mtime.toUTCString();
+  const lastModified = modified.toUTCString();
   const head = request.method === 'HEAD';
   const whole = { status, headers, start: 0, length: size, withBody: !head };
   if (status !== 200 || (!head && request.method !== 'GET')) {
@@ -36,7 +40,7 @@ export function planFile(
   headers['last-modified'] = lastModified;
   headers['accept-ranges'] = 'bytes';
 
-  if (notModified(request, etag, stats)) {
+  if (notModified(request, etag, modified)) {
     delete headers['content-type'];
     delete headers['content-encoding'];
     return { status: 304, headers, start: 0, length: 0, withBody: false };
@@ -69,6 +73,17 @@ export function planFile(
   };
 }
 
+export function versionOnDisk(
+  stats: Stats,
+  encoding: string | undefined,
+): FileVersion {
+  return {
+    size: stats.size,
+    etag: etagOf(stats, encoding),
+    lastModified: stats.mtime,
+  };
+}
+
 function etagOf(stats: Stats, encoding: string | undefined): string {
   const version = `${stats.size.toString(36)}-${Math.floor(stats.mtimeMs).toString(36)}`;
   return `"${encoding === undefined ? version : `${version}-${encoding}`}"`;
@@ -77,7 +92,7 @@ function etagOf(stats: Stats, encoding: string | undefined): string {
 function notModified(
   request: HttpRequest,
   etag: string,
-  stats: Stats,
+  modified: Date,
 ): boolean {
   const ifNoneMatch = request.headers['if-none-match'];
   if (ifNoneMatch !== undefined) {
@@ -85,7 +100,8 @@ function notModified(
   }
   const since = Date.parse(request.headers['if-modified-since'] ?? '');
   return (
-    !Number.isNaN(since) && Math.floor(stats.mtimeMs / 1000) * 1000 <= since
+    !Number.isNaN(since) &&
+    Math.floor(modified.getTime() / 1000) * 1000 <= since
   );
 }
 

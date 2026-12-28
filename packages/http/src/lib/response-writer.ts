@@ -1,14 +1,9 @@
-import type { Stats } from 'node:fs';
-import { open } from 'node:fs/promises';
-
 import type { Logger } from '@tessellation/core';
 
 import type { Compressor } from './compression.js';
 import { describeValue } from './describe.js';
 import { etagMatches, weakEtag } from './etag.js';
-import { LoadedFile } from './files/file-memory.js';
-import { FileBody } from './files/file.js';
-import { type FilePlan, planFile, readFile } from './files/send-file.js';
+import { FileSender, isFileBody } from './files/file-sender.js';
 import { INTERRUPTED, Interruptible } from './interruptible.js';
 import { openStream } from './open-stream.js';
 import { outgoing, type Outgoing, serializePayload } from './payload.js';
@@ -46,6 +41,11 @@ export class ResponseWriter {
   private readonly compressor: Compressor | undefined;
   private readonly etag: boolean;
   private readonly streams = new Set<ActiveStream>();
+  private readonly files = new FileSender({
+    finishHeaders: (headers) => this.finishHeaders(headers),
+    pump: (delivery, response, body) => this.pump(delivery, response, body),
+    settle: (closing) => this.settle(closing),
+  });
 
   constructor(options: WriterOptions) {
     checkHeaders(Object.fromEntries(options.securityHeaders));
@@ -86,12 +86,8 @@ export class ResponseWriter {
     if (body instanceof StreamBody) {
       return this.sendStream(delivery, response, body);
     }
-    if (body instanceof LoadedFile) {
-      this.sendLoaded(delivery, response, body);
-      return undefined;
-    }
-    if (body instanceof FileBody) {
-      return this.sendFile(delivery, response, body);
+    if (isFileBody(body)) {
+      return this.files.send({ delivery, response }, body);
     }
     const payload = serializePayload(response, delivery.route);
     this.finishHeaders(headers);
@@ -198,54 +194,6 @@ export class ResponseWriter {
       : undefined;
   }
 
-  private plan(
-    { request }: Delivery,
-    response: Outgoing,
-    stats: Stats,
-  ): FilePlan {
-    const plan = planFile(request, response, stats);
-    this.finishHeaders(plan.headers);
-    if (plan.status !== 304) {
-      plan.headers['content-length'] = String(plan.length);
-    }
-    return plan;
-  }
-
-  private sendLoaded(
-    delivery: Delivery,
-    response: Outgoing,
-    { bytes, stats }: LoadedFile,
-  ): void {
-    const plan = this.plan(delivery, response, stats);
-    const { start, length, withBody } = plan;
-    const part = withBody ? bytes.subarray(start, start + length) : undefined;
-    sendPlan(delivery, { ...plan, body: part }, response.cookies);
-  }
-
-  private async sendFile(
-    delivery: Delivery,
-    response: Outgoing,
-    body: FileBody,
-  ): Promise<void> {
-    const handle = await open(body.path, 'r');
-    try {
-      const plan = this.plan(delivery, response, await handle.stat());
-      const { headers } = plan;
-      if (!plan.withBody) {
-        sendPlan(delivery, plan, response.cookies);
-        return;
-      }
-      const stream = new StreamBody((signal) => readFile(handle, plan, signal));
-      await this.pump(
-        delivery,
-        { ...response, status: plan.status, body: stream, headers },
-        stream,
-      );
-    } finally {
-      await handle.close();
-    }
-  }
-
   private async pump(
     delivery: Delivery,
     response: StreamedResponse,
@@ -325,14 +273,6 @@ export class ResponseWriter {
       this.logger.warn('A response body failed to close', { err: error });
     });
   }
-}
-
-function sendPlan(
-  { sink }: Delivery,
-  { status, headers, body }: FilePlan & { readonly body?: Uint8Array },
-  cookies: readonly string[],
-): void {
-  sink.send({ status, headers, body, head: body === undefined, cookies });
 }
 
 async function copy(

@@ -128,6 +128,13 @@ export {
   staticFiles,
   type StaticFilesOptions,
 } from './lib/files/static-files.js';
+export {
+  type FileSource,
+  storedFile,
+  StoredFileBody,
+  type StoredFileContent,
+  type StoredFileInfo,
+} from './lib/files/stored-file.js';
 export { forMethods, WRITE_METHODS } from './lib/for-methods.js';
 export type { HandlerResult, ResponseSchemas } from './lib/handler-result.js';
 export { html, Html } from './lib/html.js';
