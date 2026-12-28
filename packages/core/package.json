@@ -53,6 +53,7 @@
   "files": [
     "CHANGELOG.md",
     "dist",
+    "migrations.json",
     "src",
     "!**/*.tsbuildinfo",
     "!src/**/*.spec.ts",
@@ -63,6 +64,63 @@
     "tags": [
       "scope:core",
       "type:lib"
+    ]
+  },
+  "nx-migrations": {
+    "migrations": "./migrations.json",
+    "packageGroup": [
+      {
+        "package": "@tessellation/http",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/orm",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/postgres",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/sqlite",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/oracle",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/bullmq",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/cli",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/redis",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/mail",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/storage",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/mcp",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/accounts",
+        "version": "*"
+      },
+      {
+        "package": "@tessellation/admin",
+        "version": "*"
+      }
     ]
   },
   "engines": {

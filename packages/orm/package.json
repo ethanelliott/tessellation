@@ -54,6 +54,14 @@
       "type:lib"
     ]
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

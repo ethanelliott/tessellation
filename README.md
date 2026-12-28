@@ -64,3 +64,7 @@ has recipes for common tasks, and the [security](docs/security.md) and
 
 Release notes are in [CHANGELOG.md](CHANGELOG.md). If you come from version 2,
 read [Upgrading from 2.4 to 3.0](docs/upgrading-to-3.md).
+
+In an Nx workspace, `nx migrate @tessellation/core@latest` updates all the
+packages together, and `nx migrate --run-migrations` then rewrites your code for
+the breaking changes that have a migration.

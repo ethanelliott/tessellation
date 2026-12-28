@@ -57,6 +57,14 @@
     "@types/oracledb": "^26.1.0",
     "oracledb": "^26.2.0"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

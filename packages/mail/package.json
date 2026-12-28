@@ -55,6 +55,14 @@
   "devDependencies": {
     "smtp-server": "^3.23.1"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

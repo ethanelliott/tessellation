@@ -55,6 +55,14 @@
     "@tessellation/orm": "workspace:*",
     "zod": "^4.6.7"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },

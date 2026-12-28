@@ -88,6 +88,14 @@
     "swagger-ui-dist": "^5.36.0",
     "ws": "^8.23.1"
   },
+  "nx-migrations": {
+    "packageGroup": [
+      {
+        "package": "@tessellation/core",
+        "version": "*"
+      }
+    ]
+  },
   "engines": {
     "node": ">=26"
   },
