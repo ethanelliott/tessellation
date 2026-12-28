@@ -64,6 +64,7 @@
         "@tessellation/http": "workspace:*",
         "@tessellation/orm": "workspace:*",
         "@tessellation/postgres": "workspace:*",
+        "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -82,6 +83,7 @@
         "autocannon": "9.0.0",
         "fastify": "5.12.8",
         "hono": "4.13.23",
+        "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712",
         "zod": "^4.6.7",
       },
     },
@@ -149,15 +151,15 @@
       "devDependencies": {
         "@types/ws": "^8.18.2",
         "tus-js-client": "^4.3.1",
+        "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712",
         "vite": "^8.4.0",
       },
-      "optionalDependencies": {
-        "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712",
-      },
       "peerDependencies": {
+        "uWebSockets.js": "^20.72.0",
         "vite": ">=8.4.0",
       },
       "optionalPeers": [
+        "uWebSockets.js",
         "vite",
       ],
     },

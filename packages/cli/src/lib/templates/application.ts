@@ -43,7 +43,6 @@ import {
   GITIGNORE,
   JOBS_README,
   MAIN,
-  PNPM_README,
   PROD_YAML,
   PUBLIC_URL,
   README,
@@ -129,7 +128,6 @@ function readme(app: Application): string {
     IMAGE: image,
     DOCKER_OPTIONS: when(dialect === 'sqlite', ` -v ${image}-data:/data`),
     SERVER_ENV: needed(server, accounts),
-    PNPM_README: when(app.packageManager === 'pnpm', PNPM_README),
   });
 }
 

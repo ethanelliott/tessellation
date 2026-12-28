@@ -34,6 +34,8 @@ const TOOL_VERSIONS = {
   vite: '^8.4.0',
   vitest: '~5.0.1',
   '@types/node': '^26.6.11',
+  'uWebSockets.js':
+    'https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/c452ac24524cac8eedc6c08b3025038c6e349712',
 };
 
 function packageJson({ name, dialect, accounts, admin }: Application): string {
@@ -60,6 +62,7 @@ function packageJson({ name, dialect, accounts, admin }: Application): string {
       ...Object.fromEntries(
         packages.map((entry) => [`@tessellation/${entry}`, tessellation]),
       ),
+      'uWebSockets.js': TOOL_VERSIONS['uWebSockets.js'],
       zod: TOOL_VERSIONS.zod,
     },
     devDependencies: {

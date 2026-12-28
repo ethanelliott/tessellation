@@ -8,6 +8,7 @@ import { jobSchedules } from './v3/job-schedules.js';
 import { optionalPrincipal } from './v3/optional-principal.js';
 import { replyHelpers } from './v3/reply-helpers.js';
 import { websocketConnection } from './v3/websocket-connection.js';
+import { addUwebsockets } from './v4/add-uwebsockets.js';
 import { findOneConditions } from './v4/find-one.js';
 import { groupedRelations } from './v4/grouped-relations.js';
 import { optionalInject } from './v4/optional-inject.js';
@@ -549,5 +550,98 @@ db.from(a).findOne({ where: { id: cache }, orderBy: { id: 'asc' } });
 
     expect(all(source)).not.toBe(source);
     expect(all(all(source))).toBe(all(source));
+  });
+});
+
+describe('addUwebsockets', () => {
+  const { devDependencies } = JSON.parse(
+    readFileSync(resolve(PACKAGE, '../http/package.json'), 'utf8'),
+  ) as { devDependencies: Record<string, string> };
+  const tested = devDependencies['uWebSockets.js'];
+  const manifest = (content: object, indent: number | string = 2): string =>
+    `${JSON.stringify(content, null, indent)}\n`;
+  const app = {
+    name: 'app',
+    dependencies: { '@tessellation/http': '^4.0.0', zod: '^4.0.0' },
+    scripts: { start: 'node src/main.ts' },
+  };
+  const migrated = {
+    ...app,
+    dependencies: {
+      '@tessellation/http': '^4.0.0',
+      'uWebSockets.js': tested,
+      zod: '^4.0.0',
+    },
+  };
+
+  it('adds the tested version beside the HTTP package, in the style of the file', () => {
+    const files = {
+      'package.json': manifest({
+        devDependencies: { '@tessellation/http': '^4.0.0' },
+      }),
+      'apps/api/package.json': manifest(app, '\t'),
+      'apps/web/package.json': manifest({ dependencies: { vue: '^3.0.0' } }),
+    };
+    const web = files['apps/web/package.json'];
+
+    expect(addUwebsockets(treeOf(files))).toEqual([
+      expect.stringContaining('added to package.json, apps/api/package.json,'),
+    ]);
+    expect(files).toEqual({
+      'package.json': manifest({
+        devDependencies: {
+          '@tessellation/http': '^4.0.0',
+          'uWebSockets.js': tested,
+        },
+      }),
+      'apps/api/package.json': manifest(migrated, '\t'),
+      'apps/web/package.json': web,
+    });
+  });
+
+  it.each([
+    ['has it already', migrated],
+    [
+      'only needs the HTTP package from others',
+      { peerDependencies: { '@tessellation/http': '^4.0.0' } },
+    ],
+  ])('leaves a package that %s, also when it runs twice', (_label, content) => {
+    const files = { 'package.json': manifest(content) };
+    expect(addUwebsockets(treeOf(files))).toEqual([]);
+    expect(files).toEqual({ 'package.json': manifest(content) });
+  });
+
+  it('leaves what it cannot read', () => {
+    const files = {
+      'package.json': '{ "@tessellation/http": <%= version %> }',
+    };
+    const before = { ...files };
+    expect(addUwebsockets(treeOf(files))).toEqual([]);
+    expect(files).toEqual(before);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    [
+      'package.json',
+      {
+        'package.json': manifest({
+          ...app,
+          overrides: { 'uWebSockets.js': 'file:./none' },
+        }),
+      },
+    ],
+    [
+      'pnpm-workspace.yaml',
+      {
+        'package.json': manifest(app),
+        'pnpm-workspace.yaml': "overrides:\n  uWebSockets.js: '-'\n",
+      },
+    ],
+  ])('leaves it to people where %s overrides it', (path, files) => {
+    const before = { ...files };
+    expect(addUwebsockets(treeOf(files))).toEqual([
+      expect.stringMatching(`^${path} overrides uWebSockets.js`),
+    ]);
+    expect(files).toEqual(before);
   });
 });

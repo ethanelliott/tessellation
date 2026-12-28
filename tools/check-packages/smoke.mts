@@ -16,7 +16,7 @@ import { Database, provideDatabase, sql as sqlite } from '@tessellation/sqlite';
 
 const notes = table('notes', { id: id(), body: text() });
 
-const transport = process.argv[2] === 'uws' ? 'uws' : 'node';
+const expected = process.argv[2] === 'uws' ? 'uws' : 'node';
 
 class Greeter {
   greet(name: string): string {
@@ -34,8 +34,8 @@ const app = createApplication({
   providers: [
     Greeter,
     provideConfigValues({
-      http: { port: 0, host: '127.0.0.1', transport },
-      logging: { level: 'warn' },
+      http: { port: 0, host: '127.0.0.1', transport: 'auto' },
+      logging: { level: 'error' },
     }),
     provideRoutes(tree),
     provideHttp(),
@@ -46,9 +46,9 @@ const app = createApplication({
 await app.start();
 try {
   const server = app.injector.get(HttpServer);
-  if (server.transport !== transport) {
+  if (server.transport !== expected) {
     throw new Error(
-      `Expected the ${transport} transport, got ${server.transport}.`,
+      `Expected the ${expected} transport, got ${server.transport}.`,
     );
   }
 
@@ -90,7 +90,7 @@ try {
   }
 
   console.log(
-    `${transport}: GET /hello/world → ${response.status} ${JSON.stringify(body)}`,
+    `${expected}: GET /hello/world → ${response.status} ${JSON.stringify(body)}`,
   );
 } finally {
   await app.stop();

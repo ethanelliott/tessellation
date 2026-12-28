@@ -60,13 +60,6 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Check that uWebSockets.js was installed
-        run: |
-          test -e packages/http/node_modules/uWebSockets.js/package.json || {
-            echo '::error::bun did not install uWebSockets.js (see the install log). Re-run the job.'
-            exit 1
-          }
-
       - name: Check the packages
         run: bun nx check-packages
 

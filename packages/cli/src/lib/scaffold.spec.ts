@@ -169,6 +169,7 @@ describe('scaffold', () => {
       '@tessellation/http',
       '@tessellation/orm',
       '@tessellation/sqlite',
+      'uWebSockets.js',
       'zod',
     ]);
     expect(devDependencies).toHaveProperty('@tessellation/cli');
@@ -188,6 +189,7 @@ describe('scaffold', () => {
     expect(Object.keys(manifest(directory).dependencies)).toEqual([
       '@tessellation/core',
       '@tessellation/http',
+      'uWebSockets.js',
       'zod',
     ]);
   });
@@ -226,6 +228,7 @@ describe('scaffold', () => {
       '@tessellation/mail',
       '@tessellation/orm',
       '@tessellation/sqlite',
+      'uWebSockets.js',
       'zod',
     ]);
     const env = readFileSync(join(directory, '.env'), 'utf8');
@@ -241,9 +244,31 @@ describe('scaffold', () => {
 
     const { dependencies, devDependencies } = manifest(directory);
     const names = Object.keys({ ...dependencies, ...devDependencies });
+    const published = names.filter((name) => name !== 'uWebSockets.js');
     expect(names).toEqual(
-      expect.arrayContaining(names.flatMap((name) => requiredPeers(name))),
+      expect.arrayContaining(published.flatMap((name) => requiredPeers(name))),
     );
+  });
+
+  it('adds the uWebSockets.js that the HTTP package is tested with', () => {
+    const directory = temporary();
+    scaffold({ directory });
+    const http = z
+      .object({ devDependencies: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(
+          readFileSync(join(WORKSPACE, 'packages/http/package.json'), 'utf8'),
+        ),
+      );
+    const tested = http.devDependencies['uWebSockets.js'];
+    const guides = ['packages/http/README.md', 'docs/getting-started.md'];
+
+    expect(manifest(directory).dependencies['uWebSockets.js']).toBe(tested);
+    for (const guide of guides) {
+      expect(readFileSync(join(WORKSPACE, guide), 'utf8')).toContain(
+        `pnpm add uWebSockets.js@${tested}\n`,
+      );
+    }
   });
 
   it('refuses options that need a database or accounts', () => {

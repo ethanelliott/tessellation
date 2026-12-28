@@ -18,12 +18,24 @@ function isSource(name: string): boolean {
   return SOURCE.test(name) && !DECLARATIONS.test(name);
 }
 
-export function sourceFiles(tree: Tree, directory = ''): string[] {
+function filesWhere(
+  tree: Tree,
+  matches: (name: string) => boolean,
+  directory = '',
+): string[] {
   return tree.children(directory).flatMap((name) => {
     const path = directory === '' ? name : `${directory}/${name}`;
     if (tree.isFile(path)) {
-      return isSource(name) ? [path] : [];
+      return matches(name) ? [path] : [];
     }
-    return isSearched(name) ? sourceFiles(tree, path) : [];
+    return isSearched(name) ? filesWhere(tree, matches, path) : [];
   });
+}
+
+export function sourceFiles(tree: Tree): string[] {
+  return filesWhere(tree, isSource);
+}
+
+export function filesNamed(tree: Tree, wanted: string): string[] {
+  return filesWhere(tree, (name) => name === wanted);
 }
