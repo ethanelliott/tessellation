@@ -508,6 +508,105 @@ describe('config', () => {
       ).toEqual({ port: '8080', url: 'postgres://db:5432', empty: '' });
     });
 
+    describe('that may stay empty', () => {
+      const FilesConfig = defineConfig('files', {
+        backend: settings.string().default('disk'),
+        keyId: settings.string(/^\S+$/, 'a key id'),
+        timeout: settings.duration().default('5s'),
+        limits: settings.nested({ max: settings.integer(1).default(10) }),
+      });
+      const blank = {
+        backend: '${env:BACKEND:-}',
+        keyId: '${env:KEY_ID:-}',
+        timeout: '${env:TIMEOUT:-}',
+        limits: { max: '${env:LEGACY_MAX:-${env:MAX:-}}' },
+      };
+
+      it('count as not set where the setting cannot be empty', () => {
+        const read = (env: Record<string, string>): unknown =>
+          setup({ values: { files: blank }, env }, [FilesConfig]).get(
+            FilesConfig,
+          );
+
+        expect(read({})).toEqual({
+          backend: '',
+          timeout: 5000,
+          limits: { max: 10 },
+        });
+        expect(read({ KEY_ID: '', TIMEOUT: '1s', MAX: '3' })).toEqual({
+          backend: '',
+          timeout: 1000,
+          limits: { max: 3 },
+        });
+      });
+
+      it('work with any schema', () => {
+        const Section = defineConfig(
+          'files',
+          z.object({
+            keyId: z.string().min(1).optional(),
+            url: z.url().default('https://files.test'),
+          }),
+        );
+        const values = { files: { keyId: '${env:A:-}', url: '${env:B:-}' } };
+
+        expect(setup({ values }, [Section]).get(Section)).toEqual({
+          url: 'https://files.test',
+        });
+      });
+
+      it('leave the value of the layers beneath', () => {
+        const directory = writeConfig({
+          'application.json': JSON.stringify({
+            files: {
+              timeout: '${env:SLOW:-7s}',
+              limits: { max: '${env:X:-}' },
+            },
+          }),
+          'application-prod.json': JSON.stringify({ files: blank }),
+        });
+        const injector = Injector.create({
+          providers: [
+            provideConfigOptions({ directory, profiles: ['prod'], env: {} }),
+            provideConfig(FilesConfig, { keyId: 'code', limits: { max: 4 } }),
+          ],
+        });
+
+        expect(injector.get(FilesConfig)).toEqual({
+          backend: '',
+          keyId: 'code',
+          timeout: 7000,
+          limits: { max: 4 },
+        });
+      });
+
+      it('are missing where the setting is required', () => {
+        const Section = defineConfig('files', {
+          keyId: settings.string(/^\S+$/, 'a key id').required(),
+        });
+        const values = { files: { keyId: '${env:KEY_ID:-}' } };
+
+        expect(issues(setup({ values }, [Section]))).toMatchObject([
+          { path: 'files.keyId', message: 'Expected a value.' },
+        ]);
+      });
+
+      it.each([
+        ['a variable that is empty without that', '${env:KEY_ID}'],
+        ['another default', '${env:KEY_ID:-none}'],
+        ['text', ''],
+      ])('do not excuse %s', (_label, keyId) => {
+        const injector = setup(
+          { values: { files: { keyId } }, env: { KEY_ID: '' } },
+          [FilesConfig],
+        );
+
+        expect(issues(injector)).toMatchObject([
+          { path: 'files.keyId', message: 'Expected a key id.' },
+        ]);
+      });
+    });
+
     it('reports missing environment variables', () => {
       expect(resolveIssues({ url: '${env:DATABASE_URL}' })).toEqual([
         'values.url: Environment variable DATABASE_URL is not set.',

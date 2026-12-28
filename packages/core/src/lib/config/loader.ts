@@ -31,9 +31,15 @@ export interface LoadOptions {
   formats: Map<string, ConfigFormat>;
 }
 
+interface ReplacedValue {
+  readonly value: unknown;
+  readonly origin: string | undefined;
+}
+
 export interface LoadedConfig {
   tree: ConfigTree;
   origins: Map<string, string>;
+  replaced: Map<string, ReplacedValue[]>;
   files: string[];
   issues: ConfigIssue[];
 }
@@ -45,6 +51,7 @@ export function loadConfig(options: LoadOptions): LoadedConfig {
   const loaded: LoadedConfig = {
     tree: {},
     origins: new Map(),
+    replaced: new Map(),
     files: [],
     issues: [],
   };
@@ -203,11 +210,26 @@ function merge(
       }
       merge(child, value, { ...from, path: childPath });
     } else {
+      keepReplaced(childPath, existing, loaded);
       clearOrigins(childPath, loaded.origins);
       target[key] = Array.isArray(value) ? [...(value as unknown[])] : value;
       loaded.origins.set(pathKey(childPath), origin);
     }
   }
+}
+
+function keepReplaced(
+  path: ConfigPath,
+  value: unknown,
+  { origins, replaced }: LoadedConfig,
+): void {
+  if (value === undefined) {
+    return;
+  }
+  const key = pathKey(path);
+  const values = replaced.get(key) ?? [];
+  values.push({ value, origin: origins.get(key) });
+  replaced.set(key, values);
 }
 
 function clearOrigins(path: ConfigPath, origins: Map<string, string>): void {
