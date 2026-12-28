@@ -18,7 +18,7 @@ import { hideSecrets } from './hide-secrets.js';
 import { layout, link, numberHeading, table } from './layout.js';
 
 export function scheduledJobs(): JobStatus[] {
-  return inject(JobsConfig, { optional: true }) === null
+  return inject(JobsConfig, { optional: true }) === undefined
     ? []
     : inject(Jobs).status();
 }

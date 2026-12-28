@@ -57,9 +57,9 @@ export abstract class SqlDatabase<T extends TransactionState> {
     protected readonly transactions: TransactionSlot<T>,
     private readonly dialect: QueryDialect<SqlQuery>,
     /** What `encrypted()` columns use. */
-    encryption?: TextEncryption | null,
+    encryption?: TextEncryption,
   ) {
-    this.tableDialect = { ...dialect, encryption: encryption ?? undefined };
+    this.tableDialect = { ...dialect, encryption };
   }
 
   /** Runs a query and returns its rows and row count. */

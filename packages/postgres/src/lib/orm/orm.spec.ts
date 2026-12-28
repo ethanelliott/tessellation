@@ -104,14 +104,18 @@ const stepTable = table('steps', {
   body: text(),
 });
 
-const recipes = relations(recipeTable, (r) => ({
-  author: r.one(users, 'authorId', { onDelete: 'cascade' }),
-  steps: r.many(stepTable, 'recipeId'),
-}));
-
-const steps = relations(stepTable, (r) => ({
-  recipe: r.one(recipeTable, 'recipeId', { onDelete: 'cascade' }),
-}));
+const { recipes, steps } = relations(
+  { recipes: recipeTable, steps: stepTable, users },
+  {
+    recipes: (r) => ({
+      author: r.one('users', 'authorId', { onDelete: 'cascade' }),
+      steps: r.many('steps', 'recipeId'),
+    }),
+    steps: (r) => ({
+      recipe: r.one('recipes', 'recipeId', { onDelete: 'cascade' }),
+    }),
+  },
+);
 
 const tables = [users, recipes, steps];
 
@@ -381,9 +385,10 @@ describe('postgres schema', () => {
 
     const { db, logs } = await start([notes], { migrations });
     expect(differences(logs)).toEqual([]);
-    await expect(db.from(notes).findOne({ where: { id: 1 } })).resolves.toEqual(
-      { id: 1, tags: ['a', 'b'] },
-    );
+    await expect(db.from(notes).findOne({ id: 1 })).resolves.toEqual({
+      id: 1,
+      tags: ['a', 'b'],
+    });
   });
 
   it('writes modules whose down steps undo their up steps', async () => {
@@ -437,16 +442,23 @@ describe('postgres schema', () => {
       users,
       steps,
       relations(
-        table('recipes', recipeColumns, {
-          indexes: (c) => [
-            index(c.authorId, c.course),
-            index(c.servings.desc(), c.title),
-            unique(c.title).where(`${c.rating.sql} ${rating}`),
-            index(c.tags).using('gin'),
-          ],
-        }),
-        (r) => ({ author: r.one(users, 'authorId', { onDelete: 'cascade' }) }),
-      ),
+        {
+          recipes: table('recipes', recipeColumns, {
+            indexes: (c) => [
+              index(c.authorId, c.course),
+              index(c.servings.desc(), c.title),
+              unique(c.title).where(`${c.rating.sql} ${rating}`),
+              index(c.tags).using('gin'),
+            ],
+          }),
+          users,
+        },
+        {
+          recipes: (r) => ({
+            author: r.one('users', 'authorId', { onDelete: 'cascade' }),
+          }),
+        },
+      ).recipes,
     ];
     const second = await generate(indexed('is not null'), migrations, 'index');
     expect(second).toContain(
@@ -1048,16 +1060,16 @@ describe('postgres repository', () => {
       postId: integer(),
       kind: text().nullable(),
     });
-    const posts = relations(postTable, (r) => ({
-      author: r.one(people, 'authorId'),
-      parent: r.one(
-        relations(postTable, (inner) => ({
-          author: inner.one(people, 'authorId', { foreignKey: false }),
-        })),
-        'parentId',
-      ),
-      notes: r.many(notes, 'postId'),
-    }));
+    const { posts } = relations(
+      { posts: postTable, people, notes },
+      {
+        posts: (r) => ({
+          author: r.one('people', 'authorId'),
+          parent: r.one('posts', 'parentId'),
+          notes: r.many('notes', 'postId'),
+        }),
+      },
+    );
     const migrations = scratch();
     await generate([people, posts, notes], migrations, 'create posts');
     const { db } = await start([people, posts, notes], { migrations });
@@ -1131,23 +1143,30 @@ describe('postgres repository', () => {
       id: uuid().primaryKey(),
       name: text(),
     });
-    const places = relations(
-      table(
-        'places',
-        { studentId: uuid(), courseId: integer() },
-        { primaryKey: (c) => [c.studentId, c.courseId] },
-      ),
-      (r) => ({
-        student: r.one(studentTable, 'studentId', { onDelete: 'cascade' }),
-        course: r.one(courses, 'courseId', { onDelete: 'cascade' }),
-      }),
+
+    const { places, students } = relations(
+      {
+        places: table(
+          'places',
+          { studentId: uuid(), courseId: integer() },
+          { primaryKey: (c) => [c.studentId, c.courseId] },
+        ),
+        students: studentTable,
+        courses,
+      },
+      {
+        places: (r) => ({
+          student: r.one('students', 'studentId', { onDelete: 'cascade' }),
+          course: r.one('courses', 'courseId', { onDelete: 'cascade' }),
+        }),
+        students: (r) => ({
+          courses: r.manyToMany('courses', 'places', {
+            from: 'studentId',
+            to: 'courseId',
+          }),
+        }),
+      },
     );
-    const students = relations(studentTable, (r) => ({
-      courses: r.manyToMany(courses, places, {
-        from: 'studentId',
-        to: 'courseId',
-      }),
-    }));
     const migrations = scratch();
     await generate([courses, students, places], migrations, 'create courses');
     const { db } = await start([courses, students, places], { migrations });
@@ -1211,14 +1230,20 @@ describe('postgres repository', () => {
       title: text(),
       authorId: integer(),
     });
-    const notes = relations(noteTable, (r) => ({
-      writer: r.one(people, 'writerId'),
-      post: r.one(postTable, 'postId'),
-    }));
-    const posts = relations(postTable, (r) => ({
-      author: r.one(people, 'authorId'),
-      notes: r.many(notes, 'postId', { orderBy: { rank: 'asc' } }),
-    }));
+
+    const { notes, posts } = relations(
+      { notes: noteTable, posts: postTable, people },
+      {
+        notes: (r) => ({
+          writer: r.one('people', 'writerId'),
+          post: r.one('posts', 'postId'),
+        }),
+        posts: (r) => ({
+          author: r.one('people', 'authorId'),
+          notes: r.many('notes', 'postId', { orderBy: { rank: 'asc' } }),
+        }),
+      },
+    );
     const migrations = scratch();
     await generate([people, posts, notes], migrations, 'create posts');
     const { db } = await start([people, posts, notes], { migrations });
@@ -1271,7 +1296,7 @@ describe('postgres repository', () => {
     const { db } = await start(tables, { migrations });
     await db.from(users).insert({ email: 'ada', name: 'Ada' });
     const claim = (): Promise<unknown> =>
-      db.from(users).findOne({ forUpdate: 'skip locked' });
+      db.from(users).findOne({}, { forUpdate: 'skip locked' });
 
     await expect(claim()).rejects.toThrow('needs a transaction()');
     expect(await db.transaction(claim)).toMatchObject({ name: 'Ada' });

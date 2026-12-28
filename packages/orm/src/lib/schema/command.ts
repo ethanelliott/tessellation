@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -48,10 +49,12 @@ export interface CommandOutput {
   readonly error: (line: string) => void;
 }
 
+const SCHEMA = 'src/schema.ts';
+
 interface Arguments {
   readonly command: string | undefined;
   readonly name: string | undefined;
-  readonly schema: string | undefined;
+  readonly schema: string;
   readonly migrations: string | undefined;
   readonly section: string;
   readonly url: string | undefined;
@@ -62,17 +65,19 @@ interface Arguments {
 
 function usage({ program, section, existing }: CommandOptions): string {
   return [
-    `Usage: ${program} generate <name> --schema <module> [--url <url>]`,
+    `Usage: ${program} generate <name> [--schema <module>] [--url <url>]`,
     ...(existing === undefined
       ? []
       : [
-          `       ${program} generate <name> --schema <module> --baseline --url <url>`,
+          `       ${program} generate <name> [--schema <module>] --baseline --url <url>`,
         ]),
-    `       ${program} check --schema <module> [--url <url>]`,
+    `       ${program} check [--schema <module>] [--url <url>]`,
     `       ${program} index`,
     `       ${program} migrate [--database <database>]`,
     `       ${program} status [--database <database>]`,
     `       ${program} rollback [--database <database>] [--steps <n>]`,
+    '',
+    `The tables are those that ${SCHEMA} exports; --schema names another module.`,
     '',
     'generate  writes a migration from the migrations so far to the tables the module exports',
     ...(existing === undefined
@@ -119,7 +124,7 @@ function parse(
   return {
     command,
     name,
-    schema: values.schema,
+    schema: values.schema ?? SCHEMA,
     migrations: values.migrations,
     section: values.config ?? options.section,
     url: values.url,
@@ -142,6 +147,11 @@ function migrationsDirectory(args: Arguments, options: CommandOptions): string {
 
 /** The tables a module exports, found by importing it. */
 async function loadTables(path: string): Promise<AnyTable[]> {
+  if (!existsSync(path)) {
+    throw new Error(
+      `${path} does not exist: pass --schema <module>, the file that exports the tables.`,
+    );
+  }
   const exported: unknown = await import(pathToFileURL(resolve(path)).href);
   const tables = tablesIn(
     typeof exported === 'object' && exported !== null
@@ -154,10 +164,8 @@ async function loadTables(path: string): Promise<AnyTable[]> {
   return tables;
 }
 
-type SchemaArguments = Arguments & { readonly schema: string };
-
 async function generate(
-  args: SchemaArguments & { name: string },
+  args: Arguments & { name: string },
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
@@ -189,7 +197,7 @@ async function generate(
 }
 
 async function check(
-  args: SchemaArguments,
+  args: Arguments,
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
@@ -249,7 +257,7 @@ async function writeIndex(
 }
 
 async function generateBaseline(
-  args: SchemaArguments & { name: string },
+  args: Arguments & { name: string },
   options: CommandOptions,
   output: CommandOutput,
 ): Promise<number> {
@@ -364,23 +372,18 @@ async function dispatch(
   output: CommandOutput,
 ): Promise<number> {
   const args = parse(argv, options);
-  const schema = args?.schema;
   if (args !== undefined && isDatabaseCommand(args.command)) {
     return onDatabase({ ...args, command: args.command }, options, output);
   }
   if (args?.command === 'index') {
     return writeIndex(args, options, output);
   }
-  if (args?.command === 'check' && schema !== undefined) {
-    return check({ ...args, schema }, options, output);
+  if (args?.command === 'check') {
+    return check(args, options, output);
   }
-  if (
-    args?.command === 'generate' &&
-    args.name !== undefined &&
-    schema !== undefined
-  ) {
+  if (args?.command === 'generate' && args.name !== undefined) {
     const write = args.baseline ? generateBaseline : generate;
-    return write({ ...args, schema, name: args.name }, options, output);
+    return write({ ...args, name: args.name }, options, output);
   }
   output.error(usage(options));
   return 2;
@@ -396,8 +399,13 @@ async function dispatch(
  * ```
  */
 export async function runSchemaCli(options: CommandOptions): Promise<void> {
-  process.exitCode = await runSchemaCommand(process.argv.slice(2), options, {
-    out: (line) => process.stdout.write(`${line}\n`),
-    error: (line) => process.stderr.write(`${line}\n`),
-  });
+  const program = process.env['TESSELLATION_PROGRAM'] ?? options.program;
+  process.exitCode = await runSchemaCommand(
+    process.argv.slice(2),
+    { ...options, program },
+    {
+      out: (line) => process.stdout.write(`${line}\n`),
+      error: (line) => process.stderr.write(`${line}\n`),
+    },
+  );
 }

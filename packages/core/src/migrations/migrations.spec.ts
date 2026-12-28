@@ -8,6 +8,9 @@ import { jobSchedules } from './v3/job-schedules.js';
 import { optionalPrincipal } from './v3/optional-principal.js';
 import { replyHelpers } from './v3/reply-helpers.js';
 import { websocketConnection } from './v3/websocket-connection.js';
+import { findOneConditions } from './v4/find-one.js';
+import { groupedRelations } from './v4/grouped-relations.js';
+import { optionalInject } from './v4/optional-inject.js';
 
 const PACKAGE = resolve(import.meta.dirname, '../..');
 
@@ -248,5 +251,303 @@ describe('websocketConnection', () => {
       'live.ts': `import { type WebSocketConnection } from '@tessellation/http';\nconst send = (socket: WebSocketConnection<string>) => socket;\n`,
       'client.ts': before,
     });
+  });
+});
+
+describe('findOneConditions', () => {
+  const migrated = (code: string): string =>
+    migrate(
+      findOneConditions,
+      `import { Database } from '@tessellation/sqlite';\n${code}`,
+    ).replace(/^.*\n/, '');
+
+  it.each([
+    [
+      `db.from(notes).findOne({ where: { id } });`,
+      `db.from(notes).findOne({ id });`,
+    ],
+    [`db.from(notes).findOne({ where });`, `db.from(notes).findOne(where);`],
+    [
+      `db.from(notes).findOne({ where: { id }, with: { author: true } });`,
+      `db.from(notes).findOne({ id }, { with: { author: true } });`,
+    ],
+    [
+      `db.from(notes).findOne({ orderBy: { id: 'asc' }, where: { id } });`,
+      `db.from(notes).findOne({ id }, { orderBy: { id: 'asc' } });`,
+    ],
+    [
+      `db.from(notes).findOne({ orderBy: { id: 'desc' } });`,
+      `db.from(notes).findOne({}, { orderBy: { id: 'desc' } });`,
+    ],
+    [
+      `db.from(notes).withDeleted().findOne({ where: { id } });`,
+      `db.from(notes).withDeleted().findOne({ id });`,
+    ],
+    [
+      `db.from(a).findOne({ where: { id: (await db.from(b).findOne({ where: { x } }))?.id }, select: ['id'] });`,
+      `db.from(a).findOne({ id: (await db.from(b).findOne({ x }))?.id }, { select: ['id'] });`,
+    ],
+  ])('rewrites %s', (before, after) => {
+    expect(migrated(before)).toBe(after);
+  });
+
+  it('keeps the comments and lines of the other options', () => {
+    expect(
+      migrated(`await this.db.from(parties).findOne({
+  where: { id },
+  // Two people answering at once: one after the other.
+  forUpdate: true,
+});
+`),
+    ).toBe(`await this.db.from(parties).findOne({ id }, {
+  // Two people answering at once: one after the other.
+  forUpdate: true,
+});
+`);
+  });
+
+  it('follows a repository that is kept or passed', () => {
+    expect(
+      migrated(`import type { Repository } from '@tessellation/orm';
+const all = db.from(notes);
+all.findOne({ where: { id } });
+class Notes {
+  private readonly notes = inject(Database).from(notes);
+  get = (id: number) => this.notes.findOne({ where: { id } });
+}
+const first = (rows: Repository<typeof notes>) => rows.findOne({ where: { id: 1 } });
+`),
+    ).toBe(`import type { Repository } from '@tessellation/orm';
+const all = db.from(notes);
+all.findOne({ id });
+class Notes {
+  private readonly notes = inject(Database).from(notes);
+  get = (id: number) => this.notes.findOne({ id });
+}
+const first = (rows: Repository<typeof notes>) => rows.findOne({ id: 1 });
+`);
+  });
+
+  it.each([
+    `repository.findOne({ where: { id } });`,
+    `import { Repository } from 'typeorm';\nconst get = (users: Repository<User>) => users.findOne({ where: { id } });`,
+    `class Users {\n  @InjectRepository(User) private users: Repository<User>;\n  get = () => this.users.findOne({ where: { id } });\n}`,
+    `db.from('notes').findOne({ where: { id } });`,
+    `db.from(notes).findOne();`,
+    `db.from(notes).findOne({ id });`,
+    `db.from(notes).findOne({ id }, { with: { author: true } });`,
+    `db.from(notes).findOne(options);`,
+    `db.from(notes).findOne({ ...options, where: { id } });`,
+    `db.from(notes).findOne({ /* the key */ where: { id } });`,
+    `db.from(notes).findOne({\n  where: { id }, // the key\n});`,
+  ])('leaves %s', (source) => {
+    expect(migrated(source)).toBe(source);
+  });
+});
+
+describe('groupedRelations', () => {
+  it('declares the tables of a file together, with their comments', () => {
+    expect(
+      migrate(
+        groupedRelations,
+        `import { id, integer, relations, table } from '@tessellation/orm';
+import { tags } from './tags.js';
+
+// The tables of the blog.
+
+const postTable = table('posts', { id: id(), authorId: integer() });
+
+/** Who writes. */
+export const users = relations(table('users', { id: id() }), (r) => ({
+  // The newest last.
+  posts: r.many(postTable, 'authorId', { orderBy: { id: 'asc' } }),
+}));
+
+const postTags = table('post_tags', { postId: integer(), tagId: integer() });
+
+/** What they write. */
+export const posts = relations(postTable, (r) => ({
+  author: r.one(users, 'authorId'),
+  parent: r.one(postTable, 'parentId'),
+  tags: r.manyToMany(tags, postTags, { from: 'postId', to: 'tagId' }),
+}));
+
+export type Post = Row<typeof posts>;
+`,
+      ),
+    ).toBe(`import { id, integer, relations, table } from '@tessellation/orm';
+import { tags } from './tags.js';
+
+// The tables of the blog.
+
+const postTable = table('posts', { id: id(), authorId: integer() });
+
+const postTags = table('post_tags', { postId: integer(), tagId: integer() });
+
+export const { users, posts } = relations(
+  {
+    /** Who writes. */
+    users: table('users', { id: id() }),
+    /** What they write. */
+    posts: postTable,
+    tags,
+    postTags,
+  },
+  {
+    users: (r) => ({
+  // The newest last.
+  posts: r.many('posts', 'authorId', { orderBy: { id: 'asc' } }),
+}),
+    posts: (r) => ({
+  author: r.one('users', 'authorId'),
+  parent: r.one('posts', 'parentId'),
+  tags: r.manyToMany('tags', 'postTags', { from: 'postId', to: 'tagId' }),
+}),
+  },
+);
+
+export type Post = Row<typeof posts>;
+`);
+  });
+
+  it('exports only what was exported, and keeps the scopes apart', () => {
+    expect(
+      migrate(
+        groupedRelations,
+        `import { relations as relate } from "@tessellation/orm";
+export const a = relate(aTable, (r) => ({ b: r.one(bTable, "bId") }));
+const b = relate(bTable, (r) => ({ as: r.many(aTable, "bId") }));
+it("works", () => {
+  const c = relate(cTable, (r) => ({ a: r.one(a, "aId") }));
+});
+`,
+      ),
+    ).toBe(`import { relations as relate } from "@tessellation/orm";
+const { a, b } = relate(
+  {
+    a: aTable,
+    b: bTable,
+  },
+  {
+    a: (r) => ({ b: r.one("b", "bId") }),
+    b: (r) => ({ as: r.many("a", "bId") }),
+  },
+);
+export { a };
+it("works", () => {
+  const { c } = relate(
+  {
+    c: cTable,
+    a,
+  },
+  {
+    c: (r) => ({ a: r.one("a", "aId") }),
+  },
+);
+});
+`);
+  });
+
+  it.each([
+    [
+      'one of them is a mystery',
+      `const a = relations(aTable, (r) => ({ b: r.one(bTable, 'bId') }));\nconst b = relations(bTable, (r) => ({ a: r.many(choose(), 'bId') }));`,
+    ],
+    [
+      'the builder goes elsewhere',
+      `const a = relations(aTable, (r) => shared(r));`,
+    ],
+    [
+      'a table has relations twice',
+      `const a = relations(t, (r) => ({ b: r.one(b, 'bId') }));\nconst c = relations(t, (r) => ({ d: r.one(d, 'dId') }));`,
+    ],
+    [
+      'a table is used before the last of them',
+      `const a = relations(aTable, (r) => ({ b: r.one(bTable, 'bId') }));\nregister(a);\nconst b = relations(bTable, (r) => ({ a: r.many(aTable, 'bId') }));`,
+    ],
+    [
+      'it is not kept in a variable',
+      `register(relations(aTable, (r) => ({ b: r.one(bTable, 'bId') })));`,
+    ],
+    [
+      'they are declared together already',
+      `const { a, b } = relations({ a: aTable, b: bTable }, { a: (r) => ({ b: r.one('b', 'bId') }) });`,
+    ],
+  ])('leaves them when %s', (_, code) => {
+    const source = `import { relations } from '@tessellation/orm';\n${code}\n`;
+    expect(migrate(groupedRelations, source)).toBe(source);
+  });
+});
+
+describe('optionalInject', () => {
+  const migrated = (code: string): string =>
+    migrate(
+      optionalInject,
+      `import { inject } from '@tessellation/core';\n${code}`,
+    ).replace(/^.*\n/, '');
+  const call = 'inject(Cache, { optional: true })';
+
+  it.each([
+    [
+      `const cache = ${call};\nif (cache === null) stop();`,
+      `const cache = ${call} ?? null;\nif (cache === null) stop();`,
+    ],
+    [`export const cache = ${call};`, `export const cache = ${call} ?? null;`],
+    [`const load = () => ${call};`, `const load = () => ${call} ?? null;`],
+    [
+      `const known = ${call} !== null;`,
+      `const known = (${call} ?? null) !== null;`,
+    ],
+    [`return_({ cache: ${call} });`, `return_({ cache: ${call} ?? null });`],
+    [
+      `const cache = ${call};\nsend({ cache });`,
+      `const cache = ${call} ?? null;\nsend({ cache });`,
+    ],
+    [
+      `const cache = app.get(Cache, { optional: true });\nexpect(cache).toBeNull();`,
+      `const cache = app.get(Cache, { optional: true }) ?? null;\nexpect(cache).toBeNull();`,
+    ],
+    [
+      `class A {\n  private readonly cache = ${call};\n  has = () => this.cache !== null;\n}`,
+      `class A {\n  private readonly cache = ${call} ?? null;\n  has = () => this.cache !== null;\n}`,
+    ],
+    [
+      `class A {\n  readonly cache = ${call};\n}`,
+      `class A {\n  readonly cache = ${call} ?? null;\n}`,
+    ],
+  ])('keeps null in %s', (before, after) => {
+    expect(migrated(before)).toBe(after);
+  });
+
+  it.each([
+    `const all = ${call} ?? [];`,
+    `const size = ${call}?.size;`,
+    `if (!${call}) stop();`,
+    `const cache = ${call};\ncache?.clear();\nif (cache != null) go();\nif (cache && ready) go();`,
+    `class A {\n  private readonly cache = ${call};\n  #store = ${call};\n  clear = () => this.cache?.clear() ?? this.#store?.clear();\n}`,
+    `const cache = inject(Cache);\nif (cache === null) stop();`,
+    `const cache = inject(Cache, { optional: false });\nif (cache === null) stop();`,
+    `const cache = map.get(Cache);\nif (cache === null) stop();`,
+  ])('leaves %s', (source) => {
+    expect(migrated(source)).toBe(source);
+  });
+});
+
+describe('running the migrations to 4.0 again', () => {
+  it('changes nothing', () => {
+    const once = [findOneConditions, groupedRelations, optionalInject].map(
+      (migration) => (source: string) => migrate(migration, source),
+    );
+    const source = `import { inject } from '@tessellation/core';
+import { relations } from '@tessellation/orm';
+export const a = relations(aTable, (r) => ({ b: r.one(b, 'bId') }));
+const cache = inject(Cache, { optional: true });
+db.from(a).findOne({ where: { id: cache }, orderBy: { id: 'asc' } });
+`;
+    const all = (text: string): string =>
+      once.reduce((result, change) => change(result), text);
+
+    expect(all(source)).not.toBe(source);
+    expect(all(all(source))).toBe(all(source));
   });
 });

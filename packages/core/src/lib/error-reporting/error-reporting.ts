@@ -3,13 +3,9 @@ import {
   defineConfig,
   provideConfig,
 } from '../config/config-section.js';
+import { integer } from '../config/numeric-settings.js';
 import { secret } from '../config/secret.js';
-import {
-  integer,
-  oneOf,
-  type Settings,
-  string,
-} from '../config/settings-schema.js';
+import { oneOf, type Settings, string } from '../config/settings-schema.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
 import { DestroyRef, Injector } from '../di/injector.js';
 import type { Provider } from '../di/provider.js';

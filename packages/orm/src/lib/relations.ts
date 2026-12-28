@@ -5,11 +5,12 @@ import {
   type AnyTable,
   columnOf,
   type ColumnsOf,
+  isTable,
   type Link,
   type Many,
   metaOf,
   type One,
-  type Relations,
+  type RelationsOf,
   TABLE,
   type Table,
   tableName,
@@ -78,12 +79,31 @@ interface ManyOptions<Target extends AnyTable> {
   orderBy?: OrderBy<Target>;
 }
 
+type Tables = Readonly<Record<string, AnyTable>>;
+
+/** What `r.one()` declares: a relation to one row of the table named `To`. */
+export interface OneTo<To, Null extends boolean> {
+  readonly to: To;
+  readonly nullable?: Null;
+}
+
+/** What `r.many()` and `r.manyToMany()` declare: a relation to rows of the table named `To`. */
+export interface ManyTo<To> {
+  readonly toMany: To;
+}
+
+type Declared = Readonly<
+  Record<string, OneTo<string, boolean> | ManyTo<string>>
+>;
+
+type NameOf<S extends Tables> = keyof S & string;
+
 /**
- * Declares how a table's rows link to another table's. Every key is checked
- * against the tables' columns, and the two sides must hold the same type of
- * value.
+ * Declares how the rows of table `T` link to those of the tables beside it in
+ * `relations()`, which it names. Every key is checked against the tables'
+ * columns, and the two sides must hold the same type of value.
  */
-export interface RelationBuilder<T extends AnyTable> {
+export interface RelationBuilder<S extends Tables, T extends AnyTable> {
   /**
    * The row this row's `from` column points to, by the target's primary key
    * or its column `to`. Null when `from` is nullable. Adds a foreign key from
@@ -91,19 +111,19 @@ export interface RelationBuilder<T extends AnyTable> {
    */
   one: {
     <
-      Target extends AnyTable,
-      K extends KeysFitting<T, ValueAt<Target, SoleKey<Target>>>,
+      To extends NameOf<S>,
+      K extends KeysFitting<T, ValueAt<S[To], SoleKey<S[To]>>>,
     >(
-      target: Target,
+      target: To,
       from: K,
       options?: OneOptions,
-    ): One<Target, NullOf<ColumnsOf<T>[K]>>;
-    <Target extends AnyTable, K extends KeyOf<T>>(
-      target: Target,
+    ): OneTo<To, NullOf<ColumnsOf<T>[K]>>;
+    <To extends NameOf<S>, K extends KeyOf<T>>(
+      target: To,
       from: K,
-      to: KeysTaking<Target, ValueAt<T, K>>,
+      to: KeysTaking<S[To], ValueAt<T, K>>,
       options?: OneOptions,
-    ): One<Target, NullOf<ColumnsOf<T>[K]>>;
+    ): OneTo<To, NullOf<ColumnsOf<T>[K]>>;
   };
   /**
    * The rows of the target whose `to` column points to this row's primary
@@ -111,17 +131,17 @@ export interface RelationBuilder<T extends AnyTable> {
    * on the target. `orderBy` is their order: `{ position: 'asc' }`.
    */
   many: {
-    <Target extends AnyTable>(
-      target: Target,
-      to: KeysTaking<Target, ValueAt<T, SoleKey<T>>>,
-      options?: ManyOptions<Target>,
-    ): Many<Target>;
-    <Target extends AnyTable, F extends KeyOf<T>>(
-      target: Target,
-      to: KeysTaking<Target, ValueAt<T, F>>,
+    <To extends NameOf<S>>(
+      target: To,
+      to: KeysTaking<S[To], ValueAt<T, SoleKey<T>>>,
+      options?: ManyOptions<S[To]>,
+    ): ManyTo<To>;
+    <To extends NameOf<S>, F extends KeyOf<T>>(
+      target: To,
+      to: KeysTaking<S[To], ValueAt<T, F>>,
       from: F,
-      options?: ManyOptions<Target>,
-    ): Many<Target>;
+      options?: ManyOptions<S[To]>,
+    ): ManyTo<To>;
   };
   /**
    * The rows of the target that a third table links to this row: `from` is
@@ -129,55 +149,141 @@ export interface RelationBuilder<T extends AnyTable> {
    * holding the target's. Adds nothing to the schema: declare the foreign
    * keys with `one()` on the linking table.
    */
-  manyToMany: <Target extends AnyTable, L extends AnyTable>(
-    target: Target,
-    link: L,
+  manyToMany: <To extends NameOf<S>, Link extends NameOf<S>>(
+    target: To,
+    link: Link,
     keys: {
-      from: KeysTaking<L, ValueAt<T, SoleKey<T>>>;
-      to: KeysTaking<L, ValueAt<Target, SoleKey<Target>>>;
-    } & ManyOptions<Target>,
-  ) => Many<Target>;
+      from: KeysTaking<S[Link], ValueAt<T, SoleKey<T>>>;
+      to: KeysTaking<S[Link], ValueAt<S[To], SoleKey<S[To]>>>;
+    } & ManyOptions<S[To]>,
+  ) => ManyTo<To>;
 }
+
+/** The relations `Own` of one table, leading to the tables they name. */
+export type Resolved<S extends Tables, R, Own> = {
+  [Name in keyof Own]: Own[Name] extends OneTo<
+    infer To extends keyof S,
+    infer Null
+  >
+    ? One<Related<S, R, To>, Null>
+    : Own[Name] extends ManyTo<infer To extends keyof S>
+      ? Many<Related<S, R, To>>
+      : never;
+};
+
+type Declarations<S extends Tables> = {
+  readonly [K in keyof S]?: (r: RelationBuilder<S, S[K]>) => Declared;
+};
+
+type OnlyTablesOf<S extends Tables, D> = Readonly<
+  Record<Exclude<keyof D, keyof S>, never>
+>;
+
+/** The table `K` of those given to `relations()`, with the relations `R` declares for it. */
+export type Related<S extends Tables, R, K extends keyof S> = K extends keyof R
+  ? Table<ColumnsOf<S[K]>, RelationsOf<S[K]> & Resolved<S, R, R[K]>>
+  : S[K];
+
+/** What `relations()` returns: the tables `S`, with the relations `R` declares for each. */
+export type RelatedTables<S extends Tables, R> = {
+  readonly [K in keyof S]: Related<S, R, K>;
+};
+
+type ReturnOf<F> = F extends (r: never) => infer R ? R : never;
 
 /**
- * Adds relations to a table, for `find({ with })`, and the foreign keys of
- * its `one()` relations to the schema. Returns the table with them; define
- * tables first, then relations, so each can name the others.
+ * Declares how tables relate to each other, for `with` and `where`, and the
+ * foreign keys of their `one()` relations for the schema. Returns the tables
+ * with their relations: export those. Relations can go both ways, and to
+ * their own table.
  *
  * ```ts
- * export const recipes = relations(recipeTable, (r) => ({
- *   author: r.one(users, 'authorId', { onDelete: 'cascade' }),
- *   parent: r.one(recipeTable, 'parentId'),
- *   steps: r.many(steps, 'recipeId', { orderBy: { position: 'asc' } }),
- *   tags: r.manyToMany(tags, recipeTags, { from: 'recipeId', to: 'tagId' }),
- * }));
+ * export const { recipes, steps } = relations(
+ *   {
+ *     recipes: table('recipes', { id: id(), parentId: integer().nullable() }),
+ *     steps: table('steps', { id: id(), recipeId: integer(), position: integer() }),
+ *   },
+ *   {
+ *     recipes: (r) => ({
+ *       parent: r.one('recipes', 'parentId'),
+ *       steps: r.many('steps', 'recipeId', { orderBy: { position: 'asc' } }),
+ *     }),
+ *     steps: (r) => ({
+ *       recipe: r.one('recipes', 'recipeId', { onDelete: 'cascade' }),
+ *     }),
+ *   },
+ * );
  * ```
  */
-export function relations<T extends AnyTable, const R extends Relations>(
-  table: T,
-  build: (builder: RelationBuilder<T>) => R,
-): Table<ColumnsOf<T>, R> {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the overloads only narrow which keys the calls above accept.
-  const defined = build(builderFor(table) as RelationBuilder<T>);
+export function relations<
+  const S extends Tables,
+  const D extends Declarations<S>,
+>(
+  tables: S,
+  declared: D & OnlyTablesOf<S, D>,
+): RelatedTables<S, { readonly [K in keyof D]: ReturnOf<D[K]> }> {
+  const erased: unknown = declared;
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- what the builder returns are relations, which `OneTo` and `ManyTo` only type.
+  const builds = erased as Readonly<Record<string, Build>>;
+  const added = new Map<string, Record<string, AnyRelation>>();
+  const related: Record<string, AnyTable> = {};
+  for (const [name, table] of Object.entries(tables)) {
+    if (!isTable(table)) {
+      throw new TypeError(`relations() needs a table() for ${name}.`);
+    }
+    const own = {};
+    added.set(name, own);
+    related[name] = Object.hasOwn(builds, name) ? extended(table, own) : table;
+  }
+  for (const [name, build] of Object.entries(builds)) {
+    const own = added.get(name);
+    if (own === undefined) {
+      throw unknownTable(name, related);
+    }
+    Object.assign(own, build(builderFor(name, related)));
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- each table was given the relations declared for it above.
+  return related as never;
+}
+
+type Build = (builder: never) => Readonly<Record<string, AnyRelation>>;
+
+function extended(table: AnyTable, own: Record<string, AnyRelation>): AnyTable {
   const meta = metaOf(table);
-  const related: unknown = {
-    ...table,
-    [TABLE]: { ...meta, relations: { ...meta.relations, ...defined } },
+  Object.assign(own, meta.relations);
+  return { ...table, [TABLE]: { ...meta, relations: own } };
+}
+
+function unknownTable(name: string, tables: Tables): Error {
+  return new TypeError(
+    `relations() was given no table ${name}, only ${Object.keys(tables).join(', ')}.`,
+  );
+}
+
+function builderFor(name: string, tables: Tables): never {
+  const named = (target: string): AnyTable => {
+    if (!Object.hasOwn(tables, target)) {
+      throw unknownTable(target, tables);
+    }
+    return tables[target];
   };
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the same columns, with the relations typed.
-  return related as Table<ColumnsOf<T>, R>;
+  const builder: unknown = {
+    one: oneOf(tables[name], named),
+    ...manyOf(tables[name], named),
+  };
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- RelationBuilder types what each table's function gets.
+  return builder as never;
 }
 
-function builderFor(table: AnyTable): unknown {
-  return { one: oneOf(table), ...manyOf(table) };
-}
+type Named = (name: string) => AnyTable;
 
-function oneOf(table: AnyTable): unknown {
+function oneOf(table: AnyTable, named: Named): unknown {
   return (
-    target: AnyTable,
+    name: string,
     from: string,
     ...rest: [OneOptions?] | [string, OneOptions?]
   ): AnyRelation => {
+    const target = named(name);
     columnOf(table, from);
     const [to, options = {}] =
       typeof rest[0] === 'string' ? [rest[0], rest[1]] : [undefined, rest[0]];
@@ -195,13 +301,14 @@ function oneOf(table: AnyTable): unknown {
   };
 }
 
-function manyOf(table: AnyTable): object {
+function manyOf(table: AnyTable, named: Named): object {
   return {
     many: (
-      target: AnyTable,
+      name: string,
       to: string,
       ...rest: [AnyOrder?] | [string, AnyOrder?]
     ): AnyRelation => {
+      const target = named(name);
       columnOf(target, to);
       const [from, options] =
         typeof rest[0] === 'string' ? [rest[0], rest[1]] : [undefined, rest[0]];
@@ -214,10 +321,12 @@ function manyOf(table: AnyTable): object {
       };
     },
     manyToMany: (
-      target: AnyTable,
-      link: AnyTable,
+      name: string,
+      linkName: string,
       { from, to, ...options }: Omit<Link, 'table'> & AnyOrder,
     ): AnyRelation => {
+      const target = named(name);
+      const link = named(linkName);
       columnOf(link, from);
       columnOf(link, to);
       return {

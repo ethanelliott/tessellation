@@ -60,6 +60,7 @@ export interface EngineOptions {
   observe?: RequestObserver | undefined;
   errorMappers?: readonly ErrorMapper[];
   exposeInternalErrors?: boolean;
+  checkResponses?: boolean;
   webSocketOrigins?: WebSocketOrigins | undefined;
   maxRunningMessages?: number;
   errorStacks?: boolean;
@@ -137,6 +138,7 @@ export class HttpEngine {
       logger,
       requestTimeout: options.requestTimeout ?? 0,
       bodyLimit: this.bodyLimit,
+      checkResponses: options.checkResponses ?? false,
     });
     this.table = new RouteTable(routes, options.versions);
   }

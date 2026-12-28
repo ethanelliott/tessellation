@@ -1,22 +1,18 @@
-export const HELLO_APP = `import {
-  provideHealthServer,
-  provideMetrics,
-  type Provider,
-} from '@tessellation/core';
+export const HELLO_APP = `import { defineApplication, provideObservability } from '@tessellation/core';
 import { provideHttp, provideRoutes } from '@tessellation/http';
 import { provideDashboard } from '@tessellation/http/dashboard';
 
 import { helloRoutes } from './hello-routes.ts';
 
-export function appProviders(): Provider[] {
-  return [
-    provideHealthServer(),
-    provideMetrics(),
+export const app = defineApplication({
+  name: '__NAME__',
+  providers: [
+    provideObservability(),
     provideRoutes(helloRoutes),
     provideDashboard(),
     provideHttp({ prefix: '/api' }),
-  ];
-}
+  ],
+});
 `;
 
 export const HELLO_ROUTES = `import { routes } from '@tessellation/http';
@@ -37,15 +33,13 @@ import { readJson, testClient } from '@tessellation/http/testing';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { appProviders } from './app.ts';
+import { app } from './app.ts';
 
 describe('hello', () => {
   it('greets by name', async () => {
-    await using app = await createTestApplication({
-      providers: appProviders(),
-    });
+    await using running = await createTestApplication(app);
 
-    const response = await testClient(app).get('/api/hello', {
+    const response = await testClient(running).get('/api/hello', {
       query: { name: 'Ada' },
     });
 
@@ -68,15 +62,15 @@ export type Note = Row<typeof notes>;
 `;
 
 export const NOTES_ROUTES = `import { inject } from '@tessellation/core';
-import { created, notFound, routes } from '@tessellation/http';
+import { routes } from '@tessellation/http';
+import { paramsSchema, rowSchema } from '@tessellation/orm/zod';
 import { Database } from '@tessellation/__DIALECT__';
 import { z } from 'zod';
 
 __JOBS_IMPORT__import { notes } from './schema.ts';
 
-const Note = z
-  .object({ id: z.number().int(), text: z.string(), pinned: z.boolean() })
-  .meta({ id: 'Note' });
+const Note = rowSchema(notes, ['id', 'text', 'pinned']).meta({ id: 'Note' });
+const NewNote = z.object({ text: z.string().trim().min(1) });
 
 export const noteRoutes = routes('/notes', { tags: ['notes'] }, (r) => [
   r.get('/', {
@@ -89,23 +83,15 @@ export const noteRoutes = routes('/notes', { tags: ['notes'] }, (r) => [
   }),
   r.post('/', {
     summary: 'Add a note',
-    body: z.object({ text: z.string().trim().min(1) }),
+    body: NewNote,
     response: { 201: Note },
     handler: __ADD_NOTE__,
   }),
   r.get('/:id', {
     summary: 'Get a note',
-    params: z.object({ id: z.coerce.number().int() }),
+    params: paramsSchema(notes, ['id']),
     response: Note,
-    handler: async ({ params }) => {
-      const note = await inject(Database)
-        .from(notes)
-        .findOne({ where: { id: params.id } });
-      if (note === undefined) {
-        throw notFound(\`No note \${params.id}.\`);
-      }
-      return note;
-    },
+    handler: ({ params }) => inject(Database).from(notes).get(params),
   }),
 ]);
 `;
@@ -115,17 +101,17 @@ import { readJson, testClient } from '@tessellation/http/testing';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { appProviders } from './app.ts';
+import { app } from './app.ts';
 
 const Note = z.object({ id: z.number(), text: z.string(), pinned: z.boolean() });
 __SPEC_DATABASE__
 describe__SPEC_SKIP__('notes', () => {
   it('adds a note and reads it back', async () => {
-    await using app = await createTestApplication({
-      providers: appProviders(),
+    await using running = await createTestApplication({
+      ...app,
       config: { __DIALECT__: database },
     });
-    const client = testClient(app);
+    const client = testClient(running);
 
     const response = await client.post('/api/notes', { text: 'Buy milk' });
     expect(response.status).toBe(201);
@@ -140,12 +126,12 @@ describe__SPEC_SKIP__('notes', () => {
   });
 
   it('answers 404 for a missing note', async () => {
-    await using app = await createTestApplication({
-      providers: appProviders(),
+    await using running = await createTestApplication({
+      ...app,
       config: { __DIALECT__: database },
     });
 
-    const response = await testClient(app).get('/api/notes/999999');
+    const response = await testClient(running).get('/api/notes/999999');
 
     expect(response.status).toBe(404);
   });

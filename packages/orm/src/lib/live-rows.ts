@@ -1,5 +1,5 @@
 import type { SqlFragment } from './dialect.js';
-import { checkConditions } from './names-rows.js';
+import { settleWhere } from './settle-where.js';
 import { columnName, columnOf, metaOf, scopeOf } from './table.js';
 import { compileWhere, type Scope } from './where.js';
 
@@ -7,11 +7,14 @@ export function compileRows<Q extends SqlFragment>(
   where: Readonly<Record<string, unknown>> | undefined,
   scope: Scope<Q>,
 ): Q | undefined {
-  checkConditions(where);
+  const settled =
+    where === undefined ? undefined : settleWhere(where, scope.table);
   const { sql } = scope.dialect;
   const { deletedAt } = metaOf(scope.table);
   const limits = metaOf(scope.table).scoped.length > 0;
-  const wanted = limits ? { and: [where ?? {}, scopeOf(scope.table)] } : where;
+  const wanted = limits
+    ? { and: [settled ?? {}, scopeOf(scope.table)] }
+    : settled;
   const condition =
     wanted === undefined ? undefined : compileWhere(wanted, scope);
   if (deletedAt === undefined || scope.withDeleted) {

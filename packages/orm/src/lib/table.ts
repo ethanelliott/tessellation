@@ -52,7 +52,7 @@ export interface Many<Target extends AnyTable> {
 }
 
 export type AnyRelation = One<AnyTable, boolean> | Many<AnyTable>;
-export type Relations = Record<string, AnyRelation>;
+type Relations = Record<string, AnyRelation>;
 
 interface ViewSpec {
   readonly query: string;
@@ -256,7 +256,9 @@ export function columnOf(table: AnyTable, key: string): AnyColumn {
 export function scopeOf(table: AnyTable): Record<string, unknown> {
   const { scoped } = metaOf(table);
   return Object.fromEntries(
-    scoped.map((key) => [key, columnOf(table, key).config.scopedTo?.()]),
+    scoped
+      .map((key) => [key, columnOf(table, key).config.scopedTo?.()] as const)
+      .filter(([, value]) => value !== undefined),
   );
 }
 

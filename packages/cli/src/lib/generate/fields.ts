@@ -5,10 +5,6 @@ interface FieldType {
   /** The function of `@tessellation/orm` that makes the column. */
   readonly column: string;
   readonly arguments: string;
-  /** The schema of a value in a response. */
-  readonly output: string;
-  /** The schema of a value in a request body. */
-  readonly input: string;
   /** A value for the generated test, as JSON. */
   readonly sample: string;
 }
@@ -18,38 +14,19 @@ export interface Field extends FieldType {
   readonly optional: boolean;
 }
 
-function simple(column: string, schema: string, sample: unknown): FieldType {
-  return {
-    column,
-    arguments: '',
-    output: schema,
-    input: schema,
-    sample: literal(sample),
-  };
+function simple(column: string, sample: unknown): FieldType {
+  return { column, arguments: '', sample: literal(sample) };
 }
 
 const TYPES: ReadonlyMap<string, FieldType> = new Map([
-  ['text', simple('text', 'z.string()', 'Example')],
-  ['integer', simple('integer', 'z.number().int()', 7)],
-  ['number', simple('real', 'z.number()', 1.5)],
-  [
-    'decimal',
-    {
-      ...simple('decimal', 'z.string()', '12.50'),
-      arguments: '12, 2',
-      input: String.raw`z.string().regex(/^-?\d{1,10}(\.\d{1,2})?$/)`,
-    },
-  ],
-  ['boolean', simple('boolean', 'z.boolean()', true)],
-  ['date', simple('date', 'z.iso.date()', '2030-01-31')],
-  [
-    'timestamp',
-    {
-      ...simple('timestamp', 'z.date()', '2030-01-31T12:00:00.000Z'),
-      input: 'z.coerce.date()',
-    },
-  ],
-  ['uuid', simple('uuid', 'z.uuid()', '3f0a6a52-6c1e-4a52-9d0b-0f4a5e6b7c8d')],
+  ['text', simple('text', 'Example')],
+  ['integer', simple('integer', 7)],
+  ['number', simple('real', 1.5)],
+  ['decimal', { ...simple('decimal', '12.50'), arguments: '12, 2' }],
+  ['boolean', simple('boolean', true)],
+  ['date', simple('date', '2030-01-31')],
+  ['timestamp', simple('timestamp', '2030-01-31T12:00:00.000Z')],
+  ['uuid', simple('uuid', '3f0a6a52-6c1e-4a52-9d0b-0f4a5e6b7c8d')],
 ]);
 
 export function parseFields(given: readonly string[]): Field[] {
@@ -93,7 +70,7 @@ function typeOf(type: string, given: string): FieldType {
 function oneOf(values: readonly string[]): FieldType {
   const list = `[${values.map(literal).join(', ')}]`;
   return {
-    ...simple('oneOf', `z.enum(${list})`, values.at(0)),
+    ...simple('oneOf', values.at(0)),
     arguments: list,
   };
 }

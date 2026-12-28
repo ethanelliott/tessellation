@@ -6,13 +6,8 @@ import {
 } from './comparison.js';
 import type { QueryDialect, SearchTerms, SqlFragment } from './dialect.js';
 import { matchColumn } from './json-where.js';
-import {
-  asList,
-  asWhere,
-  checkConditions,
-  hasColumn,
-  isRelation,
-} from './names-rows.js';
+import type { Absent } from './optional.js';
+import { asList, asWhere, hasColumn, isRelation } from './settle-where.js';
 import {
   type AnyColumn,
   type AnyRelation,
@@ -53,6 +48,18 @@ export const between = <T>(low: T, high: T): Condition<T> =>
 /** Equal to any of `values`; none matches an empty list. */
 export const anyOf = <T>(values: readonly T[]): Condition<T> =>
   new Condition('in', values);
+/**
+ * Text that has `text` somewhere in it, ignoring case. Unlike with `ilike()`,
+ * every character stands for itself, so it is safe with what someone typed.
+ */
+export const includes = (text: string): Condition<string> =>
+  containing(`%${literally(text)}%`);
+/** Text that begins with `text`, ignoring case. */
+export const startsWith = (text: string): Condition<string> =>
+  containing(`${literally(text)}%`);
+/** Text that ends with `text`, ignoring case. */
+export const endsWith = (text: string): Condition<string> =>
+  containing(`%${literally(text)}`);
 /** Matches a pattern, `%` for any text and `_` for any character. */
 export const like = (pattern: string): Condition<string> =>
   new Condition('like', [pattern]);
@@ -66,14 +73,22 @@ export const overlaps = <const T>(values: readonly T[]): Condition<T[]> =>
 export const ilike = (pattern: string): Condition<string> =>
   new Condition('ilike', [pattern]);
 
+function containing(pattern: string): Condition<string> {
+  return new Condition('containing', [pattern]);
+}
+
+function literally(text: string): string {
+  return text.replaceAll(/[\\%_]/g, String.raw`\$&`);
+}
+
 /** Conditions on the rows a `many()` relation leads to. */
 export interface ManyWhere<T extends AnyTable> {
   /** At least one related row matches; `{}` for at least one of any kind. */
-  some?: Where<T>;
+  some?: Where<T> | Absent;
   /** No related row matches; `{}` for no related rows at all. */
-  none?: Where<T>;
+  none?: Where<T> | Absent;
   /** Every related row matches, or there are none. */
-  every?: Where<T>;
+  every?: Where<T> | Absent;
 }
 
 type RelatedMatch<R> =
@@ -94,16 +109,16 @@ type RelatedMatch<R> =
 export type Where<T extends AnyTable> = {
   [K in keyof ColumnsOf<T>]?: Match<Row<T>[K]>;
 } & {
-  [K in Exclude<keyof RelationsOf<T>, keyof ColumnsOf<T>>]?: RelatedMatch<
-    RelationsOf<T>[K]
-  >;
+  [K in Exclude<keyof RelationsOf<T>, keyof ColumnsOf<T>>]?:
+    RelatedMatch<RelationsOf<T>[K]> | Absent;
 } & {
   and?: readonly Where<T>[];
   or?: readonly Where<T>[];
   not?: Where<T>;
   sql?: SqlFragment;
 } & {
-  [K in Exclude<'matches', keyof ColumnsOf<T> | keyof RelationsOf<T>>]?: string;
+  [K in Exclude<'matches', keyof ColumnsOf<T> | keyof RelationsOf<T>>]?:
+    string | Absent;
 };
 
 export interface Scope<Q extends SqlFragment> {
@@ -129,7 +144,6 @@ function compile<Q extends SqlFragment>(
 ): Q | undefined {
   const { sql } = context.dialect;
   const parts = Object.entries(where)
-    .filter(([, value]) => value !== undefined)
     .map(([key, value]) => clause(key, value, context))
     .filter((part) => part !== undefined);
   return parts.length === 0 ? undefined : sql.join(parts, sql` and `);
@@ -139,9 +153,7 @@ function compileNested<Q extends SqlFragment>(
   value: unknown,
   context: Context<Q>,
 ): Q | undefined {
-  const where = asWhere(value);
-  checkConditions(where);
-  return compile(where, context);
+  return asWhere(value, (where) => compile(where, context));
 }
 
 function clause<Q extends SqlFragment>(
@@ -178,9 +190,7 @@ function combine<Q extends SqlFragment>(
   const { sql } = context.dialect;
   const parts = asList(value, joiner).map(
     (item: unknown) =>
-      (joiner === 'and'
-        ? compile(asWhere(item), context)
-        : compileNested(item, context)) ??
+      compileNested(item, context) ??
       sql.unsafe(joiner === 'and' ? '1 = 1' : '1 = 0'),
   );
   if (parts.length === 0) {
@@ -331,9 +341,8 @@ function related<Q extends SqlFragment>(
   if (relation.kind === 'one') {
     return existing(relation, matching(value), context);
   }
-  const parts = Object.entries(asWhere(value))
-    .filter(([, where]) => where !== undefined)
-    .map(([quantifier, where]) => {
+  const parts = asWhere(value, (quantifiers) =>
+    Object.entries(quantifiers).map(([quantifier, where]) => {
       switch (quantifier) {
         case 'some':
           return existing(relation, matching(where), context);
@@ -346,7 +355,8 @@ function related<Q extends SqlFragment>(
             `where.${key} takes some, none or every, not ${quantifier}.`,
           );
       }
-    });
+    }),
+  );
   if (parts.length === 0) {
     throw new TypeError(`where.${key} needs some, none or every.`);
   }
@@ -409,15 +419,13 @@ export function inScope<Q extends SqlFragment>(
   const { sql } = dialect;
   let limits = sql.unsafe('');
   for (const [key, value] of Object.entries(scopeOf(table))) {
-    if (value !== undefined) {
-      const column = columnOf(table, key);
-      const name = sql`${rows}.${sql.identifier(columnName(column))}`;
-      limits = sql`${limits} and ${comparison(name, value, {
-        dialect,
-        key,
-        driver: (operand) => dialect.toDriver(column.config, operand),
-      })}`;
-    }
+    const column = columnOf(table, key);
+    const name = sql`${rows}.${sql.identifier(columnName(column))}`;
+    limits = sql`${limits} and ${comparison(name, value, {
+      dialect,
+      key,
+      driver: (operand) => dialect.toDriver(column.config, operand),
+    })}`;
   }
   return limits;
 }

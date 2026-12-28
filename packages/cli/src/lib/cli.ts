@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { database, isDialect } from './database.js';
 import { dev, runInApplication } from './dev.js';
 import { doctor } from './doctor/doctor.js';
 import { runGenerate } from './generate/command.js';
@@ -13,6 +14,7 @@ import { CLI_VERSION } from './version.js';
 const USAGE = `Usage: tessellation new <directory> [--database sqlite|postgres|oracle|none] [--accounts] [--admin] [--jobs] [--name <name>] [--no-install]
        tessellation dev [<entry>] [--profile <profile>] [--typecheck] [-- <node options>]
        tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
+       tessellation db generate|check|migrate|status|rollback|index [--dialect <database>] [--profile <profile>] [<options>]
        tessellation doctor [<entry>] [--profile <profile>] [--connect]
        tessellation generate resource|table <plural> <field>[:<type>][?]... [--singular <name>] [--no-migration]
        tessellation generate routes <plural> [--singular <name>]
@@ -29,6 +31,10 @@ dev  runs the application (src/main.ts by default) with node --watch,
      also runs tsc --watch.
 run  runs a command the application adds with provideCommand(). Without one
      it lists them. It loads .env and selects the profile as dev does.
+db   changes the database with its migrations: generate <name> writes one from
+     the tables in src/schema.ts, check fails when one is missing, and migrate,
+     status and rollback work on the database of the config files. It loads .env
+     and selects the profile as dev does. db help lists every option.
 doctor  looks for mistakes to fix before going to production, in the project,
      its configuration and its routes, without starting the application. It
      selects the prod config profile unless TESSELLATION_PROFILES is set.
@@ -157,6 +163,43 @@ function runRun(args: readonly string[]): Promise<number> {
   });
 }
 
+const DB_OPTIONS = {
+  dialect: { type: 'string' },
+  profile: { type: 'string' },
+} as const;
+
+function runDb(args: readonly string[]): number {
+  const { values, tokens } = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+    options: DB_OPTIONS,
+  });
+  const own = new Set(
+    tokens.flatMap((token) =>
+      token.kind === 'option' && token.name in DB_OPTIONS
+        ? [
+            token.index,
+            ...(token.inlineValue === true ? [] : [token.index + 1]),
+          ]
+        : [],
+    ),
+  );
+  const { dialect, profile } = values;
+  if (
+    dialect !== undefined &&
+    !(typeof dialect === 'string' && isDialect(dialect))
+  ) {
+    throw new UsageError('--dialect must be sqlite, postgres or oracle.');
+  }
+  return database({
+    args: args.filter((_, index) => !own.has(index)),
+    ...(dialect === undefined ? {} : { dialect }),
+    ...(typeof profile === 'string' ? { profile } : {}),
+  });
+}
+
 function runDoctor(args: readonly string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: [...args],
@@ -196,6 +239,8 @@ async function dispatch(
       return runDev(args);
     case 'run':
       return runRun(args);
+    case 'db':
+      return runDb(args);
     case 'doctor':
       return runDoctor(args);
     case 'generate':

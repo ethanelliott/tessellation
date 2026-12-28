@@ -3,6 +3,7 @@ import { type Logger, runInInjectionContext } from '@tessellation/core';
 import { describeValue } from './describe.js';
 import type { ErrorResponder } from './error-responder.js';
 import { badRequest, serviceUnavailable } from './errors.js';
+import { toReply } from './plain-reply.js';
 import { Reply } from './reply.js';
 import { openUpload, readBody } from './request-body.js';
 import { RequestDeadlines } from './request-deadlines.js';
@@ -12,6 +13,7 @@ import {
   MiddlewareContextImpl,
   type RouteCall,
 } from './request-scope.js';
+import { ResponseChecks } from './response-checks.js';
 import {
   invalidRequestDetail,
   parseQuery,
@@ -26,6 +28,7 @@ export interface RunnerOptions {
   readonly logger: Logger;
   readonly requestTimeout: number;
   readonly bodyLimit: number;
+  readonly checkResponses: boolean;
 }
 
 export class RouteRunner {
@@ -34,6 +37,7 @@ export class RouteRunner {
   private readonly requestTimeout: number;
   private readonly deadlines: RequestDeadlines;
   private readonly bodyLimit: number;
+  private readonly checks: ResponseChecks | undefined;
 
   constructor(options: RunnerOptions) {
     this.errors = options.errors;
@@ -41,6 +45,7 @@ export class RouteRunner {
     this.requestTimeout = options.requestTimeout;
     this.deadlines = new RequestDeadlines(options.requestTimeout);
     this.bodyLimit = options.bodyLimit;
+    this.checks = options.checkResponses ? new ResponseChecks() : undefined;
   }
 
   run(call: RouteCall): Reply | Promise<Reply> {
@@ -122,8 +127,24 @@ export class RouteRunner {
           ? inputs.then((resolved) => this.handle(call, resolved))
           : this.handle(call, inputs);
       return result instanceof Promise
-        ? result.then(toReply, (error: unknown) => this.failed(call, error))
-        : toReply(result);
+        ? result.then(
+            (value: unknown) => this.answer(call, value),
+            (error: unknown) => this.failed(call, error),
+          )
+        : this.replyOf(call, result);
+    } catch (error) {
+      return this.failed(call, error);
+    }
+  }
+
+  private replyOf({ route }: RouteCall, value: unknown): Reply {
+    const reply = toReply(value, route);
+    return this.checks === undefined ? reply : this.checks.verify(reply, route);
+  }
+
+  private answer(call: RouteCall, value: unknown): Reply {
+    try {
+      return this.replyOf(call, value);
     } catch (error) {
       return this.failed(call, error);
     }
@@ -181,19 +202,6 @@ export class RouteRunner {
     }
     return checked({ params, query: validQuery, body }, issues);
   }
-}
-
-function isReply(value: unknown): value is Reply {
-  return value instanceof Reply;
-}
-
-function toReply(value: unknown): Reply {
-  if (isReply(value)) {
-    return value;
-  }
-  return value === undefined
-    ? new Reply(204, undefined)
-    : new Reply(200, value);
 }
 
 interface PartialInputs {

@@ -30,7 +30,7 @@ import {
 import { WebSocket as Client } from 'ws';
 import { z } from 'zod';
 
-import { appProviders } from './app.ts';
+import { app as application } from './app.ts';
 import type { meRoutes, projectRoutes } from './projects/project-routes.ts';
 import { projects } from './projects/schema.ts';
 
@@ -99,7 +99,7 @@ async function createProject(name = 'Launch'): Promise<string> {
 describe('example app', () => {
   beforeEach(async () => {
     app = await createTestApplication({
-      providers: appProviders(),
+      ...application,
       config: {
         http: {
           cors: { origins: ['https://app.example.com'] },
@@ -175,7 +175,7 @@ describe('example app', () => {
     const row = await app
       .get(Database)
       .from(projects)
-      .findOne({ where: { id: created.id } });
+      .findOne({ id: created.id });
     expect(row?.auditTrail).toEqual(['created by ada']);
   });
 
@@ -375,7 +375,7 @@ describe('example app', () => {
 describe('live updates', () => {
   it('pushes task events to WebSocket clients watching a project', async () => {
     const live = await createTestApplication({
-      providers: appProviders(),
+      ...application,
       config: {
         http: { port: 0, host: '127.0.0.1', transport: 'node' },
         postgres: {

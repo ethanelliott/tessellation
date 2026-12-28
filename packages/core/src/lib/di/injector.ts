@@ -51,7 +51,7 @@ export abstract class Injector implements AsyncDisposable {
   abstract get<T>(
     token: ProviderToken<T>,
     options: InjectOptions & { optional: true },
-  ): T | null;
+  ): T | undefined;
   abstract get<T>(token: ProviderToken<T>, options?: InjectOptions): T;
 
   /**
@@ -129,12 +129,12 @@ class StandardInjector extends Injector implements DestroyRef {
   override get<T>(
     token: ProviderToken<T>,
     options: InjectOptions & { optional: true },
-  ): T | null;
+  ): T | undefined;
   override get<T>(token: ProviderToken<T>, options?: InjectOptions): T;
   override get<T>(
     token: ProviderToken<T>,
     options: InjectOptions = {},
-  ): T | null {
+  ): T | undefined {
     this.assertActive();
 
     if (options.self === true && options.skipSelf === true) {
@@ -168,7 +168,7 @@ class StandardInjector extends Injector implements DestroyRef {
     }
 
     if (options.optional === true) {
-      return null;
+      return undefined;
     }
 
     throw new NoProviderError(

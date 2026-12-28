@@ -1,9 +1,15 @@
+import { HTTP_PROBLEM, type HttpProblem } from './http-problem.js';
 import { type AnyTable, metaOf, tableName } from './table.js';
 import { gt, lt } from './where.js';
 
-/** A `page()` cursor that cannot be read, or was made for another order. */
+/** A `page()` cursor that cannot be read, or was made for another order. HTTP answers it with a 400. */
 export class CursorError extends Error {
   override readonly name = 'CursorError';
+  readonly [HTTP_PROBLEM]: HttpProblem = {
+    status: 400,
+    code: 'invalid_cursor',
+    detail: this.message,
+  };
 }
 
 type Direction = 'asc' | 'desc';

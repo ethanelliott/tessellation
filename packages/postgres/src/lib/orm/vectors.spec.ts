@@ -40,9 +40,14 @@ const noteTable = table('notes', {
   deletedAt: deletedAt(),
 });
 
-const notes = relations(noteTable, (r) => ({
-  author: r.one(authors, 'authorId'),
-}));
+const { notes } = relations(
+  { notes: noteTable, authors },
+  {
+    notes: (r) => ({
+      author: r.one('authors', 'authorId'),
+    }),
+  },
+);
 
 const tables = [authors, notes];
 
@@ -251,7 +256,10 @@ describe('nearest()', () => {
     });
     const changes = await db.schemaChanges([
       authors,
-      relations(changed, (r) => ({ author: r.one(authors, 'authorId') })),
+      relations(
+        { changed, authors },
+        { changed: (r) => ({ author: r.one('authors', 'authorId') }) },
+      ).changed,
     ]);
     expect(postgresSchema.render(changes).statements).toEqual([
       'create extension if not exists vector',

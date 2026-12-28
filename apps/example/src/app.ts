@@ -1,13 +1,11 @@
 import {
+  defineApplication,
   inject,
   Logger,
   provideCommand,
   provideConfig,
-  provideHealthServer,
   provideJob,
-  provideMetrics,
-  type Provider,
-  provideTracing,
+  provideObservability,
 } from '@tessellation/core';
 import {
   type Middleware,
@@ -34,11 +32,10 @@ const serverTiming: Middleware = async (_context, next) => {
   );
 };
 
-export function appProviders(): Provider[] {
-  return [
-    provideHealthServer(),
-    provideMetrics(),
-    provideTracing(),
+export const app = defineApplication({
+  name: 'example-projects',
+  providers: [
+    provideObservability(),
 
     provideConfig(AuthConfig),
     provideConfig(ProjectsConfig),
@@ -80,5 +77,5 @@ export function appProviders(): Provider[] {
     provideRoutes(projectRoutes, meRoutes),
     provideDashboard(),
     provideHttp({ prefix: '/api' }),
-  ];
-}
+  ],
+});

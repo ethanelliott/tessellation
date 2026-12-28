@@ -4,7 +4,7 @@ import type { Injector } from './injector.js';
 import type { ProviderToken } from './token.js';
 
 export interface InjectOptions {
-  /** Return `null` instead of throwing when no provider exists. */
+  /** Return `undefined` instead of throwing when no provider exists. */
   optional?: boolean;
   /** Only look in the current injector, not its parents. */
   self?: boolean;
@@ -37,12 +37,12 @@ const context = new AsyncContext<Injector>('injection context');
 export function inject<T>(
   token: ProviderToken<T>,
   options: InjectOptions & { optional: true },
-): T | null;
+): T | undefined;
 export function inject<T>(token: ProviderToken<T>, options?: InjectOptions): T;
 export function inject<T>(
   token: ProviderToken<T>,
   options?: InjectOptions,
-): T | null {
+): T | undefined {
   const injector = context.get();
   if (injector === undefined) {
     throw new InjectionContextError('inject');

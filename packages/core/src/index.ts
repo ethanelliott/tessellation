@@ -4,10 +4,12 @@ export {
 } from './lib/application/application-config.js';
 export {
   Application,
+  type ApplicationDefinition,
   type ApplicationOptions,
   type ApplicationState,
   ApplicationStateError,
   createApplication,
+  defineApplication,
   ShutdownTimeoutError,
 } from './lib/application/application.js';
 export {
@@ -290,6 +292,11 @@ export {
   MetricsRegistry,
 } from './lib/metrics/registry.js';
 
+export {
+  type ObservabilityOptions,
+  provideObservability,
+} from './lib/observability/provide-observability.js';
+
 export { OtelConfig, type OtelSettings } from './lib/otlp/otel-config.js';
 export {
   type CpuProfile,
@@ -362,6 +369,7 @@ export {
   logSpanExporter,
   provideTracing,
   TracingConfig,
+  type TracingOptions,
   type TracingSettings,
 } from './lib/tracing/provide-tracing.js';
 export {

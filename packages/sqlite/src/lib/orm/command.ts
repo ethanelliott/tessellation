@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { type ConfigOptions, defineConfig } from '@tessellation/core';
@@ -28,7 +30,9 @@ export function sqliteCommand(config: ConfigOptions = {}): CommandOptions {
     configuredMigrations: (section) => settings(section).migrations,
     current: migratedSchema,
     withMigrator: async (section, database, use) => {
-      const db = new DatabaseSync(pathOf(section, database), {
+      const path = pathOf(section, database);
+      mkdirSync(dirname(path), { recursive: true });
+      const db = new DatabaseSync(path, {
         enableForeignKeyConstraints: true,
       });
       try {

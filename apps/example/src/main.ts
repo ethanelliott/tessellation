@@ -1,5 +1,5 @@
 import { bootstrapApplication } from '@tessellation/core';
 
-import { appProviders } from './app.ts';
+import { app } from './app.ts';
 
-await bootstrapApplication({ providers: appProviders() });
+await bootstrapApplication(app);

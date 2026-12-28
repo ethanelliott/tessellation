@@ -15,24 +15,29 @@ Define the tables the application uses, with the names they have.
 
 ```ts
 // src/schema.ts
-export const users = table(
-  'user',
+export const { users, posts } = relations(
   {
-    id: uuid().primaryKey().defaultSql('gen_random_uuid()'),
-    email: text().unique(),
-    displayName: text().nullable(),
-    createdAt: createdAt(),
+    users: table(
+      'user',
+      {
+        id: uuid().primaryKey().defaultSql('gen_random_uuid()'),
+        email: text().unique(),
+        displayName: text().nullable(),
+        createdAt: createdAt(),
+      },
+      { casing: 'preserve' },
+    ),
+    posts: table(
+      'post',
+      { id: id(), title: text(), authorId: uuid().nullable() },
+      { casing: 'preserve' },
+    ),
   },
-  { casing: 'preserve' },
-);
-
-export const posts = relations(
-  table(
-    'post',
-    { id: id(), title: text(), authorId: uuid().nullable() },
-    { casing: 'preserve' },
-  ),
-  (r) => ({ author: r.one(users, 'authorId', { onDelete: 'cascade' }) }),
+  {
+    posts: (r) => ({
+      author: r.one('users', 'authorId', { onDelete: 'cascade' }),
+    }),
+  },
 );
 ```
 
@@ -50,9 +55,9 @@ environments, and do nothing in the one that has it. `generate --baseline` write
 it from the database, which it only reads:
 
 ```sh
-bun add --dev @electric-sql/pglite @electric-sql/pglite-socket
-bun tessellation-postgres generate existing --baseline \
-  --url postgres://localhost/app_copy --schema src/schema.ts
+bun add --dev @tessellation/cli @electric-sql/pglite @electric-sql/pglite-socket
+bun tessellation db generate existing --baseline \
+  --url postgres://localhost/app_copy
 ```
 
 ```ts
@@ -70,7 +75,7 @@ export async function up(db: MigrationContext): Promise<void> {
       ...
 ```
 
-- It has the tables that `--schema` exports, with the names of their constraints
+- It has the tables that `src/schema.ts` exports, or another module with `--schema`, with the names of their constraints
   and indexes, and the sequences, enums, domains and extensions they use.
 - It leaves out the other tables, such as the old ORM's record of migrations, and
   prints their names.
@@ -85,7 +90,7 @@ It has no `down`, so a rollback stops before it would drop your tables.
 ## 3. Generate the difference
 
 ```sh
-bun tessellation-postgres generate adopt --schema src/schema.ts
+bun tessellation db generate adopt
 ```
 
 This builds the first migration in a scratch database and writes a second one
@@ -124,13 +129,13 @@ conversion.
 
 ## 4. Apply both
 
-`tessellation-postgres migrate` applies them, as does the application when it
+`tessellation db migrate` applies them, as does the application when it
 starts. The first finds the tables and is only recorded; the second changes
 them.
 
 ```sh
-bun tessellation-postgres migrate
-bun tessellation-postgres check --schema src/schema.ts
+bun tessellation db migrate
+bun tessellation db check
 ```
 
 Turn the old ORM's migrations off from then on, so that only one tool changes

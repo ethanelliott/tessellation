@@ -162,6 +162,8 @@ const httpShape = {
       maxAge: settings.duration(),
     })
     .default({}),
+  /** Answer 500, with the reason in the log, when what a handler returns doesn't fit its `response` schema. It takes time for each response, so it is for development, and on in `createTestApplication()`. */
+  checkResponses: settings.boolean().default(false),
   errors: settings
     .nested({
       /** List non-`HttpError` causes in error responses. Development only. */
@@ -200,8 +202,8 @@ const httpShape = {
       enabled: settings.boolean().default(false),
       /** Where Swagger UI is served. */
       path: path.default('/docs'),
-      /** `info.title` of the OpenAPI document. */
-      title: settings.string().default('API'),
+      /** `info.title` of the OpenAPI document. Defaults to the application's name. */
+      title: settings.string(),
       /** `info.version` of the OpenAPI document. */
       version: settings.string().default('1.0.0'),
       /** `info.description` of the OpenAPI document. */

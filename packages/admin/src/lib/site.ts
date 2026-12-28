@@ -81,7 +81,7 @@ export class Site {
     where: AdminRow,
   ): Promise<AdminRow | undefined> {
     return unlessRejected<AdminRow | undefined>(
-      this.rows(view).findOne({ where }),
+      this.rows(view).findOne(where),
       () => undefined,
     );
   }

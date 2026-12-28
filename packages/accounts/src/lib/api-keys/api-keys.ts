@@ -124,7 +124,7 @@ export class ApiKeys<Scope extends string = string> {
     if (!looksLikeKey(this.options.prefix, key)) {
       return undefined;
     }
-    const stored = await this.rows().findOne({ where: { hash: hashOf(key) } });
+    const stored = await this.rows().findOne({ hash: hashOf(key) });
     if (stored === undefined || hasExpired(stored)) {
       return undefined;
     }

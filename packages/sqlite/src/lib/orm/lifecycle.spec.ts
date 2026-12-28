@@ -11,14 +11,18 @@ import {
   anyOf,
   count,
   deletedAt,
+  endsWith,
   gt,
   id,
+  includes,
   index,
   integer,
   lt,
   relations,
   type Row,
+  RowNotFoundError,
   StaleRowError,
+  startsWith,
   table,
   text,
   updatedAt,
@@ -60,14 +64,18 @@ const noteTags = table(
   { primaryKey: (c) => [c.noteId, c.tagId] },
 );
 
-const notes = relations(noteTable, (r) => ({
-  author: r.one(authors, 'authorId'),
-  tags: r.manyToMany(tags, noteTags, { from: 'noteId', to: 'tagId' }),
-}));
-
-const writers = relations(authors, (r) => ({
-  notes: r.many(notes, 'authorId'),
-}));
+const { notes, writers } = relations(
+  { notes: noteTable, writers: authors, tags, noteTags },
+  {
+    notes: (r) => ({
+      author: r.one('writers', 'authorId'),
+      tags: r.manyToMany('tags', 'noteTags', { from: 'noteId', to: 'tagId' }),
+    }),
+    writers: (r) => ({
+      notes: r.many('notes', 'authorId'),
+    }),
+  },
+);
 
 const tables = [writers, notes, tags, noteTags];
 
@@ -183,13 +191,11 @@ describe('deletedAt()', () => {
 
     const everything = repository.withDeleted();
     expect(await everything.count()).toBe(3);
-    const deleted = await everything.findOne({ where: { slug: 'one' } });
+    const deleted = await everything.findOne({ slug: 'one' });
     expect(deleted?.deletedAt).toBeInstanceOf(Date);
     expect(deleted?.updatedAt.getTime()).toBeGreaterThan(old.getTime());
     expect(await everything.delete({ slug: 'one' })).toBe(0);
-    expect(await everything.findOne({ where: { slug: 'one' } })).toEqual(
-      deleted,
-    );
+    expect(await everything.findOne({ slug: 'one' })).toEqual(deleted);
 
     const restored = await repository.restore({
       slug: anyOf(['one', 'three']),
@@ -217,9 +223,12 @@ describe('deletedAt()', () => {
     await db.from(tags).delete({ name: 'a' });
     await db.from(noteTags).delete({ tagId: labels[1].id });
 
-    const writer = await db.from(writers).findOne({
-      with: { notes: { select: ['slug'], with: { tags: true } } },
-    });
+    const writer = await db
+      .from(writers)
+      .findOne(
+        {},
+        { with: { notes: { select: ['slug'], with: { tags: true } } } },
+      );
     expect(writer?.notes).toMatchObject([
       { slug: 'two', tags: [] },
       { slug: 'three', tags: [{ name: 'c' }] },
@@ -236,19 +245,18 @@ describe('deletedAt()', () => {
     const everything = await db
       .from(writers)
       .withDeleted()
-      .findOne({
-        where: { notes: { some: { slug: 'one' } } },
-        with: { notes: { with: { tags: true } } },
-      });
+      .findOne(
+        { notes: { some: { slug: 'one' } } },
+        { with: { notes: { with: { tags: true } } } },
+      );
     expect(everything?.notes.map((note) => note.tags.length)).toEqual([
       0, 0, 3,
     ]);
 
     await db.from(authors).delete({ name: 'Ada' });
-    const orphan = await db.from(notes).findOne({
-      where: { author: { name: 'Ada' } },
-      with: { author: true },
-    });
+    const orphan = await db
+      .from(notes)
+      .findOne({ author: { name: 'Ada' } }, { with: { author: true } });
     expect(orphan?.author.name).toBe('Ada');
     expect(await db.from(notes).count({ author: { deletedAt: null } })).toBe(0);
   });
@@ -298,7 +306,7 @@ describe('version()', () => {
     const db = await start();
     await seeded(db);
     const repository = db.from(notes);
-    const read = await repository.findOne({ where: { slug: 'one' } });
+    const read = await repository.findOne({ slug: 'one' });
     const mine = { ...read, body: 'mine' };
     const stored = await repository.updateUnchanged(mine, mine);
     expect(stored).toMatchObject({ body: 'mine', version: 2 });
@@ -316,5 +324,63 @@ describe('version()', () => {
     await expect(
       repository.updateUnchanged({ id: 1 }, { body: 'x' }),
     ).rejects.toThrow("needs the row's version");
+  });
+});
+
+describe('one row', () => {
+  it('is read, changed and deleted by a unique key', async () => {
+    const db = await start();
+    const [one] = await seeded(db);
+    const repository = db.from(notes);
+
+    await expect(
+      repository.get(
+        { slug: 'one' },
+        { select: ['id'], with: { author: true } },
+      ),
+    ).resolves.toEqual({
+      id: one.id,
+      author: expect.objectContaining({ name: 'Ada' }),
+    });
+    await expect(
+      repository.updateOne({ id: one.id }, { body: 'x' }),
+    ).resolves.toMatchObject({ body: 'x', version: 2 });
+    await expect(
+      repository.updateOne({ id: one.id }, {}),
+    ).resolves.toMatchObject({ body: 'x', version: 2 });
+    await repository.deleteOne({ slug: 'one' });
+
+    for (const missing of [
+      repository.get({ id: one.id }),
+      repository.updateOne({ id: one.id }, { body: 'y' }),
+      repository.updateOne({ id: one.id }, {}),
+      repository.deleteOne({ id: one.id }),
+    ]) {
+      await expect(missing).rejects.toBeInstanceOf(RowNotFoundError);
+    }
+  });
+});
+
+describe('text conditions', () => {
+  it('take every character literally, and ignore case', async () => {
+    const db = await start();
+    const [{ authorId }] = await seeded(db);
+    const repository = db.from(notes);
+    const bodies = ['100% Wool', '100 wool', 'a_b', 'aXb', String.raw`C:\Temp`];
+    await repository.insertMany(
+      bodies.map((body, index) => ({ slug: `s${index}`, body, authorId })),
+    );
+    const bodiesOf = async (
+      body: ReturnType<typeof includes>,
+    ): Promise<string[]> =>
+      (await repository.find({ where: { body }, orderBy: { id: 'asc' } })).map(
+        (note) => note.body,
+      );
+
+    expect(await bodiesOf(includes('0% w'))).toEqual(['100% Wool']);
+    expect(await bodiesOf(includes('_'))).toEqual(['a_b']);
+    expect(await bodiesOf(includes(String.raw`:\t`))).toEqual([bodies[4]]);
+    expect(await bodiesOf(startsWith('100'))).toEqual(bodies.slice(0, 2));
+    expect(await bodiesOf(endsWith('WOOL'))).toEqual(bodies.slice(0, 2));
   });
 });

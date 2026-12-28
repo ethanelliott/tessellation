@@ -1,11 +1,6 @@
 import { defineConfig, provideConfig } from '../config/config-section.js';
-import {
-  duration,
-  integer,
-  size,
-  string,
-  toBytes,
-} from '../config/settings-schema.js';
+import { integer } from '../config/numeric-settings.js';
+import { duration, size, string, toBytes } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { provide } from '../di/provide.js';
 import type { Provider } from '../di/provider.js';

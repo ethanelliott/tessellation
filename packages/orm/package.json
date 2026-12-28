@@ -37,6 +37,12 @@
       "types": "./dist/dialect.d.ts",
       "import": "./dist/dialect.js",
       "default": "./dist/dialect.js"
+    },
+    "./zod": {
+      "@tessellation/source": "./src/zod.ts",
+      "types": "./dist/zod.d.ts",
+      "import": "./dist/zod.js",
+      "default": "./dist/zod.js"
     }
   },
   "files": [
@@ -66,6 +72,17 @@
     "node": ">=26"
   },
   "sideEffects": false,
+  "devDependencies": {
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "zod": ">=4.4.0"
+  },
+  "peerDependenciesMeta": {
+    "zod": {
+      "optional": true
+    }
+  },
   "publishConfig": {
     "access": "public",
     "provenance": true

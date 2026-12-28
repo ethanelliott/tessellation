@@ -1,4 +1,4 @@
-import { checkConditions } from './names-rows.js';
+import { settleWhere } from './settle-where.js';
 import { type AnyRelation, type AnyTable, metaOf, tableName } from './table.js';
 import { anyOf, LinkedTo } from './where.js';
 
@@ -75,7 +75,7 @@ function relationOf(table: AnyTable, name: string): AnyRelation {
   const { relations } = metaOf(table);
   if (!Object.hasOwn(relations, name)) {
     throw new TypeError(
-      `${tableName(table)} has no relation ${name}; add it with relations(). To load a relation of a related table, relate to the table relations() returned.`,
+      `${tableName(table)} has no relation ${name}; add it with relations().`,
     );
   }
   return relations[name];
@@ -115,7 +115,7 @@ async function fetch(
     ).values(),
   ];
   const { select, where = {} } = options;
-  checkConditions(where);
+  settleWhere(where, relation.target);
   const hidden = select !== undefined && !select.includes(relation.to);
   const target = repository.related(relation.target);
   const grouped = new Map<unknown, Loaded[]>();

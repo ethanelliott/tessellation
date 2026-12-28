@@ -6,6 +6,7 @@ import { compileRoutes } from './compile.js';
 import { documentErrors } from './documented-errors.js';
 import { buildOpenApi } from './openapi.js';
 import { rateLimit } from './rate-limit.js';
+import { noContent } from './reply.js';
 import { type Middleware, routes } from './routes.js';
 
 const User = z.object({ id: z.uuid(), name: z.string() }).meta({ id: 'User' });
@@ -24,10 +25,14 @@ const tree = routes('/users', { tags: ['users'] }, (r) => [
     operationId: 'createUser',
     body: z.object({ name: z.string() }),
     response: { 201: User, 409: z.object({ reason: z.string() }) },
-    handler: () => undefined,
+    handler: () => noContent(),
   }),
   r.group('/:userId', { params: z.object({ userId: z.uuid() }) }, (r) => [
-    r.get('/', { response: User, deprecated: true, handler: () => undefined }),
+    r.get('/', {
+      response: User,
+      deprecated: true,
+      handler: () => noContent(),
+    }),
     r.get('/files/*path', { tags: ['files'], handler: () => undefined }),
   ]),
   r.get('/internal', { hidden: true, handler: () => undefined }),
@@ -156,9 +161,12 @@ describe('buildOpenApi', () => {
     const shared = buildOpenApi(
       compileRoutes([
         routes('/a', (r) => [
-          r.get('/', { response: Item, handler: () => undefined }),
-          r.get('/list', { response: z.array(Item), handler: () => undefined }),
-          r.get('/other', { response: OtherItem, handler: () => undefined }),
+          r.get('/', { response: Item, handler: () => noContent() }),
+          r.get('/list', {
+            response: z.array(Item),
+            handler: () => noContent(),
+          }),
+          r.get('/other', { response: OtherItem, handler: () => noContent() }),
         ]),
       ]),
       { title: 't', version: '1' },

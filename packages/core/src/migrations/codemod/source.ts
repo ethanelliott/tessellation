@@ -22,6 +22,7 @@ export class Source {
   private readonly replaced = new Map<ts.ImportDeclaration, string>();
   private readonly imports: readonly NamedImport[];
   private readonly identifiers: readonly ts.Identifier[];
+  private readonly file: ts.SourceFile;
 
   constructor(
     readonly compiler: TypeScript,
@@ -30,10 +31,11 @@ export class Source {
   ) {
     const { file, checker } = parse(compiler, path, text);
     this.checker = checker;
+    this.file = file;
     this.imports = file.statements.flatMap((statement) =>
       this.namedImport(statement),
     );
-    this.identifiers = this.identifiersIn(file);
+    this.identifiers = this.nodes(compiler.isIdentifier);
   }
 
   imported(module: string, name: string): ts.ImportSpecifier[] {
@@ -59,6 +61,33 @@ export class Source {
         ? [reference.parent]
         : [],
     );
+  }
+
+  nodes<T extends ts.Node>(matches: (node: ts.Node) => node is T): T[] {
+    return this.within(this.file, matches);
+  }
+
+  within<T extends ts.Node>(
+    root: ts.Node,
+    matches: (node: ts.Node) => node is T,
+  ): T[] {
+    const found: T[] = matches(root) ? [root] : [];
+    root.forEachChild((child) => {
+      found.push(...this.within(child, matches));
+    });
+    return found;
+  }
+
+  symbolOf(node: ts.Node): ts.Symbol | undefined {
+    return this.checker.getSymbolAtLocation(node);
+  }
+
+  slice(start: number, end: number): string {
+    return this.text.slice(start, end);
+  }
+
+  replaceRange(start: number, end: number, text: string): void {
+    this.edits.replace(start, end, text);
   }
 
   replace(node: ts.Node, text: string): void {
@@ -148,16 +177,6 @@ export class Source {
         elements: bindings.elements,
       },
     ];
-  }
-
-  private identifiersIn(node: ts.Node): ts.Identifier[] {
-    const found: ts.Identifier[] = this.compiler.isIdentifier(node)
-      ? [node]
-      : [];
-    node.forEachChild((child) => {
-      found.push(...this.identifiersIn(child));
-    });
-    return found;
   }
 
   private siblingsOf(specifier: ts.ImportSpecifier): ts.ImportSpecifier[] {

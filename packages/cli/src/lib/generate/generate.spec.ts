@@ -179,7 +179,7 @@ describe('generate()', () => {
     });
 
     expect(remaining).toEqual([
-      'Generate the migration: tessellation-sqlite generate create_tags --schema src/schema.ts',
+      'Generate the migration: tessellation db generate create_tags',
       'Add tags from src/schema.ts to the tables of provideDatabase().',
       'Pass tagRoutes from src/tag-routes.ts to provideRoutes().',
     ]);
@@ -195,6 +195,12 @@ describe('generate()', () => {
     expect(add('table', 'notes')).toThrow('has notes or Note already');
     writeFileSync(join(directory, 'src/tag-routes.ts'), '');
     expect(add('resource', 'tags')).toThrow('src/tag-routes.ts exists already');
+    writeFileSync(
+      join(directory, 'src/schema.ts'),
+      'export const { users, tags } = relations({});\n',
+    );
+    expect(add('table', 'tags')).toThrow('has tags or Tag already');
+    writeFileSync(join(directory, 'src/schema.ts'), schema);
     expect(read(directory, 'src/schema.ts')).toBe(schema);
   });
 });
@@ -210,7 +216,7 @@ describe('tessellation generate', () => {
       await runCli(['generate', 'table', 'people', 'name', '--no-migration']),
     ).toBe(0);
     expect(out.mock.calls.join('')).toBe(
-      'Changed src/schema.ts\nChanged src/app.ts\n\nLeft to do:\n  Generate the migration: tessellation-sqlite generate create_people --schema src/schema.ts\n',
+      'Changed src/schema.ts\nChanged src/app.ts\n\nLeft to do:\n  Generate the migration: tessellation db generate create_people\n',
     );
 
     for (const [args, message] of [

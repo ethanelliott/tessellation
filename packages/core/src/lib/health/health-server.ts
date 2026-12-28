@@ -1,13 +1,14 @@
 import type { AddressInfo } from 'node:net';
 
-import { onStart } from '../application/hooks.js';
+import { onStartBeforeOthers } from '../application/hooks.js';
 import {
   type ConfigValues,
   defineConfig,
   provideConfig,
   provideTestConfig,
 } from '../config/config-section.js';
-import { integer, type Settings, string } from '../config/settings-schema.js';
+import { integer } from '../config/numeric-settings.js';
+import { type Settings, string } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { InjectionToken } from '../di/token.js';
@@ -124,8 +125,9 @@ export class HealthServer implements AsyncDisposable {
 }
 
 /**
- * Serves liveness and readiness probes on their own port. List it first so
- * probes answer during startup. `settings` are defaults that the `health`
+ * Serves liveness and readiness probes on their own port. Wherever it is
+ * listed, it starts before everything else, so probes answer while the rest
+ * starts. `settings` are defaults that the `health`
  * config section overrides. In `createTestApplication()` it listens on a free
  * port on `127.0.0.1`.
  *
@@ -140,12 +142,10 @@ export function provideHealthServer(
     provideConfig(HealthConfig, settings),
     provideTestConfig(HealthConfig, { port: 0, host: '127.0.0.1' }),
     HealthServer,
-    onStart(
-      async () => {
-        await inject(HealthServer).listen();
-      },
-      { commands: false },
-    ),
+    onStartBeforeOthers(async () => {
+      await inject(HealthServer).listen();
+      return undefined;
+    }),
   ];
 }
 

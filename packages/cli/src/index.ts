@@ -1,4 +1,5 @@
 export { runCli } from './lib/cli.js';
+export { database, type DatabaseOptions } from './lib/database.js';
 export {
   dev,
   type DevOptions,

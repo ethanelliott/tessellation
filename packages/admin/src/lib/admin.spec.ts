@@ -73,13 +73,17 @@ const orderTable = table(
   { checks: (c) => [check('positive', `${c.amount.sql} > 0`)] },
 );
 
-const customers = relations(customerTable, (r) => ({
-  orders: r.many(orderTable, 'customerId'),
-}));
-
-const orders = relations(orderTable, (r) => ({
-  customer: r.one(customerTable, 'customerId'),
-}));
+const { customers, orders } = relations(
+  { customers: customerTable, orders: orderTable },
+  {
+    customers: (r) => ({
+      orders: r.many('orders', 'customerId'),
+    }),
+    orders: (r) => ({
+      customer: r.one('customers', 'customerId'),
+    }),
+  },
+);
 
 const samples = table(
   'sample_values',
@@ -372,9 +376,11 @@ describe('rows', () => {
     await db.from(orders).update({ id: key }, { status: 'sent' });
     const changed = { ...form, 'to:note': 'line\r\ntwo' };
     expect(location(await post(path, changed))).toBe(`${path}?done=saved`);
-    expect(await db.from(orders).findOne({ where: { id: key } })).toMatchObject(
-      { note: 'line\ntwo', status: 'sent', version: 3 },
-    );
+    expect(await db.from(orders).findOne({ id: key })).toMatchObject({
+      note: 'line\ntwo',
+      status: 'sent',
+      version: 3,
+    });
     expect(audited.at(-1)).toMatchObject({
       action: 'admin.updated',
       details: { columns: ['note'] },

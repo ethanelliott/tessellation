@@ -1,6 +1,7 @@
 import { inject } from '@tessellation/core';
-import { created, routes } from '@tessellation/http';
+import { routes } from '@tessellation/http';
 import { boolean, id, table, text } from '@tessellation/orm';
+import { rowSchema } from '@tessellation/orm/zod';
 import { Database } from '@tessellation/sqlite';
 import { z } from 'zod';
 
@@ -10,7 +11,7 @@ export const notes = table('notes', {
   pinned: boolean().default(false),
 });
 
-const Note = z.object({ id: z.int(), text: z.string(), pinned: z.boolean() });
+const Note = rowSchema(notes, ['id', 'text', 'pinned']);
 
 export const noteRoutes = routes('/notes', (r) => [
   r.get('/', {
@@ -21,7 +22,6 @@ export const noteRoutes = routes('/notes', (r) => [
   r.post('/', {
     body: z.object({ text: z.string().min(1) }),
     response: { 201: Note },
-    handler: async ({ body }) =>
-      created(await inject(Database).from(notes).insert(body)),
+    handler: ({ body }) => inject(Database).from(notes).insert(body),
   }),
 ]);

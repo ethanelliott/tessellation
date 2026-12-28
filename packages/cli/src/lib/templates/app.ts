@@ -1,6 +1,7 @@
 import { importOf } from '../generate/edit-source.js';
 
 export interface AppParts {
+  readonly name: string;
   readonly dialect: string;
   readonly accounts: boolean;
   readonly admin: boolean;
@@ -17,10 +18,9 @@ export function notesApp(parts: AppParts): string {
   const { dialect, accounts, admin, jobs } = parts;
   const packages = [
     importOf('@tessellation/core', [
+      'defineApplication',
       ...chosen([[accounts, 'provideEncryption']]),
-      'provideHealthServer',
-      'provideMetrics',
-      'type Provider',
+      'provideObservability',
     ]),
     importOf('@tessellation/http', [
       ...chosen([
@@ -46,12 +46,13 @@ export function notesApp(parts: AppParts): string {
   ]);
   return `${statements(packages)}
 ${statements(own)}
-${accounts ? API : ''}export function appProviders(): Provider[] {
-  return [
+${accounts ? API : ''}export const app = defineApplication({
+  name: '${parts.name}',
+  providers: [
 ${providers(parts)
   .map((line) => `    ${line},\n`)
-  .join('')}  ];
-}
+  .join('')}  ],
+});
 `;
 }
 
@@ -61,8 +62,7 @@ const API = `const api = routes('/api', () => [memberRoutes, noteRoutes]);
 
 function providers({ accounts, admin, jobs }: AppParts): string[] {
   return chosen([
-    [true, 'provideHealthServer()'],
-    [true, 'provideMetrics()'],
+    [true, 'provideObservability()'],
     [accounts, 'provideEncryption()'],
     [
       true,

@@ -20,7 +20,7 @@ export function jobProviders(): Provider[] {
       run: async ({ data }) => {
         const note = await inject(Database)
           .from(notes)
-          .findOne({ where: { id: data.id } });
+          .findOne({ id: data.id });
         inject(Logger)
           .child('notes')
           .info('A note was added', { id: note?.id, length: note?.text.length });
@@ -50,34 +50,29 @@ export const MAILS_WORKER = `
       concurrency: 5,
     }),`;
 
-export const ADD_NOTE = `async ({ body }) =>
-      created(await inject(Database).from(notes).insert({ text: body.text }))`;
+export const ADD_NOTE = `({ body }) => inject(Database).from(notes).insert(body)`;
 
-export const ADD_OWNED_NOTE = `async ({ body }) =>
-        created(
-          await inject(Database)
-            .from(notes)
-            .insert({ ownerId: principal().id, text: body.text }),
-        )`;
+export const ADD_OWNED_NOTE = `({ body }) =>
+        inject(Database)
+          .from(notes)
+          .insert({ ...body, ownerId: principal().id })`;
 
-export const ADD_NOTE_WITH_JOB = `async ({ body }) => {
+export const ADD_NOTE_WITH_JOB = `({ body }) => {
       const db = inject(Database);
-      const note = await db.transaction(async () => {
-        const added = await db.from(notes).insert({ text: body.text });
-        await inject(AddedNotes).add({ id: added.id });
-        return added;
+      return db.transaction(async () => {
+        const note = await db.from(notes).insert(body);
+        await inject(AddedNotes).add({ id: note.id });
+        return note;
       });
-      return created(note);
     }`;
 
-export const ADD_OWNED_NOTE_WITH_JOB = `async ({ body }) => {
+export const ADD_OWNED_NOTE_WITH_JOB = `({ body }) => {
         const db = inject(Database);
-        const note = await db.transaction(async () => {
-          const added = await db
+        return db.transaction(async () => {
+          const note = await db
             .from(notes)
-            .insert({ ownerId: principal().id, text: body.text });
-          await inject(AddedNotes).add({ id: added.id });
-          return added;
+            .insert({ ...body, ownerId: principal().id });
+          await inject(AddedNotes).add({ id: note.id });
+          return note;
         });
-        return created(note);
       }`;

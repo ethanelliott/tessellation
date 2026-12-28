@@ -12,34 +12,35 @@ import {
   uuid,
 } from '@tessellation/orm';
 
-const projectTable = table('projects', {
-  id: uuid().primaryKey().defaultFn(randomUUID),
-  name: text(),
-  owner: text(),
-  createdAt: createdAt(),
-  auditTrail: json<string[]>().default([]),
-});
-
-const taskTable = table(
-  'tasks',
+export const { projects, tasks } = relations(
   {
-    id: uuid().primaryKey().defaultFn(randomUUID),
-    projectId: uuid(),
-    title: text(),
-    done: boolean().default(false),
-    createdBy: text(),
-    createdAt: createdAt(),
+    projects: table('projects', {
+      id: uuid().primaryKey().defaultFn(randomUUID),
+      name: text(),
+      owner: text(),
+      createdAt: createdAt(),
+      auditTrail: json<string[]>().default([]),
+    }),
+    tasks: table(
+      'tasks',
+      {
+        id: uuid().primaryKey().defaultFn(randomUUID),
+        projectId: uuid(),
+        title: text(),
+        done: boolean().default(false),
+        createdBy: text(),
+        createdAt: createdAt(),
+      },
+      { indexes: (t) => [index(t.projectId, t.createdAt)] },
+    ),
   },
-  { indexes: (t) => [index(t.projectId, t.createdAt)] },
+  {
+    projects: (r) => ({ tasks: r.many('tasks', 'projectId') }),
+    tasks: (r) => ({
+      project: r.one('projects', 'projectId', { onDelete: 'cascade' }),
+    }),
+  },
 );
-
-export const projects = relations(projectTable, (r) => ({
-  tasks: r.many(taskTable, 'projectId'),
-}));
-
-export const tasks = relations(taskTable, (r) => ({
-  project: r.one(projectTable, 'projectId', { onDelete: 'cascade' }),
-}));
 
 export type ProjectRow = Row<typeof projects>;
 export type TaskRow = Row<typeof tasks>;

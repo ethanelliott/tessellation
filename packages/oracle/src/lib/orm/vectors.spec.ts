@@ -38,9 +38,14 @@ const noteTable = table('notes', {
   deletedAt: deletedAt(),
 });
 
-const notes = relations(noteTable, (r) => ({
-  author: r.one(authors, 'authorId'),
-}));
+const { notes } = relations(
+  { notes: noteTable, authors },
+  {
+    notes: (r) => ({
+      author: r.one('authors', 'authorId'),
+    }),
+  },
+);
 
 const tables = [authors, notes];
 

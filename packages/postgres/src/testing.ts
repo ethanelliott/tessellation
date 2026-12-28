@@ -45,8 +45,8 @@ export interface TestDatabase extends AsyncDisposable {
  *
  * ```ts
  * await using database = await testDatabase();
- * await using app = await createTestApplication({
- *   providers: appProviders(),
+ * await using running = await createTestApplication({
+ *   ...app,
  *   config: { postgres: { ...database.settings, migrations: 'migrations' } },
  * });
  * ```

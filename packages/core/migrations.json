@@ -24,6 +24,21 @@
       "version": "3.0.0-0",
       "description": "Rename the type WebSocket of @tessellation/http to WebSocketConnection.",
       "implementation": "./dist/migrations/v3/websocket-connection.js#websocketConnection"
+    },
+    "4.0.0-find-one-conditions": {
+      "version": "4.0.0-0",
+      "description": "Give findOne() its conditions first: findOne({ where, with }) becomes findOne(where, { with }).",
+      "implementation": "./dist/migrations/v4/find-one.js#findOneConditions"
+    },
+    "4.0.0-grouped-relations": {
+      "version": "4.0.0-0",
+      "description": "Declare the relations of the tables in a file with one relations(), which names them.",
+      "implementation": "./dist/migrations/v4/grouped-relations.js#groupedRelations"
+    },
+    "4.0.0-optional-inject": {
+      "version": "4.0.0-0",
+      "description": "Keep null where an optional inject() now returns undefined and the code can tell.",
+      "implementation": "./dist/migrations/v4/optional-inject.js#optionalInject"
     }
   }
 }

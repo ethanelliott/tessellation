@@ -56,7 +56,7 @@ async function listenForProbes(
   supervisor: Supervisor,
 ): Promise<ProbeListener | undefined> {
   const settings = app.injector.get(HealthConfig, { optional: true });
-  if (settings === null) {
+  if (settings === undefined) {
     return undefined;
   }
   const log = app.injector.get(Logger).child('health');

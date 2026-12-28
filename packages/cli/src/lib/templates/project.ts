@@ -22,21 +22,16 @@ data/
 
 export const MAIN = `import { bootstrapApplication } from '@tessellation/core';
 
-import { appProviders } from './app.ts';
+import { app } from './app.ts';
 
-await bootstrapApplication({ providers: appProviders() });
+await bootstrapApplication(app);
 `;
 
-export const APPLICATION_YAML = `application:
-  name: __NAME__
-
-health:
+export const APPLICATION_YAML = `health:
   port: \${env:HEALTH_PORT:-8081}
 
 http:
   port: \${env:PORT:-3000}__PUBLIC_URL__
-  docs:
-    title: __NAME__
 __DATABASE_CONFIG____ACCOUNTS_CONFIG__`;
 
 export const SQLITE_CONFIG = `
@@ -89,6 +84,7 @@ export const DEV_YAML = `logging:
   level: debug
 
 http:
+  checkResponses: true
   docs:
     enabled: true
   errors:
@@ -209,6 +205,6 @@ The application applies pending migrations from \`migrations/\` when it
 starts. After changing the tables in \`src/schema.ts\`, generate the next one:
 
 \`\`\`sh
-__EXEC__ tessellation-__DIALECT__ generate <name> --schema src/schema.ts
+__EXEC__ tessellation db generate <name>
 \`\`\`
 __SCRATCH_README__`;

@@ -77,27 +77,35 @@ const orderTable = table('orders', {
   customerId: integer(),
   price: integer(),
 });
-const orders = relations(orderTable, (r) => ({
-  customer: r.one(customers, 'customerId'),
-}));
+const { orders } = relations(
+  { orders: orderTable, customers },
+  {
+    orders: (r) => ({
+      customer: r.one('customers', 'customerId'),
+    }),
+  },
+);
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the view's type follows from its columns.
 const totalsOver = (least: number) =>
   relations(
-    view(
-      'totals',
-      {
-        customerId: integer().primaryKey(),
-        orders: integer(),
-        total: integer(),
-      },
-      {
-        as: `select customer_id, cast(count(*) as integer) as orders, cast(sum(price) as integer) as total
+    {
+      totals: view(
+        'totals',
+        {
+          customerId: integer().primaryKey(),
+          orders: integer(),
+          total: integer(),
+        },
+        {
+          as: `select customer_id, cast(count(*) as integer) as orders, cast(sum(price) as integer) as total
         from orders where price >= ${least} group by customer_id`,
-      },
-    ),
-    (r) => ({ customer: r.one(customers, 'customerId') }),
-  );
+        },
+      ),
+      customers,
+    },
+    { totals: (r) => ({ customer: r.one('customers', 'customerId') }) },
+  ).totals;
 const totals = totalsOver(0);
 const best = view(
   'best',
@@ -163,13 +171,16 @@ describe('views', () => {
     const all = [customers, orders, changed, best];
     const up = await generate(all, migrations, 'leave out small orders');
     expect(up.match(/drop view/g)).toHaveLength(4);
-    const retyped = relations(
-      table('orders', {
-        id: id(),
-        customerId: integer(),
-        price: integer().nullable(),
-      }),
-      (r) => ({ customer: r.one(customers, 'customerId') }),
+    const { retyped } = relations(
+      {
+        retyped: table('orders', {
+          id: id(),
+          customerId: integer(),
+          price: integer().nullable(),
+        }),
+        customers,
+      },
+      { retyped: (r) => ({ customer: r.one('customers', 'customerId') }) },
     );
     const later = [customers, retyped, changed];
     await generate(later, migrations, 'change price');

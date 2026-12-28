@@ -9,10 +9,10 @@ import {
 import { annotate } from '../annotate.js';
 import { documentErrors } from '../documented-errors.js';
 import { forbidden } from '../errors.js';
+import { provideHttpMiddleware } from '../provide-routes.js';
 import type { Reply } from '../reply.js';
 import { MiddlewareContextImpl } from '../request-scope.js';
 import type { Middleware, MiddlewareContext } from '../routes.js';
-import { provideHttpMiddleware } from '../server.js';
 import {
   AUTH_STRATEGIES,
   type AuthStrategy,

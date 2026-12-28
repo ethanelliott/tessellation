@@ -3,27 +3,22 @@ import {
   authenticated,
   created,
   forMethods,
-  noContent,
   principal,
   rateLimit,
   routes,
   urlFor,
   WRITE_METHODS,
 } from '@tessellation/http';
+import { rowSchema } from '@tessellation/orm/zod';
 import { z } from 'zod';
 
 import { ProjectEvents } from './project-events.ts';
 import { ProjectStore } from './project-store.ts';
+import { projects } from './schema.ts';
 import { taskRoutes } from './task-routes.ts';
 
-const Project = z
-  .object({
-    id: z.uuid(),
-    name: z.string(),
-    owner: z.string(),
-    createdAt: z.iso.datetime(),
-    taskCount: z.number().int(),
-  })
+const Project = rowSchema(projects, ['id', 'name', 'owner', 'createdAt'])
+  .extend({ taskCount: z.number().int() })
   .meta({ id: 'Project' });
 
 const projectByIdRoutes = routes(
@@ -39,10 +34,7 @@ const projectByIdRoutes = routes(
     r.delete('/', {
       summary: 'Delete a project',
       operationId: 'deleteProject',
-      handler: async ({ params }) => {
-        await inject(ProjectStore).remove(params.projectId);
-        return noContent();
-      },
+      handler: ({ params }) => inject(ProjectStore).remove(params.projectId),
     }),
     taskRoutes,
 

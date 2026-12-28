@@ -151,7 +151,7 @@ create index concurrently if not exists projects_owner on projects (owner);
 ```
 
 A program that is bundled or compiled, such as with `bun compile`, has no
-directory to read. `tessellation-postgres index` writes `migrations/index.ts`, which
+directory to read. `tessellation db index` writes `migrations/index.ts`, which
 exports all of them:
 
 ```ts
@@ -165,7 +165,7 @@ provideDatabase({ migrations, tables });
 - You can also list them yourself, each under the name of its file:
   `{ '0001_create_projects.ts': createProjects }`, with the text of the file for
   `.sql`.
-- Keep `postgres.migrations` in the config files: the `tessellation-postgres` command
+- Keep `postgres.migrations` in the config files: the `tessellation db` command
   works on that directory. Where it's there, the application warns on start about
   migrations that the list leaves out, and `doctor` reports them.
 - A database can go from the directory to the list and back. The program doesn't
@@ -199,7 +199,7 @@ const recent = await db.from(recipes).find({
 });
 ```
 
-`tessellation-postgres generate <name> --schema <module>` writes the migration
+`tessellation db generate <name>` writes the migration
 the tables need ([commands](../orm#migrations)). With `provideDatabase({ tables })`, the
 database is compared with them on start: differences are logged at warn, or
 fail the start with `checkSchema: fail`.
@@ -363,8 +363,8 @@ beforeAll(async () => {
 afterAll(() => database[Symbol.asyncDispose]());
 
 it('lists projects', async () => {
-  await using app = await createTestApplication({
-    providers: appProviders(),
+  await using running = await createTestApplication({
+    ...app,
     config: { postgres: { ...database.settings, migrations: 'migrations' } },
   });
   // ...

@@ -51,15 +51,20 @@ const pairs = table(
   { primaryKey: (c) => [c.a, c.b] },
 );
 
-const posts = relations(postTable, (r) => ({
-  author: r.one(users, 'authorId', { onDelete: 'cascade' }),
-  editor: r.one(users, 'editorId'),
-  byName: r.one(users, 'authorName', 'name', { foreignKey: false }),
-  tag: r.one(tags, 'tagSlug'),
-  parent: r.one(postTable, 'parentId', { index: false }),
-  comments: r.many(comments, 'postId'),
-  pairs: r.many(pairs, 'a', 'editorId'),
-}));
+const { posts } = relations(
+  { posts: postTable, users, tags, comments, pairs },
+  {
+    posts: (r) => ({
+      author: r.one('users', 'authorId', { onDelete: 'cascade' }),
+      editor: r.one('users', 'editorId'),
+      byName: r.one('users', 'authorName', 'name', { foreignKey: false }),
+      tag: r.one('tags', 'tagSlug'),
+      parent: r.one('posts', 'parentId', { index: false }),
+      comments: r.many('comments', 'postId'),
+      pairs: r.many('pairs', 'a', 'editorId'),
+    }),
+  },
+);
 
 function describedPosts(): TableSchema {
   const schema = describeTables([posts, users, tags, comments, pairs], {
@@ -82,24 +87,34 @@ describe('relation keys', () => {
   // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
   it('accept only columns that hold the same values as the other side', () => {
     const declare = (): unknown =>
-      relations(postTable, (r) => ({
-        // @ts-expect-error authorName is text, users' primary key an integer.
-        a: r.one(users, 'authorName'),
-        // @ts-expect-error users has no column nope.
-        b: r.one(users, 'nope'),
-        // @ts-expect-error users.name is text, authorId an integer.
-        c: r.one(users, 'authorId', 'name'),
-        // @ts-expect-error postNumber is an integer, posts' primary key a uuid.
-        d: r.many(comments, 'postNumber'),
-        // @ts-expect-error pairs has a composite primary key, so to is needed.
-        e: r.one(pairs, 'authorId'),
-        // @ts-expect-error comments has no column nope.
-        f: r.many(comments, 'nope'),
-        // @ts-expect-error onDelete takes a referential action.
-        g: r.one(users, 'authorId', { onDelete: 'drop' }),
-        // @ts-expect-error authorId is an integer, posts' primary key a uuid.
-        h: r.manyToMany(tags, postTable, { from: 'authorId', to: 'tagSlug' }),
-      }));
+      relations(
+        { postTable, users, comments, pairs, tags },
+        {
+          postTable: (r) => ({
+            // @ts-expect-error authorName is text, users' primary key an integer.
+            a: r.one('users', 'authorName'),
+            // @ts-expect-error users has no column nope.
+            b: r.one('users', 'nope'),
+            // @ts-expect-error users.name is text, authorId an integer.
+            c: r.one('users', 'authorId', 'name'),
+            // @ts-expect-error postNumber is an integer, posts' primary key a uuid.
+            d: r.many('comments', 'postNumber'),
+            // @ts-expect-error pairs has a composite primary key, so to is needed.
+            e: r.one('pairs', 'authorId'),
+            // @ts-expect-error comments has no column nope.
+            f: r.many('comments', 'nope'),
+            // @ts-expect-error onDelete takes a referential action.
+            g: r.one('users', 'authorId', { onDelete: 'drop' }),
+            h: r.manyToMany('tags', 'postTable', {
+              // @ts-expect-error authorId is an integer, posts' primary key a uuid.
+              from: 'authorId',
+              to: 'tagSlug',
+            }),
+            // @ts-expect-error relations() was given no table nope.
+            i: r.one('nope', 'authorId'),
+          }),
+        },
+      ).postTable;
     expectTypeOf(declare).toBeFunction();
   });
 
@@ -252,11 +267,17 @@ describe('queries', () => {
       postId: uuid(),
       by: integer(),
     });
-    const notes = relations(noteTable, (r) => ({ writer: r.one(users, 'by') }));
-    const nested = relations(postTable, (r) => ({
-      editor: r.one(users, 'editorId'),
-      notes: r.many(notes, 'postId'),
-    }));
+
+    const { nested } = relations(
+      { notes: noteTable, nested: postTable, users },
+      {
+        notes: (r) => ({ writer: r.one('users', 'by') }),
+        nested: (r) => ({
+          editor: r.one('users', 'editorId'),
+          notes: r.many('notes', 'postId'),
+        }),
+      },
+    );
     const query = async (
       repository: Repository<typeof nested>,
     ): Promise<void> => {
@@ -287,5 +308,48 @@ describe('queries', () => {
     };
     expectTypeOf(query).toBeFunction();
     expectTypeOf(nested).toExtend<AnyTable>();
+  });
+
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('follow relations that go both ways, as deep as a query asks', () => {
+    const group = relations(
+      {
+        writers: table('writers', { id: id(), name: text() }),
+        books: table('books', {
+          id: id(),
+          writerId: integer(),
+          sequelTo: integer().nullable(),
+        }),
+      },
+      {
+        writers: (r) => ({ books: r.many('books', 'writerId') }),
+        books: (r) => ({
+          writer: r.one('writers', 'writerId'),
+          sequel: r.one('books', 'sequelTo'),
+        }),
+      },
+    );
+    const query = async (
+      repository: Repository<typeof group.writers>,
+    ): Promise<void> => {
+      const [found] = await repository.find({
+        where: { books: { some: { writer: { books: { none: { id: 1 } } } } } },
+        with: {
+          books: { with: { writer: { with: { books: true } }, sequel: true } },
+        },
+      });
+      const [book] = found.books;
+      expectTypeOf(book.writer.books[0].writerId).toEqualTypeOf<number>();
+      expectTypeOf(book.sequel).toEqualTypeOf<Row<typeof group.books> | null>();
+      void repository.find({
+        // @ts-expect-error name is text.
+        where: { books: { some: { writer: { name: 1 } } } },
+      });
+    };
+    expectTypeOf(query).toBeFunction();
+    expectTypeOf(group.books).toExtend<AnyTable>();
+    // @ts-expect-error relations() was given no table nope.
+    const declare = (): unknown => relations({ users }, { nope: () => ({}) });
+    expectTypeOf(declare).toBeFunction();
   });
 });

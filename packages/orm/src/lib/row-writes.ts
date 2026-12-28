@@ -189,10 +189,7 @@ export class RowWrites<Q extends SqlFragment> {
   }
 
   private guarded(where: Values, action: string): Values {
-    checkNamesRows(where, this.statements.table, {
-      action,
-      otherwise: `to ${action} every row, write the query with sql`,
-    });
+    checkNamesRows(where, this.statements.table, action);
     return where;
   }
 }

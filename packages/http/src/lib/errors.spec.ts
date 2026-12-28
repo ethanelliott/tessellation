@@ -64,6 +64,7 @@ async function start(
         ...extra.config,
       }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
+      provideAuth(apiKeyAuth({ keys: {} })),
       ...(extra.providers ?? []),
       provideRoutes(...trees),
       provideHttp(options),

@@ -46,14 +46,17 @@ export const memberRoutes = accountRoutes(Members, {
   principal: ({ role }) => ({ roles: [role] }),
 });
 
-export const appProviders = [
-  provideDatabase({ tables: [users] }),
-  provideEncryption(),
-  provideMail(),
-  provideHttp(),
-  provideAuth(sessionAuth()),
-  provideRoutes(memberRoutes),
-];
+export const app = defineApplication({
+  name: 'harbour',
+  providers: [
+    provideDatabase({ tables: [users] }),
+    provideEncryption(),
+    provideMail(),
+    provideAuth(sessionAuth()),
+    provideRoutes(memberRoutes),
+    provideHttp(),
+  ],
+});
 ```
 
 - `signUp` is a schema for the fields that a new user gives besides an email and
@@ -163,7 +166,7 @@ export const Keys = defineApiKeys({
   prefix: 'harbour',
   scopes: ['orders:read', 'orders:write'],
   owner: async (id) => {
-    const user = await inject(Database).from(users).findOne({ where: { id } });
+    const user = await inject(Database).from(users).findOne({ id });
     return user && { roles: [user.role] };
   },
 });
@@ -178,12 +181,14 @@ export const orderRoutes = routes(
   ],
 );
 
-export const appProviders = [
-  provideDatabase({ tables: [users, apiKeyTable] }),
-  provideAuth(sessionAuth(), Keys.auth()),
-  provideRoutes(orderRoutes, apiKeyRoutes(Keys)),
-  // ...
-];
+export const app = defineApplication({
+  providers: [
+    provideDatabase({ tables: [users, apiKeyTable] }),
+    provideAuth(sessionAuth(), Keys.auth()),
+    provideRoutes(orderRoutes, apiKeyRoutes(Keys)),
+    // ...
+  ],
+});
 ```
 
 Clients send the key in `x-api-key`. The principal is the key's owner, with

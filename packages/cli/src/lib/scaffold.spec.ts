@@ -199,7 +199,7 @@ describe('scaffold', () => {
 
     const readme = readFileSync(join(directory, 'README.md'), 'utf8');
     expect(readme).toContain('`pnpm dev`');
-    expect(readme).toContain('pnpm exec tessellation-sqlite generate');
+    expect(readme).toContain('pnpm exec tessellation db generate');
   });
 
   it('adds the packages and modules of the options chosen', () => {
@@ -279,7 +279,7 @@ describe('scaffold', () => {
       readFileSync(join(directory, path), 'utf8');
     expect(text('Dockerfile')).toContain(image);
     const workflow = text('.github/workflows/ci.yml');
-    expect(workflow).toContain(`run: ${execute} tessellation-postgres check`);
+    expect(workflow).toContain(`run: ${execute} tessellation db check`);
     expect(workflow).toContain(`run: ${test}\n`);
     expect(workflow).toContain(`run: ${execute} tessellation doctor\n`);
     expect(workflow).toContain('image: postgres:');
@@ -349,14 +349,13 @@ describe('scaffold', () => {
       rmSync(directory, { recursive: true, force: true });
       scaffold({ directory, database, accounts });
       linkWorkspacePackages(directory);
-      const program = `packages/${database}/dist/bin/tessellation-${database}.js`;
 
       const output = execFileSync(
         process.execPath,
         [
-          join(WORKSPACE, program),
+          join(WORKSPACE, 'packages/cli/dist/bin/tessellation.js'),
+          'db',
           'check',
-          ...['--schema', 'src/schema.ts'],
           ...options,
         ],
         {

@@ -38,10 +38,16 @@ export const CONTENTS: readonly PageGroup[] = [
       whole('introduction', 'What is Tessellation?', 'docs/introduction.md'),
       whole('getting-started', 'Getting started', 'docs/getting-started.md'),
       whole('cookbook', 'Cookbook', 'docs/cookbook.md'),
+      whole('design', 'Design principles', 'docs/design.md'),
       whole(
         'existing-database',
         'Adopting an existing database',
         'docs/existing-database.md',
+      ),
+      whole(
+        'upgrading-to-4',
+        'Upgrading from 3 to 4',
+        'docs/upgrading-to-4.md',
       ),
       whole(
         'upgrading-to-3',
@@ -135,6 +141,7 @@ export const CONTENTS: readonly PageGroup[] = [
         ['orm/tables', 'Tables'],
         ['orm/relations', 'Relations and foreign keys'],
         ['orm/queries', 'Queries'],
+        ['orm/schemas', 'Schemas for routes'],
         ['orm/views', 'Views'],
         ['orm/migrations', 'Migrations'],
         ['orm/constraints', 'Broken constraints'],

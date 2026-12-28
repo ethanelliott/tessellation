@@ -1,6 +1,7 @@
 import { InjectionToken, provide, type Provider } from '@tessellation/core';
 
 import { asHttpError, HttpError } from './errors.js';
+import { isJsonObject } from './json.js';
 import { type HttpRequest, keepRequest } from './request.js';
 
 /** Converts a thrown error to an `HttpError`, or returns undefined to pass. */
@@ -76,5 +77,26 @@ export function toHttpError(
       return mapped;
     }
   }
-  return asHttpError(error);
+  return declaredProblem(error) ?? asHttpError(error);
+}
+
+const HTTP_PROBLEM = Symbol.for('tessellation.http-problem');
+
+function declaredProblem(error: unknown): HttpError | undefined {
+  const problem: unknown =
+    error instanceof Error && HTTP_PROBLEM in error
+      ? error[HTTP_PROBLEM]
+      : undefined;
+  if (!isJsonObject(problem) || typeof problem['status'] !== 'number') {
+    return undefined;
+  }
+  const { status, code, detail } = problem;
+  return new HttpError(status, textOf(detail), {
+    cause: error,
+    ...(typeof code === 'string' ? { code } : {}),
+  });
+}
+
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
 }

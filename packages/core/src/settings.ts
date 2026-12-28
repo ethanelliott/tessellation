@@ -1,3 +1,4 @@
+export { integer, number } from './lib/config/numeric-settings.js';
 export { Secret, secret } from './lib/config/secret.js';
 export {
   boolean,
@@ -5,7 +6,6 @@ export {
   duration,
   field,
   type FieldParser,
-  integer,
   list,
   nested,
   oneOf,
