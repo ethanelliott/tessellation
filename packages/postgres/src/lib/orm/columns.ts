@@ -41,7 +41,7 @@ function typeOf(config: ColumnConfig): string {
   if (kind === 'vector') {
     return `vector(${vectorSize(config).dimensions})`;
   }
-  return TYPES[kind];
+  return config.zoneless === true ? 'timestamp without time zone' : TYPES[kind];
 }
 
 export function quote(name: string): string {

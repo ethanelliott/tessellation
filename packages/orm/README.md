@@ -90,6 +90,11 @@ than the column throws rather than being rounded. Comparisons, sorting, `sum`,
 `min` and `max` are exact too, and `increment()` takes text:
 `increment({ id }, { balance: '-4.99' })`. SQLite holds up to 18 digits.
 
+`timestamp({ timeZone: false })` is `timestamp without time zone` on PostgreSQL,
+for a table that another ORM made, and its times are read and written as UTC.
+`createdAt()`, `updatedAt()` and `deletedAt()` take the option too. It changes
+nothing on SQLite and Oracle.
+
 `text({ long: true })` holds more than 4000 bytes on Oracle, and is the same as
 `text()` elsewhere. Oracle neither sorts nor indexes it.
 
@@ -835,10 +840,11 @@ writes the first migration from its tables. See
 
 A PostgreSQL column that is `timestamp` in the database and `timestamp()` in the
 table, which has a zone, is converted `at time zone 'UTC'`. The warning asks you
-to change that where the times were stored in another zone. Oracle takes such
-times for UTC too, as its sessions are on UTC. For another zone, change the
-conversion to `cast(from_tz("MADE_AT_OLD", 'America/Toronto') as …)`, and cast a
-`date` to `timestamp` first.
+to change that where the times were stored in another zone. To keep the type, use
+`timestamp({ timeZone: false })`. Oracle takes such times for UTC too, as its
+sessions are on UTC. For another zone, change the conversion to
+`cast(from_tz("MADE_AT_OLD", 'America/Toronto') as …)`, and cast a `date` to
+`timestamp` first.
 
 `migrate` applies the pending migrations, which is what the application does
 on start, and `status` lists each one and whether it is applied. `rollback`

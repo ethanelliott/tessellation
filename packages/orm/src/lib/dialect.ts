@@ -89,6 +89,8 @@ export interface QueryDialect<Q extends SqlFragment = SqlFragment> {
   readonly sql: SqlTag<Q>;
   /** An expression for the time of a statement, whatever transaction it is in. */
   readonly now: string;
+  /** What to use in place of `now` for a column, where that isn't right for its type. */
+  nowFor?: (column: ColumnConfig) => string | undefined;
   /** What `limit` takes to mean no limit. */
   readonly noLimit: string;
   /** What `limit` takes for this many rows. Defaults to a parameter. */

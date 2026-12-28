@@ -36,6 +36,7 @@ export {
   text,
   type TextOptions,
   timestamp,
+  type TimestampOptions,
   updatedAt,
   uuid,
   vector,

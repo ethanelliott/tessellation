@@ -57,6 +57,7 @@ export interface ColumnConfig {
   readonly checked?: boolean;
   readonly generated?: string;
   readonly long?: boolean;
+  readonly zoneless?: boolean;
 }
 
 declare const GENERATED: unique symbol;
@@ -379,9 +380,23 @@ export function boolean(): Column<boolean, false, false, false> {
   return column('boolean');
 }
 
+export interface TimestampOptions {
+  /**
+   * Whether the column's type has a time zone, which matters on PostgreSQL
+   * alone. With `false` it is `timestamp without time zone`, as other ORMs
+   * make it, and its times are read and written as UTC.
+   */
+  timeZone?: boolean;
+}
+
 /** A point in time, read as a `Date`. */
-export function timestamp(): Column<Date, false, false, false> {
-  return column('timestamp');
+export function timestamp({ timeZone = true }: TimestampOptions = {}): Column<
+  Date,
+  false,
+  false,
+  false
+> {
+  return column('timestamp', { zoneless: !timeZone });
 }
 
 /** A calendar date, read and written as `YYYY-MM-DD`. */
@@ -474,13 +489,17 @@ export function encrypted<T = string>({
 }
 
 /** When the row was inserted. */
-export function createdAt(): Column<Date, false, true, false> {
-  return timestamp().defaultNow();
+export function createdAt(
+  options?: TimestampOptions,
+): Column<Date, false, true, false> {
+  return timestamp(options).defaultNow();
 }
 
 /** When the row was inserted or last updated through the ORM. */
-export function updatedAt(): Column<Date, false, true, false> {
-  return timestamp().defaultNow().onUpdateNow();
+export function updatedAt(
+  options?: TimestampOptions,
+): Column<Date, false, true, false> {
+  return timestamp(options).defaultNow().onUpdateNow();
 }
 
 /**
@@ -488,8 +507,16 @@ export function updatedAt(): Column<Date, false, true, false> {
  * sets it and keeps the row, which queries then leave out: see
  * `Repository.withDeleted()`, `restore()` and `purge()`.
  */
-export function deletedAt(): Column<Date, true, true, false> {
-  return column<Date>('timestamp', { role: 'deletedAt' }).nullable();
+export function deletedAt({ timeZone = true }: TimestampOptions = {}): Column<
+  Date,
+  true,
+  true,
+  false
+> {
+  return column<Date>('timestamp', {
+    role: 'deletedAt',
+    zoneless: !timeZone,
+  }).nullable();
 }
 
 /**

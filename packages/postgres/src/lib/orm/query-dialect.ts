@@ -7,9 +7,12 @@ import {
 } from '@tessellation/orm/dialect';
 
 import { sql } from '../sql.js';
+import { zonelessTime } from '../zoneless-times.js';
 import { compareJsonLists, jsonValue } from './json.js';
 import { search } from './search.js';
 import { distance } from './vectors.js';
+
+const NOW = 'clock_timestamp()';
 
 function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (value === null) {
@@ -27,7 +30,9 @@ function toDriver(column: ColumnConfig, value: unknown): unknown {
   if (typeof value === 'bigint') {
     return value.toString();
   }
-  return value;
+  return column.zoneless === true && value instanceof Date
+    ? value.toISOString()
+    : value;
 }
 
 function decoder(
@@ -41,6 +46,8 @@ function decoder(
           : value;
     case 'date':
       return (value) => (value instanceof Date ? localDate(value) : value);
+    case 'timestamp':
+      return column.zoneless === true ? zonelessTime : undefined;
     case 'vector':
       return (value): unknown =>
         typeof value === 'string' ? JSON.parse(value) : value;
@@ -81,15 +88,20 @@ function preciseColumn(
   column: ColumnConfig,
   name: SqlQuery,
 ): SqlQuery | undefined {
-  return column.kind === 'timestamp'
-    ? sql`to_char(${name} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
-    : undefined;
+  if (column.kind !== 'timestamp') {
+    return undefined;
+  }
+  const time =
+    column.zoneless === true ? name : sql`${name} at time zone 'UTC'`;
+  return sql`to_char(${time}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
 export const postgresQueries: QueryDialect<SqlQuery> = {
   name: 'postgres',
   sql,
-  now: 'clock_timestamp()',
+  now: NOW,
+  nowFor: ({ zoneless }) =>
+    zoneless === true ? `${NOW} at time zone 'UTC'` : undefined,
   noLimit: 'all',
   maxParameters: 65_535,
   toDriver,
