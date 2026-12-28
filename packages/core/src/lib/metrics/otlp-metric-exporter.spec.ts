@@ -21,6 +21,8 @@ interface DataPoint {
   count?: string;
   sum?: number;
   bucketCounts?: string[];
+  min?: number;
+  max?: number;
 }
 
 interface Exported {
@@ -172,6 +174,45 @@ describe('OtlpMetricExporter', () => {
     expect(
       (await exportAt(4000)).get('orders_total')?.sum?.dataPoints,
     ).toMatchObject([{ startTimeUnixNano: nanos(2000), asDouble: 2 }]);
+  });
+
+  it('sends the least and the greatest value of each delta', async () => {
+    const { registry, exportAt } = setup('delta');
+    const charges = registry.histogram('charge_seconds', 'Charges.', {
+      labels: ['kind'],
+    });
+    const extremesAt = async (time: number): Promise<unknown> =>
+      (await exportAt(time))
+        .get('charge_seconds')
+        ?.histogram?.dataPoints.map(({ min, max }) => ({ min, max }));
+    charges.observe(3, { kind: 'web' });
+    charges.observe(0.5, { kind: 'web' });
+    charges.observe(20, { kind: 'web' });
+    charges.observe(-1, { kind: 'app' });
+    await expect(extremesAt(2000)).resolves.toEqual([
+      { min: 0.5, max: 20 },
+      { min: -1, max: -1 },
+    ]);
+
+    charges.observe(4, { kind: 'web' });
+    await expect(extremesAt(3000)).resolves.toEqual([{ min: 4, max: 4 }]);
+
+    charges.observe(9, { kind: 'web' });
+    statuses = [503];
+    await exportAt(4000);
+    charges.observe(2, { kind: 'web' });
+    await expect(extremesAt(5000)).resolves.toEqual([{ min: 2, max: 9 }]);
+  });
+
+  it('leaves the least and the greatest value out of totals', async () => {
+    const { registry, exportAt } = setup('cumulative');
+    registry.histogram('charge_seconds', 'Charges.').observe(1);
+
+    const point = (await exportAt(2000)).get('charge_seconds')?.histogram
+      ?.dataPoints[0];
+    expect(point).toMatchObject({ count: '1', sum: 1 });
+    expect(point).not.toHaveProperty('min');
+    expect(point).not.toHaveProperty('max');
   });
 
   it('starts again from a total that went back', async () => {
