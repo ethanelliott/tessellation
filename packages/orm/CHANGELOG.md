@@ -1,3 +1,9 @@
+## 4.2.0 (2026-12-29)
+
+### 🚀 Features
+
+- **orm:** choose the columns that a write returns ([#372](https://github.com/ethanelliott/tessellation/pull/372))
+
 ## 4.1.1 (2026-12-29)
 
 ### 🩹 Fixes

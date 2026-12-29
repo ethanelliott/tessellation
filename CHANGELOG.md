@@ -1,3 +1,16 @@
+## 4.2.0 (2026-12-29)
+
+### 🚀 Features
+
+- **core:** remove the series of a metric by their labels ([#369](https://github.com/ethanelliott/tessellation/pull/369))
+- **http:** let proxy() read its target from the settings ([#363](https://github.com/ethanelliott/tessellation/pull/363))
+- **http:** let a route or a group set its own requestTimeout ([#371](https://github.com/ethanelliott/tessellation/pull/371))
+- **orm:** choose the columns that a write returns ([#372](https://github.com/ethanelliott/tessellation/pull/372))
+
+### 🩹 Fixes
+
+- **http:** return passkeys with a key that other libraries can read ([#370](https://github.com/ethanelliott/tessellation/pull/370))
+
 ## 4.1.1 (2026-12-29)
 
 ### 🩹 Fixes

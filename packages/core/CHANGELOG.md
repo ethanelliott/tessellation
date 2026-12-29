@@ -1,3 +1,9 @@
+## 4.2.0 (2026-12-29)
+
+### 🚀 Features
+
+- **core:** remove the series of a metric by their labels ([#369](https://github.com/ethanelliott/tessellation/pull/369))
+
 ## 4.1.1 (2026-12-29)
 
 This was a version bump only for core to align it with other projects, there were no code changes.
