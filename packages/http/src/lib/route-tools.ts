@@ -1,9 +1,8 @@
-import { type StandardSchemaV1, traceHeaders } from '@tessellation/core';
+import { traceHeaders } from '@tessellation/core';
 
 import type { ApiVersions } from './api-versions.js';
 import type { CompiledRoute } from './compile.js';
-import { jsonSchemaOf } from './json-schema.js';
-import { isJsonObject } from './json.js';
+import { inputSchemaOf, outputSchemaOf } from './json-schema.js';
 import type { HttpRequest } from './request.js';
 import type { JsonSchema } from './serializer.js';
 import type { TestQuery, TestRequestInit, TestResponse } from './testing.js';
@@ -264,18 +263,19 @@ function inputOf(route: CompiledRoute): {
   query: ReadonlySet<string>;
 } {
   const input = new InputSchema(route);
-  const params = route.paramLevels.map((level) => part(level.schema));
+  const params = route.paramLevels.map((level) => inputSchemaOf(level.schema));
   for (const name of route.paramNames) {
     const declared = params.find((schema) => hasProperty(schema, name));
     input.add(name, declared?.properties?.[name] ?? { type: 'string' }, true);
   }
-  const query = route.query === undefined ? undefined : part(route.query);
+  const query =
+    route.query === undefined ? undefined : inputSchemaOf(route.query);
   const required = new Set(query?.required);
   const names = Object.keys(query?.properties ?? {});
   for (const name of names) {
     input.add(name, query?.properties?.[name] ?? {}, required.has(name));
   }
-  const body = route.body === undefined ? undefined : part(route.body);
+  const body = route.body === undefined ? undefined : inputSchemaOf(route.body);
   if (route.body !== undefined) {
     input.add('body', withoutDefinitions(body ?? {}), true);
   }
@@ -321,11 +321,6 @@ class InputSchema {
   }
 }
 
-function part(schema: StandardSchemaV1): ObjectSchema | undefined {
-  const json = jsonSchemaOf(schema, 'input');
-  return json === undefined ? undefined : resolved(json);
-}
-
 function hasProperty(schema: ObjectSchema | undefined, name: string): boolean {
   return (
     schema?.properties !== undefined && Object.hasOwn(schema.properties, name)
@@ -338,25 +333,11 @@ function withoutDefinitions(schema: ObjectSchema): ObjectSchema {
   return rest;
 }
 
-/** The schema with a reference at its root replaced by what it refers to. */
-function resolved(schema: ObjectSchema): ObjectSchema {
-  const rest = { ...schema };
-  delete rest['$schema'];
-  const { $ref: reference, $defs: definitions } = rest;
-  if (typeof reference !== 'string' || !isJsonObject(definitions)) {
-    return rest;
-  }
-  const target = definitions[reference.replace('#/$defs/', '')];
-  return isJsonObject(target) ? { ...target, $defs: definitions } : rest;
-}
-
 function outputOf({ responses }: CompiledRoute): ObjectSchema | undefined {
   const successes = [...responses].filter(
     ([status]) => status >= 200 && status < 300,
   );
   const schema = successes.length === 1 ? successes.at(0)?.[1] : undefined;
-  const json =
-    schema === undefined ? undefined : jsonSchemaOf(schema, 'output');
-  const output = json === undefined ? undefined : resolved(json);
+  const output = schema === undefined ? undefined : outputSchemaOf(schema);
   return output?.type === 'object' ? output : undefined;
 }

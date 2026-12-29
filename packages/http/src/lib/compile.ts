@@ -10,6 +10,7 @@ import { appliesTo } from './for-methods.js';
 import type { ResponseSchemas } from './handler-result.js';
 import { checkIdempotent } from './idempotency.js';
 import { jsonSchemaOf } from './json-schema.js';
+import { checkParams } from './params-check.js';
 import { type PlainReplies, plainReplies } from './plain-reply.js';
 import { checkCached } from './response-cache.js';
 import type { RouteDocs } from './route-docs.js';
@@ -126,11 +127,12 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
 
   if (paramsSchema !== undefined) {
     const names = parameterNames(normalizePath(node.path));
-    if (names.length === 0) {
-      throw new Error(
-        `"${path}" declares a params schema but its own path "${node.path}" has no parameters.`,
-      );
-    }
+    checkParams(paramsSchema, {
+      path,
+      ownPath: node.path,
+      ownNames: names,
+      groupNames: parameterNames(scope.path),
+    });
     paramLevels.push({ names, schema: paramsSchema });
   }
 
