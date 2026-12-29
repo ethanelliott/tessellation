@@ -73,6 +73,31 @@ export abstract class Metric<V = number> {
     this.series.clear();
   }
 
+  /**
+   * Removes the series with these labels, such as those of a machine that is
+   * gone. With only some of the metric's labels, it removes every series that
+   * has them. Does nothing when there is none.
+   */
+  remove(labels: Labels): void {
+    this.refuseUnknown(labels);
+    for (const [key, series] of this.series) {
+      if (hasLabels(series.labels, labels)) {
+        this.series.delete(key);
+      }
+    }
+  }
+
+  private refuseUnknown(labels: Labels): void {
+    const unknown = Object.keys(labels).filter(
+      (name) => !this.labelNames.includes(name),
+    );
+    if (unknown.length > 0) {
+      throw new Error(
+        `Metric "${this.name}" has no label "${unknown.join('", "')}".`,
+      );
+    }
+  }
+
   protected entry(labels: Labels | undefined, initial: () => V): Series<V> {
     const names = this.labelNames;
     let key = '';
@@ -86,12 +111,7 @@ export abstract class Metric<V = number> {
         key += `${String(value)}\u0000`;
       }
       if (Object.keys(given).length !== names.length) {
-        const unknown = Object.keys(given).filter(
-          (name) => !names.includes(name),
-        );
-        throw new Error(
-          `Metric "${this.name}" has no label "${unknown.join('", "')}".`,
-        );
+        this.refuseUnknown(given);
       }
     }
 
@@ -268,6 +288,15 @@ export class Histogram extends Metric<HistogramValue> {
     this.#extremes.clear();
   }
 
+  override remove(labels: Labels): void {
+    super.remove(labels);
+    for (const known of this.#extremes.keys()) {
+      if (hasLabels(known, labels)) {
+        this.#extremes.delete(known);
+      }
+    }
+  }
+
   private widen(key: Labels, value: number): void {
     const known = this.#extremes.get(key);
     if (known === undefined || value < known.min || value > known.max) {
@@ -310,6 +339,12 @@ export class Histogram extends Metric<HistogramValue> {
     }
     return lines;
   }
+}
+
+function hasLabels(labels: Labels, wanted: Labels): boolean {
+  return Object.entries(wanted).every(
+    ([name, value]) => String(labels[name]) === String(value),
+  );
 }
 
 function formatLabels(defaults: Labels, labels: Labels, le?: string): string {

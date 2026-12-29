@@ -22,6 +22,27 @@ import {
 import { registerProcessMetrics } from './process-metrics.js';
 
 describe('MetricsRegistry', () => {
+  it('removes the series that have the given labels', () => {
+    const registry = new MetricsRegistry();
+    const links = registry.gauge('links', 'Links.', { labels: ['from', 'to'] });
+    links.set(1, { from: 'a', to: 1 });
+    links.set(2, { from: 'a', to: 2 });
+    links.set(3, { from: 'b', to: 1 });
+    const left = (): number[] => links.seriesValues().map(({ value }) => value);
+
+    links.remove({ from: 'c' });
+    links.remove({ from: 'a', to: '1' });
+    expect(left()).toEqual([2, 3]);
+    links.remove({ from: 'a' });
+    expect(left()).toEqual([3]);
+
+    links.inc({ from: 'a', to: 2 });
+    expect(links.get({ from: 'a', to: 2 })).toBe(1);
+    expect(() => links.remove({ machine: 'b' })).toThrow(
+      'Metric "links" has no label "machine".',
+    );
+  });
+
   it('renders counters, gauges and histograms in the Prometheus format', async () => {
     const registry = new MetricsRegistry();
     const requests = registry.counter('requests_total', 'Requests served.', {
