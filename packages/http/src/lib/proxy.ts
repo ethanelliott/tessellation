@@ -42,6 +42,11 @@ const WITHOUT_BODY = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
 
 export interface ForwardOptions {
   /**
+   * What the upstream is called, for the answer when it fails and for traces:
+   * with `weather`, "The weather service could not be reached."
+   */
+  name?: string;
+  /**
    * The method of the upstream request. Defaults to that of the request. With
    * `GET`, the body isn't passed on.
    */
@@ -96,7 +101,7 @@ export async function forward(
     duplex: 'half',
   };
   const response = await tracer.span(
-    `proxy ${method}`,
+    ['proxy', method, options.name].filter(Boolean).join(' '),
     async (span) => {
       span.setAttribute('http.request.method', method);
       span.setAttribute('url.full', `${target.origin}${target.pathname}`);
@@ -135,6 +140,8 @@ async function send(
     options.timeout ?? '30s',
     'proxy() timeout',
   );
+  const upstream =
+    options.name === undefined ? 'The upstream' : `The ${options.name} service`;
   const timedOut = new DOMException('The upstream timed out.', 'TimeoutError');
   const timer = setTimeout(() => {
     controller.abort(timedOut);
@@ -151,12 +158,12 @@ async function send(
       throw error;
     }
     if (controller.signal.reason === timedOut) {
-      throw gatewayTimeout(`The upstream did not answer within ${timeout}ms.`, {
+      throw gatewayTimeout(`${upstream} did not answer within ${timeout}ms.`, {
         cause: failure(target, error),
         code: 'upstream_timeout',
       });
     }
-    throw badGateway('The upstream could not be reached.', {
+    throw badGateway(`${upstream} could not be reached.`, {
       cause: failure(target, error),
       code: 'upstream_unreachable',
     });
@@ -281,8 +288,12 @@ async function* chunks(
 }
 
 export interface ProxyOptions extends Omit<ForwardOptions, 'method'> {
-  /** The upstream's base URL; the rest of the path and the query are appended. */
-  target: string;
+  /**
+   * The upstream's base URL; the rest of the path and the query are appended.
+   * A function runs for each request, in the injection context, such as to
+   * read the URL from the settings.
+   */
+  target: string | (() => string);
   /** The largest request body passed on, such as `"50mb"`. Defaults to the `bodyLimit` of the group it is in, or `http.bodyLimit`. */
   bodyLimit?: settings.Size;
 }
@@ -293,16 +304,23 @@ export interface ProxyOptions extends Omit<ForwardOptions, 'method'> {
  * `/weight/measurements?days=7` goes to `http://weight:3000/measurements?days=7`.
  * Request bodies are streamed. Routes left out of the OpenAPI document;
  * put middleware such as authentication on an enclosing group.
+ *
+ * ```ts
+ * proxy('/weather', {
+ *   name: 'weather',
+ *   target: () => inject(ServicesConfig).weather,
+ * })
+ * ```
  */
 export function proxy(path: string, options: ProxyOptions): RouteTree {
-  const base = new URL(options.target);
+  const base = baseOf(path, options.target);
   const body = upload({ limit: options.bodyLimit });
   const handler = (
     context: ForwardContext & { readonly params: { readonly rest: string } },
   ): Promise<Reply<StreamBody | undefined>> =>
     forward(
       context,
-      upstreamUrl(base, context.request, context.params.rest),
+      upstreamUrl(base(), context.request, context.params.rest),
       options,
     );
   return routes(path, { hidden: true }, (r) => [
@@ -312,6 +330,24 @@ export function proxy(path: string, options: ProxyOptions): RouteTree {
     r.put('/*rest', { body, handler }),
     r.patch('/*rest', { body, handler }),
   ]);
+}
+
+function baseOf(path: string, target: ProxyOptions['target']): () => URL {
+  if (typeof target === 'function') {
+    return () => baseUrl(path, target());
+  }
+  const base = baseUrl(path, target);
+  return () => base;
+}
+
+function baseUrl(path: string, target: string): URL {
+  const url = URL.parse(target);
+  if (url === null || !/^https?:$/.test(url.protocol)) {
+    throw new TypeError(
+      `The target of proxy('${path}') has to be an HTTP URL, such as http://weather:3000.`,
+    );
+  }
+  return url;
 }
 
 function upstreamUrl(base: URL, request: HttpRequest, rest: string): URL {

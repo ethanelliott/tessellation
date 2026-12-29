@@ -656,6 +656,19 @@ under `path`, keeping the rest of the path as sent and the query:
 option is for an upstream route with another method, such as a POST that answers
 with the event stream of a GET.
 
+`target` can be a function, which runs for each request in the injection context, so
+that the address comes from the settings:
+
+```ts
+proxy('/weather', {
+  name: 'weather',
+  target: () => inject(ServicesConfig).weather,
+}),
+```
+
+Check the address in the settings with `z.url({ protocol: /^https?$/ })`, so that the
+application doesn't start with a wrong one.
+
 The answer streams back, server-sent events included, and the upstream
 request is aborted when the client goes away. Request bodies stream too (up to
 `bodyLimit`). A redirect goes back to the client; the server doesn't follow it.
@@ -672,6 +685,8 @@ upstream's URL without the query.
 If the upstream can't be reached the answer is a 502 (`upstream_unreachable`).
 If it hasn't sent its headers within `timeout` (default 30s) the answer is a
 504 (`upstream_timeout`). The log says which host it was; the answer doesn't.
+With a `name`, the answer and the client span say which upstream it was: "The weather
+service could not be reached."
 
 ## Server-rendered HTML
 
