@@ -75,6 +75,8 @@ http:
   websocket: { maxPayload: 64kb }
 ```
 
+- A route or a group that waits for something slow sets its own
+  `requestTimeout`, so keep this one short.
 - `bodyLimit` applies to JSON and form bodies. A route or a group that takes
   more sets its own `bodyLimit`, so keep this one small. `upload({ limit })`
   sets the limit for a streamed upload, and `z.file().max()` for a file in a form.

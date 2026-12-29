@@ -191,6 +191,7 @@ export {
   reply,
   type ReplyInit,
 } from './lib/reply.js';
+export type { RequestTimeoutOption } from './lib/request-timeout-option.js';
 export {
   HttpRequest,
   type OutgoingResponse,

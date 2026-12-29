@@ -12,6 +12,7 @@ import { checkIdempotent } from './idempotency.js';
 import { jsonSchemaOf } from './json-schema.js';
 import { checkParams } from './params-check.js';
 import { type PlainReplies, plainReplies } from './plain-reply.js';
+import { ownRequestTimeout } from './request-timeout-option.js';
 import { checkCached } from './response-cache.js';
 import type { RouteDocs } from './route-docs.js';
 import { parsePattern } from './router.js';
@@ -48,6 +49,7 @@ export interface CompiledRoute {
   readonly bodyTypes: readonly BodyType[];
   readonly upload: UploadBody | undefined;
   readonly bodyLimit: number | undefined;
+  readonly requestTimeout: number | undefined;
   readonly responses: ReadonlyMap<number, Schema>;
   readonly plain: PlainReplies;
   readonly middleware: readonly Middleware[];
@@ -81,6 +83,7 @@ interface Scope {
   tool: ToolOptions | undefined;
   traced: boolean;
   bodyLimit: number | undefined;
+  requestTimeout: number | undefined;
 }
 
 export function compileRoutes(
@@ -99,6 +102,7 @@ export function compileRoutes(
     tool: undefined,
     traced: true,
     bodyLimit: undefined,
+    requestTimeout: undefined,
   };
 
   for (const tree of trees) {
@@ -150,6 +154,8 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     tool: toolOptions(node.options.tool, scope.tool),
     traced: node.options.trace ?? scope.traced,
     bodyLimit: ownBodyLimit(node.options, path) ?? scope.bodyLimit,
+    requestTimeout:
+      ownRequestTimeout(node.options, path) ?? scope.requestTimeout,
   };
 }
 
@@ -214,6 +220,10 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     bodyTypes: upload === undefined ? bodyTypes(node) : [],
     upload,
     bodyLimit: upload?.limit ?? scope.bodyLimit,
+    requestTimeout:
+      upload === undefined || options.requestTimeout !== undefined
+        ? scope.requestTimeout
+        : 0,
     responses,
     plain: plainReplies(responses),
     middleware,

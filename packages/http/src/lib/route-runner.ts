@@ -35,7 +35,7 @@ export class RouteRunner {
   private readonly errors: ErrorResponder;
   private readonly logger: Logger;
   private readonly requestTimeout: number;
-  private readonly deadlines: RequestDeadlines;
+  private readonly deadlines = new Map<number, RequestDeadlines>();
   private readonly bodyLimit: number;
   private readonly checks: ResponseChecks | undefined;
 
@@ -43,7 +43,6 @@ export class RouteRunner {
     this.errors = options.errors;
     this.logger = options.logger;
     this.requestTimeout = options.requestTimeout;
-    this.deadlines = new RequestDeadlines(options.requestTimeout);
     this.bodyLimit = options.bodyLimit;
     this.checks = options.checkResponses ? new ResponseChecks() : undefined;
   }
@@ -88,11 +87,14 @@ export class RouteRunner {
   }
 
   withTimeout(work: Promise<Reply>, call: RouteCall): Promise<Reply> {
-    if (this.requestTimeout === 0 || call.route.upload !== undefined) {
+    const timeout = this.timeoutOf(call);
+    if (timeout === 0) {
       return work;
     }
     return new Promise((resolve, reject) => {
-      const done = this.deadlines.add(() => resolve(this.timedOut(call)));
+      const done = this.deadlinesAfter(timeout).add(() =>
+        resolve(this.timedOut(call)),
+      );
       work.then(
         (reply) => {
           done();
@@ -106,12 +108,26 @@ export class RouteRunner {
     });
   }
 
-  private timedOut({ request, route, scope }: RouteCall): Reply {
+  private timeoutOf({ route }: RouteCall): number {
+    return route.requestTimeout ?? this.requestTimeout;
+  }
+
+  private deadlinesAfter(timeout: number): RequestDeadlines {
+    let deadlines = this.deadlines.get(timeout);
+    if (deadlines === undefined) {
+      deadlines = new RequestDeadlines(timeout);
+      this.deadlines.set(timeout, deadlines);
+    }
+    return deadlines;
+  }
+
+  private timedOut(call: RouteCall): Reply {
+    const { request, route, scope } = call;
     scope.abort(new DOMException('The request timed out.', 'TimeoutError'));
     this.logger.warn('Request timed out', {
       method: request.method,
       route: route.path,
-      timeoutMs: this.requestTimeout,
+      timeoutMs: this.timeoutOf(call),
     });
     const error = serviceUnavailable('The request timed out.', {
       code: 'request_timeout',

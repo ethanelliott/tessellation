@@ -15,6 +15,7 @@ import {
 import type { HandlerResult, ResponseSchemas } from './handler-result.js';
 import { messageCodec } from './message-codec.js';
 import type { Reply } from './reply.js';
+import type { RequestTimeoutOption } from './request-timeout-option.js';
 import type { HttpRequest } from './request.js';
 import type { RouteDocs } from './route-docs.js';
 import type { SseOptions, StreamCleanup } from './streaming.js';
@@ -88,7 +89,7 @@ export interface RouteOptions<
   BodySchema,
   Response,
 >
-  extends RouteDocs, TraceOption, BodyLimitOption {
+  extends RouteDocs, TraceOption, BodyLimitOption, RequestTimeoutOption {
   /** Validates (and may convert) this route's own path parameters. */
   params?: ParamsSchema;
   query?: QuerySchema;
@@ -124,7 +125,7 @@ export interface RouteOptions<
 }
 
 export interface GroupOptions<ParamsSchema>
-  extends TraceOption, BodyLimitOption {
+  extends TraceOption, BodyLimitOption, RequestTimeoutOption {
   /** Validates the group's own path parameters, for every route inside. */
   params?: ParamsSchema;
   /** The API versions the routes inside are in, narrowed by their own. */
@@ -231,7 +232,8 @@ export interface WebSocketRouteOptions<
   ) => Data | Promise<Data>;
 }
 
-interface ErasedRouteOptions extends RouteDocs, TraceOption, BodyLimitOption {
+interface ErasedRouteOptions
+  extends RouteDocs, TraceOption, BodyLimitOption, RequestTimeoutOption {
   readonly params?: Schema;
   readonly query?: Schema;
   readonly body?: Schema | UploadBody;
