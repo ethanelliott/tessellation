@@ -1,5 +1,4 @@
 import type { Logger } from '../logging/logger.js';
-import type { Counter } from '../metrics/metrics.js';
 import { backoff, pause } from '../util/timing.js';
 import {
   attemptConnection,
@@ -19,36 +18,64 @@ export interface ConnectionSetup {
   readonly run: (context: ConnectionContext) => Promise<void>;
   readonly timing: ConnectionTiming;
   readonly log: Logger;
-  readonly drops: Counter;
+  readonly metricLabel: string;
+  readonly onDrop: () => void;
+  readonly previous: Promise<void> | undefined;
 }
 
 export class SupervisedConnection {
   private readonly stopping = new AbortController();
-  private readonly ended: Promise<void>;
+  readonly ended: Promise<void>;
   private reportedDown = false;
   private current: ConnectionStatus;
 
   constructor(private readonly setup: ConnectionSetup) {
-    const { name, drops } = setup;
     this.current = {
-      name,
+      name: setup.name,
       state: 'connecting',
       since: new Date(),
       lastError: undefined,
     };
-    drops.inc({ connection: name }, 0);
-    this.ended = this.keepConnected();
+    this.ended = this.run();
   }
 
   get status(): ConnectionStatus {
     return this.current;
   }
 
+  get metricLabel(): string {
+    return this.setup.metricLabel;
+  }
+
+  isLeaving(): boolean {
+    return this.isStopping() || this.current.state === 'stopped';
+  }
+
   stop(): Promise<void> {
+    if (!this.isLeaving()) {
+      this.enter('stopping');
+    }
     this.stopping.abort(
       new DOMException('The connection was stopped.', 'AbortError'),
     );
     return this.ended;
+  }
+
+  private async run(): Promise<void> {
+    if (this.setup.previous !== undefined) {
+      await this.afterPrevious(this.setup.previous);
+    }
+    await this.keepConnected();
+    this.enter('stopped');
+  }
+
+  private async afterPrevious(previous: Promise<void>): Promise<void> {
+    if (await takesLongerThan(LEAVING_TIME, previous)) {
+      this.setup.log.warn(
+        'Waiting for the connection of the same name that was stopped, which is still running',
+      );
+    }
+    await previous;
   }
 
   private async keepConnected(): Promise<void> {
@@ -75,7 +102,6 @@ export class SupervisedConnection {
       ]);
       failures += 1;
     }
-    this.enter('stopped');
   }
 
   private isStopping(): boolean {
@@ -98,10 +124,10 @@ export class SupervisedConnection {
   }
 
   private wentDown({ error, upForMs }: FinishedAttempt): void {
-    const { log, drops, name } = this.setup;
+    const { log, onDrop } = this.setup;
     this.enter('waiting', error);
     if (upForMs !== undefined) {
-      drops.inc({ connection: name });
+      onDrop();
       log.warn('Connection lost', { err: error });
     } else if (this.reportedDown) {
       log.debug('Still not connected', { err: error });
@@ -112,17 +138,23 @@ export class SupervisedConnection {
   }
 
   private async leave({ runEnded }: FinishedAttempt): Promise<void> {
-    const left = new AbortController();
-    const late = pauseUnlessStopped(LEAVING_TIME, left.signal).then(
-      () => 'late',
-    );
-    if ((await Promise.race([runEnded, late])) === 'late') {
+    if (await takesLongerThan(LEAVING_TIME, runEnded)) {
       this.setup.log.warn(
         'A silent connection is still running although its signal aborted, and gets a new one beside it',
       );
     }
-    left.abort();
   }
+}
+
+async function takesLongerThan(
+  ms: number,
+  work: Promise<unknown>,
+): Promise<boolean> {
+  const done = new AbortController();
+  const late = pauseUnlessStopped(ms, done.signal).then(() => true);
+  const isLate = await Promise.race([work.then(() => false), late]);
+  done.abort();
+  return isLate;
 }
 
 async function pauseUnlessStopped(

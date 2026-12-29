@@ -1257,8 +1257,8 @@ provideConnection({
 - `readiness: true` makes the application ready only while the connection is up.
 
 `inject(Connections).status('sensor-feed')` says whether it is `connecting`, `up`,
-`waiting` to try again or `stopped`, since when, and what went wrong last. Without
-a name, it lists all of them. The metrics `connection_up` and
+`waiting` to try again, `stopping` or `stopped`, since when, and what went wrong
+last. Without a name, it lists all of them. The metrics `connection_up` and
 `connection_drops_total` have the name as `connection`. The log has a line when a
 connection comes up and when it is lost, not for each attempt.
 
@@ -1269,9 +1269,16 @@ it:
 ```ts
 const stop = inject(Connections).start({
   name: `device-${device.id}`,
+  metricLabel: 'device',
   run: (connection) => inject(Devices).follow(device, connection),
 });
 ```
+
+- `stop()` resolves once `run` has ended, but you don't have to wait for it to use
+  the name again. The new connection starts when the old one has ended.
+- One that was stopped is forgotten after 5 minutes, with its metrics.
+- `metricLabel` makes connections count together, so that each device doesn't add
+  metrics of its own. `connection_up` is then how many of them are up.
 
 Every instance keeps its own connection. For one that only a single instance may
 have, see [`provideLeaderTask()`](#locks).
