@@ -1,3 +1,5 @@
+const LONGEST_TIMER = 2 ** 31 - 1;
+
 interface Deadline {
   readonly at: number;
   readonly expire: () => void;
@@ -21,7 +23,7 @@ export class RequestDeadlines {
   }
 
   private wakeIn(delay: number): void {
-    this.timer = setTimeout(this.expireDue, delay);
+    this.timer = setTimeout(this.expireDue, Math.min(delay, LONGEST_TIMER));
     this.timer.unref();
   }
 

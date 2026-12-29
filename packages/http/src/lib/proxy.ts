@@ -59,7 +59,11 @@ export interface ForwardOptions {
   cookies?: boolean;
   /** Headers set on the upstream request, such as a service's own credentials. */
   headers?: Record<string, string>;
-  /** How long to wait for the upstream's response headers; then 504. Defaults to 30s. The body may take longer. */
+  /**
+   * How long to wait for the upstream's response headers; then 504. Defaults
+   * to 30s. The body may take longer. The `requestTimeout` of the route has to
+   * be longer, or it ends the request first.
+   */
   timeout?: settings.Duration;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;

@@ -39,6 +39,7 @@ import {
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 import { negotiateEncoding } from './accept-encoding.js';
+import { compileRoutes } from './compile.js';
 
 const TRANSPORTS = await testTransports();
 
@@ -299,6 +300,61 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       await expect.poll(() => destroyed).toBe(true);
 
       expect(await (await fetch(`${url}/slow/fast`)).text()).toBe('fast');
+    });
+
+    it('takes the timeout of the route or its group instead', async () => {
+      const wait = {
+        handler: async (): Promise<string> => {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          return 'done';
+        },
+      };
+      const tree = routes('/', (r) => [
+        r.get('/global', wait),
+        r.get('/long', { requestTimeout: '10s', ...wait }),
+        r.get('/endless', { requestTimeout: 0, ...wait }),
+        r.get('/longest', { requestTimeout: '100d', ...wait }),
+        r.group('/group', { requestTimeout: '10s' }, (r) => [
+          r.get('/', wait),
+          r.get('/short', { requestTimeout: 20, ...wait }),
+        ]),
+        r.group('/short', { requestTimeout: 20 }, (r) => [
+          r.post('/upload', { body: upload(), ...wait }),
+          r.post('/short-upload', {
+            requestTimeout: 20,
+            body: upload(),
+            ...wait,
+          }),
+        ]),
+      ]);
+      const { url, logs } = await start(transport, [tree], {
+        config: { requestTimeout: 50 },
+      });
+      const status = async (path: string, method = 'GET'): Promise<number> =>
+        (await fetch(`${url}${path}`, { method })).status;
+
+      expect(
+        await Promise.all([
+          status('/global'),
+          status('/long'),
+          status('/endless'),
+          status('/longest'),
+          status('/group'),
+          status('/group/short'),
+          status('/short/upload', 'POST'),
+          status('/short/short-upload', 'POST'),
+        ]),
+      ).toEqual([503, 200, 200, 200, 200, 503, 200, 503]);
+      expect(
+        logs
+          .filter(({ message }) => message === 'Request timed out')
+          .map(({ fields }) => fields['timeoutMs']),
+      ).toEqual([20, 20, 50]);
+      expect(() =>
+        compileRoutes([
+          routes('/api', { requestTimeout: 'soon' as never }, () => []),
+        ]),
+      ).toThrow('Invalid requestTimeout of /api "soon"');
     });
 
     it('times handlers out after 30s by default, but not uploads', async () => {

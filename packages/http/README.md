@@ -124,6 +124,29 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
   What a transform returns is sent whole, since its schema doesn't say what
   that is: use `transform(…).pipe(Item)` to declare it.
 
+### Slow routes
+
+A handler that takes longer than `http.requestTimeout`, `30s` by default, is answered
+with a 503, and the `signal` of its request aborts. Give a route that waits for
+something slow a `requestTimeout` of its own, so that the others stay short. On a
+group it applies to every route inside:
+
+```ts
+r.group('/assistant', { requestTimeout: '6m' }, (r) => [
+  r.post('/summary', {
+    body: Summary,
+    handler: ({ body, signal }) => inject(Assistant).summary(body, { signal }),
+  }),
+]);
+```
+
+- It has to be longer than the `timeout` of what the handler waits for, such as an
+  HTTP client or `forward()`.
+- Middleware counts too, and so does the time that the body takes to arrive. A
+  streamed answer doesn't: the limit is for its start.
+- Routes that stream an `upload()` have no limit, unless they set one themselves.
+- `0` is no limit.
+
 ## Errors
 
 Every error is answered with RFC 9457 problem details:
@@ -684,7 +707,9 @@ upstream's URL without the query.
 
 If the upstream can't be reached the answer is a 502 (`upstream_unreachable`).
 If it hasn't sent its headers within `timeout` (default 30s) the answer is a
-504 (`upstream_timeout`). The log says which host it was; the answer doesn't.
+504 (`upstream_timeout`). For a longer `timeout`, raise the
+[`requestTimeout`](#slow-routes) of the route or its group above it too, or that
+answers with a 503 first. The log says which host it was; the answer doesn't.
 With a `name`, the answer and the client span say which upstream it was: "The weather
 service could not be reached."
 
