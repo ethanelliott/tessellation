@@ -117,6 +117,7 @@ export class Listener implements AsyncDisposable {
   private async open(): Promise<Connection> {
     const client = new pg.Client({
       ...this.options,
+      password: this.options.password,
       query_timeout: QUERY_TIMEOUT,
     });
     const queries = new OneAtATime(client);
