@@ -401,11 +401,21 @@ describe.each(TRANSPORTS)('Streaming over %s', (transport) => {
     await expect.poll(() => rides.subscriberCount).toBe(0);
   });
 
-  it('ends event streams when the server shuts down', async () => {
+  it.each([
+    ['sse()', () => sse(() => undefined)],
+    [
+      'stream()',
+      () =>
+        stream(
+          new ReadableStream<string>({
+            start: (controller) => controller.enqueue(':\n\n'),
+          }),
+          { contentType: 'text/event-stream; charset=utf-8' },
+        ),
+    ],
+  ])('ends events of %s when the server shuts down', async (_, handler) => {
     const { app, url } = await start(
-      routes('/', (r) => [
-        r.get('/events', { handler: () => sse(() => undefined) }),
-      ]),
+      routes('/', (r) => [r.get('/events', { handler })]),
       config,
     );
     const response = await fetch(`${url}/events`);

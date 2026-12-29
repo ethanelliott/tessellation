@@ -11,7 +11,12 @@ import type { Reply } from './reply.js';
 import type { Delivery } from './request-scope.js';
 import type { HttpRequest, ResponseSink, ResponseStream } from './request.js';
 import type { StreamCompressor } from './stream-compressor.js';
-import { EventStreamBody, StreamBody, type StreamChunk } from './streaming.js';
+import {
+  EventStreamBody,
+  isEventStream,
+  StreamBody,
+  type StreamChunk,
+} from './streaming.js';
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const INVALID_HEADER_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
@@ -186,7 +191,7 @@ export class ResponseWriter {
     { headers, status }: Outgoing,
     body: StreamBody,
   ): StreamCompressor | undefined {
-    const events = /^text\/event-stream\b/i.test(headers['content-type']);
+    const events = isEventStream(headers['content-type']);
     const wanted =
       !events || (body instanceof EventStreamBody && body.compress);
     return wanted && status !== 204 && status !== 304

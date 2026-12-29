@@ -29,6 +29,7 @@ import {
   routes,
   type RouteTree,
   unauthorized,
+  upload,
 } from '../index.js';
 import { testTransports } from '../test-support/transports.js';
 
@@ -269,6 +270,45 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     expect(new TextDecoder().decode(value)).toBe('data: first\n\n');
     controller.abort();
     await expect(closed.promise).resolves.toBeUndefined();
+  });
+
+  it('asks upstream with another method, without the body', async () => {
+    const { url, seen } = await upstream();
+    const base = await start(
+      routes('/', (r) => [
+        r.post('/events', {
+          handler: (context) => forward(context, `${url}/`, { method: 'GET' }),
+        }),
+        r.post('/uploads', {
+          body: upload(),
+          handler: (context) => forward(context, `${url}/`, { method: 'GET' }),
+        }),
+        r.get('/refresh', {
+          handler: (context) => forward(context, `${url}/`, { method: 'POST' }),
+        }),
+      ]),
+      transport,
+    );
+    const post = { method: 'POST', body: '{"a":1}' };
+
+    for (const [path, init] of [
+      ['/events', post],
+      ['/uploads', post],
+      ['/refresh', {}],
+    ] as const) {
+      const response = await fetch(`${base}${path}`, {
+        ...init,
+        headers: { 'content-type': 'application/json' },
+      });
+      expect(await response.text()).toBe('ok');
+    }
+
+    expect(seen.map(({ method, body }) => [method, body])).toEqual([
+      ['GET', ''],
+      ['GET', ''],
+      ['POST', ''],
+    ]);
+    expect(seen[0]?.headers).not.toHaveProperty('content-type');
   });
 
   it('answers 502 when the upstream is unreachable and 504 when it is slow', async () => {
