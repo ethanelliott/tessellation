@@ -94,7 +94,7 @@ interface Received {
 
 const keys = createPushKeys();
 
-async function start(): Promise<{
+async function start(timeout = '10s'): Promise<{
   app: TestApplication;
   origin: string;
   received: Received[];
@@ -103,7 +103,7 @@ async function start(): Promise<{
   const app = await createTestApplication({
     config: {
       http: { transport: 'node', port: 0, host: '127.0.0.1' },
-      webPush: { ...keys, timeout: '200ms' },
+      webPush: { ...keys, timeout },
     },
     providers: [
       provideHttp(),
@@ -221,7 +221,6 @@ describe('web push', () => {
       status: 429,
       gone: false,
     });
-    await expect(send('/slow')).rejects.toThrow('did not answer in time');
     await expect(
       push.send(browser.at('http://10.0.0.1/'), 'hi'),
     ).rejects.toThrow('10.0.0.1 could not be reached');
@@ -231,6 +230,14 @@ describe('web push', () => {
     await expect(
       push.send(browser.at(origin), 'hi', { topic: 'no spaces' }),
     ).rejects.toThrow('A push topic');
+  });
+
+  it('throws when the push service does not answer in time', async () => {
+    const { app, origin } = await start('50ms');
+
+    await expect(
+      app.get(WebPush).send(new Browser().at(`${origin}/slow`), 'hi'),
+    ).rejects.toThrow('did not answer in time');
   });
 
   it.each([
