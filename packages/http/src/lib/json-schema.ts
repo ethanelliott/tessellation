@@ -3,6 +3,8 @@ import type { StandardSchemaV1 } from '@tessellation/core';
 import { isJsonObject } from './json.js';
 import { isJsonSchemaObject, type JsonSchema } from './serializer.js';
 
+type ObjectSchema = Exclude<JsonSchema, boolean>;
+
 interface ZodOverride {
   readonly zodSchema: {
     readonly _zod: { readonly def: { readonly type: string } };
@@ -13,7 +15,7 @@ interface ZodOverride {
 export function jsonSchemaOf(
   schema: StandardSchemaV1,
   io: 'input' | 'output',
-): Exclude<JsonSchema, boolean> | undefined {
+): ObjectSchema | undefined {
   const converter: unknown = Reflect.get(schema['~standard'], 'jsonSchema');
   const convert = isJsonObject(converter) ? converter[io] : undefined;
   if (typeof convert !== 'function') {
@@ -28,6 +30,34 @@ export function jsonSchemaOf(
   } catch {
     return undefined;
   }
+}
+
+export function inputSchemaOf(
+  schema: StandardSchemaV1,
+): ObjectSchema | undefined {
+  return withResolvedRoot(jsonSchemaOf(schema, 'input'));
+}
+
+export function outputSchemaOf(
+  schema: StandardSchemaV1,
+): ObjectSchema | undefined {
+  return withResolvedRoot(jsonSchemaOf(schema, 'output'));
+}
+
+function withResolvedRoot(
+  schema: ObjectSchema | undefined,
+): ObjectSchema | undefined {
+  if (schema === undefined) {
+    return undefined;
+  }
+  const rest = { ...schema };
+  delete rest['$schema'];
+  const { $ref: reference, $defs: definitions } = rest;
+  if (typeof reference !== 'string' || !isJsonObject(definitions)) {
+    return rest;
+  }
+  const target = definitions[reference.replace('#/$defs/', '')];
+  return isJsonObject(target) ? { ...target, $defs: definitions } : rest;
 }
 
 function librarySettings(schema: StandardSchemaV1): object {

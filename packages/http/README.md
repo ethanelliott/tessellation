@@ -85,7 +85,9 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
   bring its own routes. `provideHttp()` serves every tree provided, under its
   `prefix`.
 - Path params are typed from the path (`/:id`, `/*rest`) or a `params` schema.
-  A group's params, middleware, providers and tags apply to its children.
+  A group's params, middleware, providers and tags apply to its children. A
+  `params` schema has the parameters of its own path only. Repeating one of a
+  group around it fails on start.
 - `routes('/tasks', { parentParams: ['projectId'] }, ...)` defines a tree that
   needs params from the group it is placed in. They are typed in its
   handlers; placing it elsewhere is a type error and fails on start.
