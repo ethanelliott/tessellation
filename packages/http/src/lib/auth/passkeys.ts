@@ -54,7 +54,7 @@ export interface Passkey {
   /** Unique among all passkeys. */
   readonly id: string;
   readonly userId: string;
-  /** In base64url: as `register()` returned it, or the COSE key that another library stored. */
+  /** The COSE key in base64url, as `register()` returns it. An SPKI key, which it returned before, works too. */
   readonly publicKey: string;
   /** How often it was used, as far as the device tells. */
   readonly counter: number;
@@ -246,9 +246,7 @@ async function register(
   return {
     id,
     userId,
-    publicKey: data.credential.key
-      .export({ format: 'der', type: 'spki' })
-      .toString('base64url'),
+    publicKey: data.credential.publicKey.toString('base64url'),
     counter: data.counter,
     backedUp: data.backedUp,
   };
@@ -340,7 +338,7 @@ function storedKeyOf({ id, publicKey }: Passkey): KeyObject {
     return publicKeyFrom(Buffer.from(publicKey, 'base64url'));
   } catch (error) {
     throw new Error(
-      `The public key stored for the passkey ${id} could not be read: it has to be what register() returned, or a COSE key, in base64url.`,
+      `The public key stored for the passkey ${id} could not be read: it has to be what register() returned, or another COSE key, in base64url.`,
       { cause: error },
     );
   }

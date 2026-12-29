@@ -17,7 +17,7 @@ export interface AuthenticatorData {
   readonly backedUp: boolean;
   readonly counter: number;
   readonly credential:
-    { readonly id: string; readonly key: KeyObject } | undefined;
+    { readonly id: string; readonly publicKey: Buffer } | undefined;
 }
 
 const HEADER_BYTES = 37;
@@ -88,27 +88,25 @@ function credentialOf(bytes: Buffer): AuthenticatorData['credential'] {
   if (length === 0 || length > LONGEST_ID || end > bytes.byteLength) {
     throw new PasskeyError('The credential id is missing or too long.');
   }
+  const { value, end: keyEnd } = decodeCbor(bytes, end);
+  publicKeyOf(value);
   return {
     id: bytes.subarray(2, end).toString('base64url'),
-    key: coseKeyOf(bytes.subarray(end)),
+    publicKey: bytes.subarray(end, keyEnd),
   };
 }
 
 export function publicKeyFrom(bytes: Buffer): KeyObject {
   return bytes.at(0) === DER_SEQUENCE
     ? createPublicKey({ key: bytes, format: 'der', type: 'spki' })
-    : coseKeyOf(bytes);
+    : publicKeyOf(decodeCbor(bytes).value);
 }
 
-function coseKeyOf(bytes: Buffer): KeyObject {
-  const { value } = decodeCbor(bytes);
+function publicKeyOf(value: unknown): KeyObject {
   if (!(value instanceof Map)) {
     throw new PasskeyError('The public key is missing.');
   }
-  return publicKeyOf(value);
-}
-
-function publicKeyOf(key: CborMap): KeyObject {
+  const key: CborMap = value;
   const [type, algorithm, curve] = [key.get(1), key.get(3), key.get(-1)];
   if (type === 2 && algorithm === -7 && curve === 1) {
     return fromJwk({
