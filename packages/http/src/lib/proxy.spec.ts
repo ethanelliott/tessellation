@@ -10,15 +10,19 @@ import type { AddressInfo } from 'node:net';
 import {
   type Application,
   createApplication,
+  defineConfig,
   type FinishedSpan,
+  inject,
   LOG_SINK,
   type LogRecord,
   provide,
+  provideConfig,
   provideConfigValues,
   type Provider,
   provideTracing,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   forward,
@@ -271,6 +275,68 @@ describe.each(TRANSPORTS)('Proxy over %s', (transport) => {
     controller.abort();
     await expect(closed.promise).resolves.toBeUndefined();
   });
+
+  it('reads its target from the settings, and says which upstream failed', async () => {
+    const Services = defineConfig(
+      'services',
+      z.object({ weather: z.url(), gone: z.url(), wrong: z.string() }),
+    );
+    const weather = await upstream();
+    const gone = await upstream();
+    gone.server.close();
+    const slow = await upstream(() => undefined);
+    const spans: FinishedSpan[] = [];
+    const url = await start(
+      routes('/', () => [
+        proxy('/weather', {
+          name: 'weather',
+          target: () => inject(Services).weather,
+        }),
+        proxy('/gone', { name: 'map', target: () => inject(Services).gone }),
+        proxy('/slow', { name: 'mail', target: () => slow.url, timeout: 100 }),
+        proxy('/wrong', { target: () => inject(Services).wrong }),
+      ]),
+      transport,
+      [
+        provideConfig(Services, {
+          weather: `${weather.url}/api`,
+          gone: gone.url,
+          wrong: 'weather:3000',
+        }),
+        provideTracing({ exporters: [{ export: (span) => spans.push(span) }] }),
+        provide(LOG_SINK, { useValue: { write: () => undefined } }),
+      ],
+    );
+    const get = async (path: string): Promise<unknown> => {
+      const response = await fetch(`${url}${path}`);
+      return [response.status, await response.text()];
+    };
+
+    expect(await get('/weather/today?days=7')).toEqual([200, 'ok']);
+    expect(weather.seen[0]?.url).toBe('/api/today?days=7');
+    expect(await rawGet(url, '/weather/a/..%5Cadmin')).toBe(400);
+    expect(await get('/gone/x')).toEqual([
+      502,
+      expect.stringContaining('The map service could not be reached.'),
+    ]);
+    expect(await get('/slow/x')).toEqual([
+      504,
+      expect.stringContaining('The mail service did not answer within 100ms.'),
+    ]);
+    expect(await get('/wrong/x')).toEqual([500, expect.any(String)]);
+    expect(
+      spans.filter(({ kind }) => kind === 'client').map(({ name }) => name),
+    ).toEqual(['proxy GET weather', 'proxy GET map', 'proxy GET mail']);
+  });
+
+  it.each(['${services.weather}', 'weather:3000'])(
+    'refuses the target %s',
+    (target) => {
+      expect(() => proxy('/weather', { target })).toThrow(
+        "The target of proxy('/weather') has to be an HTTP URL",
+      );
+    },
+  );
 
   it('asks upstream with another method, without the body', async () => {
     const { url, seen } = await upstream();
