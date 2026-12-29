@@ -24,6 +24,7 @@ same.
 - [Make retried writes safe](#make-retried-writes-safe)
 - [Accept a file upload](#accept-a-file-upload)
 - [Push live updates](#push-live-updates)
+- [Combine live values with RxJS](#combine-live-values-with-rxjs)
 - [Run a job once across replicas](#run-a-job-once-across-replicas)
 - [Add your own settings](#add-your-own-settings)
 - [Test against a real database](#test-against-a-real-database)
@@ -516,6 +517,84 @@ The subscription ends when the client disconnects. With more than one
 replica, set `topics.backend: redis` or
 `postgres` so a change published on one reaches
 clients connected to the others.
+
+## Combine live values with RxJS
+
+When live values depend on each other, or change more often than anyone can read,
+[RxJS](https://rxjs.dev) saves you the timers and the bookkeeping. Let one pipeline
+read from topics and publish into another topic, and let clients subscribe to that
+one:
+
+```ts
+import {
+  auditTime,
+  combineLatest,
+  fromEvent,
+  map,
+  Observable,
+  of,
+  takeUntil,
+} from 'rxjs';
+
+const fromTopic = <T>(topic: TopicSource<T, never>) =>
+  new Observable<T>((subscriber) =>
+    topic.subscribe((value) => subscriber.next(value)),
+  );
+
+const whenAborted = (signal: AbortSignal) =>
+  signal.aborted ? of(signal) : fromEvent(signal, 'abort');
+
+export const Prices = defineTopic<number>('prices', { replay: true });
+export const Rates = defineTopic<number>('rates', { replay: true });
+export const Quotes = defineTopic<{ total: number }>('quotes', {
+  replay: true,
+});
+
+export const provideQuotes = () => [
+  provideLocks(),
+  provideLeaderTask({
+    name: 'quotes',
+    retry: '1s',
+    run: ({ signal }) => {
+      const quotes = inject(Quotes);
+      return combineLatest([
+        fromTopic(inject(Prices)),
+        fromTopic(inject(Rates)),
+      ])
+        .pipe(
+          auditTime(250),
+          map(([price, rate]) => ({ total: price * rate })),
+          takeUntil(whenAborted(signal)),
+        )
+        .forEach((quote) => {
+          quotes.publish(quote);
+        });
+    },
+  }),
+];
+
+r.get('/quotes/events', {
+  handler: () =>
+    sse((events) => events.subscribe(inject(Quotes), { event: 'quote' })),
+});
+```
+
+- **One pipeline for all clients** makes and encodes each value once.
+- **`provideLeaderTask()`** runs it on one replica, so that each value is published
+  once. When an operator throws, it logs the error and starts the pipeline again.
+  With more than one replica or process, `topics.backend` and `locks.backend` both
+  need a shared backend, such as `redis` or `postgres`.
+- **End it with `forEach()`**, not `subscribe()`. An error that `subscribe()` has no
+  handler for shuts the application down.
+- **Call `inject()` before the pipeline**, and leave `principal()` out of it.
+  Operators run wherever a value is published, which may be another user's request.
+  Choose what a client may see with the `filter` of `events.subscribe()`.
+
+Handlers that answer once are simpler with `async` and `await`. Don't send files or
+many rows through an Observable: it doesn't wait for a slow client, so all of them
+end up in memory. [Stream them](../packages/http#streaming-and-server-sent-events)
+from an async iterable instead. This is RxJS 7; the beta of version 9 has no
+`.pipe()`.
 
 ## Run a job once across replicas
 
