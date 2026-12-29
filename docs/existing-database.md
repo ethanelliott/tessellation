@@ -104,6 +104,8 @@ changes are usual:
 | An enum type                  | Becomes `text`, for `oneOf()`. The type itself stays.                                                                                                                    |
 | `serial`                      | Becomes an identity column for `id()`, which goes on from the highest key.                                                                                               |
 | `timestamp without time zone` | Becomes `timestamp with time zone`. See below for how to keep it.                                                                                                        |
+| `real`                        | Becomes `double precision`, with the numbers as they were shown. See below for how to keep it.                                                                           |
+| `smallint`                    | Becomes `integer`. See below for how to keep it.                                                                                                                         |
 | A default that isn't defined  | Is dropped. Keep it with `default()`, `defaultNow()` or [`defaultSql()`](../packages/orm#tables), above all while the old version of the application still inserts rows. |
 
 **Check how times are converted.** A `timestamp without time zone` doesn't say
@@ -122,6 +124,14 @@ zone:
 ```ts
 createdAt: createdAt({ timeZone: false }),
 startsAt: timestamp({ timeZone: false }),
+```
+
+`size` does the same for numbers: it keeps a `real`, which has 4 bytes, and a
+`smallint`, which has 2:
+
+```ts
+weight: real({ size: 4 }),
+age: integer({ size: 2 }),
 ```
 
 Remove the option when the old application is gone, and `generate` writes the

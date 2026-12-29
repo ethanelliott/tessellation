@@ -102,6 +102,10 @@ for a table that another ORM made, and its times are read and written as UTC.
 `createdAt()`, `updatedAt()` and `deletedAt()` take the option too. It changes
 nothing on SQLite and Oracle.
 
+`real({ size: 4 })` and `integer({ size: 2 })` are PostgreSQL's 4-byte `real` and
+`smallint`, for a table that another tool made. A `real` keeps about 7 digits, where
+`real()` alone is `double precision`. They change nothing on SQLite and Oracle.
+
 `text({ long: true })` holds more than 4000 bytes on Oracle, and is the same as
 `text()` elsewhere. Oracle neither sorts nor indexes it.
 

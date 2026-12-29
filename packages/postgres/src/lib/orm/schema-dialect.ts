@@ -200,6 +200,9 @@ function conversion(column: string, from: string, to: string): string {
   if (from.endsWith('[]') && (to === 'jsonb' || to === 'json')) {
     return `to_${to}(${column})`;
   }
+  if (gainsDigits(from, to)) {
+    return `${column}::text::${to}`;
+  }
   if (!crossesZones(from, to)) {
     return `${column}::${to}`;
   }
@@ -212,6 +215,10 @@ function conversion(column: string, from: string, to: string): string {
 
 const ZONED = /^timestamp(?:\(\d\))? with time zone$/;
 const ZONELESS = /^(?:date|timestamp(?:\(\d\))? without time zone)$/;
+
+function gainsDigits(from: string, to: string): boolean {
+  return /^real(?:\[\])?$/.test(from) && /^(?:double|numeric)/.test(to);
+}
 
 function crossesZones(from: string, to: string): boolean {
   return (
