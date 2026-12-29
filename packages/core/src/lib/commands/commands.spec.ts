@@ -32,6 +32,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   process.exitCode = undefined;
 });
@@ -212,6 +213,7 @@ describe('bootstrapApplication() with run', () => {
   });
 
   it('lets a command finish after a signal, for as long as a shutdown may take', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const exit = vi
       .spyOn(process, 'exit')
       .mockImplementation(() => undefined as never);

@@ -39,6 +39,8 @@ export interface BootstrapOptions extends ApplicationOptions {
 /**
  * Creates and starts an application, stopping it gracefully on a signal. A
  * second signal exits immediately. Failed startup or shutdown sets exit code 1.
+ * A process that something still keeps running 5 seconds after it stopped on a
+ * signal logs a warning and exits.
  *
  * With `application.processes` above 1, this process starts that many copies
  * of itself, which run the application, and replaces one that exits. Here it
@@ -167,7 +169,9 @@ function processCount(app: Application): number {
   }
 }
 
-function logger(app: Application): Pick<Logger, 'info' | 'error' | 'fatal'> {
+function logger(
+  app: Application,
+): Pick<Logger, 'info' | 'warn' | 'error' | 'fatal'> {
   try {
     return app.injector.get(Logger).child('application');
     // eslint-disable-next-line tessellation/require-error-cause -- with no Logger, the application failed before providing one; that failure is what gets reported.
@@ -175,6 +179,6 @@ function logger(app: Application): Pick<Logger, 'info' | 'error' | 'fatal'> {
     const write = (message: string, fields?: object | Error): void =>
       // eslint-disable-next-line no-console -- the fallback when there is no Logger.
       console.error(message, fields);
-    return { info: write, error: write, fatal: write };
+    return { info: write, warn: write, error: write, fatal: write };
   }
 }
