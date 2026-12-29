@@ -1,3 +1,9 @@
+## 4.1.1 (2026-12-29)
+
+### 🩹 Fixes
+
+- **postgres:** keep the numbers of a real column when its type changes ([#361](https://github.com/ethanelliott/tessellation/pull/361))
+
 ## 4.1.0 (2026-12-29)
 
 This was a version bump only for orm to align it with other projects, there were no code changes.

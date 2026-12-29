@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/cli",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "description": "The Tessellation command line: scaffold a new application, and run it in development with restarts on change.",
   "keywords": [
     "tessellation",

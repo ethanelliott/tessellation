@@ -1,3 +1,10 @@
+## 4.1.1 (2026-12-29)
+
+### 🩹 Fixes
+
+- **http:** end event streams of stream() when the server shuts down ([#360](https://github.com/ethanelliott/tessellation/pull/360))
+- **postgres:** keep the numbers of a real column when its type changes ([#361](https://github.com/ethanelliott/tessellation/pull/361))
+
 ## 4.1.0 (2026-12-29)
 
 ### 🚀 Features

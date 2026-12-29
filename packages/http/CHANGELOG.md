@@ -1,3 +1,9 @@
+## 4.1.1 (2026-12-29)
+
+### 🩹 Fixes
+
+- **http:** end event streams of stream() when the server shuts down ([#360](https://github.com/ethanelliott/tessellation/pull/360))
+
 ## 4.1.0 (2026-12-29)
 
 ### 🚀 Features
