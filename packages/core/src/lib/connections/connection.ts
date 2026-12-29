@@ -26,13 +26,19 @@ export interface ConnectionDefinition {
   readonly settledAfter?: Duration;
   /** Without a call to `up()` or `alive()` for this long, the connection counts as dropped, also while it connects. By default, it may stay silent. */
   readonly silentAfter?: Duration;
+  /**
+   * The `connection` label of its metrics. Defaults to its name. Connections
+   * with the same label count together, such as `device` for each device.
+   */
+  readonly metricLabel?: string;
 }
 
-export type ConnectionState = 'connecting' | 'up' | 'waiting' | 'stopped';
+export type ConnectionState =
+  'connecting' | 'up' | 'waiting' | 'stopping' | 'stopped';
 
 export interface ConnectionStatus {
   readonly name: string;
-  /** `waiting` is the time between a drop and the next attempt. */
+  /** `waiting` is the time between a drop and the next attempt, and `stopping` the time until `run` has ended. */
   readonly state: ConnectionState;
   /** When it got into this state. */
   readonly since: Date;

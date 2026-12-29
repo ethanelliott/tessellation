@@ -353,6 +353,123 @@ describe('Connections', () => {
     );
   });
 
+  it('starts a name again as soon as it is stopped, once the old one has ended', async () => {
+    const app = await started();
+    const connections = app.get(Connections);
+    const state = (): string | undefined => connections.status('device')?.state;
+    const goodbyes: PromiseWithResolvers<undefined>[] = [];
+    const running: number[] = [];
+    let attempts = 0;
+    const device = {
+      name: 'device',
+      run: async ({ signal, up }: ConnectionContext): Promise<void> => {
+        attempts += 1;
+        running.push(attempts);
+        up();
+        const goodbye = Promise.withResolvers<undefined>();
+        goodbyes.push(goodbye);
+        await new Promise((resolve) => {
+          signal.addEventListener('abort', resolve);
+        });
+        await goodbye.promise;
+        running.shift();
+      },
+    };
+
+    const stopFirst = connections.start(device);
+    expect(state()).toBe('up');
+    const first = stopFirst();
+    expect(state()).toBe('stopping');
+
+    const stopSecond = connections.start(device);
+    expect(state()).toBe('connecting');
+    const second = stopSecond();
+    expect(state()).toBe('stopping');
+    connections.start(device);
+    expect(() => connections.start(device)).toThrow('is already running');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(running).toEqual([1]);
+    expect(state()).toBe('connecting');
+    expect(logged.at(-1)).toContain('Waiting for the connection of the same');
+
+    goodbyes[0].resolve(undefined);
+    await Promise.all([first, second]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(running).toEqual([2]);
+    expect(state()).toBe('up');
+
+    const stopping = app.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state()).toBe('stopping');
+    goodbyes[1].resolve(undefined);
+    await stopping;
+    expect(state()).toBe('stopped');
+  });
+
+  it('waits for an old one when the application stops before it has ended', async () => {
+    const app = await started();
+    const connections = app.get(Connections);
+    const goodbye = Promise.withResolvers<undefined>();
+    const run = async (): Promise<void> => {
+      await goodbye.promise;
+    };
+    void connections.start({ name: 'device', run })();
+    connections.start({ name: 'device', run });
+
+    let isStopped = false;
+    const stopping = app.stop().then(() => (isStopped = true));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(isStopped).toBe(false);
+    goodbye.resolve(undefined);
+    await stopping;
+  });
+
+  it('forgets what was stopped after 5 minutes, but not what has its name', async () => {
+    const app = await started();
+    const connections = app.get(Connections);
+    const names = (): string[] => connections.status().map(({ name }) => name);
+    for (const name of ['one', 'two']) {
+      const line = new Line();
+      const stop = connections.start({ name, run: line.run });
+      line.connection.up();
+      await line.drop();
+      await stop();
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    connections.start({ name: 'two', run: new Line().run });
+
+    expect(names()).toEqual(['one', 'two']);
+    expect(await metric(app, 'connection_drops_total')).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(names()).toEqual(['two']);
+    expect(connections.status('one')).toBeUndefined();
+    expect(await metric(app, 'connection_drops_total')).toEqual([
+      expect.stringMatching(/connection="two".* 1$/),
+    ]);
+  });
+
+  it('counts connections with the same metricLabel together', async () => {
+    const app = await started();
+    const lines = [new Line(), new Line(), new Line()];
+    lines.forEach((line, index) => {
+      app.get(Connections).start({
+        name: `device-${index}`,
+        metricLabel: 'device',
+        run: line.run,
+      });
+      line.connection.up();
+    });
+    await lines[0].drop();
+
+    expect(await metric(app, 'connection_up')).toEqual([
+      expect.stringMatching(/connection="device".* 2$/),
+    ]);
+    expect(await metric(app, 'connection_drops_total')).toEqual([
+      expect.stringMatching(/connection="device".* 1$/),
+    ]);
+  });
+
   it('runs in the injection context, and outside the request that starts it', async () => {
     const Request = new AsyncContext<string>('request');
     const app = await started();
