@@ -1170,6 +1170,10 @@ again. `domain` has to be the domain (`rpID`) they were made for. From
 Leave `userHandle` out for passkeys that `register()` returns: theirs is the
 `userId`.
 
+The other library can use the passkeys that `register()` returns too, such as after a
+rollback: their `publicKey` is the same COSE key, in base64url. Up to version 4.1.1 it
+was an SPKI key, which `login()` still accepts, but other libraries don't.
+
 ### Issuing tokens
 
 `jwtSigner()` issues tokens that `jwtAuth()` accepts, valid for 15 minutes

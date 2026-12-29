@@ -129,11 +129,13 @@ interface Changes {
   readonly counter?: number;
   readonly userHandle?: string;
   readonly crossOrigin?: boolean;
+  readonly extensions?: Map<string, unknown>;
 }
 
 interface Device {
   readonly id: string;
   readonly cose: string;
+  readonly spki: string;
   readonly make: (
     options: Record<string, unknown>,
     changes?: Changes,
@@ -182,6 +184,9 @@ function device(kind: Kind = 'ec'): Device {
   return {
     id: id.toString('base64url'),
     cose: cbor(coseOf(kind, publicKey)).toString('base64url'),
+    spki: publicKey
+      .export({ format: 'der', type: 'spki' })
+      .toString('base64url'),
     make: (options, changes = {}) => {
       const authData = Buffer.concat([
         header(0x5d, changes),
@@ -189,6 +194,7 @@ function device(kind: Kind = 'ec'): Device {
         Buffer.from([0, id.byteLength]),
         id,
         cbor(coseOf(kind, publicKey)),
+        ...(changes.extensions === undefined ? [] : [cbor(changes.extensions)]),
       ]);
       return answer({
         clientDataJSON: clientData(
@@ -269,6 +275,7 @@ describe('passkeys()', () => {
       expect(passkey).toMatchObject({
         id: phone.id,
         userId: 'user-1',
+        publicKey: phone.cose,
         counter: 0,
         backedUp: true,
       });
@@ -284,6 +291,37 @@ describe('passkeys()', () => {
       });
     },
   );
+
+  it.each(['ec', 'ed25519', 'rsa'] as const)(
+    'signs in with an %s key in the form that earlier versions returned',
+    async (kind) => {
+      const keys = passkeys(base);
+      const phone = device(kind);
+      const passkey = await registered(keys, phone);
+
+      expect(
+        await refusal(
+          attempt(keys, phone.use(keys.loginOptions()), {
+            ...passkey,
+            publicKey: phone.spki,
+          }),
+        ),
+      ).toBe('accepted');
+    },
+  );
+
+  it('leaves out what a device adds after the key', async () => {
+    const keys = passkeys(base);
+    const phone = device();
+    const made = phone.make(keys.registrationOptions(ada), {
+      flags: 0xdd,
+      extensions: new Map([['credProtect', 2]]),
+    });
+
+    await expect(run(() => keys.register(made, ada.id))).resolves.toMatchObject(
+      { publicKey: phone.cose },
+    );
+  });
 
   it('gives browsers what they need', () => {
     const keys = passkeys({
