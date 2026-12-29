@@ -1,3 +1,13 @@
+## 4.1.0 (2026-12-29)
+
+### 🚀 Features
+
+- **core:** let connections come and go under the same name ([#354](https://github.com/ethanelliott/tessellation/pull/354))
+
+### 🩹 Fixes
+
+- **http:** run filters of streams and sockets for their own client ([#356](https://github.com/ethanelliott/tessellation/pull/356))
+
 # 4.0.0 (2026-12-28)
 
 ### 🚀 Features

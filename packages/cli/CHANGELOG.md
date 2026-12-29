@@ -1,3 +1,7 @@
+## 4.1.0 (2026-12-29)
+
+This was a version bump only for cli to align it with other projects, there were no code changes.
+
 # 4.0.0 (2026-12-28)
 
 ### 🚀 Features

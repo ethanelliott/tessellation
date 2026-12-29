@@ -1,3 +1,17 @@
+## 4.1.0 (2026-12-29)
+
+### 🚀 Features
+
+- **core:** let connections come and go under the same name ([#354](https://github.com/ethanelliott/tessellation/pull/354))
+- **http:** send a value whenever it changes with events.watch() ([#353](https://github.com/ethanelliott/tessellation/pull/353))
+- **postgres:** show whether the notification listener is connected ([#355](https://github.com/ethanelliott/tessellation/pull/355))
+
+### 🩹 Fixes
+
+- **http:** refuse to start when a route repeats its group's parameter ([#352](https://github.com/ethanelliott/tessellation/pull/352))
+- **http:** run filters of streams and sockets for their own client ([#356](https://github.com/ethanelliott/tessellation/pull/356))
+- **postgres:** listen with a password that is set on its own ([#351](https://github.com/ethanelliott/tessellation/pull/351))
+
 # 4.0.0 (2026-12-28)
 
 ### 🚀 Features

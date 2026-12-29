@@ -1,3 +1,13 @@
+## 4.1.0 (2026-12-29)
+
+### 🚀 Features
+
+- **postgres:** show whether the notification listener is connected ([#355](https://github.com/ethanelliott/tessellation/pull/355))
+
+### 🩹 Fixes
+
+- **postgres:** listen with a password that is set on its own ([#351](https://github.com/ethanelliott/tessellation/pull/351))
+
 # 4.0.0 (2026-12-28)
 
 ### 🚀 Features

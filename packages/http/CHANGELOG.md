@@ -1,3 +1,14 @@
+## 4.1.0 (2026-12-29)
+
+### 🚀 Features
+
+- **http:** send a value whenever it changes with events.watch() ([#353](https://github.com/ethanelliott/tessellation/pull/353))
+
+### 🩹 Fixes
+
+- **http:** run filters of streams and sockets for their own client ([#356](https://github.com/ethanelliott/tessellation/pull/356))
+- **http:** refuse to start when a route repeats its group's parameter ([#352](https://github.com/ethanelliott/tessellation/pull/352))
+
 # 4.0.0 (2026-12-28)
 
 ### 🚀 Features
