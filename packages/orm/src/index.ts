@@ -136,4 +136,6 @@ export type {
   Increments,
   InsertOrIgnoreOptions,
   UpsertOptions,
+  WriteOptions,
+  Written,
 } from './lib/write-options.js';

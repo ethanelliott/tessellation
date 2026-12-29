@@ -17,7 +17,17 @@ interface Field {
 
 const whole = new WeakMap<object, WeakMap<AnyTable, RowReader>>();
 
-export function wholeRowReader(table: AnyTable, dialect: Converter): RowReader {
+export function readerOf(
+  table: AnyTable,
+  dialect: Converter,
+  keys: readonly string[] | undefined,
+): RowReader {
+  return keys === undefined
+    ? wholeRowReader(table, dialect)
+    : rowReader(table, dialect, keys);
+}
+
+function wholeRowReader(table: AnyTable, dialect: Converter): RowReader {
   let readers = whole.get(dialect);
   if (readers === undefined) {
     readers = new WeakMap();
@@ -31,7 +41,7 @@ export function wholeRowReader(table: AnyTable, dialect: Converter): RowReader {
   return reader;
 }
 
-export function rowReader(
+function rowReader(
   table: AnyTable,
   dialect: Converter,
   keys: readonly string[],

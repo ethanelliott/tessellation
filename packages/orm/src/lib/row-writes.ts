@@ -72,12 +72,10 @@ export class RowWrites<Q extends SqlFragment> {
     if (set.length === 0) {
       throw new TypeError('update() needs at least one column to set.');
     }
-    return this.statements.returning(
-      this.statements.update({
-        where: this.guarded(where, 'update'),
-        ...this.withUpkeep(set),
-      }),
-    );
+    return this.statements.update({
+      where: this.guarded(where, 'update'),
+      ...this.withUpkeep(set),
+    });
   }
 
   increment(where: Values, amounts: Values): Q {
@@ -87,13 +85,11 @@ export class RowWrites<Q extends SqlFragment> {
     if (increments.length === 0) {
       throw new TypeError('increment() needs at least one column to add to.');
     }
-    return this.statements.returning(
-      this.statements.update({
-        where: this.guarded(where, 'increment'),
-        set: this.values.onUpdate(new Set(increments.map(([key]) => key))),
-        increments: [...increments, ...this.values.nextVersion()],
-      }),
-    );
+    return this.statements.update({
+      where: this.guarded(where, 'increment'),
+      set: this.values.onUpdate(new Set(increments.map(([key]) => key))),
+      increments: [...increments, ...this.values.nextVersion()],
+    });
   }
 
   delete(where: Values): Q {
@@ -116,15 +112,13 @@ export class RowWrites<Q extends SqlFragment> {
         `${tableName(table)} has no deletedAt() column, so its deleted rows are gone.`,
       );
     }
-    return this.statements.returning(
-      this.statements.update({
-        where: {
-          and: [this.guarded(where, 'restore'), { [deletedAt]: ne(null) }],
-        },
-        withDeleted: true,
-        ...this.withUpkeep([[deletedAt, null]]),
-      }),
-    );
+    return this.statements.update({
+      where: {
+        and: [this.guarded(where, 'restore'), { [deletedAt]: ne(null) }],
+      },
+      withDeleted: true,
+      ...this.withUpkeep([[deletedAt, null]]),
+    });
   }
 
   purge(where: Values): Q {

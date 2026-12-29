@@ -180,13 +180,13 @@ export class Statements<Q extends SqlFragment> {
     );
   }
 
-  returning(query: Q): Q {
+  returning(query: Q, keys?: readonly string[]): Q {
     const { sql, writes } = this.dialect;
     return writes === undefined
-      ? sql`${query} returning ${this.columns}`
+      ? sql`${query} returning ${keys === undefined ? this.columns : this.columnList(keys)}`
       : writes.returning(
           query,
-          metaOf(this.table).keys.map((key) => {
+          (keys ?? metaOf(this.table).keys).map((key) => {
             const { config } = columnOf(this.table, key);
             const name = columnName(columnOf(this.table, key));
             return { name, identifier: sql.identifier(name), config };

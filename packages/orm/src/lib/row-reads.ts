@@ -1,7 +1,7 @@
 import type { Executor, QueryDialect, SqlFragment } from './dialect.js';
 import type { ReadOptions, Values } from './find-options.js';
 import { loadRelations } from './load-relations.js';
-import { rowReader, wholeRowReader } from './row-reader.js';
+import { readerOf } from './row-reader.js';
 import { checkDistinct, type Statements } from './statements.js';
 import { type AnyTable, metaOf } from './table.js';
 
@@ -60,11 +60,7 @@ export class RowReads<Q extends SqlFragment> {
     options: ReadOptions,
     keys: readonly string[] | undefined,
   ): Promise<Record<string, unknown>[]> {
-    const rows = raw.map(
-      keys === undefined
-        ? wholeRowReader(this.of.table, this.of.dialect)
-        : rowReader(this.of.table, this.of.dialect, keys),
-    );
+    const rows = raw.map(readerOf(this.of.table, this.of.dialect, keys));
     if (options.with !== undefined) {
       await loadRelations(
         {

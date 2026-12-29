@@ -27,7 +27,7 @@ import type {
 import type { PlannedRow } from './insert-batches.js';
 import { checkAnyRow, checkNamesOneRow } from './names-rows.js';
 import { RowNotFoundError } from './row-not-found-error.js';
-import { wholeRowReader } from './row-reader.js';
+import { readerOf } from './row-reader.js';
 import { RowReads } from './row-reads.js';
 import { RowWrites } from './row-writes.js';
 import { allUpserted } from './scoped-upsert.js';
@@ -49,8 +49,15 @@ import type {
   Increments,
   InsertOrIgnoreOptions,
   UpsertOptions,
+  WriteOptions,
+  Written,
 } from './write-options.js';
-import { type RowWriter, writtenRows } from './written-rows.js';
+import {
+  onlyRow,
+  returnedKeys,
+  type RowWriter,
+  writtenRows,
+} from './written-rows.js';
 
 /**
  * Typed queries on one table: `db.from(recipes)`. Queries go through the
@@ -323,24 +330,26 @@ export class Repository<
   }
 
   /** Inserts a row and returns it as stored, defaults included. */
-  async insert(values: Insert<T>): Promise<Row<T>> {
-    const row = (await this.insertMany([values])).at(0);
-    if (row === undefined) {
-      throw new Error(
-        `The insert into ${tableName(this.table)} returned no row.`,
-      );
-    }
-    return row;
+  async insert<const S extends keyof Row<T> = never>(
+    values: Insert<T>,
+    options?: WriteOptions<T, S>,
+  ): Promise<Written<T, S>> {
+    const rows = await this.insertMany([values], options);
+    return onlyRow(rows, 'insert', this.table);
   }
 
   /**
    * Inserts rows, in as few statements as their columns and the database
    * allow, and returns them in order. Inserts every row or, if one fails, none.
    */
-  async insertMany(values: readonly Insert<T>[]): Promise<Row<T>[]> {
-    return this.write(this.writes.insert(values), ({ rows }) =>
-      this.statements.insert(rows),
-    );
+  async insertMany<const S extends keyof Row<T> = never>(
+    values: readonly Insert<T>[],
+    { select }: WriteOptions<T, S> = {},
+  ): Promise<Written<T, S>[]> {
+    return this.write(this.writes.insert(values), {
+      select,
+      statement: ({ rows }) => this.statements.insert(rows),
+    });
   }
 
   /**
@@ -351,17 +360,17 @@ export class Repository<
    * const added = await db.from(tags).insertOrIgnore([{ slug: 'soup' }, { slug: 'main' }]);
    * ```
    */
-  async insertOrIgnore(
+  async insertOrIgnore<const S extends keyof Row<T> = never>(
     values: readonly Insert<T>[],
-    { conflict }: InsertOrIgnoreOptions<T> = {},
-  ): Promise<Row<T>[]> {
-    return this.write(
-      this.writes.insert(values),
-      ({ rows }) => this.statements.insertOrIgnore(rows, conflict),
-      {
+    { conflict, select }: InsertOrIgnoreOptions<T, S> = {},
+  ): Promise<Written<T, S>[]> {
+    return this.write(this.writes.insert(values), {
+      select,
+      statement: ({ rows }) => this.statements.insertOrIgnore(rows, conflict),
+      ignoring: {
         conflict: conflict?.map((key) => columnName(columnOf(this.table, key))),
       },
-    );
+    });
   }
 
   /**
@@ -369,14 +378,12 @@ export class Repository<
    * Columns with `onUpdate()` are set on an update too, and a row marked as
    * deleted is restored.
    */
-  async upsert(values: Insert<T>, options: UpsertOptions<T>): Promise<Row<T>> {
-    const stored = (await this.upsertMany([values], options)).at(0);
-    if (stored === undefined) {
-      throw new Error(
-        `The upsert into ${tableName(this.table)} returned no row.`,
-      );
-    }
-    return stored;
+  async upsert<const S extends keyof Row<T> = never>(
+    values: Insert<T>,
+    options: UpsertOptions<T, S>,
+  ): Promise<Written<T, S>> {
+    const rows = await this.upsertMany([values], options);
+    return onlyRow(rows, 'upsert', this.table);
   }
 
   /**
@@ -388,21 +395,33 @@ export class Repository<
    * await db.from(prices).upsertMany(quotes, { conflict: ['symbol'] });
    * ```
    */
-  async upsertMany(
+  async upsertMany<const S extends keyof Row<T> = never>(
     values: readonly Insert<T>[],
-    options: UpsertOptions<T>,
-  ): Promise<Row<T>[]> {
+    options: UpsertOptions<T, S>,
+  ): Promise<Written<T, S>[]> {
     const { writes, table, executor } = this;
-    const upsert = async (): Promise<Row<T>[]> =>
-      this.write(writes.upserts(values, options), ({ rows, update }) =>
-        writes.upsert(rows, update, options.conflict),
-      );
+    const { conflict, select } = options;
+    const upsert = async (): Promise<Written<T, S>[]> =>
+      this.write(writes.upserts(values, options), {
+        select,
+        statement: ({ rows, update }) => writes.upsert(rows, update, conflict),
+      });
     return allUpserted(upsert, { table, executor, count: values.length });
   }
 
-  /** Updates the rows matching `where` and returns them as stored. */
-  async update(where: Where<T>, values: Update<T>): Promise<Row<T>[]> {
-    return this.rows(this.writes.update(where, values));
+  /**
+   * Updates the rows matching `where` and returns them as stored.
+   *
+   * ```ts
+   * await db.from(photos).update({ id }, { position }, { select: ['id'] });
+   * ```
+   */
+  async update<const S extends keyof Row<T> = never>(
+    where: Where<T>,
+    values: Update<T>,
+    options?: WriteOptions<T, S>,
+  ): Promise<Written<T, S>[]> {
+    return this.returned(this.writes.update(where, values), options);
   }
 
   /**
@@ -415,17 +434,17 @@ export class Repository<
    * await db.from(notes).updateOne({ id: params.id }, body);
    * ```
    */
-  async updateOne(
+  async updateOne<const S extends keyof Row<T> = never>(
     where: Where<T>,
     values: Update<T>,
-    { missing }: MissingOption = {},
-  ): Promise<Row<T>> {
+    { missing, select }: MissingOption & WriteOptions<T, S> = {},
+  ): Promise<Written<T, S>> {
     this.checkOne(where, 'updateOne');
     const updated = Object.values(values).every((value) => value === undefined)
-      ? await this.reads.load({ where })
-      : await this.update(where, values);
+      ? await this.reads.load({ where, select: returnedKeys(select) })
+      : await this.update(where, values, { select });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- rows were read column by column.
-    return this.found((updated as Row<T>[]).at(0), missing);
+    return this.found((updated as Written<T, S>[]).at(0), missing);
   }
 
   /**
@@ -437,15 +456,14 @@ export class Repository<
    * await db.from(pages).updateUnchanged({ id, version }, { body });
    * ```
    */
-  async updateUnchanged(
+  async updateUnchanged<const S extends keyof Row<T> = never>(
     row: Partial<Row<T>>,
     values: Update<T>,
-  ): Promise<Row<T>> {
+    options?: WriteOptions<T, S>,
+  ): Promise<Written<T, S>> {
     const { writes } = this;
-    const updated = await this.rows(
-      writes.update(writes.unchanged(row), values),
-    );
-    const stored = updated.at(0);
+    const update = writes.update(writes.unchanged(row), values);
+    const stored = (await this.returned(update, options)).at(0);
     if (stored === undefined) {
       throw new StaleRowError(tableName(this.table));
     }
@@ -456,8 +474,12 @@ export class Repository<
    * Adds to numeric columns of the rows matching `where`, in the database so
    * that concurrent increments are not lost, and returns the rows as stored.
    */
-  async increment(where: Where<T>, amounts: Increments<T>): Promise<Row<T>[]> {
-    return this.rows(this.writes.increment(where, amounts));
+  async increment<const S extends keyof Row<T> = never>(
+    where: Where<T>,
+    amounts: Increments<T>,
+    options?: WriteOptions<T, S>,
+  ): Promise<Written<T, S>[]> {
+    return this.returned(this.writes.increment(where, amounts), options);
   }
 
   /**
@@ -492,8 +514,11 @@ export class Repository<
    * Brings back the rows matching `where` that `delete()` marked in a
    * `deletedAt()` column, and returns them as stored.
    */
-  async restore(where: Where<T>): Promise<Row<T>[]> {
-    return this.rows(this.writes.restore(where));
+  async restore<const S extends keyof Row<T> = never>(
+    where: Where<T>,
+    options?: WriteOptions<T, S>,
+  ): Promise<Written<T, S>[]> {
+    return this.returned(this.writes.restore(where), options);
   }
 
   /**
@@ -561,23 +586,35 @@ export class Repository<
     return (await this.executor.query(query)).rowCount;
   }
 
-  private async write(
+  private async write<S extends keyof Row<T>>(
     planned: readonly PlannedRow[],
-    statement: RowWriter<Q>['statement'],
-    ignoring?: RowWriter<Q>['ignoring'],
-  ): Promise<Row<T>[]> {
+    how: Pick<RowWriter<Q>, 'statement' | 'ignoring'> & WriteOptions<T, S>,
+  ): Promise<Written<T, S>[]> {
     const { statements, executor } = this;
-    return this.asRows(
-      await writtenRows(planned, { statements, executor, statement, ignoring }),
-    );
+    const keys = returnedKeys(how.select);
+    const writer = { ...how, statements, executor, keys };
+    return this.asRows(await writtenRows(planned, writer), keys);
+  }
+
+  private async returned<S extends keyof Row<T>>(
+    write: Q,
+    { select }: WriteOptions<T, S> = {},
+  ): Promise<Written<T, S>[]> {
+    const keys = returnedKeys(select);
+    const query = this.statements.returning(write, keys);
+    return this.asRows((await this.executor.query(query)).rows, keys);
   }
 
   async rows(query: Q): Promise<Row<T>[]> {
-    return this.asRows((await this.executor.query(query)).rows);
+    return this.asRows((await this.executor.query(query)).rows, undefined);
   }
 
-  private asRows(rows: readonly Values[]): Row<T>[] {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reader reads and converts every column.
-    return rows.map(wholeRowReader(this.table, this.dialect)) as Row<T>[];
+  private asRows<S extends keyof Row<T> = never>(
+    rows: readonly Values[],
+    keys: readonly string[] | undefined,
+  ): Written<T, S>[] {
+    const read = readerOf(this.table, this.dialect, keys);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the reader reads and converts the columns that the query returns.
+    return rows.map(read) as Written<T, S>[];
   }
 }

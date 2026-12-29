@@ -8,6 +8,7 @@ import {
   id,
   ilike,
   index,
+  type Insert,
   integer,
   type Loaded,
   relations,
@@ -130,6 +131,36 @@ describe('relation keys', () => {
       [['tag_slug'], 'tags', 'no action'],
       [['parent_id'], 'posts', 'no action'],
     ]);
+  });
+});
+
+describe('writes', () => {
+  // eslint-disable-next-line vitest/expect-expect -- the type checker is the assertion.
+  it('return the columns named in select, or else whole rows', () => {
+    type Users = Repository<typeof users>;
+    const write = async (repository: Users): Promise<void> => {
+      const values = { name: 'Ada' };
+      const where = { id: 1 };
+      const whole = await repository.update(where, values);
+      expectTypeOf(whole).toEqualTypeOf<Row<typeof users>[]>();
+      const one = await repository.updateOne(where, values, { missing: 'No.' });
+      expectTypeOf(one).toEqualTypeOf<Row<typeof users>>();
+      const id = await repository.insert(values, { select: ['id'] });
+      expectTypeOf(id).toEqualTypeOf<{ id: number }>();
+      // @ts-expect-error users has no column nope.
+      await repository.insert(values, { select: ['nope'] });
+    };
+    const whole = async <T extends AnyTable>(
+      repository: Repository<T>,
+      values: Insert<T>,
+    ): Promise<Row<T>> => repository.insert(values);
+    interface Inserts<T extends AnyTable> {
+      insertMany: (values: readonly Insert<T>[]) => Promise<Row<T>[]>;
+    }
+    const narrowed = <T extends AnyTable>(
+      repository: Repository<T>,
+    ): Inserts<T> => repository;
+    expectTypeOf([write, whole, narrowed]).toBeArray();
   });
 });
 

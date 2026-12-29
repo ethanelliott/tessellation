@@ -406,6 +406,18 @@ A value in `where` matches by equality, `null` by `is null`. The operators are
 
 `count` and `exists` answer without reading rows, and `insertMany` inserts several.
 
+Writes return the rows as stored, with every column. `select` returns only some, so
+that a large one, such as the content of a photo, isn't read back for nothing:
+
+```ts
+await db.from(photos).update({ id }, { position }, { select: ['id'] });
+const { id, createdAt } = await db
+  .from(photos)
+  .insert(photo, { select: ['id', 'createdAt'] });
+```
+
+Relations take `select` too: `with: { photos: { select: ['id', 'position'] } }`.
+
 ### Conditions that may be missing
 
 A condition whose value is `undefined` throws, whatever is beside it, so that a
