@@ -18,6 +18,9 @@
       "entry": ["engine.mjs", "servers/*.mjs"],
       "project": ["**/*.mjs"]
     },
+    "benchmarks/reactive": {
+      "entry": ["{requests,fan-out,memory}.mjs"]
+    },
     "apps/docs": {
       "entry": ["samples/*.ts"],
       "project": ["{src,samples,.vitepress}/**/*.{ts,mts}"]

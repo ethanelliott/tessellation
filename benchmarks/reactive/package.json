@@ -1,0 +1,39 @@
+{
+  "name": "@tessellation/reactive-benchmarks",
+  "private": true,
+  "type": "module",
+  "description": "Measures what RxJS costs in routes and event streams.",
+  "dependencies": {
+    "@tessellation/core": "workspace:*",
+    "@tessellation/http": "workspace:*",
+    "rxjs": "7.8.2"
+  },
+  "nx": {
+    "name": "reactive-benchmarks",
+    "tags": [
+      "type:app"
+    ],
+    "targets": {
+      "bench": {
+        "command": "node run.mjs",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build"
+        ],
+        "cache": false
+      },
+      "test": {
+        "command": "node semantics.mjs",
+        "options": {
+          "cwd": "{projectRoot}"
+        },
+        "dependsOn": [
+          "^build"
+        ],
+        "cache": true
+      }
+    }
+  }
+}
