@@ -3,6 +3,10 @@ import { z } from 'zod';
 import type { ColumnConfig } from '../columns.js';
 
 const LARGEST = 2 ** 31 - 1;
+const LARGEST_SMALL = 2 ** 15 - 1;
+
+const largest = ({ small }: ColumnConfig): number =>
+  small === true ? LARGEST_SMALL : LARGEST;
 
 const opaque = ({ mapping, encryptedFor }: ColumnConfig): boolean =>
   mapping !== undefined || encryptedFor !== undefined;
@@ -43,7 +47,12 @@ function input(config: ColumnConfig): z.ZodType | undefined {
   switch (config.kind) {
     case 'id':
     case 'integer':
-      return z.int32();
+      return config.small === true
+        ? z
+            .int()
+            .min(-LARGEST_SMALL - 1)
+            .max(LARGEST_SMALL)
+        : z.int32();
     case 'bigint':
       return bigintText();
     case 'timestamp':
@@ -73,8 +82,8 @@ function text(config: ColumnConfig): z.ZodType | undefined {
       return z.coerce
         .number()
         .int()
-        .min(-LARGEST - 1)
-        .max(LARGEST);
+        .min(-largest(config) - 1)
+        .max(largest(config));
     case 'real':
       return z.coerce.number();
     case 'boolean':

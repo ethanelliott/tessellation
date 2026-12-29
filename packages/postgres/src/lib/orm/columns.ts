@@ -26,6 +26,11 @@ const TYPES: Record<
   bytes: 'bytea',
 };
 
+const SMALL_TYPES: Partial<Record<ColumnKind, string>> = {
+  integer: 'smallint',
+  real: 'real',
+};
+
 function typeOf(config: ColumnConfig): string {
   if (config.element !== undefined) {
     return `${typeOf(config.element)}[]`;
@@ -40,6 +45,9 @@ function typeOf(config: ColumnConfig): string {
   }
   if (kind === 'vector') {
     return `vector(${vectorSize(config).dimensions})`;
+  }
+  if (config.small === true) {
+    return SMALL_TYPES[kind] ?? TYPES[kind];
   }
   return config.zoneless === true ? 'timestamp without time zone' : TYPES[kind];
 }

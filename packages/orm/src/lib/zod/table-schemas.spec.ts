@@ -179,3 +179,14 @@ describe('paramsSchema', () => {
     }
   });
 });
+
+it('keeps a small integer within its range', () => {
+  const people = table('people', { id: id(), age: integer({ size: 2 }) });
+  const Person = insertSchema(people, ['age']);
+  const Params = paramsSchema(people, ['age']);
+
+  expect(Person.parse({ age: 32_767 })).toEqual({ age: 32_767 });
+  expect(Params.parse({ age: '-32768' })).toEqual({ age: -32_768 });
+  expect(Person.safeParse({ age: 32_768 }).error?.issues).toHaveLength(1);
+  expect(Params.safeParse({ age: '-32769' }).error?.issues).toHaveLength(1);
+});

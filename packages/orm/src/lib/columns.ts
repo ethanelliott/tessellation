@@ -58,6 +58,7 @@ export interface ColumnConfig {
   readonly generated?: string;
   readonly long?: boolean;
   readonly zoneless?: boolean;
+  readonly small?: boolean;
 }
 
 declare const GENERATED: unique symbol;
@@ -281,8 +282,24 @@ export function id(): Column<number, false, true, true> {
   return column<number, true>('id').primaryKey();
 }
 
-export function integer(): Column<number, false, false, false> {
-  return column('integer');
+/** Options of `integer()`. */
+export interface IntegerOptions {
+  /**
+   * How many bytes the column's type has, which matters on PostgreSQL alone.
+   * With `2` it is `smallint`, for a table that another tool made. Defaults
+   * to 4.
+   */
+  size?: 2 | 4;
+}
+
+/** A 32-bit integer. */
+export function integer({ size = 4 }: IntegerOptions = {}): Column<
+  number,
+  false,
+  false,
+  false
+> {
+  return column('integer', { small: size === 2 });
 }
 
 /** A 64-bit integer, read as a `bigint`. */
@@ -290,9 +307,24 @@ export function bigint(): Column<bigint, false, false, false> {
   return column('bigint');
 }
 
+/** Options of `real()`. */
+export interface RealOptions {
+  /**
+   * How many bytes the column's type has, which matters on PostgreSQL alone.
+   * With `4` it is PostgreSQL's own `real`, which keeps about 7 digits, for a
+   * table that another tool made. Defaults to 8.
+   */
+  size?: 4 | 8;
+}
+
 /** A double-precision number. */
-export function real(): Column<number, false, false, false> {
-  return column('real');
+export function real({ size = 8 }: RealOptions = {}): Column<
+  number,
+  false,
+  false,
+  false
+> {
+  return column('real', { small: size === 4 });
 }
 
 /**
