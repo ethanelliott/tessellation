@@ -401,7 +401,10 @@ and seed scripts come from `factory()` in `@tessellation/orm`.
 
 ## Observability
 
-With `provideMetrics()`: `db_query_duration_seconds` and `db_pool_connections`,
-labelled with the `database` name. With `provideTracing()`: a span per query.
-Queries slower than `slowQuery` are logged at warn. Each database adds a
-readiness check under its name.
+With `provideMetrics()`: `db_query_duration_seconds`, `db_pool_connections` and
+`db_listener_up`, labelled with the `database` name. `db_listener_up` is 1 while
+the connection that listens for [topics](#topics) and queues is up. Alert when
+it stays 0: the application is still ready and answers requests, but topics
+don't reach other instances, and jobs wait for the next poll. With
+`provideTracing()`: a span per query. Queries slower than `slowQuery` are logged
+at warn. Each database adds a readiness check under its name.
