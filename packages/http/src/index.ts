@@ -118,11 +118,13 @@ export {
   unauthorized,
   unprocessable,
 } from './lib/errors.js';
+export { encodeEvent, type ServerSentEvent } from './lib/event-encoding.js';
 export type {
   EventSchemas,
   TypedEvent,
   TypedEventSink,
 } from './lib/event-routes.js';
+export type { EventLook, EventWatchOptions } from './lib/event-watch.js';
 export { file, FileBody, type FileOptions } from './lib/files/file.js';
 export {
   staticFiles,
@@ -239,10 +241,8 @@ export {
 export { type HttpOptions, HttpServer, provideHttp } from './lib/server.js';
 export { signed, signedUrl, type SignedUrlOptions } from './lib/signed-urls.js';
 export {
-  encodeEvent,
   type EventSink,
   type EventSubscribeOptions,
-  type ServerSentEvent,
   sse,
   type SseOptions,
   stream,

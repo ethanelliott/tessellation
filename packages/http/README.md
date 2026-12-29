@@ -454,6 +454,31 @@ r.get('/rides/:riderId', {
 });
 ```
 
+Some values have nothing that publishes a change, such as a reading that gets old,
+or a row that another process writes. `events.watch()` looks at one every so often,
+and sends it when its JSON has changed:
+
+```ts
+r.get('/runs/:id/events', {
+  handler: ({ params }) =>
+    sse((events) =>
+      events.watch(() => inject(Runs).detail(params.id), {
+        every: '2s',
+        until: (run) => run.status === 'done',
+      }),
+    ),
+});
+```
+
+- It looks at once, and then `every` 2 seconds after the last look has finished.
+- `until` ends the stream after the first value it accepts, which is still sent.
+- A look that fails ends the stream. With `onError`, you can send something else,
+  and it keeps looking.
+- A look gets a `signal`, which aborts when the client leaves.
+
+Each stream looks for itself. When many clients watch the same thing, publish it to
+a topic from one place instead.
+
 `r.events()` declares the events of a stream, so that they are typed here and in
 the [typed client](#live-updates), and only declared properties are sent:
 
@@ -465,7 +490,8 @@ r.events('/orders/events', {
 });
 ```
 
-It takes the options of a `get` route and of `sse()`. To let clients catch up
+`events.watch()` works here as well, with the `event` to send. The route takes the
+options of a `get` route and of `sse()`. To let clients catch up
 after a dropped connection, send events with an `id`, and start from
 `request.headers['last-event-id']` when it is there.
 

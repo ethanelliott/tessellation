@@ -11,7 +11,17 @@ import {
 } from '@tessellation/core';
 import { PerDelivery } from '@tessellation/core/integration';
 
-import { Html } from './html.js';
+import {
+  encodeEvent,
+  eventData,
+  type ServerSentEvent,
+} from './event-encoding.js';
+import {
+  type EventLook,
+  type EventWatchOptions,
+  pauseOf,
+  watchValue,
+} from './event-watch.js';
 import { Reply } from './reply.js';
 
 /** A piece of a streamed response: text (sent as UTF-8) or bytes. */
@@ -96,20 +106,6 @@ export function releaseSource(source: AsyncIterable<StreamChunk>): unknown {
     : undefined;
 }
 
-/** One server-sent event. */
-export interface ServerSentEvent {
-  /** Sent as is if a string or `html`, otherwise as JSON. */
-  data?: unknown;
-  /** The event type, for `addEventListener(type)` in the browser. */
-  event?: string;
-  /** Sent back by the browser in `Last-Event-ID` when it reconnects. */
-  id?: string;
-  /** How long the browser waits before reconnecting, such as `5s`. */
-  retry?: settings.Duration;
-  /** A comment line, ignored by clients. */
-  comment?: string;
-}
-
 /** Sends events on a stream opened with the push form of `sse()`. */
 export interface EventSink {
   /** Queues an event. Returns false if the stream has ended. */
@@ -123,6 +119,23 @@ export interface EventSink {
     topic: TopicSource<T, K>,
     options?: EventSubscribeOptions<T, K>,
   ) => () => void;
+  /**
+   * Sends what `look` returns, now and whenever its JSON has changed, until
+   * the stream ends or the returned function is called. For values that
+   * nothing publishes when they change. A look starts only after the one
+   * before it has finished. One that fails ends the stream, unless there is an
+   * `onError`.
+   *
+   * ```ts
+   * sse((events) =>
+   *   events.watch(() => inject(Runs).detail(params.id), {
+   *     every: '2s',
+   *     until: (run) => run.status === 'done',
+   *   }),
+   * )
+   * ```
+   */
+  watch: <T>(look: EventLook<T>, options: EventWatchOptions<T>) => () => void;
   /** Adds someone to a presence, until the stream ends or the returned entry leaves. */
   join: <T>(presence: Presence<T>, member: PresenceJoin<T>) => PresenceEntry<T>;
   /** Ends the stream. */
@@ -219,72 +232,6 @@ export function sse(
   });
 }
 
-/** Encodes one event in the `text/event-stream` format. */
-export function encodeEvent(event: ServerSentEvent): string {
-  let text = '';
-  if (event.comment !== undefined) {
-    text += prefixLines(':', event.comment);
-  }
-  if (event.event !== undefined) {
-    text += `event: ${singleLine(event.event, 'event')}\n`;
-  }
-  if (event.id !== undefined) {
-    text += `id: ${eventId(event.id)}\n`;
-  }
-  if (event.retry !== undefined) {
-    text += `retry: ${retryDelay(event.retry)}\n`;
-  }
-  if (event.data !== undefined) {
-    text += prefixLines('data:', eventData(event.data));
-  }
-  return `${text}\n`;
-}
-
-function prefixLines(field: string, value: string): string {
-  let text = '';
-  for (const line of value.split(/\r\n|\r|\n/)) {
-    text += `${field} ${line}\n`;
-  }
-  return text;
-}
-
-function eventId(id: string): string {
-  if (id.includes('\0')) {
-    throw new TypeError('A server-sent event id cannot contain NUL.');
-  }
-  return singleLine(id, 'id');
-}
-
-function retryDelay(value: settings.Duration): number {
-  const retry = settings.toMilliseconds(value, 'server-sent event retry');
-  if (!Number.isSafeInteger(retry)) {
-    throw new TypeError(
-      `A server-sent event retry must be a whole number of milliseconds, not ${retry}.`,
-    );
-  }
-  return retry;
-}
-
-function eventData(value: unknown): string {
-  const data =
-    typeof value === 'string' || value instanceof Html
-      ? String(value)
-      : JSON.stringify(value);
-  if (typeof data !== 'string') {
-    throw new TypeError('The server-sent event data cannot be sent as JSON.');
-  }
-  return data;
-}
-
-function singleLine(value: string, field: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new TypeError(
-      `A server-sent event ${field} cannot contain a line break.`,
-    );
-  }
-  return value;
-}
-
 const KEEP_ALIVE = ':\n\n';
 
 interface StreamTiming {
@@ -371,6 +318,7 @@ class PushedEvents implements AsyncIterable<string> {
       signal: this.controller.signal,
       send: (event) => this.send(event),
       subscribe: (topic, options) => this.subscribe(topic, options),
+      watch: (look, options) => this.watch(look, options),
       join: (presence, member) => this.join(presence, member),
       close: this.end,
     };
@@ -455,6 +403,27 @@ class PushedEvents implements AsyncIterable<string> {
     }
     this.controller.signal.addEventListener('abort', stop, { once: true });
     return stop;
+  }
+
+  private watch<T>(
+    look: EventLook<T>,
+    { event, ...options }: EventWatchOptions<T>,
+  ): () => void {
+    const stopped = new AbortController();
+    const settled = {
+      ...options,
+      every: pauseOf(options.every),
+      encode: options.encode ?? eventData,
+    };
+    watchValue(look, settled, {
+      signal: AbortSignal.any([this.controller.signal, stopped.signal]),
+      send: (data) => this.send({ event, data }),
+      end: this.end,
+    }).catch((error: unknown) => {
+      this.failure = { error };
+      this.end();
+    });
+    return () => stopped.abort();
   }
 
   private join<T>(
