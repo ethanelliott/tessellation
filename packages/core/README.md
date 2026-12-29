@@ -327,6 +327,12 @@ Stopping happens in two steps:
   stop sending requests.
 - `shutdownTimeout` (default 10s, 0 for none) bounds both steps.
 
+The process ends when nothing in it is open any more, so close long-lived timers
+and sockets of your own in a stop hook. If something still is 5 seconds after a
+signal stopped the application, `bootstrapApplication()` logs a warning and exits.
+On Node.js the warning says in `open` what kinds of things they are, such as
+`Timeout` or `TCPSocketWrap`.
+
 ```yaml
 application:
   name: orders # service.name in exported telemetry, and the title of the API's docs

@@ -42,6 +42,9 @@ export function startHooks(injector: Injector): readonly StartHook[] {
  * reverse order, before the injector disposes what it created. Only hooks
  * that finished starting are stopped, also when a later start hook fails.
  *
+ * Close long-lived timers and sockets in the stop hook: one that stays open
+ * keeps the process running after the application has stopped.
+ *
  * @example
  * ```ts
  * onStart(async () => {

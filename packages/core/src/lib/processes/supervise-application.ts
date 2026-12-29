@@ -2,6 +2,7 @@ import cluster from 'node:cluster';
 
 import { ApplicationConfig } from '../application/application-config.js';
 import type { Application } from '../application/application.js';
+import { EXIT_GRACE } from '../application/lingering.js';
 import {
   type GuardOptions,
   ProcessGuard,
@@ -12,8 +13,6 @@ import { Logger } from '../logging/logger.js';
 import { combinedAnswer } from './combined-probes.js';
 import { PROCESS_NUMBER } from './supervised-process.js';
 import { type Child, Supervisor } from './supervisor.js';
-
-const EXIT_GRACE = 5000;
 
 export async function superviseApplication(
   app: Application,

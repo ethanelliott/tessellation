@@ -1,7 +1,8 @@
 import type { Logger } from '../logging/logger.js';
 import { ShutdownTimeoutError } from './application.js';
+import { exitIfLingering } from './lingering.js';
 
-type GuardLog = Pick<Logger, 'info' | 'error' | 'fatal'>;
+type GuardLog = Pick<Logger, 'info' | 'warn' | 'error' | 'fatal'>;
 
 export interface GuardOptions {
   readonly log: () => GuardLog;
@@ -44,15 +45,18 @@ export class ProcessGuard {
       return;
     }
     this.signalled = true;
-    this.shutDown().catch((error: unknown) => {
-      this.options
-        .log()
-        .error('Application did not shut down cleanly', { err: error });
-      process.exitCode = 1;
-      if (error instanceof ShutdownTimeoutError) {
-        this.exit();
-      }
-    });
+    const log = this.options.log();
+    this.shutDown()
+      .catch((error: unknown) => {
+        log.error('Application did not shut down cleanly', { err: error });
+        process.exitCode = 1;
+        if (error instanceof ShutdownTimeoutError) {
+          this.exit();
+        }
+      })
+      .finally(() => {
+        exitIfLingering(log);
+      });
   };
 
   private readonly onSignal = (signal: NodeJS.Signals): void => {

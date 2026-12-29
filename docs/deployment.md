@@ -122,7 +122,9 @@ On `SIGTERM` the application:
 3. stops accepting connections and waits up to `http.drainTimeout` (5s) for
    requests in flight, then aborts them,
 4. runs stop hooks, closing database pools and workers, within
-   `application.shutdownTimeout` (10s).
+   `application.shutdownTimeout` (10s),
+5. exits, at the latest 5 seconds later. A warning in the log then says that
+   something, such as a timer or a socket of yours, was still open.
 
 Set the platform's grace period above the sum, such as
 `terminationGracePeriodSeconds: 30` for a 5s delay.

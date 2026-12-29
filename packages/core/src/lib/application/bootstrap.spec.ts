@@ -30,6 +30,7 @@ describe('bootstrapApplication', () => {
   const rejectionListenersBefore = process.listenerCount('unhandledRejection');
 
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     process.exitCode = 0;
     exit = vi
       .spyOn(process, 'exit')
@@ -37,6 +38,7 @@ describe('bootstrapApplication', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     process.exitCode = 0;
     expect(process.listenerCount(SIGNAL)).toBe(listenersBefore);
@@ -80,6 +82,64 @@ describe('bootstrapApplication', () => {
     ]);
     expect(logs.records[2]?.fields).toEqual({ signal: SIGNAL });
     expect(process.exitCode).toBe(0);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('exits when something is still open after it stopped', async () => {
+    const open = vi
+      .spyOn(process, 'getActiveResourcesInfo')
+      .mockReturnValue(['Timeout', 'TCPSocketWrap', 'Timeout']);
+    const logs = captureLogs();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [logs.provider],
+    });
+
+    process.emit(SIGNAL, SIGNAL);
+    await app.stop();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(exit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(open).toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledExactlyOnceWith();
+    expect(logs.records.at(-1)).toMatchObject({
+      level: 'warn',
+      message: 'Stopped, but something is still open; exiting',
+      fields: { open: ['Timeout', 'TCPSocketWrap'] },
+    });
+  });
+
+  it('exits with code 1 when a hook failed and something is still open', async () => {
+    const logs = captureLogs();
+    const app = await bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [
+        logs.provider,
+        onStart(() => () => {
+          throw new Error('boom');
+        }),
+      ],
+    });
+
+    process.emit(SIGNAL, SIGNAL);
+    await expect(app.stop()).rejects.toThrow('boom');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(logs.records.map((r) => r.message).slice(-2)).toEqual([
+      'Application did not shut down cleanly',
+      'Stopped, but something is still open; exiting',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(exit).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('leaves the process alone when stopped programmatically', async () => {
+    const app = await bootstrapApplication({ signals: [SIGNAL] });
+
+    await app.stop();
+    await vi.advanceTimersByTimeAsync(10_000);
+
     expect(exit).not.toHaveBeenCalled();
   });
 
