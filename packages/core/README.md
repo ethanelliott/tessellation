@@ -763,6 +763,9 @@ metrics.collectTogether([settled, owed], async () => {
 - A metric keeps the series of every label value it was ever given. When values
   can disappear, as a currency can here, call `reset()` before setting the new
   ones. Do it after waiting for the data, so that no scrape finds it empty.
+- To remove only the series of one thing that is gone, call `remove()` with its
+  labels: `load.remove({ machine: 'a' })`. With some of the metric's labels, it
+  removes every series that has them.
 
 Once the `otel` section has an endpoint, every metric is also pushed over
 OTLP, every `otel.metrics.interval` and once more on shutdown. Give a metric a

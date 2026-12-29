@@ -232,6 +232,22 @@ describe('OtlpMetricExporter', () => {
     expect(next.get('charge_seconds')?.histogram?.dataPoints[0].sum).toBe(3);
   });
 
+  it('forgets the extremes of a series that was removed', async () => {
+    const { registry, exportAt } = setup('delta');
+    const charges = registry.histogram('charge_seconds', 'Charges.', {
+      labels: ['machine'],
+    });
+    for (const machine of ['a', 'b']) {
+      charges.observe(9, { machine });
+    }
+    charges.remove({ machine: 'a' });
+    charges.observe(1, { machine: 'a' });
+
+    const points = (await exportAt(2000)).get('charge_seconds')?.histogram
+      ?.dataPoints;
+    expect(points?.map(({ max }) => max)).toEqual([9, 1]);
+  });
+
   it('keeps what it knows of a metric it could not collect', async () => {
     const { registry, exportAt } = setup('delta');
     let isDown = false;
