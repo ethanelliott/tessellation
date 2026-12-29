@@ -58,10 +58,17 @@ export class EventStreamBody extends StreamBody {
   }
 }
 
+export function isEventStream(contentType: string): boolean {
+  return /^text\/event-stream\b/i.test(contentType);
+}
+
 export interface StreamOptions {
   /** Defaults to 200. */
   status?: number;
-  /** Defaults to `application/octet-stream`. */
+  /**
+   * Defaults to `application/octet-stream`. With `text/event-stream`, the
+   * response ends at once when the server shuts down, as that of `sse()` does.
+   */
   contentType?: string;
   headers?: Record<string, string>;
 }
@@ -81,15 +88,16 @@ export function stream(
   source: AsyncIterable<StreamChunk>,
   options: StreamOptions = {},
 ): Reply<StreamBody> {
+  const contentType = options.contentType ?? 'application/octet-stream';
   const body = new StreamBody(
     () => source,
-    false,
+    isEventStream(contentType),
     () => releaseSource(source),
   );
   return new Reply(options.status ?? 200, body, {
     headers: {
       ...lowerCaseKeys(options.headers),
-      'content-type': options.contentType ?? 'application/octet-stream',
+      'content-type': contentType,
     },
   });
 }

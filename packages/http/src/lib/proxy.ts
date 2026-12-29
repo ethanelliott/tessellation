@@ -4,7 +4,7 @@ import { badGateway, badRequest, gatewayTimeout } from './errors.js';
 import { Reply } from './reply.js';
 import type { HttpRequest } from './request.js';
 import { routes, type RouteTree } from './routes.js';
-import { StreamBody } from './streaming.js';
+import { isEventStream, StreamBody } from './streaming.js';
 import { upload, Upload } from './upload.js';
 
 const REQUEST_HEADERS = [
@@ -41,6 +41,11 @@ const RESPONSE_HEADERS = [
 const WITHOUT_BODY = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
 
 export interface ForwardOptions {
+  /**
+   * The method of the upstream request. Defaults to that of the request. With
+   * `GET`, the body isn't passed on.
+   */
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Request headers passed on, besides `accept`, `authorization`, `content-type`, the conditional and range headers, and `last-event-id`. */
   requestHeaders?: readonly string[];
   /** Response headers passed back, besides the content, caching, range, `location`, `retry-after` and `www-authenticate` headers. */
@@ -83,16 +88,17 @@ export async function forward(
   const tracer = inject(Tracer);
   const { request } = context;
   const target = new URL(url);
+  const method = options.method ?? request.method;
   const init: RequestInit & { duplex?: 'half' } = {
-    method: request.method,
+    method,
     headers: upstreamHeaders(request, options),
-    body: await requestBody(context),
+    body: await requestBody(context, method),
     duplex: 'half',
   };
   const response = await tracer.span(
-    `proxy ${request.method}`,
+    `proxy ${method}`,
     async (span) => {
-      span.setAttribute('http.request.method', request.method);
+      span.setAttribute('http.request.method', method);
       span.setAttribute('url.full', `${target.origin}${target.pathname}`);
       const traced = new Headers(init.headers);
       for (const [name, value] of Object.entries(traceHeaders())) {
@@ -186,6 +192,9 @@ function upstreamHeaders(
       ? request.remoteAddress
       : `${forwardedFor}, ${request.remoteAddress}`,
   );
+  if (options.method === 'GET') {
+    headers.delete('content-type');
+  }
   const host = request.headers['host'];
   if (host !== undefined) {
     headers.set('x-forwarded-host', host);
@@ -197,13 +206,16 @@ function upstreamHeaders(
 }
 
 async function requestBody(
-  context: ForwardContext,
+  { body, request }: ForwardContext,
+  method: string,
 ): Promise<RequestInit['body']> {
-  const { body, request } = context;
+  if (method === 'GET') {
+    return undefined;
+  }
   if (body instanceof Upload) {
     return body.length === 0 ? undefined : ReadableStream.from(body);
   }
-  if (WITHOUT_BODY.has(request.method)) {
+  if (WITHOUT_BODY.has(method)) {
     return undefined;
   }
   const bytes = await request.body();
@@ -237,9 +249,7 @@ function reply(
       ? undefined
       : new StreamBody(
           () => chunks(body),
-          response.headers
-            .get('content-type')
-            ?.startsWith('text/event-stream') ?? false,
+          isEventStream(response.headers.get('content-type') ?? ''),
           () => body.cancel(),
         ),
     { headers, cookies },
@@ -270,7 +280,7 @@ async function* chunks(
   }
 }
 
-export interface ProxyOptions extends ForwardOptions {
+export interface ProxyOptions extends Omit<ForwardOptions, 'method'> {
   /** The upstream's base URL; the rest of the path and the query are appended. */
   target: string;
   /** The largest request body passed on, such as `"50mb"`. Defaults to the `bodyLimit` of the group it is in, or `http.bodyLimit`. */

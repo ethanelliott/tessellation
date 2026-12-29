@@ -438,6 +438,9 @@ r.get('/orders/events', {
 });
 ```
 
+A server that shuts down waits for a `stream()` to finish, and ends event streams at
+once: those of `sse()`, and a `stream()` whose `contentType` is `text/event-stream`.
+
 `events.subscribe()` sends the values of a [topic](../core#topics) until the
 stream ends, with the topic's `key` and `replay` options, an `event` type and a
 `filter`. Each value is encoded once however many streams it goes to.
@@ -649,7 +652,9 @@ routes('/', { middleware: [authenticated()] }, (r) => [
 `proxy(path, { target })` forwards GET, HEAD, POST, PUT, PATCH and DELETE
 under `path`, keeping the rest of the path as sent and the query:
 `/weight/measurements?days=7` goes to `http://weight:3000/measurements?days=7`.
-`forward(context, url)` does the same for one request from a handler.
+`forward(context, url)` does the same for one request from a handler. Its `method`
+option is for an upstream route with another method, such as a POST that answers
+with the event stream of a GET.
 
 The answer streams back, server-sent events included, and the upstream
 request is aborted when the client goes away. Request bodies stream too (up to
