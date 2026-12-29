@@ -356,6 +356,8 @@ export {
   ThreadsConfig,
   ThreadTask,
 } from './lib/threads/threads.js';
+export type { DerivedTopic, DeriveOptions } from './lib/topics/derive.js';
+export { deriveTopic } from './lib/topics/derive.js';
 export {
   definePresence,
   Presence,

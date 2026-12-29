@@ -1105,6 +1105,35 @@ topics:
   else, such as dates.
 - Each replica keeps its own `replay` values, from what it has received.
 
+### Derived topics
+
+`deriveTopic()` makes a topic from others: some of their values, changed, combined,
+or less often.
+
+```ts
+export const Quotes = deriveTopic('quotes', [Prices, Rates], {
+  value: (price, rate) =>
+    price.change === 0 ? undefined : { total: price.amount * rate },
+  every: '250ms',
+});
+
+inject(Quotes).subscribe(show);
+```
+
+- `value()` gets the latest value of each source, once all of them have had one.
+  Nothing is published for `undefined`. If it throws, that is logged, and the next
+  value is made as usual.
+- With `every`, the first value goes out at once, and after that the latest one at
+  most that often.
+- A topic derived from a single source keeps its keys, and `every` counts for each
+  key. Give it a `key` of its own to change them. Sources that are combined can't
+  have keys.
+- It follows its sources only while it has subscribers, and makes each value once,
+  however many there are. New subscribers get the latest value first if all sources
+  have `replay`, or as its own `replay` says.
+- `value()` runs outside any request: `inject()` works, and `principal()` throws.
+- With a shared `topics.backend`, each instance makes its own values.
+
 ### Presence
 
 A presence knows who is where: in a chat room, on a page, editing a document.

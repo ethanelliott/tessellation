@@ -87,10 +87,12 @@ export class Topic<T, K = never> {
   constructor(
     readonly name: string,
     private readonly options: TopicOptions<T, K> = {},
+    reach: 'shared' | 'local' = 'shared',
   ) {
-    this.forward = inject(TopicBroker).join(name, (message) =>
-      this.received(message),
-    );
+    this.forward =
+      reach === 'local'
+        ? undefined
+        : inject(TopicBroker).join(name, (message) => this.received(message));
     const metrics = inject(MetricsRegistry);
     this.subscribers = metrics.gauge(
       'topic_subscribers',
@@ -105,6 +107,11 @@ export class Topic<T, K = never> {
     this.subscribers.set(0, { topic: name });
   }
 
+  /** Whether it keeps the latest value and gives it to new subscribers. */
+  get replays(): boolean {
+    return this.options.replay === true;
+  }
+
   /** Subscribers now listening. */
   get subscriberCount(): number {
     return this.count;
@@ -116,16 +123,22 @@ export class Topic<T, K = never> {
    * were in this process.
    */
   publish(value: T): number {
-    this.published.inc({ topic: this.name });
-    const delivered = this.deliverHere(value);
+    const delivered = this.publishHere(value, this.keyOf(value));
     if (this.forward !== undefined) {
       this.forwardValue(this.forward, value);
     }
     return delivered;
   }
 
-  private deliverHere(value: T): number {
-    const key = this.keyOf(value);
+  protected publishHere(value: T, key: K | undefined): number {
+    this.published.inc({ topic: this.name });
+    return this.deliverHere(value, keyOrAll(key));
+  }
+
+  private deliverHere(
+    value: T,
+    key: K | typeof ALL = keyOrAll(this.keyOf(value)),
+  ): number {
     if (this.options.replay === true) {
       this.retained.set(key, { value });
     }
@@ -252,6 +265,10 @@ export class Topic<T, K = never> {
     return this.retained.get(keyOrAll(key))?.value;
   }
 
+  protected forgetAll(): void {
+    this.retained.clear();
+  }
+
   /** Drops the retained value for a key, or every retained value. */
   forget(...[key]: [K] extends [never] ? [] : [key?: K]): void {
     if (key === undefined) {
@@ -294,8 +311,9 @@ export class Topic<T, K = never> {
     return JSON.parse(message) as T;
   }
 
-  private keyOf(value: T): K | typeof ALL {
-    return this.options.key === undefined ? ALL : this.options.key(value);
+  /** The key of a value. `undefined` if the topic has no keys. */
+  keyOf(value: T): K | undefined {
+    return this.options.key?.(value);
   }
 
   private latestFor(key: K | typeof ALL): T[] {
