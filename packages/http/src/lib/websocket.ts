@@ -10,7 +10,11 @@ import {
   type SubscribeOptions,
   type TopicSource,
 } from '@tessellation/core';
-import { PerDelivery, randomHex } from '@tessellation/core/integration';
+import {
+  PerDelivery,
+  randomHex,
+  runForClient,
+} from '@tessellation/core/integration';
 
 import type { Decoded, MessageCodec } from './message-codec.js';
 import { MessageQueue } from './message-queue.js';
@@ -64,12 +68,14 @@ export interface WebSocketSubscribeOptions<T, K> extends SubscribeOptions<K> {
    * Turns a value into a message. Defaults to JSON, with only the properties
    * the route's `sends` schema declares if it has one. Sockets that
    * pass the same function share its result for each value, so define it once
-   * rather than in `open` when a topic has many subscribers.
+   * rather than in `open` when a topic has many subscribers. It must then not
+   * depend on who receives it, as `principal()` does.
    */
   encode?: (value: T) => string | Uint8Array;
   /**
    * Sends only the values it accepts, such as the ones this socket did not
-   * publish: `filter: (message) => message.from !== socket.id`.
+   * publish: `filter: (message) => message.from !== socket.id`. It runs for
+   * this socket, so `principal()` is who opened it.
    */
   filter?: (value: T) => boolean;
 }
@@ -133,7 +139,7 @@ export class UpgradeReply extends Reply<undefined> {
 }
 
 export function captureContext(): <R>(fn: () => R) => R {
-  return AsyncLocalStorage.snapshot();
+  return runForClient(() => AsyncLocalStorage.snapshot());
 }
 
 export interface SessionLifecycle {

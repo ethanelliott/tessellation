@@ -1,3 +1,4 @@
+import { keepClient } from '../context/client-context.js';
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
@@ -165,7 +166,7 @@ export class Topic<T, K = never> {
       listeners = new Set();
       this.listeners.set(key, listeners);
     }
-    const subscription = (value: T): unknown => listener(value);
+    const subscription = keepClient(listener);
     listeners.add(subscription);
     this.changeCount(1);
 

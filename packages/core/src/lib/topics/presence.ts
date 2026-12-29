@@ -1,4 +1,5 @@
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
+import { keepClient } from '../context/client-context.js';
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
 import { Logger } from '../logging/logger.js';
@@ -113,8 +114,7 @@ export class Presence<T> implements Disposable {
     listener: TopicListener<PresenceEvent<T>>,
     { key, replay = true }: SubscribeOptions<string> = {},
   ): () => void {
-    const subscription: TopicListener<PresenceEvent<T>> = (event) =>
-      listener(event);
+    const subscription = keepClient(listener);
     const at = key ?? ALL;
     const listeners = this.listeners.get(at) ?? new Set();
     this.listeners.set(at, listeners.add(subscription));

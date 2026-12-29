@@ -14,6 +14,7 @@ export {
 } from './lib/config/config-section.js';
 export { CONFIG_FORMATS } from './lib/config/formats.js';
 export { readConfigSection } from './lib/config/read-config-section.js';
+export { runForClient } from './lib/context/client-context.js';
 export { dependsOn } from './lib/di/depends-on.js';
 export { PROVIDED_ENCRYPTION } from './lib/encryption/encryption.js';
 export {

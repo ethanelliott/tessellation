@@ -148,11 +148,12 @@ export interface EventSink {
 export interface EventSubscribeOptions<T, K> extends SubscribeOptions<K> {
   /** The type of the events, for `addEventListener(type)` in the browser. */
   event?: string;
-  /** Sends only the values it accepts. */
+  /** Sends only the values it accepts. It runs for this client, so `principal()` is who opened the stream. */
   filter?: (value: T) => boolean;
   /**
    * Turns a value into the event's data. Defaults to JSON. Streams that pass
-   * the same function share its result for each value.
+   * the same function share its result for each value, so such a function must
+   * not depend on who receives it, as `principal()` does.
    */
   encode?: (value: T) => string;
 }
