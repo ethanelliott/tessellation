@@ -37,11 +37,13 @@ afterEach(async () => {
   await Promise.allSettled(apps.splice(0).map((app) => app.stop()));
 });
 
-async function start(): Promise<{ app: Application; logs: LogRecord[] }> {
+async function start(
+  postgres: Record<string, unknown> = { url },
+): Promise<{ app: Application; logs: LogRecord[] }> {
   const logs: LogRecord[] = [];
   const app = createApplication({
     providers: [
-      provideConfigValues({ postgres: { url, max: 1 } }),
+      provideConfigValues({ postgres: { ...postgres, max: 1 } }),
       provide(LOG_SINK, { useValue: { write: (record) => logs.push(record) } }),
       provideDatabase(),
       provideConfig(TopicsConfig, { backend: 'postgres' }),
@@ -107,6 +109,28 @@ describe('provideTopics', () => {
     await vi.waitFor(() => {
       expect(there).toEqual(['sent']);
     });
+  });
+
+  it('listens with settings that are given one by one', async () => {
+    const { hostname, port, username, password, pathname } = new URL(url);
+    const settings = {
+      host: hostname,
+      port: port === '' ? 5432 : Number(port),
+      user: decodeURIComponent(username),
+      password: decodeURIComponent(password),
+      database: pathname.slice(1),
+    };
+    const Words = defineTopic<string>('words');
+    const [one, two] = [await start(settings), await start(settings)];
+    const there = received(two, Words);
+    await listening(1);
+
+    one.app.injector.get(Words).publish('hello');
+
+    await vi.waitFor(() => {
+      expect(there).toEqual(['hello']);
+    });
+    expect([...one.logs, ...two.logs].filter(isWarning)).toEqual([]);
   });
 
   it('carries values between instances once, in order, whatever their size', async () => {
