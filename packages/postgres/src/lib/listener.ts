@@ -1,4 +1,4 @@
-import { inject, Logger } from '@tessellation/core';
+import { inject, Logger, MetricsRegistry } from '@tessellation/core';
 import pg from 'pg';
 
 import type { DatabaseDefinition } from './definition.js';
@@ -31,6 +31,7 @@ export class Listener implements AsyncDisposable {
   private readonly closing = new AbortController();
   private attempt: Promise<Connection>;
   private readonly running: Promise<void>;
+  private connected = false;
 
   constructor(
     private readonly options: pg.ClientConfig,
@@ -38,6 +39,10 @@ export class Listener implements AsyncDisposable {
   ) {
     this.attempt = this.open();
     this.running = this.run();
+  }
+
+  get isConnected(): boolean {
+    return this.connected;
   }
 
   subscribe(subscription: Subscription): () => void {
@@ -144,6 +149,10 @@ export class Listener implements AsyncDisposable {
       await Promise.allSettled([client.end()]);
       throw error;
     }
+    this.connected = true;
+    client.once('end', () => {
+      this.connected = false;
+    });
     this.keepAlive(client, queries);
     for (const { connected } of this.subscriptions) {
       connected?.();
@@ -177,6 +186,21 @@ export class Listener implements AsyncDisposable {
 export class Listeners implements AsyncDisposable {
   private readonly log = inject(Logger);
   private readonly listeners = new Map<string, Listener>();
+
+  constructor() {
+    inject(MetricsRegistry).gauge(
+      'db_listener_up',
+      'Whether the connection that listens for notifications is up (1) or not (0).',
+      {
+        labels: ['database'],
+        collect: (gauge) => {
+          for (const [database, { isConnected }] of this.listeners) {
+            gauge.set(isConnected ? 1 : 0, { database });
+          }
+        },
+      },
+    );
+  }
 
   for(database: DatabaseDefinition, options: pg.ClientConfig): Listener {
     const { name } = database;

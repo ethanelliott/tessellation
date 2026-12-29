@@ -5,9 +5,12 @@ import {
   type InjectionToken,
   LOG_SINK,
   type LogRecord,
+  MetricsRegistry,
   provide,
   provideConfig,
   provideConfigValues,
+  provideMetrics,
+  type Provider,
   type Topic,
   TopicsConfig,
 } from '@tessellation/core';
@@ -23,7 +26,13 @@ import {
   vi,
 } from 'vitest';
 
-import { Database, provideDatabase, provideTopics } from '../index.js';
+import {
+  Database,
+  defineDatabase,
+  provideDatabase,
+  provideTopics,
+} from '../index.js';
+import { Listeners } from './listener.js';
 
 const url = provided('postgresUrl');
 const apps: Application[] = [];
@@ -39,6 +48,7 @@ afterEach(async () => {
 
 async function start(
   postgres: Record<string, unknown> = { url },
+  providers: Provider[] = [],
 ): Promise<{ app: Application; logs: LogRecord[] }> {
   const logs: LogRecord[] = [];
   const app = createApplication({
@@ -48,11 +58,17 @@ async function start(
       provideDatabase(),
       provideConfig(TopicsConfig, { backend: 'postgres' }),
       provideTopics({ prefix }),
+      ...providers,
     ],
   });
   apps.push(app);
   await app.start();
   return { app, logs };
+}
+
+async function listenerUp({ app }: { app: Application }): Promise<string[]> {
+  const text = await app.injector.get(MetricsRegistry).render();
+  return text.split('\n').filter((line) => line.startsWith('db_listener_up'));
 }
 
 function received<T>(
@@ -184,6 +200,45 @@ describe('provideTopics', () => {
     );
     expect(two.logs.find(isWarning)?.message).toBe(
       'Lost the connection that listens for notifications',
+    );
+  });
+});
+
+describe('db_listener_up', () => {
+  const Words = defineTopic<string>('words');
+  const UP = ['db_listener_up{database="postgres"} 1'];
+  const DOWN = ['db_listener_up{database="postgres"} 0'];
+
+  it('is 0 while the connection is lost, and 1 once it is back', async () => {
+    const one = await start({ url }, [provideMetrics()]);
+    received(one, Words);
+    const pids = await listening(1);
+    expect(await listenerUp(one)).toEqual(UP);
+
+    await disconnect(pids);
+    await vi.waitFor(async () => {
+      expect(await listenerUp(one)).toEqual(DOWN);
+    });
+    await vi.waitFor(
+      async () => {
+        expect(await listenerUp(one)).toEqual(UP);
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it('is 0 when it never connected', async () => {
+    const one = await start({ url }, [provideMetrics()]);
+    one.app.injector
+      .get(Listeners)
+      .for(defineDatabase('other'), { host: '127.0.0.1', port: 1 });
+    await vi.waitFor(() => {
+      expect(one.logs.map(({ message }) => message)).toContain(
+        'Could not listen for notifications; retrying',
+      );
+    });
+    expect(await listenerUp(one)).toContain(
+      'db_listener_up{database="other"} 0',
     );
   });
 });
