@@ -4,13 +4,14 @@ import type {
   TopicSource,
 } from '@tessellation/core';
 
+import type { ServerSentEvent } from './event-encoding.js';
+import type { EventLook, EventWatchOptions } from './event-watch.js';
 import { serializerOf } from './message-codec.js';
 import type { Reply } from './reply.js';
 import type { Serializer } from './serializer.js';
 import {
   type EventSink,
   type EventSubscribeOptions,
-  type ServerSentEvent,
   sse,
   type SseOptions,
   type StreamCleanup,
@@ -50,6 +51,17 @@ export interface TypedEventSink<E extends EventSchemas> extends Pick<
       readonly event: K;
     },
   ) => () => void;
+  /**
+   * Sends what `look` returns as `event`s, now and whenever its JSON has
+   * changed, until the stream ends or the returned function is called. For
+   * values that nothing publishes when they change.
+   */
+  watch: <K extends EventName<E>>(
+    look: EventLook<DataOf<E, K>>,
+    options: Omit<EventWatchOptions<DataOf<E, K>>, 'encode' | 'event'> & {
+      readonly event: K;
+    },
+  ) => () => void;
 }
 
 function typedSinks<E extends EventSchemas>(
@@ -79,6 +91,8 @@ function typedSinks<E extends EventSchemas>(
         ...options,
         encode: serializer(options.event),
       }),
+    watch: (look, options) =>
+      events.watch(look, { ...options, encode: serializer(options.event) }),
   });
 }
 
