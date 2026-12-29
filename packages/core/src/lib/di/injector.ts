@@ -1,3 +1,4 @@
+import { runForApplication } from '../context/client-context.js';
 import { hintFor, isClass, looksAbstract } from './class-token.js';
 import { dependenciesOf } from './depends-on.js';
 import {
@@ -285,11 +286,13 @@ class StandardInjector extends Injector implements DestroyRef {
     resolutionPath.push(token);
 
     try {
-      const value = runInInjectionContext(this, () =>
-        record.multi
-          ? record.factories.map((factory) => factory())
-          : record.factories[0]?.(),
-      );
+      const create = (): unknown =>
+        runInInjectionContext(this, () =>
+          record.multi
+            ? record.factories.map((factory) => factory())
+            : record.factories[0]?.(),
+        );
+      const value = this.parent === null ? runForApplication(create) : create();
       record.value = value;
       return value;
     } catch (error) {

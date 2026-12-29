@@ -440,8 +440,19 @@ r.get('/orders/events', {
 
 `events.subscribe()` sends the values of a [topic](../core#topics) until the
 stream ends, with the topic's `key` and `replay` options, an `event` type and a
-`filter`. Each value is encoded once however many streams it goes to. To send
-anything else, such as an `id`, subscribe yourself and return the function that
+`filter`. Each value is encoded once however many streams it goes to.
+
+A `filter` runs for the client of the stream, whoever publishes, so it can use
+`principal()` to leave out what is not theirs:
+
+```ts
+events.subscribe(inject(OrderEvents), {
+  filter: (order) => order.ownerId === principal().id,
+});
+```
+
+So does any other listener that you add in the function you pass to `sse()`. To
+send anything else, such as an `id`, subscribe yourself and return the function that
 unsubscribes:
 
 ```ts
@@ -723,7 +734,8 @@ WebSockets use the same topics as server-sent events and services:
   sockets that pass the same function, so with many of them define `encode`
   outside `open`.
 - Every subscriber gets every value, the publishing socket included. Pass
-  `filter` to leave some out, such as a socket's own messages.
+  `filter` to leave some out, such as a socket's own messages. It runs for the
+  client of the socket, whoever publishes, so `principal()` works in it.
 - Messages fan out from the topic, once per subscribed socket. With
   `topics.backend: redis` that includes the sockets on other replicas.
 

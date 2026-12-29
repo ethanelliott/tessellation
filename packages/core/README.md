@@ -1078,6 +1078,9 @@ for await (const ride of inject(RideState).watch({ key: riderId, signal })) {
 
 - Delivery is synchronous, in subscription order. A subscriber that throws or
   rejects is logged; the others still get the value.
+- A subscriber runs in the request or job that publishes, so there
+  `principal()` and `currentTenant()` are the publisher's. One that is added for
+  an event stream or a WebSocket runs for that client instead.
 - With `replay`, the latest value per key is kept and given to each new
   subscriber first. `latest(key)` reads it and `forget(key)` drops it.
 - `watch()` buffers up to `buffer` values (default 1000) for a slow consumer,
