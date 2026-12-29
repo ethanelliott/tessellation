@@ -16,6 +16,7 @@ import {
   id,
   includes,
   index,
+  type Insert,
   integer,
   lt,
   relations,
@@ -324,6 +325,78 @@ describe('version()', () => {
     await expect(
       repository.updateUnchanged({ id: 1 }, { body: 'x' }),
     ).rejects.toThrow("needs the row's version");
+  });
+});
+
+describe('select of a write', () => {
+  it('returns only the columns it names, from every write', async () => {
+    const db = await start();
+    const repository = db.from(notes);
+    const [{ id: authorId }] = await db
+      .from(authors)
+      .insertMany([{ name: 'Ada' }], { select: ['id'] });
+    const note = (slug: string, body = slug): Insert<typeof noteTable> => ({
+      slug,
+      body,
+      authorId,
+    });
+    const where = { slug: 'one' };
+    const conflict = ['slug'] as const;
+
+    expect(
+      await repository.insert(note('one'), { select: ['slug', 'version'] }),
+    ).toEqual({ slug: 'one', version: 1 });
+    expect(
+      await repository.insertOrIgnore([note('one'), note('two')], {
+        conflict,
+        select: ['slug'],
+      }),
+    ).toEqual([{ slug: 'two' }]);
+    expect(
+      await repository.upsertMany([note('one', 'new'), note('three')], {
+        conflict,
+        select: ['slug', 'version'],
+      }),
+    ).toEqual([
+      { slug: 'one', version: 2 },
+      { slug: 'three', version: 1 },
+    ]);
+    expect(
+      await repository.upsert(note('one'), { conflict, select: ['version'] }),
+    ).toEqual({ version: 3 });
+    expect(
+      await repository.update(where, { body: 'b' }, { select: ['version'] }),
+    ).toEqual([{ version: 4 }]);
+    expect(
+      await repository.updateOne(where, { views: 1 }, { select: ['views'] }),
+    ).toEqual({ views: 1 });
+    expect(
+      await repository.updateOne(where, {}, { select: ['version'] }),
+    ).toEqual({ version: 5 });
+    expect(
+      await repository.increment(where, { views: 2 }, { select: ['views'] }),
+    ).toEqual([{ views: 3 }]);
+    const read = await repository.get(where);
+    expect(
+      await repository.updateUnchanged(
+        read,
+        { body: 'c' },
+        { select: ['body'] },
+      ),
+    ).toEqual({ body: 'c' });
+    await repository.delete(where);
+    expect(await repository.restore(where, { select: ['slug'] })).toEqual([
+      { slug: 'one' },
+    ]);
+  });
+
+  it('needs a column', async () => {
+    const db = await start();
+
+    await expect(
+      db.from(authors).insert({ name: 'Ada' }, { select: [] }),
+    ).rejects.toThrow('select needs at least one column');
+    expect(await db.from(authors).count()).toBe(0);
   });
 });
 

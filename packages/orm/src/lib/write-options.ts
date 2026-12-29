@@ -18,12 +18,37 @@ export type Increments<T extends AnyTable> = {
   [K in NumericKey<T>]?: Amount<NonNullable<Row<T>[K]>>;
 };
 
-export interface InsertOrIgnoreOptions<T extends AnyTable> {
+/** Which columns of the rows a write returns. */
+export interface WriteOptions<
+  T extends AnyTable,
+  S extends keyof Row<T> = never,
+> {
+  /**
+   * Columns to return, leaving the others out of each row, such as a large
+   * one that would be read back for nothing. Defaults to every column.
+   */
+  select?: readonly S[];
+}
+
+/** A row as stored after a write, with the columns named in `select`, or else all. */
+export type Written<T extends AnyTable, S extends keyof Row<T>> = [S] extends [
+  never,
+]
+  ? Row<T>
+  : Pick<Row<T>, S>;
+
+export interface InsertOrIgnoreOptions<
+  T extends AnyTable,
+  S extends keyof Row<T> = never,
+> extends WriteOptions<T, S> {
   /** The columns of the one unique index to check. Defaults to every unique index. */
   conflict?: readonly KeyOf<T>[];
 }
 
-export interface UpsertOptions<T extends AnyTable> {
+export interface UpsertOptions<
+  T extends AnyTable,
+  S extends keyof Row<T> = never,
+> extends WriteOptions<T, S> {
   /** The columns of the unique index a conflicting row matches on. */
   conflict: readonly KeyOf<T>[];
   /**
