@@ -1172,10 +1172,10 @@ r.post('/login/passkey', {
   body: z.unknown(),
   handler: async ({ body }) => {
     const stored = inject(StoredPasskeys);
-    const { passkey, counter } = await keys.login(body, (id) =>
+    const { passkey, counter, backedUp } = await keys.login(body, (id) =>
       stored.byId(id),
     );
-    await stored.setCounter(passkey.id, counter);
+    await stored.update(passkey.id, { counter, backedUp });
     await signIn({ id: passkey.userId });
     return noContent();
   },
@@ -1196,6 +1196,11 @@ await post('/login/passkey', credential.toJSON());
 
 - Store each passkey's `id`, `userId`, `publicKey` and `counter`. A user can
   have several, and needs another way in after losing all of them.
+- `backedUp` says whether a passkey is synced, and so outlives the device. Store it
+  to show it, and again at each `login()`, since people turn syncing on later.
+- `transports` says how the browser reaches a passkey, such as `internal` or `usb`.
+  Store it too, and pass the user's passkeys to `registrationOptions(user, existing)`,
+  so that none is made twice on a device, and to `loginOptions(allowed)`.
 - Passkeys belong to a `domain`, by default the origin's host. Changing it
   later loses them all, so choose the parent domain now if subdomains may need
   them.
@@ -1214,6 +1219,7 @@ again. `domain` has to be the domain (`rpID`) they were made for. From
 | `id`         | `credential.id`, before version 11 `credentialID`; as base64url if it is bytes                                            |
 | `publicKey`  | `credential.publicKey`, before version 11 `credentialPublicKey`: `Buffer.from(bytes).toString('base64url')`               |
 | `counter`    | `counter`                                                                                                                 |
+| `transports` | `credential.transports`                                                                                                   |
 | `userHandle` | `user.id` of the registration options, in base64url. It is random unless you set `userID`, and part of the passkey itself |
 
 Leave `userHandle` out for passkeys that `register()` returns: theirs is the
@@ -1805,7 +1811,9 @@ expect((await grace.delete(`/api/projects/${id}`)).status).toBe(403);
 - `json`: a value sent as JSON, even a string, with `content-type:
 application/json` unless a header sets it. The second argument of `post`,
   `put` and `patch` is this value.
-- `body`: a string or bytes, sent as is.
+- `body`: a string or bytes, sent as is, or a form: `URLSearchParams`, or `FormData`
+  for one with files. A form sets its content type, as with `fetch()`:
+  `ada.fetch('/token', { method: 'POST', body: new URLSearchParams({ code }) })`.
 - `signal`: aborting it is like the client disconnecting.
 
 A response arrives as soon as its headers are known, and its body can be read as

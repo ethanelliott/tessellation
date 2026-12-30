@@ -60,12 +60,16 @@ export interface Passkey {
   readonly counter: number;
   /** For a passkey that another library made: the user id it gave the browser, in base64url. */
   readonly userHandle?: string | null;
+  /** How the browser can reach it, as `register()` returns it: `internal`, `hybrid`, `usb` and so on. */
+  readonly transports?: readonly string[] | null;
 }
 
 /** A passkey just made, by `register()`. */
 export interface NewPasskey extends Passkey {
-  /** Whether it is synced, and so outlives the device. */
+  /** Whether it is synced, and so outlives the device. That can change: `login()` says what it is by then. */
   readonly backedUp: boolean;
+  /** To store and pass to `loginOptions()` and `registrationOptions()`. Empty when the browser didn't say. */
+  readonly transports: readonly string[];
 }
 
 /** A passkey that signed its user in, by `login()`. */
@@ -73,21 +77,24 @@ export interface PasskeyLogin<P extends Passkey> {
   readonly passkey: P;
   /** To store in place of the passkey's `counter`. */
   readonly counter: number;
+  /** Whether it is synced by now, to store in place of what `register()` returned. */
+  readonly backedUp: boolean;
 }
+
+/** A passkey the user has, for the options sent to the browser. With `transports`, it knows how to reach it. */
+export type KnownPasskey = Pick<Passkey, 'id' | 'transports'>;
 
 /** Makes and checks passkeys, from `passkeys()`. */
 export interface Passkeys {
   /** The options to make a passkey for `user` with, other than the ones they have. */
   registrationOptions: (
     user: PasskeyUser,
-    existing?: readonly Pick<Passkey, 'id'>[],
+    existing?: readonly KnownPasskey[],
   ) => Record<string, unknown>;
   /** Checks what the browser made for the signed-in user, and returns the passkey to store. Throws 400 when it is not valid. */
   register: (credential: unknown, userId: string) => Promise<NewPasskey>;
   /** The options to sign in with: any passkey the browser has for the domain, or only those of `allowed`. */
-  loginOptions: (
-    allowed?: readonly Pick<Passkey, 'id'>[],
-  ) => Record<string, unknown>;
+  loginOptions: (allowed?: readonly KnownPasskey[]) => Record<string, unknown>;
   /** Checks what the browser signed with the passkey that `find` returns for its id. Throws 401 when it is not valid. */
   login: <P extends Passkey>(
     credential: unknown,
@@ -116,6 +123,8 @@ interface Expected {
 
 const LEAST_SECRET_BYTES = 32;
 const LONGEST_USER_ID = 64;
+const TRANSPORT = /^[a-z][a-z-]{0,31}$/;
+const MOST_TRANSPORTS = 10;
 const ALGORITHMS = [-8, -7, -257];
 const LOGIN: Expected = { type: 'webauthn.get', purpose: 'login' };
 
@@ -130,8 +139,8 @@ const LOGIN: Expected = { type: 'webauthn.get', purpose: 'login' };
  * r.post('/passkeys/login', {
  *   body: z.unknown(),
  *   handler: async ({ body }) => {
- *     const { passkey, counter } = await keys.login(body, (id) => stored.byId(id));
- *     await stored.update({ id: passkey.id }, { counter });
+ *     const { passkey, counter, backedUp } = await keys.login(body, (id) => stored.byId(id));
+ *     await stored.update({ id: passkey.id }, { counter, backedUp });
  *     await signIn({ id: passkey.userId });
  *     return noContent();
  *   },
@@ -249,6 +258,7 @@ async function register(
     publicKey: data.credential.publicKey.toString('base64url'),
     counter: data.counter,
     backedUp: data.backedUp,
+    transports: transportsOf(response),
   };
 }
 
@@ -274,14 +284,14 @@ async function login<P extends Passkey>(
   if (!isSigned(passkey, signed, bytesOf(response, 'signature'))) {
     throw new PasskeyError('The signature is not valid.');
   }
-  const { counter } = data;
+  const { counter, backedUp } = data;
   if ((counter > 0 || passkey.counter > 0) && counter <= passkey.counter) {
     throw new PasskeyError(
       'The counter did not go up, so the passkey may have been copied.',
     );
   }
   await spend(challenge, policy);
-  return { passkey, counter };
+  return { passkey, counter, backedUp };
 }
 
 function checked(
@@ -368,6 +378,20 @@ function userHandle(id: string): string {
   return bytes.toString('base64url');
 }
 
-function descriptor({ id }: Pick<Passkey, 'id'>): Record<string, unknown> {
-  return { type: 'public-key', id };
+function descriptor({ id, transports }: KnownPasskey): Record<string, unknown> {
+  return {
+    type: 'public-key',
+    id,
+    ...(transports && transports.length > 0 ? { transports } : {}),
+  };
+}
+
+function transportsOf({ transports }: Answer['response']): string[] {
+  const named = Array.isArray(transports)
+    ? transports.filter(
+        (name): name is string =>
+          typeof name === 'string' && TRANSPORT.test(name),
+      )
+    : [];
+  return [...new Set(named)].slice(0, MOST_TRANSPORTS);
 }

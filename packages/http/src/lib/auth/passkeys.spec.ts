@@ -130,6 +130,7 @@ interface Changes {
   readonly userHandle?: string;
   readonly crossOrigin?: boolean;
   readonly extensions?: Map<string, unknown>;
+  readonly transports?: unknown;
 }
 
 interface Device {
@@ -197,6 +198,7 @@ function device(kind: Kind = 'ec'): Device {
         ...(changes.extensions === undefined ? [] : [cbor(changes.extensions)]),
       ]);
       return answer({
+        transports: changes.transports,
         clientDataJSON: clientData(
           'webauthn.create',
           options,
@@ -284,6 +286,7 @@ describe('passkeys()', () => {
       expect(await attempt(keys, answer, passkey)).toEqual({
         passkey,
         counter: 0,
+        backedUp: true,
       });
       expect(await refusal(attempt(keys, answer, passkey))).toEqual({
         status: 401,
@@ -320,6 +323,55 @@ describe('passkeys()', () => {
 
     await expect(run(() => keys.register(made, ada.id))).resolves.toMatchObject(
       { publicKey: phone.cose },
+    );
+  });
+
+  it('says at every login whether the passkey is synced by then', async () => {
+    const keys = passkeys(base);
+    const phone = device();
+    const made = phone.make(keys.registrationOptions(ada), { flags: 0x45 });
+    const passkey = await run(() => keys.register(made, ada.id));
+    expect(passkey.backedUp).toBe(false);
+
+    const login = await attempt(keys, phone.use(keys.loginOptions()), passkey);
+
+    expect(login.backedUp).toBe(true);
+  });
+
+  it.each([
+    [
+      ['internal', 'hybrid', 'internal'],
+      ['internal', 'hybrid'],
+    ],
+    [['smart-card', 'a new one', 7, '<b>'], ['smart-card']],
+    [Array.from('abcdefghijklm'), Array.from('abcdefghij')],
+    ['usb', []],
+    [undefined, []],
+  ])('returns the transports %j as %j', async (transports, expected) => {
+    const keys = passkeys(base);
+    const made = device().make(keys.registrationOptions(ada), { transports });
+
+    const passkey = await run(() => keys.register(made, ada.id));
+
+    expect(passkey.transports).toEqual(expected);
+  });
+
+  it('gives browsers the transports back', () => {
+    const keys = passkeys(base);
+    const known = [
+      { id: 'k1', transports: ['usb'] },
+      { id: 'k2', transports: [] },
+      { id: 'k3', transports: null },
+    ];
+    const sent = [
+      { type: 'public-key', id: 'k1', transports: ['usb'] },
+      { type: 'public-key', id: 'k2' },
+      { type: 'public-key', id: 'k3' },
+    ];
+
+    expect(keys.loginOptions(known)['allowCredentials']).toEqual(sent);
+    expect(keys.registrationOptions(ada, known)['excludeCredentials']).toEqual(
+      sent,
     );
   });
 

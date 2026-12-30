@@ -39,6 +39,7 @@ export {
   type VerifyTotpOptions,
 } from './lib/auth/one-time-codes.js';
 export {
+  type KnownPasskey,
   type NewPasskey,
   type Passkey,
   type PasskeyLogin,

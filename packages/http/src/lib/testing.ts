@@ -14,6 +14,9 @@ export type TestQuery = Readonly<
   Record<string, QueryValue | readonly QueryValue[] | undefined>
 >;
 
+/** A request body. */
+export type TestBody = string | Uint8Array | URLSearchParams | FormData;
+
 export interface TestRequestInit {
   method?: string;
   /** Path, optionally with a query string: `/users?page=2`. */
@@ -21,8 +24,8 @@ export interface TestRequestInit {
   /** Query parameters, appended to any query string in `path`. */
   query?: TestQuery;
   headers?: Record<string, string>;
-  /** The body, sent as-is. */
-  body?: string | Uint8Array;
+  /** The body: text or bytes, sent as-is, or a form, sent with its content type unless one is set. */
+  body?: TestBody;
   /** A value sent as a JSON body, with `content-type: application/json` unless set. */
   json?: unknown;
   remoteAddress?: string;
@@ -54,7 +57,7 @@ export class TestRequest extends HttpRequest {
   readonly queryString: string;
   readonly headers: Record<string, string | undefined>;
   readonly remoteAddress: string;
-  private readonly bytes: Uint8Array;
+  private readonly bytes: Promise<Uint8Array>;
 
   constructor(init: TestRequestInit) {
     super();
@@ -74,22 +77,38 @@ export class TestRequest extends HttpRequest {
   }
 
   body(): Promise<Uint8Array> {
-    return Promise.resolve(this.bytes);
+    return this.bytes;
   }
 
-  private encodeBody({ body, json }: TestRequestInit): Uint8Array {
+  private encodeBody({ body, json }: TestRequestInit): Promise<Uint8Array> {
     if (json !== undefined) {
       if (body !== undefined) {
         throw new TypeError('A test request takes `body` or `json`, not both.');
       }
+      if (isForm(json)) {
+        throw new TypeError(
+          'A test request takes a form as `body`, not `json`.',
+        );
+      }
       this.headers['content-type'] ??= 'application/json';
-      return Buffer.from(JSON.stringify(json));
+      return Promise.resolve(Buffer.from(JSON.stringify(json)));
     }
-    if (body === undefined) {
-      return new Uint8Array(0);
+    if (isForm(body)) {
+      const encoded = new Response(body);
+      this.headers['content-type'] ??=
+        encoded.headers.get('content-type') ?? undefined;
+      return encoded.bytes();
     }
-    return typeof body === 'string' ? Buffer.from(body) : body;
+    return Promise.resolve(
+      typeof body === 'string'
+        ? Buffer.from(body)
+        : (body ?? new Uint8Array(0)),
+    );
   }
+}
+
+function isForm(value: unknown): value is URLSearchParams | FormData {
+  return value instanceof URLSearchParams || value instanceof FormData;
 }
 
 function joinQuery(existing: string, query: TestQuery | undefined): string {

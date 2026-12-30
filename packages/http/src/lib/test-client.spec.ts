@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   apiKeyAuth,
   created,
+  type HttpRequest,
   HttpServer,
   noContent,
   principal,
@@ -19,7 +20,7 @@ import {
   sse,
   stream,
 } from '../index.js';
-import { readJson, testClient } from '../testing.js';
+import { readJson, type TestBody, testClient } from '../testing.js';
 
 const tree = routes('/notes', (r) => [
   r.get('/', {
@@ -318,6 +319,52 @@ describe('testClient', () => {
     await expect(response.text()).rejects.toThrow(
       'The response ended before it was complete.',
     );
+  });
+
+  it('sends forms as fetch() does', async () => {
+    const handler = ({
+      body,
+      request,
+    }: {
+      body: Record<string, unknown>;
+      request: HttpRequest;
+    }): unknown => ({
+      type: request.headers['content-type']?.replace(/boundary=.+/, ''),
+      fields: Object.entries(body).map(([name, value]) =>
+        value instanceof File ? [name, value.name, value.size] : [name, value],
+      ),
+    });
+    const body = z.record(z.string(), z.unknown());
+    const forms = routes('/', (r) => [
+      r.post('/token', { accepts: ['form'], body, handler }),
+      r.post('/avatar', { accepts: ['multipart'], body, handler }),
+    ]);
+    await using app = await createTestApplication({
+      providers: [provideRoutes(forms), provideHttp()],
+    });
+    const client = testClient(app);
+    const avatar = new FormData();
+    avatar.append('user', 'ada');
+    avatar.append('image', new File(['png'], 'me.png'));
+    const send = async (path: string, form: TestBody): Promise<unknown> =>
+      (await client.fetch(path, { method: 'POST', body: form })).json();
+
+    expect(
+      await send('/token', new URLSearchParams({ code: 'a b&c' })),
+    ).toEqual({
+      type: 'application/x-www-form-urlencoded;charset=UTF-8',
+      fields: [['code', 'a b&c']],
+    });
+    expect(await send('/avatar', avatar)).toEqual({
+      type: 'multipart/form-data; ',
+      fields: [
+        ['user', 'ada'],
+        ['image', 'me.png', 3],
+      ],
+    });
+    await expect(
+      client.post('/token', new URLSearchParams({ code: 'a' })),
+    ).rejects.toThrow('takes a form as `body`, not `json`');
   });
 
   it('serves in memory by default in a test application', async () => {
