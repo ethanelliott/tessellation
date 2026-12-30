@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/admin",
-  "version": "4.2.1",
+  "version": "4.3.0",
   "description": "An admin site for Tessellation: search, add, change and delete the rows of your tables in the browser.",
   "keywords": [
     "tessellation",

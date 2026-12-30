@@ -1,3 +1,15 @@
+## 4.3.0 (2026-12-30)
+
+### 🚀 Features
+
+- **http:** let a route or a group set its own cors ([#384](https://github.com/ethanelliott/tessellation/pull/384))
+- **http:** say whether a passkey is synced at login, and carry transports ([#383](https://github.com/ethanelliott/tessellation/pull/383))
+- **http:** send forms with testClient() ([#382](https://github.com/ethanelliott/tessellation/pull/382))
+
+### 🩹 Fixes
+
+- **http:** make web push keys that always belong together ([#385](https://github.com/ethanelliott/tessellation/pull/385))
+
 ## 4.2.1 (2026-12-30)
 
 This was a version bump only for http to align it with other projects, there were no code changes.

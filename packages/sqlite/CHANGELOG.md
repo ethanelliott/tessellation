@@ -1,3 +1,9 @@
+## 4.3.0 (2026-12-30)
+
+### 🚀 Features
+
+- **orm:** compare the tables with a database in check --database ([#378](https://github.com/ethanelliott/tessellation/pull/378))
+
 ## 4.2.1 (2026-12-30)
 
 This was a version bump only for sqlite to align it with other projects, there were no code changes.

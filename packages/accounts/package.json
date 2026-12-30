@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/accounts",
-  "version": "4.2.1",
+  "version": "4.3.0",
   "description": "User accounts for Tessellation: sign-up, email confirmation, password reset, sign-in links, two-factor codes and API keys, over your own users table.",
   "keywords": [
     "tessellation",
