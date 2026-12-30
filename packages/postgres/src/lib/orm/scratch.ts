@@ -109,16 +109,27 @@ async function inPglite<T>(
   return await afterMigrations(database.url, directory, read);
 }
 
+async function onlyReading<T>(
+  url: string,
+  read: (executor: Executor<SqlQuery>) => Promise<T>,
+): Promise<T> {
+  return connected(url, async (pool) => {
+    await pool.query('begin transaction read only');
+    const found = await read(poolExecutor(pool));
+    await pool.query('rollback');
+    return found;
+  });
+}
+
+export async function schemaAt(url: string): Promise<DatabaseSchema> {
+  return onlyReading(url, introspect);
+}
+
 export const existingDatabase: ExistingDatabase = {
   probe: (table) =>
     `select to_regclass(${quoteText(quote(table))}) is not null as exists`,
   read: async (url, wanted) =>
-    connected(url, async (pool) => {
-      await pool.query('begin transaction read only');
-      const found = await existingTables(poolExecutor(pool), wanted);
-      await pool.query('rollback');
-      return found;
-    }),
+    onlyReading(url, async (executor) => existingTables(executor, wanted)),
   rebuild: async (directory, wanted) =>
     inPglite(directory, async (executor) => existingTables(executor, wanted)),
 };

@@ -25,6 +25,15 @@ function connectionExecutor(db: DatabaseSync): Executor<SqlQuery> {
   };
 }
 
+export async function schemaAt(path: string): Promise<DatabaseSchema> {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    return await introspect(connectionExecutor(db));
+  } finally {
+    db.close();
+  }
+}
+
 /** The tables the migrations make, applied to an in-memory database. */
 export async function migratedSchema(
   directory: string,

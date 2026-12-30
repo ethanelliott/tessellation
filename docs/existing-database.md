@@ -146,7 +146,11 @@ them.
 ```sh
 bun tessellation db migrate
 bun tessellation db check
+bun tessellation db check --database postgres://localhost/app_copy
 ```
+
+The first `check` says whether the migrations make your tables, and the second
+whether the database has them now.
 
 Turn the old ORM's migrations off from then on, so that only one tool changes
 the schema.

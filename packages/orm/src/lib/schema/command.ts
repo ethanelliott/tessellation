@@ -11,7 +11,7 @@ import {
 } from '../migrations/migrations-index.js';
 import type { Migrator } from '../migrations/migrator.js';
 import type { AnyTable } from '../table.js';
-import { describeChange } from './diff.js';
+import { describeChange, type SchemaChange } from './diff.js';
 import { type ExistingDatabase, writeBaseline } from './existing.js';
 import {
   generateMigration,
@@ -19,6 +19,7 @@ import {
   type SchemaDialect,
 } from './generate.js';
 import { type DatabaseSchema, tablesIn } from './schema.js';
+import { SCHEMA, usage } from './usage.js';
 import { withCauses } from './with-causes.js';
 
 export interface CommandOptions {
@@ -34,6 +35,8 @@ export interface CommandOptions {
     directory: string,
     url: string | undefined,
   ) => Promise<DatabaseSchema>;
+  /** Reads the schema of `database` without changing it, for `check --database`. */
+  readonly introspect?: (database: string) => Promise<DatabaseSchema>;
   /** Reads tables that something else made, for `generate --baseline`. */
   readonly existing?: ExistingDatabase;
   /** Runs `use` with a migrator for `database`, or else the database its config section names. */
@@ -49,8 +52,6 @@ export interface CommandOutput {
   readonly error: (line: string) => void;
 }
 
-const SCHEMA = 'src/schema.ts';
-
 interface Arguments {
   readonly command: string | undefined;
   readonly name: string | undefined;
@@ -61,42 +62,6 @@ interface Arguments {
   readonly database: string | undefined;
   readonly steps: number;
   readonly baseline: boolean;
-}
-
-function usage({ program, section, existing }: CommandOptions): string {
-  return [
-    `Usage: ${program} generate <name> [--schema <module>] [--url <url>]`,
-    ...(existing === undefined
-      ? []
-      : [
-          `       ${program} generate <name> [--schema <module>] --baseline --url <url>`,
-        ]),
-    `       ${program} check [--schema <module>] [--url <url>]`,
-    `       ${program} index`,
-    `       ${program} migrate [--database <database>]`,
-    `       ${program} status [--database <database>]`,
-    `       ${program} rollback [--database <database>] [--steps <n>]`,
-    '',
-    `The tables are those that ${SCHEMA} exports; --schema names another module.`,
-    '',
-    'generate  writes a migration from the migrations so far to the tables the module exports',
-    ...(existing === undefined
-      ? []
-      : [
-          '          with --baseline, the first one, from the tables as they are at --url',
-        ]),
-    'check     exits 1 when the migrations do not produce the tables the module exports',
-    'index     writes index.ts in the migrations directory, which exports all of them',
-    '          for a program that is compiled; generate then keeps it up to date',
-    'migrate   applies the pending migrations to the database',
-    'status    lists each migration and whether it is applied',
-    'rollback  runs the down steps of the last migrations applied to the database',
-    '',
-    `The migrations directory and the database come from the "${section}" section`,
-    "of the application's config files; --config <section> names another one.",
-    '--migrations <directory> and --database <database> override them.',
-    '--url names a scratch database for generate and check.',
-  ].join('\n');
 }
 
 function parse(
@@ -209,9 +174,7 @@ async function check(
     await options.current(directory, args.url),
     options.dialect,
   );
-  for (const change of changes) {
-    output.error(describeChange(change));
-  }
+  reportChanges(changes, output);
   if (changes.length > 0) {
     output.error(
       `Generate a migration with: ${options.program} generate <name>`,
@@ -220,6 +183,44 @@ async function check(
   }
   output.out('The migrations produce the tables.');
   return checkIndex(directory, options, output);
+}
+
+async function checkDatabase(
+  { schema, url, database }: Arguments & { readonly database: string },
+  { program, dialect, introspect }: CommandOptions,
+  output: CommandOutput,
+): Promise<number> {
+  if (introspect === undefined) {
+    throw new Error(`${program} check has no --database.`);
+  }
+  if (url !== undefined) {
+    throw new Error(
+      'check takes --url or --database, not both: it builds the migrations at --url, and compares the tables with those in --database.',
+    );
+  }
+  const changes = schemaChanges(
+    await loadTables(schema),
+    await introspect(database),
+    dialect,
+  );
+  reportChanges(changes, output);
+  if (changes.length > 0) {
+    output.error(
+      `List the migrations it has with: ${program} status --database <database>`,
+    );
+    return 1;
+  }
+  output.out('The database has the tables as they are defined.');
+  return 0;
+}
+
+function reportChanges(
+  changes: readonly SchemaChange[],
+  output: CommandOutput,
+): void {
+  for (const change of changes) {
+    output.error(describeChange(change));
+  }
 }
 
 async function checkIndex(
@@ -349,7 +350,8 @@ function isDatabaseCommand(
 
 /**
  * Runs a database package's migration command: `generate <name>` writes a
- * migration, `check` fails when one is missing, `index` lists them in a
+ * migration, `check` fails when one is missing, or when the database it names
+ * differs from the tables, `index` lists them in a
  * module, `migrate` applies the pending ones, `status` lists them, and `rollback` undoes the last ones
  * applied. Resolves with the exit code.
  */
@@ -379,7 +381,9 @@ async function dispatch(
     return writeIndex(args, options, output);
   }
   if (args?.command === 'check') {
-    return check(args, options, output);
+    return args.database === undefined
+      ? check(args, options, output)
+      : checkDatabase({ ...args, database: args.database }, options, output);
   }
   if (args?.command === 'generate' && args.name !== undefined) {
     const write = args.baseline ? generateBaseline : generate;

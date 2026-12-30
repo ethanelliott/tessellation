@@ -10,7 +10,7 @@ import {
 } from '../config.js';
 import { oracleMigrator } from '../migrations.js';
 import { oracleSchema } from './schema-dialect.js';
-import { connector, migratedSchema, quiet } from './scratch.js';
+import { connector, migratedSchema, quiet, schemaAt } from './scratch.js';
 
 export function oracleCommand(config: ConfigOptions = {}): CommandOptions {
   const settings = (section: string): OracleSettings =>
@@ -25,6 +25,7 @@ export function oracleCommand(config: ConfigOptions = {}): CommandOptions {
         directory,
         url ?? (config.env ?? process.env)['ORACLE_SCRATCH_URL'],
       ),
+    introspect: schemaAt,
     withMigrator: async (section, database, use) => {
       const configured = database === undefined ? settings(section) : undefined;
       const attributes =
