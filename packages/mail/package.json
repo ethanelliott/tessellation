@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/mail",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "description": "Email for Tessellation: typed messages over SMTP or any other service, with logs, metrics, tracing and a mailbox for tests.",
   "keywords": [
     "tessellation",

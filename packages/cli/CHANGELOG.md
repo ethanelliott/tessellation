@@ -1,3 +1,7 @@
+## 4.2.1 (2026-12-30)
+
+This was a version bump only for cli to align it with other projects, there were no code changes.
+
 ## 4.2.0 (2026-12-29)
 
 This was a version bump only for cli to align it with other projects, there were no code changes.

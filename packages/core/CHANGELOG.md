@@ -1,3 +1,9 @@
+## 4.2.1 (2026-12-30)
+
+### 🩹 Fixes
+
+- **core:** exit when something is still open after stopping on a signal ([#374](https://github.com/ethanelliott/tessellation/pull/374))
+
 ## 4.2.0 (2026-12-29)
 
 ### 🚀 Features
