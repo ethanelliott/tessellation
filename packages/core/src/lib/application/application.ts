@@ -112,7 +112,7 @@ class StandardApplication extends Application {
   readonly injector: Injector;
 
   private currentState: ApplicationState = 'created';
-  private stopRequested = false;
+  private readonly stopping = new AbortController();
   private startPromise?: Promise<void>;
   private stopPromise?: Promise<void>;
   private readonly stopHooks: StopHook[] = [];
@@ -151,7 +151,9 @@ class StandardApplication extends Application {
   override stop(): Promise<void> {
     if (this.stopPromise === undefined) {
       if (this.currentState === 'starting') {
-        this.stopRequested = true;
+        this.stopping.abort(
+          new ApplicationStateError('Application was stopped during startup.'),
+        );
         this.stopPromise = Promise.allSettled([this.startPromise]).then(() =>
           this.shutDown('stopped'),
         );
@@ -183,23 +185,13 @@ class StandardApplication extends Application {
       this.log?.info('Starting', {
         profiles: this.injector.get(ConfigService).profiles,
       });
-      for (const hook of startHooks(this.injector)) {
-        if (this.stopRequested) {
-          break;
-        }
-        const stop = await runInInjectionContext(this.injector, hook);
-        if (typeof stop === 'function') {
-          this.stopHooks.push(stop);
-        }
-      }
-
-      if (this.stopRequested) {
-        throw new ApplicationStateError(
-          'Application was stopped during startup.',
-        );
-      }
+      await this.runStartHooks(this.stopping.signal);
     } catch (startError) {
-      if (!this.stopRequested) {
+      const { signal } = this.stopping;
+      if (isAbortOf(startError, signal)) {
+        signal.throwIfAborted();
+      }
+      if (!signal.aborted) {
         this.stopPromise = this.shutDown('failed');
         try {
           await this.stopPromise;
@@ -216,6 +208,19 @@ class StandardApplication extends Application {
 
     this.currentState = 'running';
     this.log?.info('Started', { durationMs: elapsed(startedAt) });
+  }
+
+  private async runStartHooks(signal: AbortSignal): Promise<void> {
+    for (const hook of startHooks(this.injector)) {
+      signal.throwIfAborted();
+      const stop = await runInInjectionContext(this.injector, () =>
+        hook({ signal }),
+      );
+      if (typeof stop === 'function') {
+        this.stopHooks.push(stop);
+      }
+    }
+    signal.throwIfAborted();
   }
 
   private loadConfiguration(): void {
@@ -288,6 +293,17 @@ class StandardApplication extends Application {
       );
     }
   }
+}
+
+function isAbortOf(error: unknown, signal: AbortSignal): boolean {
+  if (!signal.aborted || !(error instanceof Error)) {
+    return false;
+  }
+  return (
+    error === signal.reason ||
+    error.name === 'AbortError' ||
+    isAbortOf(error.cause, signal)
+  );
 }
 
 function elapsed(since: number): number {

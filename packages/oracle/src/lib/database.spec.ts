@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   type Application,
@@ -870,6 +871,28 @@ insert into items values ('a;b');
         write.mockRestore();
       }
     });
+  });
+
+  it('stops at once while it tries to connect', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          oracle: {
+            url: 'oracle://app:app@127.0.0.1:1/missing',
+            connectAttempts: 100,
+          },
+          logging: { level: 'silent' },
+        }),
+        provideDatabase(),
+      ],
+    });
+    const started = app.start();
+    await sleep(1000);
+    const stoppedAt = performance.now();
+    const [start] = await Promise.allSettled([started, app.stop()]);
+
+    expect(start).toMatchObject({ reason: { name: 'ApplicationStateError' } });
+    expect(performance.now() - stoppedAt).toBeLessThan(400);
   });
 
   it('fails to start clearly when the database is unreachable', async () => {

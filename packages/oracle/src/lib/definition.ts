@@ -108,10 +108,10 @@ export function provideDatabase(
       useFactory: () =>
         new OracleDatabase(database.name, inject(database.config), migrations),
     }),
-    onStart(async () => {
+    onStart(async ({ signal }) => {
       const db = inject(database);
       const log = inject(Logger).child(database.name);
-      await db.connect(log);
+      await db.connect(log, signal);
       if (db.hasMigrations) {
         await db.migrate();
       }

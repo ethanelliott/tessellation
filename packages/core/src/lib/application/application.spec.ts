@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -16,6 +18,7 @@ import {
   provideConfig,
   provideConfigValues,
   ShutdownTimeoutError,
+  type StartContext,
 } from '../../index.js';
 import { parseDuration } from '../config/settings-schema.js';
 
@@ -205,6 +208,63 @@ describe('Application', () => {
     await stopped;
     expect(log).toEqual(['start a', 'stop a']);
     expect(app.state).toBe('stopped');
+  });
+
+  it.each([
+    [
+      'the signal itself',
+      ({ signal }: StartContext) => sleep(60_000, undefined, { signal }),
+    ],
+    [
+      'an error that the signal caused',
+      async ({ signal }: StartContext) => {
+        try {
+          await sleep(60_000, undefined, { signal });
+        } catch (error) {
+          throw new Error('Could not connect.', { cause: error });
+        }
+      },
+    ],
+  ])('ends a start hook that waits, by %s', async (_how, wait) => {
+    const stopped = vi.fn();
+    const next = vi.fn();
+    const app = createApplication({
+      providers: [
+        onStart(() => stopped),
+        onStart(async (context) => {
+          await wait(context);
+        }),
+        onStart(next),
+      ],
+    });
+
+    const started = app.start();
+    await sleep(5);
+    const [start] = await Promise.allSettled([started, app.stop()]);
+
+    expect(start).toMatchObject({
+      reason: new ApplicationStateError(
+        'Application was stopped during startup.',
+      ),
+    });
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(next).not.toHaveBeenCalled();
+    expect(app.state).toBe('stopped');
+  });
+
+  it('still reports a start hook that fails for its own reason while stopping', async () => {
+    const app = createApplication({
+      providers: [
+        onStart(async () => {
+          await sleep(5);
+          throw new Error('bad schema');
+        }),
+      ],
+    });
+
+    const [start] = await Promise.allSettled([app.start(), app.stop()]);
+
+    expect(start).toMatchObject({ reason: new Error('bad schema') });
   });
 
   it('runs every shutdown step and reports all failures', async () => {

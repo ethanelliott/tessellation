@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -210,6 +212,26 @@ describe('bootstrapApplication() with run', () => {
     expect(stopped).toHaveBeenCalledOnce();
     await bootstrapApplication({ args: ['run', 'nothing'], providers: all });
     expect(process.exitCode).toBe(2);
+  });
+
+  it('does not run a command after a signal while starting', async () => {
+    const run = vi.fn();
+    await expect(
+      bootstrapApplication({
+        args: ['run', 'never'],
+        signals: [SIGNAL],
+        providers: [
+          onStart(async ({ signal }) => {
+            process.emit(SIGNAL, SIGNAL);
+            await sleep(60_000, undefined, { signal });
+          }),
+          provideCommand({ name: 'never', run }),
+          provideConfigValues({ logging: { level: 'silent' } }),
+        ],
+      }),
+    ).rejects.toThrow('Application was stopped during startup.');
+    expect(process.exitCode).toBe(1);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('lets a command finish after a signal, for as long as a shutdown may take', async () => {

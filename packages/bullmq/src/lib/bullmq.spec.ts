@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from 'node:util';
 
 import {
@@ -563,6 +564,25 @@ describe('provideBullMQ', () => {
     await expect(unreachable.start()).rejects.toThrow(
       'Could not connect to Redis.',
     );
+  });
+
+  it('stops at once while it tries to connect', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          bullmq: { url: 'redis://127.0.0.1:1', connectAttempts: 100 },
+          logging: { level: 'silent' },
+        }),
+        provideBullMQ(),
+      ],
+    });
+    const started = app.start();
+    await sleep(1000);
+    const stoppedAt = performance.now();
+    const [start] = await Promise.allSettled([started, app.stop()]);
+
+    expect(start).toMatchObject({ reason: { name: 'ApplicationStateError' } });
+    expect(performance.now() - stoppedAt).toBeLessThan(400);
   });
 
   it('refuses a URL it cannot read, without its password', async () => {

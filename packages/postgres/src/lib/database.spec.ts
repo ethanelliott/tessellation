@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -773,6 +774,28 @@ describe('Database', () => {
         write.mockRestore();
       }
     });
+  });
+
+  it('stops at once while it tries to connect', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          postgres: {
+            url: 'postgres://postgres@127.0.0.1:1/postgres',
+            connectAttempts: 100,
+          },
+          logging: { level: 'silent' },
+        }),
+        provideDatabase(),
+      ],
+    });
+    const started = app.start();
+    await sleep(1000);
+    const stoppedAt = performance.now();
+    const [start] = await Promise.allSettled([started, app.stop()]);
+
+    expect(start).toMatchObject({ reason: { name: 'ApplicationStateError' } });
+    expect(performance.now() - stoppedAt).toBeLessThan(400);
   });
 
   it('fails to start clearly when the database is unreachable', async () => {

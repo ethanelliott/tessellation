@@ -112,8 +112,8 @@ export function provideDatabase(
           migrations,
         ),
     }),
-    onStart(async () => {
-      await open(database, tables);
+    onStart(async ({ signal }) => {
+      await open(database, tables, signal);
     }),
     provideMigratedDatabase(database.name, () => inject(database)),
     provideDoctorCheck({
@@ -139,10 +139,11 @@ export function provideDatabase(
 async function open(
   database: DatabaseDefinition,
   tables: NonNullable<DatabaseOptions['tables']>,
+  signal: AbortSignal,
 ): Promise<void> {
   const db = inject(database);
   const log = inject(Logger).child(database.name);
-  await db.connect(log);
+  await db.connect(log, signal);
   if (db.hasMigrations) {
     await db.migrate();
   }

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { inspect } from 'node:util';
 
 import {
@@ -93,5 +94,24 @@ describe('provideRedis', () => {
         connectTimeout: '200ms',
       }),
     ).rejects.toThrow('Could not connect to Redis.');
+  });
+
+  it('stops at once while it tries to connect', async () => {
+    const app = createApplication({
+      providers: [
+        provideConfigValues({
+          redis: { url: 'redis://127.0.0.1:1', connectAttempts: 100 },
+          logging: { level: 'silent' },
+        }),
+        provideRedis(),
+      ],
+    });
+    const started = app.start();
+    await sleep(1000);
+    const stoppedAt = performance.now();
+    const [start] = await Promise.allSettled([started, app.stop()]);
+
+    expect(start).toMatchObject({ reason: { name: 'ApplicationStateError' } });
+    expect(performance.now() - stoppedAt).toBeLessThan(400);
   });
 });

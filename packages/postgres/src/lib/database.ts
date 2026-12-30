@@ -1,5 +1,8 @@
 import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
-import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
+import {
+  connectWithRetries,
+  PROVIDED_ENCRYPTION,
+} from '@tessellation/core/integration';
 import type {
   AnyTable,
   Migrations,
@@ -400,26 +403,19 @@ export class PostgresDatabase
     await this.query(statement);
   }
 
-  async connect(log: Logger): Promise<void> {
-    const attempts = this.settings.connectAttempts;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
+  async connect(log: Logger, signal?: AbortSignal): Promise<void> {
+    await connectWithRetries(
+      async () => {
         await this.ping();
-        log.info('Connected', { attempt });
-        return;
-      } catch (error) {
-        if (attempt >= attempts) {
-          throw new Error('Could not connect to PostgreSQL.', { cause: error });
-        }
-        const delay = Math.min(200 * 2 ** (attempt - 1), 3000);
-        log.warn('Could not connect; retrying', {
-          attempt,
-          delayMs: delay,
-          err: error,
-        });
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    }
+        return {};
+      },
+      {
+        to: 'PostgreSQL',
+        attempts: this.settings.connectAttempts,
+        log,
+        signal,
+      },
+    );
   }
 
   /** Whether the database answers a trivial query. */
