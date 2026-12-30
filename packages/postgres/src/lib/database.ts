@@ -316,6 +316,11 @@ export class PostgresDatabase
     pool.on('error', (error) =>
       this.log.error('Idle connection failed', { database: name, err: error }),
     );
+    const failed = (error: Error): void => {
+      this.log.warn('Connection in use failed', { database: name, err: error });
+    };
+    pool.on('acquire', (client) => client.on('error', failed));
+    pool.on('release', (_error, client) => client.off('error', failed));
     const named: NamedPool = { name, pool };
     inject(POOLS).add(named);
     return pool;
