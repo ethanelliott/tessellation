@@ -207,6 +207,41 @@ it('does nothing where the tables are, and leaves the rest to generate', async (
   expect(errors.join()).toContain('it has no down step');
 }, 60_000);
 
+it('checks the migrations at a database without touching its tables', async () => {
+  await run('generate', 'existing', '--baseline', '--url', url);
+  await run('generate', 'adopt');
+  writeFileSync(
+    join(migrations, '0003_seed.sql'),
+    `insert into "user" (id, email) values (uuid_generate_v5(uuid_ns_dns(), 'x'), 'x@example.com');`,
+  );
+
+  await expect(run('check', '--url', url)).resolves.toBe(0);
+
+  expect(errors).toEqual([]);
+  const { rows } = await onServer(
+    url,
+    `select to_regclass('extra') as added, (select count(*)::int from "user") as users,
+       (select count(*)::int from pg_namespace where nspname like 'tessellation_scratch_%') as schemas`,
+  );
+  expect(rows).toEqual([{ added: null, users: 1, schemas: 0 }]);
+}, 60_000);
+
+it('says why a migration does not find the type of an extension', async () => {
+  writeFileSync(
+    join(migrations, '0001_first.sql'),
+    'create table t (name citext);',
+  );
+  await onServer(url, 'create extension citext');
+  try {
+    await expect(run('check', '--url', url)).resolves.toBe(1);
+  } finally {
+    await onServer(url, 'drop extension citext');
+  }
+  expect(errors.join()).toContain(
+    'installed among tables, here citext, uuid-ossp. Leave out --url, or name an empty database. Migration 0001_first.sql failed.',
+  );
+}, 60_000);
+
 it('says what it cannot carry over', async () => {
   await onServer(
     url,
