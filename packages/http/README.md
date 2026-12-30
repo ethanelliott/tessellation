@@ -1781,7 +1781,9 @@ expect((await grace.delete(`/api/projects/${id}`)).status).toBe(403);
 - `json`: a value sent as JSON, even a string, with `content-type:
 application/json` unless a header sets it. The second argument of `post`,
   `put` and `patch` is this value.
-- `body`: a string or bytes, sent as is.
+- `body`: a string or bytes, sent as is, or a form: `URLSearchParams`, or `FormData`
+  for one with files. A form sets its content type, as with `fetch()`:
+  `ada.fetch('/token', { method: 'POST', body: new URLSearchParams({ code }) })`.
 - `signal`: aborting it is like the client disconnecting.
 
 A response arrives as soon as its headers are known, and its body can be read as

@@ -2,14 +2,14 @@ import type { Application } from '@tessellation/core';
 
 import { fetchInMemory } from './memory-exchange.js';
 import { HttpServer } from './server.js';
-import type { TestQuery } from './testing.js';
+import type { TestBody, TestQuery } from './testing.js';
 
 export interface TestRequestOptions {
   /** Query parameters, appended to any query string in the path. */
   query?: TestQuery;
   headers?: Record<string, string>;
-  /** The body, sent as-is. */
-  body?: string | Uint8Array;
+  /** The body: text or bytes, sent as-is, or a form, sent with its content type unless one is set. */
+  body?: TestBody;
   /** A value sent as a JSON body, with `content-type: application/json` unless set. */
   json?: unknown;
   /** The client address the server sees. Defaults to `127.0.0.1`. */
