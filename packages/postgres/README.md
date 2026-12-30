@@ -99,6 +99,31 @@ once. One that throws is logged and does not fail `transaction()`, which has
 already committed. The process may also stop between the two, so use this for
 what may be missed, not for work that must happen.
 
+## Interrupting queries
+
+Inside [`interruptible()`](../core/README.md#interrupting-work), queries end when
+the signal aborts, also those that services make:
+
+```ts
+r.get('/reports/yearly', {
+  handler: ({ signal }) =>
+    interruptible(signal, () => inject(Reports).yearly()),
+});
+```
+
+PostgreSQL is asked to stop the query, and its connection goes back to the pool.
+Without this, the reports of clients that left keep running, and with enough of
+them no connection is free for anyone else.
+
+- A transaction rolls back, and isn't run again. When its work is done, it
+  commits, and `afterCommit()` functions run to the end.
+- Waiting for a free connection ends too.
+- A query that finishes before PostgreSQL gets to stop it succeeds as usual.
+- Taking jobs from a queue, listening for topics, and a migration that has begun
+  are never interrupted.
+- When PostgreSQL can't be asked, or doesn't stop the query in five seconds, the
+  connection is closed.
+
 ## Large results
 
 `stream()` reads a result in batches of 1000 rows, or `batch`, rather than
@@ -405,6 +430,7 @@ With `provideMetrics()`: `db_query_duration_seconds`, `db_pool_connections` and
 `db_listener_up`, labelled with the `database` name. `db_listener_up` is 1 while
 the connection that listens for [topics](#topics) and queues is up. Alert when
 it stays 0: the application is still ready and answers requests, but topics
-don't reach other instances, and jobs wait for the next poll. With
+don't reach other instances, and jobs wait for the next poll. The `outcome` of a
+query is `success`, `error` or `interrupted`. With
 `provideTracing()`: a span per query. Queries slower than `slowQuery` are logged
 at warn. Each database adds a readiness check under its name.
