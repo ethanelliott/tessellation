@@ -17,6 +17,7 @@ export {
 } from './lib/test-client.js';
 export {
   readJson,
+  type TestBody,
   type TestJson,
   type TestQuery,
   type TestRequestInit,
