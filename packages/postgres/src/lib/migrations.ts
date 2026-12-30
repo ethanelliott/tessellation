@@ -1,16 +1,17 @@
-import type { MigrationContext } from '@tessellation/orm';
+import type { MigrateOptions, MigrationContext } from '@tessellation/orm';
 import {
   type AppliedMigration,
   type Migration,
   type MigrationLog,
   type MigrationStore,
   Migrator,
+  waitForMigrationLock,
 } from '@tessellation/orm/dialect';
 import type pg from 'pg';
 
 import { migrationContext } from './migration-files.js';
 
-export interface MigratorOptions {
+export interface MigratorOptions extends MigrateOptions {
   readonly pool: pg.Pool;
   readonly log: MigrationLog;
   readonly lockTimeout: number;
@@ -110,29 +111,19 @@ class PostgresMigrations implements MigrationStore {
   }
 
   private async lock(client: pg.PoolClient): Promise<void> {
-    const timeout = this.options.lockTimeout;
-    const deadline = Date.now() + timeout;
-    let logged = false;
-    for (;;) {
-      const result = await client.query<{ locked: boolean }>(
-        `select pg_try_advisory_lock(${MIGRATION_LOCK}) as locked`,
-      );
-      if (result.rows[0]?.locked) {
-        return;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(
-          `Another instance held the migration lock for more than ${timeout}ms. If none is migrating, a stale session may hold it: see pg_locks for locktype 'advisory'.`,
+    const { lockTimeout } = this.options;
+    await waitForMigrationLock(
+      async () => {
+        const { rows } = await client.query<{ locked: boolean }>(
+          `select pg_try_advisory_lock(${MIGRATION_LOCK}) as locked`,
         );
-      }
-      if (!logged) {
-        this.options.log.info(
-          'Waiting for another instance to finish migrating',
-        );
-        logged = true;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
+        return rows[0]?.locked;
+      },
+      {
+        ...this.options,
+        timedOut: `Another instance held the migration lock for more than ${lockTimeout}ms. If none is migrating, a stale session may hold it: see pg_locks for locktype 'advisory'.`,
+      },
+    );
   }
 
   private async unlock(client: pg.PoolClient): Promise<void> {

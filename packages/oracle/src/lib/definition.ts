@@ -113,7 +113,7 @@ export function provideDatabase(
       const log = inject(Logger).child(database.name);
       await db.connect(log, signal);
       if (db.hasMigrations) {
-        await db.migrate();
+        await db.migrate({ signal });
       }
       await checkSchema(db, tables, {
         mode: db.schemaCheck,

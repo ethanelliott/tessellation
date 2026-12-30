@@ -129,10 +129,10 @@ On `SIGTERM` the application:
 Set the platform's grace period above the sum, such as
 `terminationGracePeriodSeconds: 30` for a 5s delay.
 
-An application that is still starting stops trying to connect to its databases, and
-stops what it has started so far. Migrations are finished first, and so is the wait
-for another instance that is migrating. Start hooks of yours that wait for something
-need to [pass on their `signal`](../packages/core#lifecycle).
+An application that is still starting stops trying to connect to its databases, or
+waiting for another instance that is migrating, and stops what it has started so far.
+Migrations that it has begun itself are finished first. Start hooks of yours that wait
+for something need to [pass on their `signal`](../packages/core#lifecycle).
 
 ## Migrations
 

@@ -74,6 +74,7 @@ export type {
   MigrationModule,
   Migrations,
 } from './lib/migrations/files.js';
+export type { MigrateOptions } from './lib/migrations/migration-lock.js';
 export type { MigrationStatus } from './lib/migrations/migrator.js';
 export { type Absent, optional } from './lib/optional.js';
 export {

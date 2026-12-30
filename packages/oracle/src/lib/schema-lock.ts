@@ -1,9 +1,13 @@
-import type { MigrationLog } from '@tessellation/orm/dialect';
+import type { MigrateOptions } from '@tessellation/orm';
+import {
+  type MigrationLog,
+  waitForMigrationLock,
+} from '@tessellation/orm/dialect';
 import type oracledb from 'oracledb';
 
-import { LOCK_TIMED_OUT, LOCKED, NAME_TAKEN, oracleCode } from './errors.js';
+import { LOCKED, NAME_TAKEN, oracleCode } from './errors.js';
 
-export interface SchemaWork {
+export interface SchemaWork extends MigrateOptions {
   readonly connect: () => Promise<oracledb.Connection>;
   readonly log: MigrationLog;
   readonly lockTimeout: number;
@@ -26,32 +30,27 @@ export async function createUnlessTaken(
 
 export async function lockSchema(
   connection: oracledb.Connection,
-  { log, lockTimeout }: Omit<SchemaWork, 'connect'>,
+  work: Omit<SchemaWork, 'connect'>,
 ): Promise<void> {
   await createUnlessTaken(
     connection,
     `create table if not exists ${LOCK} (held number(1))`,
   );
+  await waitForMigrationLock(() => tryLock(connection), {
+    ...work,
+    timedOut: `Another instance held the migration lock, on the table ${LOCK}, for more than ${work.lockTimeout}ms.`,
+  });
+}
+
+async function tryLock(connection: oracledb.Connection): Promise<boolean> {
   try {
     await connection.execute(`lock table ${LOCK} in exclusive mode nowait`);
-    return;
+    return true;
   } catch (error) {
     if (oracleCode(error) !== LOCKED) {
       throw error;
     }
-  }
-  log.info('Waiting for another instance to finish migrating');
-  try {
-    await connection.execute(
-      `lock table ${LOCK} in exclusive mode wait ${Math.max(1, Math.ceil(lockTimeout / 1000))}`,
-    );
-  } catch (error) {
-    throw oracleCode(error) === LOCK_TIMED_OUT
-      ? new Error(
-          `Another instance held the migration lock, on the table ${LOCK}, for more than ${lockTimeout}ms.`,
-          { cause: error },
-        )
-      : error;
+    return false;
   }
 }
 

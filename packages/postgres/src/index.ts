@@ -14,6 +14,7 @@ export { sql } from './lib/sql.js';
 export { provideTopics, type TopicsOptions } from './lib/topics.js';
 export type { IsolationLevel, TransactionOptions } from './lib/transaction.js';
 export type {
+  MigrateOptions,
   MigrationContext,
   MigrationModule,
   Migrations,

@@ -5,6 +5,7 @@ import {
 } from '@tessellation/core/integration';
 import type {
   AnyTable,
+  MigrateOptions,
   Migrations,
   MigrationStatus,
   SchemaChange,
@@ -373,11 +374,7 @@ export class OracleDatabase
 
   async connect(log: Logger, signal?: AbortSignal): Promise<void> {
     await connectWithRetries(
-      async () => {
-        const version = await this.version();
-        checkVersion(version);
-        return { version };
-      },
+      async () => ({ version: checkVersion(await this.version()) }),
       {
         to: 'Oracle Database',
         attempts: this.settings.connectAttempts,
@@ -431,8 +428,8 @@ export class OracleDatabase
    * `down(db)`. Oracle commits at every statement that changes the schema, so
    * a migration that fails keeps what came before the statement that did.
    */
-  async migrate(): Promise<string[]> {
-    return this.migrator().migrate(this.migrationSource());
+  async migrate(options: MigrateOptions = {}): Promise<string[]> {
+    return this.migrator(options).migrate(this.migrationSource());
   }
 
   /**
@@ -463,8 +460,8 @@ export class OracleDatabase
     return source;
   }
 
-  private migrator(): Migrator {
-    return oracleMigrator(this.schemaWork());
+  private migrator(options: MigrateOptions = {}): Migrator {
+    return oracleMigrator({ ...this.schemaWork(), ...options });
   }
 
   private schemaWork(): SchemaWork {

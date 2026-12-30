@@ -895,6 +895,53 @@ insert into items values ('a;b');
     expect(performance.now() - stoppedAt).toBeLessThan(400);
   });
 
+  it('stops at once while another instance is migrating', async () => {
+    const begun = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<undefined>();
+    const migrations = {
+      '001_slow.ts': {
+        up: async () => {
+          begun.resolve(undefined);
+          await finish.promise;
+        },
+      },
+    };
+    const messages: string[] = [];
+    const instance = (): Application => {
+      const app = createApplication({
+        providers: [
+          provideConfigValues({ oracle: { url } }),
+          provide(LOG_SINK, {
+            useValue: { write: ({ message }) => messages.push(message) },
+          }),
+          provideDatabase({ migrations }),
+        ],
+      });
+      apps.push(app);
+      return app;
+    };
+    const migrating = instance();
+    const first = migrating.start();
+    await begun.promise;
+    const waiting = instance();
+    const second = waiting.start();
+    await vi.waitFor(() => {
+      expect(messages).toContain(
+        'Waiting for another instance to finish migrating',
+      );
+    });
+    const stoppedAt = performance.now();
+    const [start] = await Promise.allSettled([second, waiting.stop()]);
+
+    expect(start).toMatchObject({ reason: { name: 'ApplicationStateError' } });
+    expect(performance.now() - stoppedAt).toBeLessThan(1000);
+    finish.resolve(undefined);
+    await first;
+    expect(await migrating.injector.get(Database).migrationStatus()).toEqual([
+      expect.objectContaining({ name: '001_slow.ts', state: 'applied' }),
+    ]);
+  });
+
   it('fails to start clearly when the database is unreachable', async () => {
     await expect(
       start({
