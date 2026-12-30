@@ -1,3 +1,4 @@
+import { uninterruptible } from '../async/interruptible.js';
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { inject } from '../di/inject.js';
 import { withLogFields } from '../logging/log-context.js';
@@ -265,13 +266,18 @@ export class JobSteps {
         'A worker with transaction: true cannot take steps, sleep or wait. Give the step that needs it transaction: true instead.',
       );
     }
-    const steps = await this.options.backend.steps.list(this.job.id);
+    const steps = await uninterruptible(() =>
+      this.options.backend.steps.list(this.job.id),
+    );
     this.eventsSeen = steps.filter(({ kind }) => kind === 'event').length;
     return new Map(steps.map((step) => [idOf(step), step]));
   }
 
   private async save(key: StepKey, value: string | undefined): Promise<void> {
-    if (!(await this.options.backend.steps.save(this.job, key, value))) {
+    const saved = await uninterruptible(() =>
+      this.options.backend.steps.save(this.job, key, value),
+    );
+    if (!saved) {
       throw new LostError(LOST);
     }
   }

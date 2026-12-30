@@ -1,3 +1,4 @@
+import { currentSignal, uninterruptible } from '../async/interruptible.js';
 import { keepClient } from '../context/client-context.js';
 import { inject } from '../di/inject.js';
 import { InjectionToken } from '../di/token.js';
@@ -117,11 +118,13 @@ export class Topic<T, K = never> {
    */
   publish(value: T): number {
     this.published.inc({ topic: this.name });
-    const delivered = this.deliverHere(value);
-    if (this.forward !== undefined) {
-      this.forwardValue(this.forward, value);
-    }
-    return delivered;
+    return uninterruptible(() => {
+      const delivered = this.deliverHere(value);
+      if (this.forward !== undefined) {
+        this.forwardValue(this.forward, value);
+      }
+      return delivered;
+    });
   }
 
   private deliverHere(value: T): number {
@@ -201,7 +204,8 @@ export class Topic<T, K = never> {
    * ```
    */
   async *watch(options: WatchOptions<K> = {}): AsyncGenerator<T, void> {
-    const { signal, buffer = 1000, ...subscribeOptions } = options;
+    const { signal: own, buffer = 1000, ...subscribeOptions } = options;
+    const signal = currentSignal(own);
     if (!Number.isInteger(buffer) || buffer < 1) {
       throw new TypeError(
         `Topic "${this.name}" needs a watch buffer of at least 1, not ${buffer}.`,

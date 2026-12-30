@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 
-import { inject, InjectionToken, settings } from '@tessellation/core';
+import {
+  currentSignal,
+  inject,
+  InjectionToken,
+  interruptible,
+  settings,
+  uninterruptible,
+} from '@tessellation/core';
 import { tenantKey } from '@tessellation/core/integration';
 
 import { annotate } from './annotate.js';
@@ -187,7 +194,7 @@ export interface IdempotencyOptions {
 const REPLAYS = Symbol('replays');
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const TRY_AGAIN = new Set([408, 425, 429]);
+const TRY_AGAIN = new Set([408, 425, 429, 499]);
 const KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
 
 interface Policy {
@@ -205,7 +212,7 @@ interface Policy {
  * that arrives while the first is still running gets 409; a key reused for a
  * different method, path, query or body gets 422. Keys are scoped to the route,
  * the authenticated principal and the tenant. Responses that ask for another
- * try (408, 425, 429 and 5xx), and streamed or file responses, are not kept,
+ * try (408, 425, 429, 499 and 5xx), and streamed or file responses, are not kept,
  * so those requests run again.
  *
  * Keys live in `IDEMPOTENCY_STORE`, in memory by default; share them between
@@ -238,9 +245,15 @@ export function idempotent(options: IdempotencyOptions = {}): Middleware {
       if (key === undefined) {
         return policy.required ? refuse(missingKey(policy.header)) : next();
       }
-      return KEY_PATTERN.test(key)
-        ? runOnce(context, next, { key, policy })
-        : refuse(invalidKey(policy.header));
+      if (!KEY_PATTERN.test(key)) {
+        return refuse(invalidKey(policy.header));
+      }
+      const signal = currentSignal();
+      const run =
+        signal === undefined
+          ? next
+          : (): Promise<Reply> => interruptible(signal, next);
+      return uninterruptible(() => runOnce(context, run, { key, policy }));
     },
     {
       400: `The ${policy.header} header is missing or invalid.`,

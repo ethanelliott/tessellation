@@ -12,6 +12,7 @@ import { LoggingConfig } from '../logging/logging-config.js';
 import { OtelConfig, otelEnvironmentDefaults } from '../otlp/otel-config.js';
 import { TopicBroker, TopicsConfig } from '../topics/topic-backend.js';
 import { withTimeout } from '../util/timeout.js';
+import { isAbortOf } from '../util/timing.js';
 import { ApplicationConfig } from './application-config.js';
 import { startHooks, type StopHook } from './hooks.js';
 
@@ -293,17 +294,6 @@ class StandardApplication extends Application {
       );
     }
   }
-}
-
-function isAbortOf(error: unknown, signal: AbortSignal): boolean {
-  if (!signal.aborted || !(error instanceof Error)) {
-    return false;
-  }
-  return (
-    error === signal.reason ||
-    error.name === 'AbortError' ||
-    isAbortOf(error.cause, signal)
-  );
 }
 
 function elapsed(since: number): number {

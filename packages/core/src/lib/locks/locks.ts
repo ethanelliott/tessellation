@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 
+import { currentSignal, uninterruptible } from '../async/interruptible.js';
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
+import { pause } from '../util/timing.js';
 import { type HeldLock, Lease } from './lease.js';
 import { createLockBackend, LocksConfig } from './lock-backend.js';
 
@@ -64,8 +65,9 @@ export class Locks {
   async run<T>(
     name: string,
     work: LockedWork<T>,
-    { wait = this.settings.wait, signal }: LockOptions = {},
+    { wait = this.settings.wait, signal: own }: LockOptions = {},
   ): Promise<T> {
+    const signal = currentSignal(own);
     const waitMs = toMilliseconds(wait, 'Locks.run() wait');
     const deadline = performance.now() + waitMs;
     for (let attempt = 0; ; attempt += 1) {
@@ -78,19 +80,24 @@ export class Locks {
       if (left <= 0) {
         throw new LockTimeoutError(name, waitMs);
       }
-      await sleep(Math.min(pause(attempt), left), undefined, { signal });
+      await pause(Math.min(pauseAfter(attempt), left), signal);
     }
   }
 
   /** Runs `work` if the lock `name` is free, and resolves undefined at once if it isn't. */
   async tryRun<T>(name: string, work: LockedWork<T>): Promise<T | undefined> {
     const lock = await this.acquire(name);
-    return lock === undefined ? undefined : this.hold(lock, work);
+    return lock === undefined
+      ? undefined
+      : this.hold(lock, work, currentSignal());
   }
 
   private async acquire(name: string): Promise<HeldLock | undefined> {
     const lock = { name, holder: randomUUID(), ttlMs: this.settings.ttl };
-    return (await this.backend.acquire(name, lock)) ? lock : undefined;
+    const acquired = await uninterruptible(() =>
+      this.backend.acquire(name, lock),
+    );
+    return acquired ? lock : undefined;
   }
 
   private async hold<T>(
@@ -98,7 +105,9 @@ export class Locks {
     work: LockedWork<T>,
     signal?: AbortSignal,
   ): Promise<T> {
-    const lease = new Lease(lock, this.backend, this.log);
+    const lease = uninterruptible(
+      () => new Lease(lock, this.backend, this.log),
+    );
     try {
       return await work(
         signal === undefined
@@ -106,14 +115,14 @@ export class Locks {
           : AbortSignal.any([signal, lease.signal]),
       );
     } finally {
-      await lease.end();
+      await uninterruptible(() => lease.end());
     }
   }
 }
 
 dependsOn(Locks, LocksConfig);
 
-function pause(attempt: number): number {
+function pauseAfter(attempt: number): number {
   const longest = Math.min(FIRST_PAUSE_MS * 2 ** attempt, LONGEST_PAUSE_MS);
   return longest / 2 + (Math.random() * longest) / 2;
 }

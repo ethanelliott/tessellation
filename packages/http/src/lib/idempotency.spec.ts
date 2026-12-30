@@ -350,7 +350,7 @@ describe('idempotent()', () => {
     expect(counters.payments).toBe(4);
   });
 
-  it.each([408, 425, 429])(
+  it.each([408, 425, 429, 499])(
     'does not keep a %i, so the retry runs',
     async (status) => {
       let calls = 0;

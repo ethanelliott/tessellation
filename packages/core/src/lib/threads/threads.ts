@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+import { currentSignal } from '../async/interruptible.js';
 import {
   type ConfigValues,
   defineConfig,
@@ -220,7 +221,11 @@ export class Threads implements AsyncDisposable {
 
 dependsOn(Threads, ThreadsConfig);
 
-function signalOf({ signal, timeout }: ThreadOptions): AbortSignal | undefined {
+function signalOf({
+  signal: own,
+  timeout,
+}: ThreadOptions): AbortSignal | undefined {
+  const signal = currentSignal(own);
   if (timeout === undefined) {
     return signal;
   }

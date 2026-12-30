@@ -1,3 +1,5 @@
+import { uninterruptible } from '../async/interruptible.js';
+
 const LARGEST = 1000;
 
 interface Waiting<T> {
@@ -21,7 +23,7 @@ export class Batcher<T> {
     const added = new Promise<void>((resolve, reject) => {
       this.waiting.push({ item, resolve, reject });
     });
-    this.flushing ??= this.flushAll().finally(() => {
+    this.flushing ??= uninterruptible(() => this.flushAll()).finally(() => {
       this.flushing = undefined;
     });
     return added;

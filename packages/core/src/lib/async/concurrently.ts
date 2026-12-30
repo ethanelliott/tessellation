@@ -1,3 +1,5 @@
+import { currentSignal } from './interruptible.js';
+
 /** Options of `concurrently()`. */
 export interface ConcurrentlyOptions {
   /** How many items to work on at the same time. */
@@ -22,7 +24,7 @@ export interface ConcurrentlyOptions {
  */
 export async function concurrently<T, R>(
   items: Iterable<T> | AsyncIterable<T>,
-  { limit, signal }: ConcurrentlyOptions,
+  { limit, signal: own }: ConcurrentlyOptions,
   work: (
     item: T,
     context: { readonly index: number; readonly signal: AbortSignal },
@@ -33,12 +35,10 @@ export async function concurrently<T, R>(
       `concurrently() needs a limit of 1 or more, not ${limit}.`,
     );
   }
+  const signal = currentSignal(own);
   signal?.throwIfAborted();
   const failed = new AbortController();
-  const stop =
-    signal === undefined
-      ? failed.signal
-      : AbortSignal.any([signal, failed.signal]);
+  const stop = eitherOf(failed.signal, signal);
   const results: R[] = [];
   const running = new Set<Promise<void>>();
   const start = (item: T, index: number): void => {
@@ -70,4 +70,11 @@ export async function concurrently<T, R>(
   await Promise.all(running);
   stop.throwIfAborted();
   return results;
+}
+
+function eitherOf(
+  signal: AbortSignal,
+  other: AbortSignal | undefined,
+): AbortSignal {
+  return other === undefined ? signal : AbortSignal.any([signal, other]);
 }

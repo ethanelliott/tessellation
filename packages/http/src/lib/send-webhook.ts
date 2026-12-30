@@ -1,4 +1,4 @@
-import { publicFetch, settings } from '@tessellation/core';
+import { currentSignal, publicFetch, settings } from '@tessellation/core';
 
 import { signWebhook } from './webhooks.js';
 
@@ -85,9 +85,14 @@ export async function sendWebhook(
 
 async function post(
   url: string,
-  { timeout = '15s', signal, fetch: send = defaultFetch }: SendWebhookOptions,
+  {
+    timeout = '15s',
+    signal: own,
+    fetch: send = defaultFetch,
+  }: SendWebhookOptions,
   init: RequestInit,
 ): Promise<Response> {
+  const signal = currentSignal(own);
   const limit = AbortSignal.timeout(
     settings.toMilliseconds(timeout, 'sendWebhook() timeout'),
   );

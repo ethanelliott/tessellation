@@ -55,6 +55,10 @@ export class ErrorResponder {
         err: error,
       });
     }
+    return this.replyTo(httpError, error);
+  }
+
+  replyTo(httpError: HttpError, error: unknown = httpError): Reply {
     return errorReply(httpError, {
       exposeInternal: this.exposeInternalErrors || this.stacks,
       stackOf: this.stacks ? error : undefined,

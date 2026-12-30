@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { get as httpGet } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   brotliDecompressSync,
   gunzipSync,
@@ -11,12 +12,14 @@ import {
   createApplication,
   DestroyRef,
   inject,
+  interruptible,
   LOG_SINK,
   Logger,
   type LogRecord,
   provide,
   provideConfigValues,
   type Provider,
+  retry,
 } from '@tessellation/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -255,6 +258,74 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       expect(await request).toMatchObject({ name: 'AbortError' });
 
       expect(await aborted.promise).toBe('AbortError');
+    });
+
+    it('says nothing of an interrupted request when the client left', async () => {
+      const entered: PromiseWithResolvers<void> = Promise.withResolvers();
+      const reports = routes('/reports', (r) => [
+        r.get('/yearly', {
+          handler: ({ signal }) =>
+            interruptible(signal, () => {
+              entered.resolve();
+              return retry(
+                () => {
+                  throw new Error('Not ready.');
+                },
+                { delay: '1h' },
+              );
+            }),
+        }),
+      ]);
+      const seen = Promise.withResolvers<number>();
+      const { url, logs } = await start(transport, [reports], {
+        middleware: [
+          async (_context, next) => {
+            const answer = await next();
+            seen.resolve(answer.status);
+            return answer;
+          },
+        ],
+      });
+      const client = new AbortController();
+      const request = fetch(`${url}/reports/yearly`, {
+        signal: client.signal,
+      }).catch((error: unknown) => error);
+      await entered.promise;
+      client.abort();
+      expect(await request).toMatchObject({ name: 'AbortError' });
+      expect(await seen.promise).toBe(499);
+      expect(logs.filter(({ level }) => level === 'error')).toEqual([]);
+    });
+
+    it('logs a request once that its timeout interrupted', async () => {
+      const ended = Promise.withResolvers<unknown>();
+      const reports = routes('/reports', (r) => [
+        r.get('/yearly', {
+          handler: ({ signal }) => {
+            const report = interruptible(signal, () =>
+              retry(
+                () => {
+                  throw new Error('Not ready.');
+                },
+                { delay: '1h' },
+              ),
+            );
+            report.catch(ended.resolve);
+            return report;
+          },
+        }),
+      ]);
+      const { url, logs } = await start(transport, [reports], {
+        config: { requestTimeout: 50 },
+      });
+      expect((await fetch(`${url}/reports/yearly`)).status).toBe(503);
+      expect(await ended.promise).toMatchObject({ name: 'TimeoutError' });
+      await sleep(1);
+      expect(
+        logs
+          .filter(({ level }) => level === 'error')
+          .map(({ message }) => message),
+      ).toEqual(['Request failed']);
     });
 
     it('answers 503 after the timeout and aborts the signal', async () => {

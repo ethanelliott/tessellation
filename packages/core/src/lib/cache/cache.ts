@@ -1,8 +1,10 @@
+import { currentSignal, uninterruptible } from '../async/interruptible.js';
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { dependsOn } from '../di/depends-on.js';
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
 import type { Json } from '../util/json-type.js';
+import { untilAborted } from '../util/timing.js';
 import { CacheConfig, createCacheBackend } from './cache-backend.js';
 import {
   type CachedValue,
@@ -114,6 +116,9 @@ export class Cache implements AsyncDisposable {
    * `delete()` or `deleteByTag()` of the key while it loads wins: the result
    * is returned to those already waiting, but not cached.
    *
+   * A load is not interrupted by `interruptible()`, since others may wait for
+   * it, but the caller then stops waiting.
+   *
    * It returns a copy, as JSON keeps it, whether it was cached or not: a `Date`
    * is a string.
    */
@@ -123,6 +128,17 @@ export class Cache implements AsyncDisposable {
     options: CacheLoadOptions = {},
   ): Promise<Json<T>> {
     this.checkTags(options);
+    return untilAborted(
+      () => uninterruptible(() => this.sharedLoad(key, load, options)),
+      currentSignal(),
+    );
+  }
+
+  private sharedLoad<T>(
+    key: string,
+    load: () => T | Promise<T>,
+    options: CacheLoadOptions,
+  ): Promise<Json<T>> {
     const pending = this.loading.get(key);
     if (pending !== undefined) {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- calls for one key load one type.

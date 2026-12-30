@@ -1,4 +1,5 @@
 import { onStart } from '../application/hooks.js';
+import { uninterruptible } from '../async/interruptible.js';
 import { provideConfig } from '../config/config-section.js';
 import { dependsOn } from '../di/depends-on.js';
 import { inject, runInInjectionContext } from '../di/inject.js';
@@ -138,10 +139,11 @@ export class Jobs {
         new Error(`Cannot run job "${name}": jobs have stopped.`),
       );
     }
-    if (this.backend === undefined || !this.states.has(name)) {
+    const { backend } = this;
+    if (backend === undefined || !this.states.has(name)) {
       throw new Error(`No job named "${name}" is scheduled.`);
     }
-    return this.backend.trigger(name);
+    return uninterruptible(() => backend.trigger(name));
   }
 
   /** The jobs scheduled in this instance, and their runs here. */

@@ -1,7 +1,11 @@
 import { Injector, type Logger, provide } from '@tessellation/core';
+import { isAbortOf } from '@tessellation/core/integration';
 
 import type { CompiledRoute } from './compile.js';
+import { HttpError, serviceUnavailable } from './errors.js';
 import { HttpRequest, keepRequest, type ResponseSink } from './request.js';
+
+const CLIENT_LEFT = 499;
 
 export class RequestScope {
   private controller: AbortController | undefined;
@@ -27,6 +31,24 @@ export class RequestScope {
 
   private disconnected(): void {
     this.abort(new DOMException('The client disconnected.', 'AbortError'));
+  }
+
+  interrupted(error: unknown): HttpError | undefined {
+    if (
+      this.controller === undefined ||
+      !isAbortOf(error, this.controller.signal)
+    ) {
+      return undefined;
+    }
+    return this.sink.aborted
+      ? new HttpError(CLIENT_LEFT, 'The client disconnected.', {
+          code: 'client_disconnected',
+          cause: error,
+        })
+      : serviceUnavailable('The request was interrupted.', {
+          code: 'request_interrupted',
+          cause: error,
+        });
   }
 
   abort(reason: unknown): void {

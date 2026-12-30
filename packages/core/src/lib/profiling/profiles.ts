@@ -2,6 +2,7 @@ import type { HeapProfiler, Profiler } from 'node:inspector';
 import { Session } from 'node:inspector/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { currentSignal } from '../async/interruptible.js';
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 
 /** Where the time went, as Chrome DevTools reads it from a `.cpuprofile` file. */
@@ -69,10 +70,11 @@ async function inSession<R>(
 }
 
 async function recording(
-  { duration = '10s', signal }: ProfileOptions,
+  { duration = '10s', signal: own }: ProfileOptions,
   name: string,
 ): Promise<void> {
   const ms = toMilliseconds(duration, `${name} duration`);
+  const signal = currentSignal(own);
   if (signal === undefined) {
     await sleep(ms);
     return;

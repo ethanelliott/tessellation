@@ -1,3 +1,6 @@
+import { untilAborted } from '../util/timing.js';
+import { currentSignal, uninterruptible } from './interruptible.js';
+
 /** Options of a `Loader`. */
 export interface LoaderOptions {
   /** The most keys to load in one call. Defaults to 1000. */
@@ -48,6 +51,19 @@ export class Loader<K, V> {
 
   /** The value of `key`, or undefined if there is none. */
   load(key: K): Promise<V | undefined> {
+    return untilAborted(() => this.sharedLoad(key), currentSignal());
+  }
+
+  /** Forgets what was loaded for `key`, or for all of them, such as after a write. */
+  clear(key?: K): void {
+    if (key === undefined) {
+      this.loaded.clear();
+    } else {
+      this.loaded.delete(key);
+    }
+  }
+
+  private sharedLoad(key: K): Promise<V | undefined> {
     const existing = this.loaded.get(key);
     if (existing !== undefined) {
       return existing;
@@ -63,18 +79,9 @@ export class Loader<K, V> {
     return loading;
   }
 
-  /** Forgets what was loaded for `key`, or for all of them, such as after a write. */
-  clear(key?: K): void {
-    if (key === undefined) {
-      this.loaded.clear();
-    } else {
-      this.loaded.delete(key);
-    }
-  }
-
   private add(key: K): Promise<ReadonlyMap<K, V>> {
     if (this.batch === undefined || this.batch.keys.size >= this.maxBatch) {
-      this.batch = this.newBatch();
+      this.batch = uninterruptible(() => this.newBatch());
     }
     this.batch.keys.add(key);
     return this.batch.values;

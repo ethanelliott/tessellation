@@ -1,6 +1,7 @@
 import {
   type ConfigValues,
   type Counter,
+  currentSignal,
   defineConfig,
   inject,
   InjectionToken,
@@ -150,17 +151,21 @@ export class WebPush {
         `A push message can have ${LONGEST_MESSAGE} bytes at most, not ${text.length}.`,
       );
     }
-    const response = await this.answered(endpoint, options.signal, {
-      method: 'POST',
-      redirect: 'manual',
-      headers: {
-        authorization: this.vapid.authorization(endpoint),
-        'content-encoding': 'aes128gcm',
-        'content-type': 'application/octet-stream',
-        ...headersOf(options),
+    const response = await this.answered(
+      endpoint,
+      currentSignal(options.signal),
+      {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          authorization: this.vapid.authorization(endpoint),
+          'content-encoding': 'aes128gcm',
+          'content-type': 'application/octet-stream',
+          ...headersOf(options),
+        },
+        body: new Uint8Array(encryptPush(text, keys)),
       },
-      body: new Uint8Array(encryptPush(text, keys)),
-    });
+    );
     await response.body?.cancel();
     if (!response.ok) {
       throw new PushError(

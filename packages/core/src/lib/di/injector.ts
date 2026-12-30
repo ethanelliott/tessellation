@@ -1,3 +1,4 @@
+import { uninterruptible } from '../async/interruptible.js';
 import { runForApplication } from '../context/client-context.js';
 import { hintFor, isClass, looksAbstract } from './class-token.js';
 import { dependenciesOf } from './depends-on.js';
@@ -292,7 +293,10 @@ class StandardInjector extends Injector implements DestroyRef {
             ? record.factories.map((factory) => factory())
             : record.factories[0]?.(),
         );
-      const value = this.parent === null ? runForApplication(create) : create();
+      const value =
+        this.parent === null
+          ? uninterruptible(() => runForApplication(create))
+          : create();
       record.value = value;
       return value;
     } catch (error) {

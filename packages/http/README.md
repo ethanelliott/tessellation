@@ -147,6 +147,20 @@ r.group('/assistant', { requestTimeout: '6m' }, (r) => [
 - Routes that stream an `upload()` have no limit, unless they set one themselves.
 - `0` is no limit.
 
+The `signal` also aborts when the client leaves. To end everything that a handler
+waits for by then, without passing the signal along, use `interruptible()`:
+
+```ts
+r.get('/reports/yearly', {
+  handler: ({ signal }) =>
+    interruptible(signal, () => inject(Reports).yearly()),
+});
+```
+
+A request that ends this way isn't logged as an error, and counts as a 499 when the
+client had left. [Interrupting work](../core/README.md#interrupting-work) says what
+follows the signal.
+
 ### Calls from other sites
 
 `http.cors` says which other sites' pages may call the application. Give routes that
@@ -1483,7 +1497,7 @@ byte for byte, apart from the boundary of a multipart form; set
 `compareBody: false` if a client's retries carry something new, such as a
 timestamp. Bodies streamed with `upload()` are not compared. Responses are kept exactly
 as sent, with their headers and cookies. Responses that ask for another try
-(408, 425, 429 and 5xx), streams and files are not kept, so those requests
+(408, 425, 429, 499 and 5xx), streams and files are not kept, so those requests
 run again. Keys live in memory: the newest 10,000, with up to 100 MB of
 responses. For more, provide `IDEMPOTENCY_STORE` with a
 `new MemoryIdempotencyStore({ maxKeys, maxSize })`. To share them

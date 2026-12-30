@@ -49,7 +49,7 @@ export class ConcurrencyLimit {
 
   private async turn(request: PreparedRequest): Promise<void> {
     const { queue, queueTimeout, max } = this.limits;
-    const { signal } = request.options;
+    const { signal } = request;
     if (signal?.aborted === true) {
       throw abortReason(signal);
     }

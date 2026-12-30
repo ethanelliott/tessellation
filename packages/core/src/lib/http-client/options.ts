@@ -103,7 +103,8 @@ export interface PreparedRequest {
   readonly method: string;
   readonly url: URL;
   readonly target: string;
-  readonly options: HttpClientRequestOptions;
+  readonly options: Omit<HttpClientRequestOptions, 'signal'>;
+  readonly signal: AbortSignal | undefined;
   readonly timeout: number;
   readonly acceptJson: boolean;
 }

@@ -80,7 +80,7 @@ export class RouteRunner {
         }
         return result;
       } catch (error) {
-        return this.errors.reply(error, call.request, call.route);
+        return this.failed(call, error);
       }
     };
     return step(0);
@@ -172,8 +172,11 @@ export class RouteRunner {
     );
   }
 
-  private failed({ request, route }: RouteCall, error: unknown): Reply {
-    return this.errors.reply(error, request, route);
+  private failed({ request, route, scope }: RouteCall, error: unknown): Reply {
+    const interrupted = scope.interrupted(error);
+    return interrupted === undefined
+      ? this.errors.reply(error, request, route)
+      : this.errors.replyTo(interrupted);
   }
 
   private inputs(call: RouteCall): HandlerInputs | Promise<HandlerInputs> {
