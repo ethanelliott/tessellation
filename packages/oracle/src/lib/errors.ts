@@ -1,7 +1,6 @@
 export const UNIQUE_BROKEN = 1;
 export const NAME_TAKEN = 955;
 export const LOCKED = 54;
-export const LOCK_TIMED_OUT = 30_006;
 export const DEADLOCK = 60;
 export const NOT_SERIALIZABLE = 8177;
 

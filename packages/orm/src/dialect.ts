@@ -28,6 +28,7 @@ export {
   type Step,
   withoutMigrations,
 } from './lib/migrations/files.js';
+export { waitForMigrationLock } from './lib/migrations/migration-lock.js';
 export {
   examineMigrationList,
   warnOfUnlisted,

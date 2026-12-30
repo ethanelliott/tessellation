@@ -15,6 +15,7 @@ export type { QueryResult } from './lib/results.js';
 export { out, returning, sql } from './lib/sql.js';
 export type { IsolationLevel, TransactionOptions } from './lib/transaction.js';
 export type {
+  MigrateOptions,
   MigrationContext,
   MigrationModule,
   Migrations,

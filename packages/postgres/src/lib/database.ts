@@ -5,6 +5,7 @@ import {
 } from '@tessellation/core/integration';
 import type {
   AnyTable,
+  MigrateOptions,
   Migrations,
   MigrationStatus,
   SchemaChange,
@@ -430,8 +431,8 @@ export class PostgresDatabase
    * with `-- tessellation: no-transaction`, or modules exporting
    * `transaction = false`. Modules export `up(db)` and may export `down(db)`.
    */
-  async migrate(): Promise<string[]> {
-    return this.migrator().migrate(this.migrationSource());
+  async migrate(options: MigrateOptions = {}): Promise<string[]> {
+    return this.migrator(options).migrate(this.migrationSource());
   }
 
   /**
@@ -462,8 +463,9 @@ export class PostgresDatabase
     return source;
   }
 
-  private migrator(): Migrator {
+  private migrator(options: MigrateOptions = {}): Migrator {
     return postgresMigrator({
+      ...options,
       pool: this.pool,
       log: this.log,
       lockTimeout: this.settings.migrationLockTimeout,
