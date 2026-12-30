@@ -10,6 +10,7 @@ import {
   readinessCheck,
 } from '@tessellation/core';
 import {
+  connectWithRetries,
   dependsOn,
   parsedUrl,
   provideJobBackend,
@@ -139,27 +140,20 @@ export class BullMQ implements AsyncDisposable {
     return queue as Q;
   }
 
-  async connect(): Promise<void> {
-    const attempts = this.settings.connectAttempts;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
+  async connect(signal?: AbortSignal): Promise<void> {
+    await connectWithRetries(
+      async () => {
         await this.ping();
         this.lastError = undefined;
-        this.log.info('Connected', { attempt });
-        return;
-      } catch (error) {
-        if (attempt >= attempts) {
-          throw new Error('Could not connect to Redis.', { cause: error });
-        }
-        const delay = Math.min(200 * 2 ** (attempt - 1), 3000);
-        this.log.warn('Could not connect; retrying', {
-          attempt,
-          delayMs: delay,
-          err: error,
-        });
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    }
+        return {};
+      },
+      {
+        to: 'Redis',
+        attempts: this.settings.connectAttempts,
+        log: this.log,
+        signal,
+      },
+    );
   }
 
   /** Whether Redis answers a PING within the connect timeout. */
@@ -224,6 +218,7 @@ function withTimeout<T>(
     promise,
     new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(message)), ms);
+      timer.unref();
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -243,8 +238,8 @@ export function provideBullMQ(
   return [
     provideConfig(BullMQConfig, settings),
     BullMQ,
-    onStart(async () => {
-      await inject(BullMQ).connect();
+    onStart(async ({ signal }) => {
+      await inject(BullMQ).connect(signal);
     }),
     readinessCheck('redis', () => inject(BullMQ).ping(), { timeout: 2000 }),
     provideJobBackend('bullmq', () => new BullMQJobBackend()),

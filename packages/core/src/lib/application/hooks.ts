@@ -8,12 +8,23 @@ import { InjectionToken } from '../di/token.js';
 /** Undoes what a start hook did. Runs in the application's injection context. */
 export type StopHook = () => void | Promise<void>;
 
+/** What a start hook gets. */
+export interface StartContext {
+  /**
+   * Aborts when the application is stopped while it is still starting, such as
+   * by `SIGTERM`. Pass it to whatever the hook waits for: the application
+   * stops only once the hook has ended.
+   */
+  readonly signal: AbortSignal;
+}
+
 /**
  * Runs in the application's injection context. Return a {@link StopHook} to
  * have it run when the application stops.
  */
-export type StartHook = () =>
-  StopHook | undefined | Promise<StopHook | undefined>;
+export type StartHook = (
+  context: StartContext,
+) => StopHook | undefined | Promise<StopHook | undefined>;
 
 /** When a start hook runs. */
 export interface StartHookOptions {
@@ -53,6 +64,15 @@ export function startHooks(injector: Injector): readonly StartHook[] {
  *   return () => server.close();
  * })
  * ```
+ *
+ * A hook that waits for something else to be there passes on the `signal`, so
+ * that the application can still be stopped:
+ *
+ * ```ts
+ * onStart(async ({ signal }) => {
+ *   await retry(() => inject(Broker).connect(), { attempts: 100, signal });
+ * })
+ * ```
  */
 export function onStart(
   hook: StartHook,
@@ -70,5 +90,5 @@ export function onStartBeforeOthers(hook: StartHook): Provider {
 }
 
 function outsideCommands(hook: StartHook): StartHook {
-  return () => (inject(COMMAND_MODE) ? undefined : hook());
+  return (context) => (inject(COMMAND_MODE) ? undefined : hook(context));
 }

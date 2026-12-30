@@ -9,6 +9,7 @@ import {
   provide,
   provideConfig,
   type Provider,
+  retry,
 } from '../../index.js';
 
 function captureLogs(): { records: LogRecord[]; provider: Provider } {
@@ -58,6 +59,34 @@ describe('bootstrapApplication', () => {
       origin?: string,
     ) => void;
   }
+
+  it('stops on a signal while a start hook still waits', async () => {
+    const logs = captureLogs();
+    const started = bootstrapApplication({
+      signals: [SIGNAL],
+      providers: [
+        logs.provider,
+        onStart(async ({ signal }) => {
+          process.emit(SIGNAL, SIGNAL);
+          await retry(() => Promise.reject(new Error('refused')), {
+            attempts: 100,
+            signal,
+          });
+        }),
+      ],
+    });
+    const app = await started;
+    await app.stop();
+
+    expect(app.state).toBe('stopped');
+    expect(process.exitCode).toBe(0);
+    expect(logs.records.map((r) => r.message)).toEqual([
+      'Starting',
+      'Received signal; shutting down',
+      'Stopping',
+      'Stopped',
+    ]);
+  });
 
   it('starts the application and stops it on a signal', async () => {
     const shutdown = vi.fn();

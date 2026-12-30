@@ -314,6 +314,17 @@ onStart(async () => {
 });
 ```
 
+A hook that waits for something else gets a `signal`, which aborts when the
+application is stopped while it still starts. Pass it on, since the application
+stops only once the hook has ended. Databases and Redis stop trying to connect by
+themselves:
+
+```ts
+onStart(async ({ signal }) => {
+  await retry(() => inject(Broker).connect(), { attempts: 100, signal });
+});
+```
+
 Stopping happens in two steps:
 
 1. Stop hooks run, so servers, workers and schedulers take no new work and

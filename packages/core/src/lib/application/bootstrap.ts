@@ -116,13 +116,10 @@ async function bootstrapCommand(
   const guard = new ProcessGuard(
     async () => {
       interrupted.abort();
-      const { shutdownTimeout } = app.injector.get(ApplicationConfig);
-      const timeout = shutdownTimeout === 0 ? Infinity : shutdownTimeout;
-      await withTimeout(
-        finished.promise,
-        timeout,
-        () => new ShutdownTimeoutError(timeout),
-      );
+      if (app.state === 'starting') {
+        void app.stop();
+      }
+      await withinShutdown(app, finished.promise);
     },
     {
       ...guardOptions(options),
@@ -148,6 +145,15 @@ async function bootstrapCommand(
     }
   }
   return app;
+}
+
+async function withinShutdown(
+  app: Application,
+  finished: Promise<undefined>,
+): Promise<void> {
+  const { shutdownTimeout } = app.injector.get(ApplicationConfig);
+  const timeout = shutdownTimeout === 0 ? Infinity : shutdownTimeout;
+  await withTimeout(finished, timeout, () => new ShutdownTimeoutError(timeout));
 }
 
 function guardOptions(

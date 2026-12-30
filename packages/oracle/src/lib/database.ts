@@ -1,5 +1,8 @@
 import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
-import { PROVIDED_ENCRYPTION } from '@tessellation/core/integration';
+import {
+  connectWithRetries,
+  PROVIDED_ENCRYPTION,
+} from '@tessellation/core/integration';
 import type {
   AnyTable,
   Migrations,
@@ -20,7 +23,6 @@ import type oracledb from 'oracledb';
 
 import { bindOf } from './binds.js';
 import type { OracleSettings } from './config.js';
-import { connectWithRetries } from './connect-with-retries.js';
 import { Connections } from './connections.js';
 import { oracleMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
@@ -51,6 +53,7 @@ import {
   transactionOn,
   type TransactionOptions,
 } from './transaction.js';
+import { checkVersion, OldDatabase } from './version.js';
 
 const FETCHED_AT_ONCE = 500;
 
@@ -368,11 +371,20 @@ export class OracleDatabase
     }
   }
 
-  async connect(log: Logger): Promise<void> {
+  async connect(log: Logger, signal?: AbortSignal): Promise<void> {
     await connectWithRetries(
-      () => this.version(),
-      log,
-      this.settings.connectAttempts,
+      async () => {
+        const version = await this.version();
+        checkVersion(version);
+        return { version };
+      },
+      {
+        to: 'Oracle Database',
+        attempts: this.settings.connectAttempts,
+        log,
+        signal,
+        isFinal: (error) => error instanceof OldDatabase,
+      },
     );
   }
 

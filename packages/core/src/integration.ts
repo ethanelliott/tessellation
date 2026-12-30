@@ -1,4 +1,8 @@
 export {
+  type ConnectOptions,
+  connectWithRetries,
+} from './lib/async/connect-with-retries.js';
+export {
   type CacheBackend,
   type CacheBackendProvider,
   MemoryCacheBackend,

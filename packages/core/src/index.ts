@@ -22,6 +22,7 @@ export {
 } from './lib/application/config-reload.js';
 export {
   onStart,
+  type StartContext,
   type StartHook,
   type StartHookOptions,
   type StopHook,
