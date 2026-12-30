@@ -13,6 +13,11 @@ import { postgresMigrator } from '../migrations.js';
 import { extensionsFor, startPglite } from '../pglite.js';
 import { quote, quoteText } from './columns.js';
 import { existingTables } from './existing-tables.js';
+import {
+  copyExtensionFunctions,
+  explainHidden,
+  extensionSchemas,
+} from './extensions.js';
 import { introspect } from './introspect.js';
 
 export const quiet: MigrationLog = {
@@ -32,14 +37,6 @@ function poolExecutor(pool: pg.Pool): Executor<SqlQuery> {
   };
 }
 
-async function extensionSchemas(pool: pg.Pool): Promise<string[]> {
-  const { rows } = await pool.query<{ name: string }>(
-    `select distinct n.nspname as name from pg_extension e join pg_namespace n on n.oid = e.extnamespace
-      where not exists (select from pg_class c where c.relnamespace = n.oid and c.relkind in ('r', 'p'))`,
-  );
-  return rows.map(({ name }) => quote(name));
-}
-
 async function afterMigrations<T>(
   url: string,
   directory: string,
@@ -50,6 +47,7 @@ async function afterMigrations<T>(
   );
   return connected(url, async (pool) => {
     await pool.query(`create schema ${schema}`);
+    await copyExtensionFunctions(pool, schema);
     await pool.query(
       `set search_path to ${[schema, ...(await extensionSchemas(pool))].join(', ')}`,
     );
@@ -58,6 +56,8 @@ async function afterMigrations<T>(
         directory,
       );
       return await read(poolExecutor(pool));
+    } catch (error) {
+      throw await explainHidden(pool, error);
     } finally {
       await pool.query(`drop schema ${schema} cascade`);
       await pool.query('reset search_path');

@@ -995,8 +995,10 @@ application has two of its own: `run migrations` and `run rollback`
 PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `@electric-sql/pglite-socket`, and `@electric-sql/pglite-pgvector` for
 `vector()` columns), or with `--url`, in a temporary schema of a scratch
-database. That schema doesn't see an extension installed among other tables, so
-for vectors give `--url` an empty database. SQLite migrations are built in memory; changes SQLite cannot
+database. That schema has the functions of an extension installed among other
+tables, but not its types and operators, so for vectors give `--url` an empty
+database. The tables that are already at `--url` are neither read nor changed, so
+`check` says nothing about them: `checkSchema`, below, compares those. SQLite migrations are built in memory; changes SQLite cannot
 make in place rebuild the table and keep its rows, its next id, and the checks,
 unique constraints, collations, triggers and indexes on expressions that were
 written by hand. Oracle migrations are built in
