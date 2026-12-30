@@ -173,7 +173,10 @@ export class RouteRunner {
   }
 
   private failed({ request, route, scope }: RouteCall, error: unknown): Reply {
-    return this.errors.reply(scope.interrupted(error) ?? error, request, route);
+    const interrupted = scope.interrupted(error);
+    return interrupted === undefined
+      ? this.errors.reply(error, request, route)
+      : this.errors.replyTo(interrupted);
   }
 
   private inputs(call: RouteCall): HandlerInputs | Promise<HandlerInputs> {

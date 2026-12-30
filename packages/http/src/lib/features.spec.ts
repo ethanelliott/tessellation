@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { get as httpGet } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   brotliDecompressSync,
   gunzipSync,
@@ -294,6 +295,37 @@ describe.each(TRANSPORTS)('HTTP features over %s', (transport) => {
       expect(await request).toMatchObject({ name: 'AbortError' });
       expect(await seen.promise).toBe(499);
       expect(logs.filter(({ level }) => level === 'error')).toEqual([]);
+    });
+
+    it('logs a request once that its timeout interrupted', async () => {
+      const ended = Promise.withResolvers<unknown>();
+      const reports = routes('/reports', (r) => [
+        r.get('/yearly', {
+          handler: ({ signal }) => {
+            const report = interruptible(signal, () =>
+              retry(
+                () => {
+                  throw new Error('Not ready.');
+                },
+                { delay: '1h' },
+              ),
+            );
+            report.catch(ended.resolve);
+            return report;
+          },
+        }),
+      ]);
+      const { url, logs } = await start(transport, [reports], {
+        config: { requestTimeout: 50 },
+      });
+      expect((await fetch(`${url}/reports/yearly`)).status).toBe(503);
+      expect(await ended.promise).toMatchObject({ name: 'TimeoutError' });
+      await sleep(1);
+      expect(
+        logs
+          .filter(({ level }) => level === 'error')
+          .map(({ message }) => message),
+      ).toEqual(['Request failed']);
     });
 
     it('answers 503 after the timeout and aborts the signal', async () => {
