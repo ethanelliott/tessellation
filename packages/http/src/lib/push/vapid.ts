@@ -1,6 +1,7 @@
 import {
   createECDH,
   createPrivateKey,
+  type ECDH,
   type KeyObject,
   sign,
 } from 'node:crypto';
@@ -8,6 +9,7 @@ import {
 const VALID_FOR = 12 * 3600;
 const RENEW_BEFORE = 3600;
 const MOST_TOKENS = 100;
+const PRIVATE_KEY_BYTES = 32;
 
 export interface VapidSettings {
   readonly publicKey: string;
@@ -21,9 +23,19 @@ export interface VapidSettings {
  */
 export function createPushKeys(): { publicKey: string; privateKey: string } {
   const pair = createECDH('prime256v1');
+  pair.generateKeys();
+  return pushKeysOf(pair);
+}
+
+export function pushKeysOf(pair: ECDH): {
+  publicKey: string;
+  privateKey: string;
+} {
+  const key = pair.getPrivateKey();
+  const zeros = Buffer.alloc(PRIVATE_KEY_BYTES - key.length);
   return {
-    publicKey: pair.generateKeys('base64url'),
-    privateKey: pair.getPrivateKey('base64url').padStart(43, 'A'),
+    publicKey: pair.getPublicKey('base64url'),
+    privateKey: Buffer.concat([zeros, key]).toString('base64url'),
   };
 }
 
