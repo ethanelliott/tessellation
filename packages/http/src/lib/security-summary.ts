@@ -1,4 +1,5 @@
 import type { HttpSettings } from './config.js';
+import type { CorsPolicy } from './cors.js';
 
 type Units = readonly (readonly [string, number])[];
 
@@ -55,14 +56,27 @@ function headers(settings: HttpSettings): Record<string, unknown> {
   };
 }
 
+function routeCors(policies: readonly CorsPolicy[]): readonly object[] | false {
+  return (
+    policies.length > 0 &&
+    policies.map(({ name, allowedOrigins, credentials }) => ({
+      name,
+      origins: allowedOrigins.length > 0 && allowedOrigins,
+      corsCredentials: credentials,
+    }))
+  );
+}
+
 export function securitySummary(
   settings: HttpSettings,
   auth: readonly string[],
+  corsOfRoutes: readonly CorsPolicy[],
 ): Record<string, unknown> {
   const { cors, docs, errors } = settings;
   return {
     cors: cors.origins.length === 0 ? false : cors.origins,
     corsCredentials: cors.credentials,
+    corsOfRoutes: routeCors(corsOfRoutes),
     docs: docs.enabled ? docs.path : false,
     auth: auth.length === 0 ? false : auth,
     tls: settings.tls !== undefined,

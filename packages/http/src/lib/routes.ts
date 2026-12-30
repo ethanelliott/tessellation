@@ -6,6 +6,7 @@ import type {
 
 import type { VersionRange } from './api-versions.js';
 import type { BodyLimitOption } from './body-limit-option.js';
+import type { CorsOption } from './cors-option.js';
 import type { Endpoint, EndpointsUnder, SocketEndpoint } from './endpoints.js';
 import {
   eventRoute,
@@ -89,7 +90,12 @@ export interface RouteOptions<
   BodySchema,
   Response,
 >
-  extends RouteDocs, TraceOption, BodyLimitOption, RequestTimeoutOption {
+  extends
+    RouteDocs,
+    TraceOption,
+    BodyLimitOption,
+    RequestTimeoutOption,
+    CorsOption {
   /** Validates (and may convert) this route's own path parameters. */
   params?: ParamsSchema;
   query?: QuerySchema;
@@ -125,7 +131,7 @@ export interface RouteOptions<
 }
 
 export interface GroupOptions<ParamsSchema>
-  extends TraceOption, BodyLimitOption, RequestTimeoutOption {
+  extends TraceOption, BodyLimitOption, RequestTimeoutOption, CorsOption {
   /** Validates the group's own path parameters, for every route inside. */
   params?: ParamsSchema;
   /** The API versions the routes inside are in, narrowed by their own. */
@@ -233,7 +239,12 @@ export interface WebSocketRouteOptions<
 }
 
 interface ErasedRouteOptions
-  extends RouteDocs, TraceOption, BodyLimitOption, RequestTimeoutOption {
+  extends
+    RouteDocs,
+    TraceOption,
+    BodyLimitOption,
+    RequestTimeoutOption,
+    CorsOption {
   readonly params?: Schema;
   readonly query?: Schema;
   readonly body?: Schema | UploadBody;

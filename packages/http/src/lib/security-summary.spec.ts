@@ -9,7 +9,13 @@ import {
 } from '@tessellation/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { apiKeyAuth, provideAuth, provideHttp } from '../index.js';
+import {
+  apiKeyAuth,
+  provideAuth,
+  provideHttp,
+  provideRoutes,
+  routes,
+} from '../index.js';
 
 const apps: Application[] = [];
 
@@ -41,6 +47,7 @@ describe('the security summary logged on start', () => {
     expect(await summary({})).toEqual({
       cors: false,
       corsCredentials: false,
+      corsOfRoutes: false,
       docs: false,
       auth: false,
       tls: false,
@@ -77,6 +84,7 @@ describe('the security summary logged on start', () => {
     expect(fields).toEqual({
       cors: ['https://app.example.com'],
       corsCredentials: true,
+      corsOfRoutes: false,
       docs: false,
       auth: ['apiKey'],
       tls: false,
@@ -89,6 +97,29 @@ describe('the security summary logged on start', () => {
       rateLimit: '600/1m',
       exposeInternalErrors: true,
       errorStacks: true,
+    });
+  });
+
+  it('reports the cors of routes and groups', async () => {
+    const ok = { handler: (): string => 'ok' };
+    const tree = routes('/', (r) => [
+      r.group('/oauth', { cors: { origins: ['*'] } }, (r) => [
+        r.get('/keys', ok),
+        r.post('/token', ok),
+      ]),
+      r.get('/account', { cors: false, ...ok }),
+    ]);
+
+    expect(await summary({}, [provideRoutes(tree)])).toMatchObject({
+      cors: false,
+      corsOfRoutes: [
+        { name: 'cors of /oauth', origins: ['*'], corsCredentials: false },
+        {
+          name: 'cors of GET /account',
+          origins: false,
+          corsCredentials: false,
+        },
+      ],
     });
   });
 

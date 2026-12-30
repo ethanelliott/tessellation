@@ -93,6 +93,7 @@ export {
   parseCookies,
   serializeCookie,
 } from './lib/cookies.js';
+export type { CorsOption, CorsOptions } from './lib/cors-option.js';
 export { csrf, type CsrfOptions } from './lib/csrf.js';
 export { csv, type CsvOptions } from './lib/csv.js';
 export type { Deprecation } from './lib/deprecation.js';

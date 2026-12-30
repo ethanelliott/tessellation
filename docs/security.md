@@ -162,7 +162,10 @@ routes(
 **CORS** is off until `http.cors.origins` lists origins. List them exactly.
 `*` with `credentials: true` would let any website make requests with your
 users' cookies, so the server refuses to start like that unless
-`http.cors.allowAnyOriginWithCredentials` is set.
+`http.cors.allowAnyOriginWithCredentials` is set. When some routes are for other
+sites and others aren't, give those that are a
+[`cors` of their own](../packages/http#calls-from-other-sites), rather than all
+routes the widest one.
 
 **CSRF** matters when the browser authenticates for the user, with cookies.
 `SameSite=Lax` cookies are not sent on cross-site `POST`, `PUT`, `PATCH` or

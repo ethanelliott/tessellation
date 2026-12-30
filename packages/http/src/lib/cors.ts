@@ -12,7 +12,10 @@ export class CorsPolicy {
   private readonly origins: OriginList;
   private readonly variesByOrigin: boolean;
 
-  constructor(private readonly options: CorsSettings) {
+  constructor(
+    private readonly options: CorsSettings,
+    readonly name = 'http.cors',
+  ) {
     this.origins = new OriginList(options.origins);
     this.variesByOrigin = !(this.origins.any && !options.credentials);
     if (
@@ -20,7 +23,7 @@ export class CorsPolicy {
       !options.allowAnyOriginWithCredentials
     ) {
       throw new Error(
-        "http.cors allows any origin (*) with credentials, so any website could send requests with your users' cookies. List the allowed origins, or set http.cors.allowAnyOriginWithCredentials to accept this.",
+        `${name} allows any origin (*) with credentials, so any website could send requests with your users' cookies. List the allowed origins, or set its allowAnyOriginWithCredentials to accept this.`,
       );
     }
   }
@@ -32,6 +35,18 @@ export class CorsPolicy {
 
   get enabled(): boolean {
     return !this.origins.empty;
+  }
+
+  get credentials(): boolean {
+    return this.options.credentials;
+  }
+
+  get allowedOrigins(): readonly string[] {
+    return this.options.origins;
+  }
+
+  allows(origin: string): boolean {
+    return this.origins.matches(origin);
   }
 
   isPreflight(request: HttpRequest): boolean {

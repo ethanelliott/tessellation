@@ -1,6 +1,7 @@
 import type { Logger, Span } from '@tessellation/core';
 
-import type { CorsPolicy } from './cors.js';
+import type { CompiledRoute } from './compile.js';
+import type { CorsPolicies } from './cors-policies.js';
 import { asHttpError, internalError } from './errors.js';
 import { errorReply, identifyProblem } from './problem-details.js';
 import type { Reply } from './reply.js';
@@ -14,14 +15,20 @@ import type { ResponseWriter } from './response-writer.js';
 
 export interface ResponderOptions {
   readonly logger: Logger;
-  readonly cors: CorsPolicy | undefined;
+  readonly cors: CorsPolicies;
   readonly requestIdHeader: string | undefined;
   readonly writer: ResponseWriter;
 }
 
+interface Answered {
+  readonly request: HttpRequest;
+  readonly route: CompiledRoute | undefined;
+  readonly span: Span | undefined;
+}
+
 export class Responder {
   private readonly logger: Logger;
-  private readonly cors: CorsPolicy | undefined;
+  private readonly cors: CorsPolicies;
   private readonly requestIdHeader: string | undefined;
   private readonly writer: ResponseWriter;
 
@@ -32,11 +39,7 @@ export class Responder {
     this.writer = options.writer;
   }
 
-  annotate(
-    request: HttpRequest,
-    response: Reply,
-    span: Span | undefined,
-  ): Reply {
+  annotate({ request, route, span }: Answered, response: Reply): Reply {
     if (span !== undefined) {
       span.setAttribute('http.response.status_code', response.status);
       if (response.status >= 500) {
@@ -44,7 +47,10 @@ export class Responder {
       }
     }
     identifyProblem(response, request, span?.traceId);
-    return this.addRequestId(request, this.withCors(request, response));
+    return this.addRequestId(
+      request,
+      this.cors.apply(request, response, route),
+    );
   }
 
   deliver(delivery: Delivery, response: Reply): Reply | Promise<Reply> {
@@ -96,12 +102,6 @@ export class Responder {
       : response.header(this.requestIdHeader, request.id);
   }
 
-  private withCors(request: HttpRequest, response: Reply): Reply {
-    return this.cors === undefined
-      ? response
-      : this.cors.apply(request, response);
-  }
-
   private async sendFailed(
     delivery: Delivery,
     response: Reply,
@@ -122,7 +122,7 @@ export class Responder {
     identifyProblem(problem, request, undefined);
     const fallback = this.addRequestId(
       request,
-      this.withCors(request, problem),
+      this.cors.apply(request, problem, route),
     );
     const sent = this.writer.send(
       { ...delivery, route: undefined, scope: undefined },

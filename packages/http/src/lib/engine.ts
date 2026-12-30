@@ -9,13 +9,10 @@ import { dropSpan } from '@tessellation/core/integration';
 import type { ApiVersions } from './api-versions.js';
 import type { CompiledRoute } from './compile.js';
 import type { Compressor } from './compression.js';
+import { CorsPolicies } from './cors-policies.js';
 import type { CorsPolicy } from './cors.js';
 import type { ErrorMapper } from './error-mappers.js';
-import {
-  ErrorResponder,
-  noRoute,
-  websocketRequired,
-} from './error-responder.js';
+import { ErrorResponder, websocketRequired } from './error-responder.js';
 import { InFlight } from './in-flight.js';
 import { identifyProblem } from './problem-details.js';
 import { Reply } from './reply.js';
@@ -85,7 +82,7 @@ export class HttpEngine {
   private readonly table: RouteTable;
   private readonly injector: Injector;
   private readonly logger: Logger;
-  private readonly cors: CorsPolicy | undefined;
+  private readonly cors: CorsPolicies;
   private readonly requestIdHeader: string | undefined;
   private readonly bodyLimit: number;
   private readonly trustProxy: number;
@@ -113,7 +110,8 @@ export class HttpEngine {
     this.injector = options.injector;
     this.logger = logger;
     this.recorder = new RequestRecorder(options);
-    this.cors = options.cors?.enabled === true ? options.cors : undefined;
+    this.table = new RouteTable(routes, options.versions);
+    this.cors = new CorsPolicies(this.table, routes, options.cors);
     this.requestIdHeader = options.requestIdHeader;
     this.bodyLimit = options.bodyLimit ?? 1024 * 1024;
     this.trustProxy = options.trustProxy ?? 0;
@@ -140,7 +138,6 @@ export class HttpEngine {
       bodyLimit: this.bodyLimit,
       checkResponses: options.checkResponses ?? false,
     });
-    this.table = new RouteTable(routes, options.versions);
   }
 
   get closing(): boolean {
@@ -242,8 +239,9 @@ export class HttpEngine {
       scope: undefined,
       work: undefined,
     };
-    if (this.cors?.isPreflight(request) === true) {
-      return this.preflight(exchange, this.cors);
+    const preflight = this.cors.preflight(request);
+    if (preflight !== undefined) {
+      return this.preflight(exchange, preflight);
     }
 
     const response = this.respond(exchange);
@@ -253,11 +251,11 @@ export class HttpEngine {
   }
 
   private finish(exchange: Exchange, reply: Reply): Promise<void> | undefined {
-    const { request, span } = exchange;
+    const { request } = exchange;
     let response = reply;
     if (response instanceof UpgradeReply) {
       if (this.upgrade(exchange, response)) {
-        this.responder.annotate(request, response, span);
+        this.responder.annotate(exchange, response);
         this.record(exchange, response);
         return undefined;
       }
@@ -269,7 +267,7 @@ export class HttpEngine {
     }
 
     response = this.table.describe(request, response);
-    response = this.responder.annotate(request, response, span);
+    response = this.responder.annotate(exchange, response);
     const delivered = this.responder.deliver(this.delivery(exchange), response);
     if (delivered instanceof Reply) {
       this.finished(exchange, delivered);
@@ -288,13 +286,8 @@ export class HttpEngine {
     this.record(exchange, sent);
   }
 
-  private async preflight(exchange: Exchange, cors: CorsPolicy): Promise<void> {
+  private async preflight(exchange: Exchange, response: Reply): Promise<void> {
     const { request } = exchange;
-    const methods = this.table.methodsAt(request.path);
-    const response =
-      methods.length > 0
-        ? cors.preflight(request, methods)
-        : this.errors.reply(noRoute(request), request, undefined);
     identifyProblem(response, request, exchange.span?.traceId);
     const delivered = this.responder.deliver(this.delivery(exchange), response);
     const sent = delivered instanceof Reply ? delivered : await delivered;
