@@ -26,13 +26,20 @@ export const settingsCheck: DoctorCheck = {
   },
 };
 
-export function routesCheck(routes: () => readonly string[]): DoctorCheck {
+interface RoutesToCheck {
+  readonly openRoutes: () => readonly string[];
+  readonly openCors: () => readonly string[];
+}
+
+export function routesCheck(server: () => RoutesToCheck): DoctorCheck {
   return {
     name: 'the routes',
     run: () => {
       const strategies = inject(AUTH_STRATEGIES, { optional: true }) ?? [];
+      const routes = server();
       return [
-        ...openRoutes(routes(), strategies.length > 0),
+        ...routes.openCors().map((name) => anyWebsite(name)),
+        ...openRoutes(routes.openRoutes(), strategies.length > 0),
         ...strategies.flatMap((strategy) => reviewOf(strategy)),
       ];
     },
@@ -72,14 +79,16 @@ function errorFindings({ errors, docs }: HttpSettings): DoctorFinding[] {
 
 function corsFindings({ cors }: HttpSettings): DoctorFinding[] {
   return found([
-    cors.credentials &&
-      cors.origins.includes('*') && {
-        level: 'problem',
-        message:
-          "Any website can send requests with your users' cookies and read the replies (http.cors).",
-        fix: 'List the origins to allow in http.cors.origins.',
-      },
+    cors.credentials && cors.origins.includes('*') && anyWebsite('http.cors'),
   ]);
+}
+
+function anyWebsite(name: string): DoctorFinding {
+  return {
+    level: 'problem',
+    message: `Any website can send requests with your users' cookies and read the replies (${name}).`,
+    fix: 'List the origins to allow in its origins.',
+  };
 }
 
 function headerFindings({

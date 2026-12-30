@@ -5,12 +5,15 @@ import type { CorsPolicy } from './cors.js';
 
 export function warnAboutSettings(
   { errors }: HttpSettings,
-  cors: CorsPolicy,
+  policies: readonly CorsPolicy[],
   log: Logger,
 ): void {
-  if (cors.allowsAnyOriginWithCredentials) {
+  for (const { name } of policies.filter(
+    (cors) => cors.allowsAnyOriginWithCredentials,
+  )) {
     log.warn(
       "CORS allows any origin with credentials: any website can send requests with your users' cookies. List the allowed origins instead.",
+      { setting: name },
     );
   }
   if (errors.exposeInternal) {

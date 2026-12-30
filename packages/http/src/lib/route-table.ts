@@ -10,6 +10,11 @@ type Found = Extract<RouteMatch<CompiledRoute>, { kind: 'found' }>;
 
 type TableMatch = Found | { kind: 'refused'; error: unknown };
 
+interface RouteAt {
+  readonly method: string;
+  readonly route: CompiledRoute;
+}
+
 export class RouteTable {
   private readonly routers = new Map<
     string | undefined,
@@ -71,15 +76,15 @@ export class RouteTable {
     return this.versions?.describe(request, reply) ?? reply;
   }
 
-  methodsAt(path: string): string[] {
-    const methods = new Set<string>();
-    for (const router of this.routers.values()) {
+  routesAt(path: string): RouteAt[] {
+    return [...this.routers.values()].flatMap((router) => {
       const match = router.find('\0', path);
-      if (match.kind === 'method-not-allowed') {
-        match.allowed.forEach((method) => methods.add(method));
-      }
-    }
-    return [...methods].sort();
+      const methods = match.kind === 'method-not-allowed' ? match.allowed : [];
+      return methods.flatMap((method) => {
+        const found = router.find(method, path);
+        return found.kind === 'found' ? [{ method, route: found.value }] : [];
+      });
+    });
   }
 }
 

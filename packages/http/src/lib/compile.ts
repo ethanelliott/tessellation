@@ -4,6 +4,8 @@ import type { VersionRange } from './api-versions.js';
 import { acceptedAuth } from './auth/accept-auth.js';
 import { SECURED } from './auth/provide-auth.js';
 import { checkUploadLimit, ownBodyLimit } from './body-limit-option.js';
+import { ownCors } from './cors-option.js';
+import type { CorsPolicy } from './cors.js';
 import { deprecate } from './deprecation.js';
 import { type DocumentedError, documentedErrors } from './documented-errors.js';
 import { appliesTo } from './for-methods.js';
@@ -50,6 +52,7 @@ export interface CompiledRoute {
   readonly upload: UploadBody | undefined;
   readonly bodyLimit: number | undefined;
   readonly requestTimeout: number | undefined;
+  readonly cors: CorsPolicy | undefined;
   readonly responses: ReadonlyMap<number, Schema>;
   readonly plain: PlainReplies;
   readonly middleware: readonly Middleware[];
@@ -84,6 +87,7 @@ interface Scope {
   traced: boolean;
   bodyLimit: number | undefined;
   requestTimeout: number | undefined;
+  cors: CorsPolicy | undefined;
 }
 
 export function compileRoutes(
@@ -103,6 +107,7 @@ export function compileRoutes(
     traced: true,
     bodyLimit: undefined,
     requestTimeout: undefined,
+    cors: undefined,
   };
 
   for (const tree of trees) {
@@ -156,6 +161,11 @@ function nestedScope(node: RouteNode, scope: Scope): Scope {
     bodyLimit: ownBodyLimit(node.options, path) ?? scope.bodyLimit,
     requestTimeout:
       ownRequestTimeout(node.options, path) ?? scope.requestTimeout,
+    cors:
+      ownCors(
+        node.options,
+        node.kind === 'route' ? `${node.method} ${path}` : path,
+      ) ?? scope.cors,
   };
 }
 
@@ -220,10 +230,8 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     bodyTypes: upload === undefined ? bodyTypes(node) : [],
     upload,
     bodyLimit: upload?.limit ?? scope.bodyLimit,
-    requestTimeout:
-      upload === undefined || options.requestTimeout !== undefined
-        ? scope.requestTimeout
-        : 0,
+    requestTimeout: isTimed(options) ? scope.requestTimeout : 0,
+    cors: scope.cors,
     responses,
     plain: plainReplies(responses),
     middleware,
@@ -238,6 +246,13 @@ function compileRoute(node: RouteDefinition, scope: Scope): CompiledRoute {
     logged: !middleware.some((entry) => UNLOGGED in entry),
     traced: scope.traced,
   };
+}
+
+function isTimed({
+  body,
+  requestTimeout,
+}: RouteDefinition['options']): boolean {
+  return !(body instanceof UploadBody) || requestTimeout !== undefined;
 }
 
 function docsOf(

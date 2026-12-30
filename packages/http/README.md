@@ -147,6 +147,30 @@ r.group('/assistant', { requestTimeout: '6m' }, (r) => [
 - Routes that stream an `upload()` have no limit, unless they set one themselves.
 - `0` is no limit.
 
+### Calls from other sites
+
+`http.cors` says which other sites' pages may call the application. Give routes that
+need something else a `cors` of their own, or `false` for none. On a group it applies
+to every route inside:
+
+```ts
+routes('/oauth', { cors: { origins: ['*'] } }, (r) => [...]);
+routes(
+  '/settings',
+  { cors: { origins: ['https://*.example.com'], credentials: true } },
+  (r) => [...],
+);
+routes('/account', { cors: false }, (r) => [...]);
+```
+
+- It has the settings of `http.cors` and replaces it as a whole: a setting that you
+  leave out has its default, not what `http.cors` says.
+- Preflight requests for these paths are answered by it, so no route or middleware
+  has to. Where the versions of a route differ, the strictest one answers, since a
+  preflight doesn't say which version is asked for.
+- WebSockets don't follow it: `http.websocket.origins` is for them.
+- The `HTTP security settings` line lists each `cors` in `corsOfRoutes`.
+
 ## Errors
 
 Every error is answered with RFC 9457 problem details:
@@ -1916,6 +1940,7 @@ its first log lines:
   "msg": "HTTP security settings",
   "cors": ["https://app.example.com"],
   "corsCredentials": true,
+  "corsOfRoutes": false,
   "docs": false,
   "auth": ["apiKey"],
   "tls": false,

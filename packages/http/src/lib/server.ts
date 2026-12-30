@@ -25,6 +25,7 @@ import { AUTH_STRATEGIES } from './auth/strategy.js';
 import { type CompiledRoute, compileRoutes } from './compile.js';
 import { Compressor } from './compression.js';
 import { HttpConfig, type HttpSettings } from './config.js';
+import { opensToAnyWebsite, ownPolicies } from './cors-policies.js';
 import { CorsPolicy } from './cors.js';
 import { type ApiOptions, describeApi, docsRoutes } from './docs.js';
 import { changesDataOpenly, routesCheck, settingsCheck } from './doctor.js';
@@ -148,6 +149,7 @@ export class HttpServer implements AsyncDisposable {
       securitySummary(
         settings,
         this.authStrategies.map((strategy) => strategy.name),
+        ownPolicies(routes),
       ),
     );
 
@@ -221,6 +223,14 @@ export class HttpServer implements AsyncDisposable {
   }
 
   /**
+   * The `cors` of routes and groups that lets any website send requests with
+   * the users' cookies. The server need not be listening.
+   */
+  openCors(): string[] {
+    return opensToAnyWebsite(this.compileRoutes());
+  }
+
+  /**
    * The OpenAPI document of the routes. With `provideApiVersions()` it is the
    * one of `version`, or else of the newest. The server need not be listening.
    */
@@ -264,7 +274,7 @@ export class HttpServer implements AsyncDisposable {
   private createEngine(routes: readonly CompiledRoute[]): HttpEngine {
     const { settings } = this;
     const cors = new CorsPolicy(settings.cors);
-    warnAboutSettings(settings, cors, this.log);
+    warnAboutSettings(settings, [cors, ...ownPolicies(routes)], this.log);
     return new HttpEngine(routes, {
       injector: this.injector,
       logger: this.log,
@@ -440,7 +450,7 @@ export function provideHttp(options: HttpOptions = {}): Provider[] {
     provideTestConfig(HttpConfig, { transport: 'none', checkResponses: true }),
     HttpServer,
     provideDoctorCheck(settingsCheck),
-    provideDoctorCheck(routesCheck(() => inject(HttpServer).openRoutes())),
+    provideDoctorCheck(routesCheck(() => inject(HttpServer))),
     provideScopedProviders(routeProviders),
     openApiCommand((version) => inject(HttpServer).openApi(version)),
     readinessCheck('http-load', () => {

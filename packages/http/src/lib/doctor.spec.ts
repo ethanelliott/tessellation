@@ -104,6 +104,23 @@ describe('doctor, with provideHttp()', () => {
     ]);
   });
 
+  it('finds a route that any website can use as the user', async () => {
+    const tree = routes('/', (r) => [
+      r.get('/profile', {
+        cors: {
+          origins: ['*'],
+          credentials: true,
+          allowAnyOriginWithCredentials: true,
+        },
+        handler: () => 'ok',
+      }),
+    ]);
+
+    expect(await doctor(SOUND, [provideRoutes(tree)])).toEqual([
+      expect.stringMatching(/^✗ Any website .*\(cors of GET \/api\/profile\)/),
+    ]);
+  });
+
   it('refuses a dashboard that anyone can open', async () => {
     const [found] = await doctor(SOUND, [provideDashboard()], {
       dashboard: { enabled: true, localOnly: false },

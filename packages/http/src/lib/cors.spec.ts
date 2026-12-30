@@ -97,7 +97,7 @@ describe('CorsPolicy', () => {
 
   it('refuses any origin with credentials unless allowed explicitly', () => {
     expect(() => corsPolicy({ origins: ['*'], credentials: true })).toThrow(
-      'http.cors.allowAnyOriginWithCredentials',
+      'http.cors allows any origin (*) with credentials',
     );
     expect(() =>
       corsPolicy({ origins: ['https://*.example.com'], credentials: true }),
