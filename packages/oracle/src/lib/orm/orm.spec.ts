@@ -502,8 +502,12 @@ describe('oracle schema', () => {
 
     await expect(run('status')).resolves.toBe(0);
     expect(lines).toContain('pending 0001_create_notes.ts');
+    const inDatabase = ['--schema', schema, '--database', url];
+    await expect(run('check', ...inDatabase)).resolves.toBe(1);
+    expect(lines).toContain('table notes is defined but not in the database');
     await expect(run('migrate')).resolves.toBe(0);
     expect(lines).toContain('Applied 0001_create_notes.ts');
+    await expect(run('check', ...inDatabase)).resolves.toBe(0);
     await expect(run('rollback')).resolves.toBe(0);
     expect(lines).toContain('Rolled back 0001_create_notes.ts');
     const { db } = await start([], { url });

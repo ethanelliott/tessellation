@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -415,8 +421,12 @@ describe('sqlite schema', () => {
 
     await expect(run('status')).resolves.toBe(0);
     expect(lines).toContain('pending 0001_create_notes.ts');
+    const inDatabase = ['--schema', schema, '--database', file];
+    await expect(run('check', ...inDatabase)).resolves.toBe(1);
+    expect(lines).toContain('table notes is defined but not in the database');
     await expect(run('migrate')).resolves.toBe(0);
     expect(lines).toContain('Applied 0001_create_notes.ts');
+    await expect(run('check', ...inDatabase)).resolves.toBe(0);
     await expect(run('rollback')).resolves.toBe(0);
     expect(lines).toContain('Rolled back 0001_create_notes.ts');
     const { db } = await start([], { path: file });
@@ -425,6 +435,10 @@ describe('sqlite schema', () => {
     ).resolves.toBe(0);
 
     const other = join(scratch(), 'other.db');
+    await expect(
+      run('check', '--schema', schema, '--database', other),
+    ).resolves.toBe(1);
+    expect(existsSync(other)).toBe(false);
     await expect(
       run('migrate', '--database', other, '--config', 'reporting'),
     ).resolves.toBe(1);

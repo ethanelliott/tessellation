@@ -631,8 +631,20 @@ describe('postgres schema', () => {
 
     await expect(run('status')).resolves.toBe(0);
     expect(lines).toContain('pending 0001_create_notes.ts');
+    const inDatabase = ['--schema', schema, '--database', url];
+    await expect(run('check', ...inDatabase)).resolves.toBe(1);
+    expect(lines.slice(-2)).toEqual([
+      'table notes is defined but not in the database',
+      'List the migrations it has with: tessellation-postgres status --database <database>',
+    ]);
+    await expect(run('check', ...inDatabase, '--url', url)).resolves.toBe(1);
+    expect(lines.at(-1)).toContain('--url or --database, not both');
     await expect(run('migrate')).resolves.toBe(0);
     expect(lines).toContain('Applied 0001_create_notes.ts');
+    await expect(run('check', ...inDatabase)).resolves.toBe(0);
+    expect(lines.at(-1)).toBe(
+      'The database has the tables as they are defined.',
+    );
     await expect(run('migrate')).resolves.toBe(0);
     expect(lines).toContain('The database is up to date.');
 

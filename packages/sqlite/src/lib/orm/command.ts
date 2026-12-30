@@ -9,7 +9,7 @@ import type { CommandOptions } from '@tessellation/orm/dialect';
 import { type SqliteSettings, sqliteShape } from '../config.js';
 import { sqliteMigrator } from '../migrations.js';
 import { sqliteSchema } from './schema-dialect.js';
-import { migratedSchema, quiet } from './scratch.js';
+import { migratedSchema, quiet, schemaAt } from './scratch.js';
 
 export function sqliteCommand(config: ConfigOptions = {}): CommandOptions {
   const settings = (section: string): SqliteSettings =>
@@ -29,6 +29,7 @@ export function sqliteCommand(config: ConfigOptions = {}): CommandOptions {
     section: 'sqlite',
     configuredMigrations: (section) => settings(section).migrations,
     current: migratedSchema,
+    introspect: schemaAt,
     withMigrator: async (section, database, use) => {
       const path = pathOf(section, database);
       mkdirSync(dirname(path), { recursive: true });

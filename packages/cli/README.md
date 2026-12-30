@@ -92,7 +92,7 @@ lists them. `tessellation run openapi openapi.json` comes with
 
 ```sh
 tessellation db generate <name> [--schema <module>]
-tessellation db check
+tessellation db check [--database <database>]
 tessellation db migrate
 tessellation db status
 tessellation db rollback [--steps <n>]

@@ -970,6 +970,18 @@ ships: a renamed column shows up as a drop and an add, and can be rewritten as
 a rename. It is an ordinary module, so it can be edited, or written by hand.
 `check` exits 1 when a migration is missing, for CI.
 
+`check --database <database>` compares the tables with those of a database that
+exists, such as the one in production, and lists each difference. It only reads
+the database, and runs no migration:
+
+```sh
+bun tessellation db check --database "$DATABASE_URL"
+```
+
+When `check` passes both with and without `--database`, the migrations make what
+that database has. Tables in the database that your code doesn't define are left
+out of it.
+
 For a PostgreSQL database that another tool made, `generate <name> --baseline`
 writes the first migration from its tables. See
 [adopting an existing database](../../docs/existing-database.md).
@@ -997,9 +1009,9 @@ PostgreSQL migrations are built in PGlite (install `@electric-sql/pglite` and
 `vector()` columns), or with `--url`, in a temporary schema of a scratch
 database. That schema has the functions of an extension installed among other
 tables, but not its types and operators, so for vectors give `--url` an empty
-database. The tables that are already at `--url` are neither read nor changed, so
-`check` says nothing about them: `checkSchema`, below, compares those. SQLite migrations are built in memory; changes SQLite cannot
-make in place rebuild the table and keep its rows, its next id, and the checks,
+database. The tables that are already at `--url` are neither read nor changed:
+`check --database` compares those. SQLite migrations are built in memory;
+changes SQLite cannot make in place rebuild the table and keep its rows, its next id, and the checks,
 unique constraints, collations, triggers and indexes on expressions that were
 written by hand. Oracle migrations are built in
 the schema of [a user made for it](../oracle#tables), named with `--url`.

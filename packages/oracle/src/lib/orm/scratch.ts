@@ -69,6 +69,15 @@ async function empty(connection: oracledb.Connection): Promise<void> {
   }
 }
 
+export async function schemaAt(url: string): Promise<DatabaseSchema> {
+  const connection = await connector(loginOf(url))();
+  try {
+    return await introspect(connectionExecutor(connection));
+  } finally {
+    await connection.close();
+  }
+}
+
 /** The tables the migrations make, built in the empty schema of the user at `url`. */
 export async function migratedSchema(
   directory: string,
