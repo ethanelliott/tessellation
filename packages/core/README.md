@@ -1075,6 +1075,47 @@ It keeps what it loaded, so list it in the `providers` of a route group: each
 request then has its own. For the relations of a table, `with` does the same
 with less code.
 
+## Interrupting work
+
+Work often outlives the reason for it: the client left, the time is up. Put
+`interruptible()` around it, and it ends when a signal aborts:
+
+```ts
+r.get('/reports/yearly', {
+  handler: ({ signal }) =>
+    interruptible(signal, () => inject(Reports).yearly()),
+});
+```
+
+`Reports` needs no change. What it calls, however deep, follows the signal and
+is rejected with the signal's reason:
+
+- requests of an `HttpClient`, with their retries, and `sendWebhook()`
+- the pauses of `retry()`, and `concurrently()`, which starts no more items
+- waiting for one of the `Locks`, and the `signal` that locked work gets
+- tasks on `Threads`
+
+A call that is given a `signal` of its own follows both. Give `currentSignal()`
+to calls that aren't Tessellation's, and check it in long loops:
+
+```ts
+await fetch(url, { signal: currentSignal() });
+```
+
+Work can end between any two calls, so use it for what only reads, or what is
+safe to leave half done. What has to finish once it started goes in
+`uninterruptible()`:
+
+```ts
+await uninterruptible(async () => {
+  const charge = await inject(Payments).charge(order);
+  await inject(Orders).paid(order, charge);
+});
+```
+
+Work that others wait for too isn't interrupted: a `getOrSet()` or a `Loader`
+goes on loading, and only the caller stops waiting. A lock is always released.
+
 ## Topics
 
 A topic delivers values to subscribers in this process as they are

@@ -67,6 +67,7 @@ export const CONTENTS: readonly PageGroup[] = [
       ['core/testing', 'Testing'],
       ['core/http-clients', 'HTTP clients'],
       ['core/retries-and-limits', 'Retries, limits and batches'],
+      ['core/interrupting-work', 'Interrupting work'],
       ['core/feature-flags', 'Feature flags'],
       ['core/translations', 'Translations'],
       ['core/tenants', 'Tenants'],

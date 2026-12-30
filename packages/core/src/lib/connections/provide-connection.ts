@@ -2,13 +2,8 @@ import { onStart } from '../application/hooks.js';
 import { inject } from '../di/inject.js';
 import type { Provider } from '../di/provider.js';
 import { readinessCheck } from '../health/health.js';
-import { type ConnectionDefinition, timingOf } from './connection.js';
+import { type ProvidedConnection, timingOf } from './connection.js';
 import { Connections } from './connections.js';
-
-export interface ProvidedConnection extends ConnectionDefinition {
-  /** Whether the application is only ready while the connection is up. Defaults to false. */
-  readonly readiness?: boolean;
-}
 
 /**
  * Keeps a connection for as long as the application runs, such as a WebSocket

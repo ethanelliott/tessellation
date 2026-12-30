@@ -33,6 +33,12 @@ export interface ConnectionDefinition {
   readonly metricLabel?: string;
 }
 
+/** What `provideConnection()` takes. */
+export interface ProvidedConnection extends ConnectionDefinition {
+  /** Whether the application is only ready while the connection is up. Defaults to false. */
+  readonly readiness?: boolean;
+}
+
 export type ConnectionState =
   'connecting' | 'up' | 'waiting' | 'stopping' | 'stopped';
 

@@ -41,3 +41,34 @@ export function abortReason(signal: AbortSignal | undefined): Error {
   }
   return new Error('Aborted.');
 }
+
+export async function untilAborted<T>(
+  work: () => Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (signal === undefined) {
+    return work();
+  }
+  signal.throwIfAborted();
+  const { promise: aborted, reject } = Promise.withResolvers<never>();
+  const abort = (): void => {
+    reject(abortReason(signal));
+  };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await Promise.race([work(), aborted]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+export function isAbortOf(error: unknown, signal: AbortSignal): boolean {
+  if (!signal.aborted || !(error instanceof Error)) {
+    return false;
+  }
+  return (
+    error === signal.reason ||
+    error.name === 'AbortError' ||
+    isAbortOf(error.cause, signal)
+  );
+}

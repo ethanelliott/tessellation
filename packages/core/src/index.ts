@@ -31,6 +31,11 @@ export {
   concurrently,
   type ConcurrentlyOptions,
 } from './lib/async/concurrently.js';
+export {
+  currentSignal,
+  interruptible,
+  uninterruptible,
+} from './lib/async/interruptible.js';
 export { Loader, type LoaderOptions } from './lib/async/loader.js';
 export {
   retry,
@@ -101,12 +106,10 @@ export type {
   ConnectionDefinition,
   ConnectionState,
   ConnectionStatus,
+  ProvidedConnection,
 } from './lib/connections/connection.js';
 export { Connections } from './lib/connections/connections.js';
-export {
-  provideConnection,
-  type ProvidedConnection,
-} from './lib/connections/provide-connection.js';
+export { provideConnection } from './lib/connections/provide-connection.js';
 export { AsyncContext } from './lib/context/async-context.js';
 export { CsvError } from './lib/csv/csv-error.js';
 export {

@@ -1,5 +1,5 @@
 import type { Logger } from '../logging/logger.js';
-import { abortReason, pause } from '../util/timing.js';
+import { pause, untilAborted } from '../util/timing.js';
 
 const FIRST_DELAY = 200;
 const LONGEST_DELAY = 3000;
@@ -32,22 +32,5 @@ export async function connectWithRetries(
       log.warn('Could not connect; retrying', { attempt, delayMs, err: error });
       await pause(delayMs, signal);
     }
-  }
-}
-
-async function untilAborted<T>(
-  work: () => Promise<T>,
-  signal: AbortSignal | undefined,
-): Promise<T> {
-  signal?.throwIfAborted();
-  const { promise: aborted, reject } = Promise.withResolvers<never>();
-  const abort = (): void => {
-    reject(abortReason(signal));
-  };
-  signal?.addEventListener('abort', abort, { once: true });
-  try {
-    return await Promise.race([work(), aborted]);
-  } finally {
-    signal?.removeEventListener('abort', abort);
   }
 }

@@ -1,5 +1,6 @@
 import { type Duration, toMilliseconds } from '../config/settings-schema.js';
 import { backoff, pause } from '../util/timing.js';
+import { currentSignal } from './interruptible.js';
 
 /** Options of `retry()`. */
 export interface RetryPolicy {
@@ -38,7 +39,8 @@ export async function retry<T>(
   work: (attempt: RetryAttempt) => Promise<T> | T,
   options: RetryPolicy = {},
 ): Promise<T> {
-  const { attempts = 3, when = () => true, signal } = options;
+  const { attempts = 3, when = () => true } = options;
+  const signal = currentSignal(options.signal);
   if (!Number.isInteger(attempts) || attempts < 1) {
     throw new RangeError(
       `retry() needs attempts of 1 or more, not ${attempts}.`,

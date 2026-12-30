@@ -1,3 +1,4 @@
+import { currentSignal, uninterruptible } from '../async/interruptible.js';
 import { inject } from '../di/inject.js';
 import { Logger } from '../logging/logger.js';
 import type { Histogram } from '../metrics/metrics.js';
@@ -176,7 +177,7 @@ export class HttpClient {
           delayMs: Math.round(delay),
           reason: errorMessage(error),
         });
-        await pause(delay, request.options.signal);
+        await pause(delay, request.signal);
       }
     }
   }
@@ -205,6 +206,7 @@ export class HttpClient {
       url,
       target: `${url.origin}${url.pathname}`,
       options,
+      signal: currentSignal(options.signal),
       timeout: durationOption(options.timeout, 'timeout') ?? this.timeout,
       acceptJson,
     };
@@ -338,9 +340,9 @@ export class HttpClient {
     const { options, timeout } = request;
     const controller = new AbortController();
     const signal =
-      options.signal === undefined
+      request.signal === undefined
         ? controller.signal
-        : AbortSignal.any([options.signal, controller.signal]);
+        : AbortSignal.any([request.signal, controller.signal]);
     const timer = Number.isFinite(timeout)
       ? setTimeout(() => {
           controller.abort(new Error('The request timed out.'));
@@ -384,7 +386,9 @@ export class HttpClient {
       return new Headers();
     }
     return new Headers(
-      typeof this.headers === 'function' ? await this.headers() : this.headers,
+      typeof this.headers === 'function'
+        ? await uninterruptible(this.headers)
+        : this.headers,
     );
   }
 }

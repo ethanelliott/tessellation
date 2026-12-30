@@ -11,7 +11,7 @@ export function failure(
   error: unknown,
   timedOut: boolean,
 ): unknown {
-  if (request.options.signal?.aborted === true) {
+  if (request.signal?.aborted === true) {
     return error;
   }
   if (timedOut) {

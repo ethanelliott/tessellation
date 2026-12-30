@@ -94,3 +94,4 @@ export {
   isNotJson,
 } from './lib/util/not-json.js';
 export { parsedUrl } from './lib/util/parsed-url.js';
+export { isAbortOf } from './lib/util/timing.js';
