@@ -45,6 +45,50 @@ html:has(.home) .VPNavBarTitle .logo {
   text-align: center;
 }
 
+.next-version a {
+  margin-left: 0.4em;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.version-switch {
+  display: flex;
+  width: max-content;
+  gap: 2px;
+  margin: calc((var(--vp-nav-height) - 28px) / 2) 12px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.version-switch.in-screen {
+  margin: 16px 0 0;
+}
+
+.version-switch a {
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--vp-c-text-2);
+  transition: color 0.25s;
+}
+
+.version-switch a:hover,
+.version-switch a[aria-current] {
+  color: var(--vp-c-text-1);
+}
+
+.version-switch a[aria-current] {
+  background: var(--vp-c-bg);
+  box-shadow: 0 0 0 1px var(--vp-c-divider);
+}
+
+.version-switch.in-screen a {
+  padding: 4px 16px;
+}
+
 @media (min-width: 60rem) {
   .next-version {
     position: fixed;

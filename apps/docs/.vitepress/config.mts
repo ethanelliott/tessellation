@@ -1,14 +1,17 @@
 import { resolve } from 'node:path';
 
-import { type DefaultTheme, defineConfig } from 'vitepress';
+import { type DefaultTheme, defineConfig, type HeadConfig } from 'vitepress';
 
 import { entryPoints } from '../src/entry-points.mts';
 import { REPOSITORY } from '../src/links.mts';
 import { pickBlock } from '../src/pick.mts';
 import { guideSidebar, referenceSidebar } from '../src/sidebar.mts';
+import type { VersionedTheme } from './theme/versions/version-switch.ts';
+import { versionsAt } from './theme/versions/versions.ts';
 
 const root = resolve(import.meta.dirname, '../../..');
 const { DOCS_BASE = '/', DOCS_URL, DOCS_RELEASED } = process.env;
+const isReleased = DOCS_RELEASED === 'true';
 
 function searchable(markdown: string, path: string): string {
   return path.startsWith('api/')
@@ -16,9 +19,12 @@ function searchable(markdown: string, path: string): string {
     : markdown;
 }
 
-interface ThemeConfig extends DefaultTheme.Config {
-  readonly isReleased: boolean;
-}
+const NOT_IN_SEARCH_ENGINES: HeadConfig = [
+  'meta',
+  { name: 'robots', content: 'noindex' },
+];
+
+type ThemeConfig = DefaultTheme.Config & VersionedTheme;
 
 export default defineConfig<ThemeConfig>({
   title: 'Tessellation',
@@ -35,8 +41,11 @@ export default defineConfig<ThemeConfig>({
       'link',
       { rel: 'icon', type: 'image/png', href: `${DOCS_BASE}favicon.png` },
     ],
+    ...(isReleased ? [] : [NOT_IN_SEARCH_ENGINES]),
   ],
-  ...(DOCS_URL === undefined ? {} : { sitemap: { hostname: DOCS_URL } }),
+  ...(isReleased && DOCS_URL !== undefined
+    ? { sitemap: { hostname: DOCS_URL } }
+    : {}),
   transformPageData: ({ frontmatter, relativePath }) =>
     relativePath.startsWith('api/')
       ? { frontmatter: { ...frontmatter, editLink: false } }
@@ -54,6 +63,7 @@ export default defineConfig<ThemeConfig>({
       { text: 'Cookbook', link: '/cookbook' },
       { text: 'API', link: '/api/', activeMatch: '^/api/' },
       { text: 'Changelog', link: `${REPOSITORY}/blob/main/CHANGELOG.md` },
+      { component: 'VersionSwitch' },
     ],
     sidebar: {
       '/': guideSidebar(),
@@ -80,6 +90,8 @@ export default defineConfig<ThemeConfig>({
           ),
       },
     },
-    isReleased: DOCS_RELEASED === 'true',
+    isReleased,
+    versions:
+      DOCS_URL === undefined ? undefined : versionsAt(DOCS_URL, isReleased),
   },
 });

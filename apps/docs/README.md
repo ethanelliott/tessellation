@@ -25,7 +25,16 @@ who prefer reduced motion. Those who have no graphics card or no JavaScript see
 
 ## Publishing
 
-The [Docs workflow](../../.github/workflows/docs.yml) publishes to GitHub Pages
-after each stable release. Run it by hand to publish what is on `main` sooner,
-which then says that it is for the next version. It needs Settings → Pages →
-Source to be "GitHub Actions".
+The site has two versions, with a switch between them in the navigation bar:
+
+| Version | Address                                             | Made from                          |
+| ------- | --------------------------------------------------- | ---------------------------------- |
+| Latest  | <https://ethanelliott.github.io/tessellation/>      | The tag of the last stable release |
+| Next    | <https://ethanelliott.github.io/tessellation/next/> | `main`                             |
+
+The [Docs workflow](../../.github/workflows/docs.yml) publishes both to GitHub
+Pages after each release, and after each prerelease. Run it by hand to publish
+what is on `main` sooner: only the next version changes. The latest version
+changes with a stable release alone, so a correction to it needs a patch release.
+
+It needs Settings → Pages → Source to be "GitHub Actions".

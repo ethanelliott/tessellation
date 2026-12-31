@@ -38,8 +38,6 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     env:
       DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
       BUMP: ${{ inputs.bump }}
@@ -83,7 +81,6 @@ jobs:
           fi
 
       - name: Version, changelog, tag and GitHub release
-        id: version
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -98,7 +95,6 @@ jobs:
           before=$(node -p "require('./packages/core/package.json').version")
           bun nx release "${args[@]}"
           after=$(node -p "require('./packages/core/package.json').version")
-          echo "version=$after" >> "$GITHUB_OUTPUT"
 
           if [ "$DRY_RUN" = true ]; then
             echo "::notice::Dry run: nothing was released. See the log for the version and changelog."
@@ -117,7 +113,7 @@ jobs:
 
   docs:
     needs: release
-    if: ${{ !inputs.dry-run && !contains(needs.release.outputs.version, '-') }}
+    if: ${{ !inputs.dry-run }}
     permissions:
       contents: read
       pages: write
