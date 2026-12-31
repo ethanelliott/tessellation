@@ -1,6 +1,7 @@
 import oracledb from 'oracledb';
 
 import { connectionAttributes, type OracleSettings } from './config.js';
+import { connectWith } from './interruption.js';
 import { quote } from './names.js';
 
 const SESSION =
@@ -32,7 +33,9 @@ export class Connections {
   constructor(private readonly settings: OracleSettings) {}
 
   async connect(): Promise<oracledb.Connection> {
-    const connection = await (await this.open()).getConnection();
+    const connection = await connectWith(async () =>
+      (await this.open()).getConnection(),
+    );
     connection.callTimeout = this.settings.statementTimeout ?? 0;
     return connection;
   }

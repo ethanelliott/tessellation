@@ -5,11 +5,11 @@ import {
   MetricsRegistry,
 } from '@tessellation/core';
 
-interface FinishedQuery {
+export interface FinishedQuery {
   readonly database: string;
   readonly operation: string;
   readonly text: string;
-  readonly outcome: 'success' | 'error';
+  readonly outcome: 'success' | 'error' | 'interrupted';
   readonly durationMs: number;
 }
 

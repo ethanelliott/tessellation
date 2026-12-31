@@ -6,7 +6,7 @@ const signals = new AsyncLocalStorage<AbortSignal | undefined>();
  * Runs `work` so that it ends early when `signal` aborts: the calls it makes
  * to Tessellation, from any service, follow the signal without being passed
  * it. They are then rejected with the signal's reason. That goes for
- * PostgreSQL queries, requests of an `HttpClient`, `retry()`,
+ * PostgreSQL and Oracle queries, requests of an `HttpClient`, `retry()`,
  * `concurrently()`, waiting for `Locks`, and `Threads`.
  *
  * ```ts

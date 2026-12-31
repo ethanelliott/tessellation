@@ -148,6 +148,35 @@ when the transaction rolls back:
 await db.autonomous(sql`insert into attempts (login) values (${login})`);
 ```
 
+## Interrupting queries
+
+Inside [`interruptible()`](../core/README.md#interrupting-work), queries end when
+the signal aborts, also those that services make:
+
+```ts
+r.get('/reports/yearly', {
+  handler: ({ signal }) =>
+    interruptible(signal, () => inject(Reports).yearly()),
+});
+```
+
+The caller gets the signal's reason at once. Oracle is asked to stop the query,
+and its connection goes back to the pool when it has.
+
+- An interrupted write has written nothing. A statement that changes the schema,
+  or a procedure that commits by itself, may still have done its work.
+- A transaction rolls back, and isn't run again. When its work is done, it
+  commits, and `afterCommit()` functions run to the end.
+- Waiting for a free connection ends too.
+- Oracle doesn't stop a query while it waits for a lock or in
+  `dbms_session.sleep()`, only once the wait is over. Until then its connection
+  stays in use. The same goes for `statementTimeout`.
+- Taking jobs from a queue, and a migration that has begun, are never
+  interrupted.
+
+Outside a transaction, a write inside `interruptible()` takes a second round
+trip, to commit it.
+
 ## Large results
 
 `stream()` reads a result in batches of 1000 rows, or `batch`, rather than
