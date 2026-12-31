@@ -1106,6 +1106,7 @@ is rejected with the signal's reason:
   a connection
 - requests of an `HttpClient`, with their retries, `sendWebhook()` and
   `inject(WebPush).send()`
+- files of `@tessellation/storage`, and sending mail with `@tessellation/mail`
 - the pauses of `retry()`, and `concurrently()`, which starts no more items
 - waiting for one of the `Locks`, and the `signal` that locked work gets
 - tasks on `Threads`

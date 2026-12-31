@@ -1,4 +1,5 @@
-import { setTimeout as sleep } from 'node:timers/promises';
+import { currentSignal, uninterruptible } from '@tessellation/core';
+import { pause, untilAborted } from '@tessellation/core/integration';
 
 import type { StorageSettings } from '../config.js';
 import {
@@ -45,7 +46,10 @@ export class S3Client {
         if (attempt >= ATTEMPTS || !isTemporary(error)) {
           throw error;
         }
-        await sleep(100 * 2 ** attempt * (0.5 + Math.random()));
+        await pause(
+          100 * 2 ** attempt * (0.5 + Math.random()),
+          currentSignal(),
+        );
       }
     }
   }
@@ -88,8 +92,12 @@ export class S3Client {
       waiting.abort(new Error('The storage service did not answer in time.'));
     }, this.settings.timeout);
     try {
-      return await fetch(url, { ...init, signal: waiting.signal });
+      return await fetch(url, {
+        ...init,
+        signal: currentSignal(waiting.signal),
+      });
     } catch (error) {
+      currentSignal()?.throwIfAborted();
       throw new StorageError(
         `Could not reach the storage service at ${url.host}.`,
         { code: 'Unreachable', cause: error },
@@ -111,6 +119,14 @@ export class S3Client {
     region: string;
     now: Date;
   }> {
+    const credentials = await untilAborted(
+      () => uninterruptible(() => this.sharedCredentials()),
+      currentSignal(),
+    );
+    return { credentials, region: this.settings.region, now: new Date() };
+  }
+
+  private async sharedCredentials(): Promise<S3Credentials> {
     this.credentials ??= this.provider();
     try {
       const credentials = await this.credentials;
@@ -118,7 +134,7 @@ export class S3Client {
       if (expiration !== undefined && +expiration < Date.now() + EARLY) {
         this.credentials = undefined;
       }
-      return { credentials, region: this.settings.region, now: new Date() };
+      return credentials;
     } catch (error) {
       this.credentials = undefined;
       throw error;

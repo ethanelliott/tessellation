@@ -12,6 +12,7 @@ import {
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
+import { arriving } from './arriving.js';
 import {
   bytesIn,
   chunksOf,
@@ -148,7 +149,7 @@ async function* read(
   path: string,
   range: { start: number; end: number } | undefined,
 ): AsyncGenerator<Uint8Array> {
-  yield* createReadStream(path, range) as AsyncIterable<Uint8Array>;
+  yield* arriving(createReadStream(path, range) as AsyncIterable<Uint8Array>);
 }
 
 async function optional<T>(looking: Promise<T>): Promise<T | undefined> {

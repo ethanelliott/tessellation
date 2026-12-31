@@ -1,4 +1,5 @@
 import {
+  currentSignal,
   type Histogram,
   inject,
   MetricsRegistry,
@@ -160,6 +161,8 @@ export class FileStorage {
 
   private async timed<R>(operation: string, fn: () => Promise<R>): Promise<R> {
     const started = performance.now();
+    const signal = currentSignal();
+    signal?.throwIfAborted();
     let outcome = 'failure';
     try {
       const result = await this.tracer.span(
@@ -172,6 +175,11 @@ export class FileStorage {
       );
       outcome = 'success';
       return result;
+    } catch (error) {
+      if (signal?.aborted === true && error === signal.reason) {
+        outcome = 'interrupted';
+      }
+      throw error;
     } finally {
       this.durations.observe((performance.now() - started) / 1000, {
         storage: this.name,

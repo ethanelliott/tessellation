@@ -25,7 +25,7 @@ interface Received {
   readonly body: Buffer;
 }
 
-interface Answer {
+export interface Answer {
   readonly status: number;
   readonly body?: string | Buffer;
   readonly headers?: Record<string, string>;
@@ -38,7 +38,9 @@ export class FakeS3 {
   readonly objects = new Map<string, StoredObject>();
   readonly uploads = new Map<string, Map<number, Buffer>>();
   readonly requests: string[] = [];
-  failures: ((request: Received) => Answer | undefined)[] = [];
+  failures: ((
+    request: Received,
+  ) => Answer | undefined | Promise<Answer | undefined>)[] = [];
   credentials: S3Credentials = {
     accessKeyId: 'key',
     secretAccessKey: 'secret',
@@ -77,7 +79,7 @@ export class FakeS3 {
       body: await buffer(request),
     };
     this.requests.push(`${method} ${url}`);
-    const failure = this.failures.shift()?.(received);
+    const failure = await this.failures.shift()?.(received);
     const { status, body, headers: sent } = failure ?? this.handle(received);
     response.writeHead(status, sent);
     response.end(method === 'HEAD' ? undefined : body);

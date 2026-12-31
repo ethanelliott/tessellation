@@ -42,6 +42,10 @@ mail:
 `send()` throws a `MailError`, whose `temporary` says whether trying again later
 may work.
 
+Inside [`interruptible()`](../core/README.md#interrupting-work), `send()` ends
+when the signal aborts, and the message isn't sent. Once the server has all of
+it, `send()` waits for the answer instead, since the message may arrive.
+
 ## Send from a job
 
 A mail server can be slow or away, so send from a
@@ -128,6 +132,6 @@ List `provideTestMail()` after `provideMail()`.
 
 ## Observability
 
-With `provideMetrics()`: `mail_send_duration_seconds`, by outcome. With
-`provideTracing()`: a span per message. Logs name a message by its id, never by
-its recipients, except with `transport: log`.
+With `provideMetrics()`: `mail_send_duration_seconds`, by `outcome`: `success`,
+`failure` or `interrupted`. With `provideTracing()`: a span per message. Logs name
+a message by its id, never by its recipients, except with `transport: log`.

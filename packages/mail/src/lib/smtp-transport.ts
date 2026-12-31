@@ -1,8 +1,9 @@
-import { inject } from '@tessellation/core';
+import { currentSignal, inject } from '@tessellation/core';
 import { parsedUrl } from '@tessellation/core/integration';
 import { createTransport, type Mail, type SMTPPoolOptions } from 'nodemailer';
 
 import { MailConfig, type MailSettings } from './config.js';
+import { Interruption, letGoOnceSent } from './interruption.js';
 import { MailError } from './mail-error.js';
 import type { Attachment, OutgoingMessage } from './message.js';
 import type { MailReceipt, MailTransport } from './transport.js';
@@ -28,6 +29,7 @@ export class SmtpTransport implements MailTransport, AsyncDisposable {
 
   private async deliver(message: OutgoingMessage): Promise<MailReceipt> {
     const { to, cc, bcc, replyTo, html, attachments } = message;
+    using interruption = new Interruption(currentSignal());
     try {
       const { messageId, rejected } = await this.pool.sendMail({
         ...message,
@@ -39,9 +41,11 @@ export class SmtpTransport implements MailTransport, AsyncDisposable {
         attachments: attachments.map(attachment),
         disableFileAccess: true,
         disableUrlAccess: true,
+        signal: interruption.signal,
       });
       return { id: messageId, rejected: (rejected ?? []).map(String) };
     } catch (error) {
+      interruption.signal.throwIfAborted();
       throw failure(error);
     }
   }
@@ -89,7 +93,7 @@ function connect(settings: MailSettings): Mail {
     socketTimeout: timeout,
     ...credentials(settings, url),
   };
-  return createTransport(options);
+  return createTransport(options).use('stream', letGoOnceSent);
 }
 
 function credentials(
