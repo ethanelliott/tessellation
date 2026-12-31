@@ -1,10 +1,10 @@
 # @tessellation/admin
 
 An admin site made from your tables: search, add, change and delete their rows in
-the browser, without writing a page.
+the browser, without writing a page. Needs Node.js 26 or later.
 
 ```sh
-npm install @tessellation/admin @tessellation/orm @tessellation/postgres
+pnpm add @tessellation/core @tessellation/http @tessellation/orm @tessellation/postgres @tessellation/admin
 ```
 
 ```ts
@@ -25,8 +25,9 @@ provideRoutes(
 );
 ```
 
-It works with `@tessellation/postgres`, `@tessellation/sqlite` and `@tessellation/oracle`. The pages are
-plain HTML with a strict content security policy: no scripts and no build step.
+It works with `@tessellation/postgres`, `@tessellation/sqlite` and
+`@tessellation/oracle`. The pages are plain HTML with a strict content security
+policy: no scripts and no build step.
 
 ## What it shows
 

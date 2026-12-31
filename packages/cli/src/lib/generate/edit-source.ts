@@ -1,7 +1,6 @@
 const NOT_CODE =
   /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
 
-/** The source with comments blanked and strings masked, every character still in its place. */
 function codeOf(source: string): string {
   return source.replace(NOT_CODE, (text) =>
     text.replace(/[^\n]/g, text.startsWith('/') ? ' ' : '_'),
@@ -23,10 +22,6 @@ function closingOf(code: string, open: number): number | undefined {
   return undefined;
 }
 
-/**
- * Adds an item to the end of the list whose opening bracket `opening` ends
- * with. Undefined when the source has no such list.
- */
 export function addItem(
   source: string,
   opening: RegExp,

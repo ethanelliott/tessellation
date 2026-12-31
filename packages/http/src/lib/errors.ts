@@ -40,18 +40,22 @@ export class HttpError extends Error {
   }
 }
 
+/** An `HttpError` with status 400, for a request that makes no sense. */
 export const badRequest = (
   message?: string,
   options?: HttpErrorOptions,
 ): HttpError => new HttpError(400, message, options);
+/** An `HttpError` with status 401, for a client that has to sign in first. */
 export const unauthorized = (
   message?: string,
   options?: HttpErrorOptions,
 ): HttpError => new HttpError(401, message, options);
+/** An `HttpError` with status 403, for a client that may not do this. */
 export const forbidden = (
   message?: string,
   options?: HttpErrorOptions,
 ): HttpError => new HttpError(403, message, options);
+/** An `HttpError` with status 404, for what doesn't exist, or shouldn't be known to. */
 export const notFound = (
   message?: string,
   options?: HttpErrorOptions,
@@ -60,14 +64,17 @@ export const methodNotAllowed = (
   message?: string,
   options?: HttpErrorOptions,
 ): HttpError => new HttpError(405, message, options);
+/** An `HttpError` with status 409, for a request that the current state rules out. */
 export const conflict = (
   message?: string,
   options?: HttpErrorOptions,
 ): HttpError => new HttpError(409, message, options);
+/** An `HttpError` with status 422, for a well-formed request that can't be carried out. */
 export const unprocessable = (
   message?: string,
   options?: HttpErrorOptions,
 ): HttpError => new HttpError(422, message, options);
+/** An `HttpError` with status 429, for a client that has to slow down. */
 export const tooManyRequests = (
   message?: string,
   options?: HttpErrorOptions,

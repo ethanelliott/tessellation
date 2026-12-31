@@ -16,7 +16,6 @@ type Operator =
   | 'matching'
   | 'containing';
 
-/** A comparison in a `where`, from `gt()`, `anyOf()` and the like. */
 export class Condition<T> {
   declare readonly phantom: T;
 

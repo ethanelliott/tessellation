@@ -12,7 +12,6 @@ export interface SearchOptions<K extends string> {
   readonly language?: string;
 }
 
-/** What a table's searches look in, with column keys. */
 export interface SearchSpec {
   readonly columns: readonly string[];
   readonly language: string;

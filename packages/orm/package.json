@@ -1,7 +1,7 @@
 {
   "name": "@tessellation/orm",
   "version": "4.3.0",
-  "description": "Typed tables, queries, relations and generated migrations for Tessellation, on PostgreSQL or SQLite.",
+  "description": "Typed tables, queries, relations and generated migrations for Tessellation, on PostgreSQL, SQLite or Oracle Database.",
   "keywords": [
     "tessellation",
     "typescript",

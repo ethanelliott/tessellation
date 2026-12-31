@@ -56,7 +56,6 @@ type SoleKey<T extends AnyTable> = [PrimaryKeys<T>] extends [never]
     ? never
     : PrimaryKeys<T>;
 
-/** The foreign key and index a `one()` relation adds to the schema. */
 interface OneOptions {
   /** What happens to this row when the row it points to is deleted. Defaults to `no action`. */
   onDelete?: ReferentialAction;
@@ -70,7 +69,6 @@ interface OneOptions {
   index?: boolean;
 }
 
-/** How the rows of a `many()` or `manyToMany()` relation are read. */
 interface ManyOptions<Target extends AnyTable> {
   /**
    * The order of the rows, unless a query gives another. Rows that it leaves

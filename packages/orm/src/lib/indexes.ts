@@ -1,9 +1,7 @@
 import type { AnyColumn, Columns } from './table.js';
 
-/** How the database builds an index. SQLite only has `btree`. */
 type IndexMethod = 'brin' | 'btree' | 'gin' | 'gist' | 'hash';
 
-/** A column of the table being defined, for its primary key or an index. */
 export interface KeyColumn<C extends Columns> {
   readonly column: AnyColumn;
   /** The column's quoted name, for an index's `where`. */
@@ -11,19 +9,16 @@ export interface KeyColumn<C extends Columns> {
   readonly phantom?: (columns: C) => C;
 }
 
-/** A column of the table being defined, for an index. */
 export interface IndexColumn<C extends Columns> extends KeyColumn<C> {
   readonly descending: boolean;
   /** Orders this column descending in the index. */
   desc: () => IndexColumn<C>;
 }
 
-/** The columns `table()` hands to its `indexes` option. */
 export type IndexColumns<C extends Columns> = {
   readonly [K in keyof C]: IndexColumn<C>;
 };
 
-/** The columns `table()` hands to its `primaryKey` option. */
 export type KeyColumns<C extends Columns> = {
   readonly [K in keyof C]: KeyColumn<C>;
 };

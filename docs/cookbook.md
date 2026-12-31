@@ -2,8 +2,8 @@
 
 Short recipes for things most applications need. Each one assumes an app set
 up as in [getting started](getting-started.md), with SQLite; swap
-`@tessellation/sqlite` for `@tessellation/postgres` or `@tessellation/oracle` and the code stays the
-same.
+`@tessellation/sqlite` for `@tessellation/postgres` or `@tessellation/oracle` and
+the code stays the same.
 
 - [Paginate a list](#paginate-a-list)
 - [Filter and search](#filter-and-search)
@@ -85,8 +85,8 @@ handler: ({ query }) =>
 
 Without `optional()`, a value that is `undefined` throws, so that a filter that
 went missing by mistake doesn't show every row. Values are always sent as
-parameters, and `includes()` takes them literally: a `q` of `50%` finds that text. `or`, `and` and `not` combine conditions; see
-[queries](../packages/orm#queries).
+parameters, and `includes()` takes them literally: a `q` of `50%` finds that text.
+`or`, `and` and `not` combine conditions; see [queries](../packages/orm#queries).
 
 ## Report totals
 
@@ -158,8 +158,8 @@ provideWorker({
 
 `defineQueue()` and `provideWorker()` come from `@tessellation/core`, and the
 `provideQueues()` they need from `@tessellation/postgres`,
-`@tessellation/sqlite` or `@tessellation/oracle`. `@tessellation/bullmq` has the first two for Redis,
-without the transaction.
+`@tessellation/sqlite` or `@tessellation/oracle`. `@tessellation/bullmq` has the
+first two for Redis, without the transaction.
 
 ## Run a process that takes days
 
@@ -235,7 +235,8 @@ development, `http.errors.stack: true` puts the stack in the response too.
 ## Keep edits from overwriting each other
 
 Give the table a `version()` column, send it with the row, and have clients
-send it back. An edit of a row that someone else has changed since is refused with a 409:
+send it back. An edit of a row that someone else has changed since is refused with
+a 409:
 
 ```ts
 r.patch('/pages/:id', {
@@ -514,9 +515,8 @@ r.get('/orders/events', {
 ```
 
 The subscription ends when the client disconnects. With more than one
-replica, set `topics.backend: redis` or
-`postgres` so a change published on one reaches
-clients connected to the others.
+replica, set `topics.backend: redis` or `postgres` so a change published on one
+reaches clients connected to the others.
 
 ## Combine live values with RxJS
 
@@ -613,8 +613,8 @@ provideJobLock(),
 ```
 
 `provideJobLock()` from `@tessellation/postgres` or `@tessellation/oracle`
-takes the lock in the database. `inject(Jobs).trigger('expire-invites')` runs it now, such as from
-an admin route.
+takes the lock in the database. `inject(Jobs).trigger('expire-invites')` runs it
+now, such as from an admin route.
 
 ## Add your own settings
 

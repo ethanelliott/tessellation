@@ -104,10 +104,9 @@ providers: [provideRoutes(taskRoutes), provideHttp({ prefix: '/api' })];
   [`forward()`](#reverse-proxy).
 - `http.checkResponses: true` answers 500 when what a handler returns doesn't fit
   its `response` schema, or has such a value anywhere inside, and logs which field is
-  wrong. TypeScript finds most of
-  these first, but not what comes from an `any` or an untyped query. It takes time
-  for each response, so turn it on in development. In `createTestApplication()` it
-  is on.
+  wrong. TypeScript finds most of these first, but not what comes from an `any` or an
+  untyped query. It takes time for each response, so turn it on in development. In
+  `createTestApplication()` it is on.
 - `name` names a route; `urlFor(name, params, query?)` builds its path with
   the server's prefix and encoded params, such as
   `created(project, urlFor('project', { projectId: project.id }))`. A name is
@@ -205,8 +204,8 @@ throw notFound(`No order ${id}.`, { code: 'order_not_found' });
 }
 ```
 
-`badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict` and
-`unprocessable` cover the common statuses; `new HttpError(status, message,
+`badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict`, `unprocessable`
+and `tooManyRequests` cover the common statuses; `new HttpError(status, message,
 options)` covers the rest. Options add a `code`, a problem `type`, extra
 `details` members, response `headers` and a `cause`.
 
@@ -273,10 +272,10 @@ const timing: Middleware = async (context, next) => {
 provideHttpMiddleware(timing); // every route, from any module
 ```
 
-Middleware runs outermost first: the global rate limit, then
-`provideHttpMiddleware()` in provider order, groups, then the route. `documentErrors()` lists
-the errors a middleware returns in OpenAPI; it returns a documented copy and
-leaves the middleware you pass unchanged.
+Middleware runs outermost first: [load shedding](#load-shedding), the global
+[rate limit](#rate-limiting), `provideHttpMiddleware()` in provider order, groups,
+then the route. `documentErrors()` lists the errors a middleware returns in OpenAPI;
+it returns a documented copy and leaves the middleware you pass unchanged.
 
 ## Languages
 
@@ -643,8 +642,8 @@ checked against it.
 in React, Vue or Svelte, beside the API and on the same port:
 
 ```sh
-npm create vite@latest web
-npm install --save-dev vite
+pnpm create vite web
+pnpm add -D vite
 ```
 
 ```ts
@@ -1488,28 +1487,28 @@ r.post('/payments', {
 });
 ```
 
-Keys are scoped to the route, the authenticated principal and the tenant of
-`tenancy()`: list `idempotent()` after it. A retry that
-arrives while the first request still runs, however long it takes, gets 409
-with `retry-after`, and
-a key reused with another path, query or body gets 422. Bodies are compared
-byte for byte, apart from the boundary of a multipart form; set
-`compareBody: false` if a client's retries carry something new, such as a
-timestamp. Bodies streamed with `upload()` are not compared. Responses are kept exactly
-as sent, with their headers and cookies. Responses that ask for another try
-(408, 425, 429, 499 and 5xx), streams and files are not kept, so those requests
-run again. Keys live in memory: the newest 10,000, with up to 100 MB of
-responses. For more, provide `IDEMPOTENCY_STORE` with a
-`new MemoryIdempotencyStore({ maxKeys, maxSize })`. To share them
-between instances, provide `IDEMPOTENCY_STORE` with `RedisIdempotencyStore`
-from `@tessellation/redis`.
+- **Keys** are scoped to the route, the authenticated principal and the tenant of
+  `tenancy()`: list `idempotent()` after it.
+- **A retry that arrives while the first request still runs**, however long it
+  takes, gets 409 with `retry-after`.
+- **A key reused** with another path, query or body gets 422. Bodies are compared
+  byte for byte, apart from the boundary of a multipart form; set
+  `compareBody: false` if a client's retries carry something new, such as a
+  timestamp. Bodies streamed with `upload()` are not compared.
+- **Responses** are kept exactly as sent, with their headers and cookies. Those that
+  ask for another try (408, 425, 429, 499 and 5xx), streams and files are not kept,
+  so those requests run again.
+- **In memory**, the newest 10,000 keys are kept, with up to 100 MB of responses. For
+  more, provide `IDEMPOTENCY_STORE` with a
+  `new MemoryIdempotencyStore({ maxKeys, maxSize })`. To share them between
+  instances, provide it with `RedisIdempotencyStore` from `@tessellation/redis`.
 
 ## Response caching
 
-With `provideCache()` in the providers, `cached()` keeps the responses of a `GET` route and answers from there, without
+`cached()` keeps the responses of a `GET` route and answers from there, without
 running the handler. It uses [`Cache`](../core#caching) from core, so add
-`provideCache()`. Responses are in memory, or shared by every instance with
-`cache.backend: redis`:
+`provideCache()` to the providers. Responses are in memory, or shared by every
+instance with `cache.backend: redis`:
 
 ```ts
 r.get('/products/:id', {
@@ -1613,6 +1612,9 @@ tracing:
 
 Any client can choose its user agent, and so keep its requests out of the
 traces. The access log and the metrics still have all of these requests.
+
+Those metrics, with `provideMetrics()`, are `http_request_duration_seconds`, by
+method, route and status, `http_requests_in_flight` and `websocket_connections`.
 
 ## API versions
 

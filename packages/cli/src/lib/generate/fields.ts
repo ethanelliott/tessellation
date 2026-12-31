@@ -2,10 +2,8 @@ import { UsageError } from '../usage-error.js';
 import { camelCase, words } from './names.js';
 
 interface FieldType {
-  /** The function of `@tessellation/orm` that makes the column. */
   readonly column: string;
   readonly arguments: string;
-  /** A value for the generated test, as JSON. */
   readonly sample: string;
 }
 

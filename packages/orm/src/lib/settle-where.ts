@@ -6,7 +6,6 @@ export type Conditions = Readonly<Record<string, unknown>>;
 
 type Settle = (value: unknown, key: string) => unknown;
 
-/** `undefined` when `optional()` left out every condition there was. */
 export function settleWhere(
   where: Conditions,
   table: AnyTable,

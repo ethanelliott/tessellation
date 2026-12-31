@@ -55,8 +55,8 @@ environments, and do nothing in the one that has it. `generate --baseline` write
 it from the database, which it only reads:
 
 ```sh
-bun add --dev @tessellation/cli @electric-sql/pglite @electric-sql/pglite-socket
-bun tessellation db generate existing --baseline \
+pnpm add -D @tessellation/cli @electric-sql/pglite @electric-sql/pglite-socket
+pnpm exec tessellation db generate existing --baseline \
   --url postgres://localhost/app_copy
 ```
 
@@ -75,8 +75,9 @@ export async function up(db: MigrationContext): Promise<void> {
       ...
 ```
 
-- It has the tables that `src/schema.ts` exports, or another module with `--schema`, with the names of their constraints
-  and indexes, and the sequences, enums, domains and extensions they use.
+- It has the tables that `src/schema.ts` exports, or another module with `--schema`,
+  with the names of their constraints and indexes, and the sequences, enums, domains
+  and extensions they use.
 - It leaves out the other tables, such as the old ORM's record of migrations, and
   prints their names.
 - It builds the result in PGlite and compares it with the original. A warning
@@ -90,13 +91,13 @@ It has no `down`, so a rollback stops before it would drop your tables.
 ## 3. Generate the difference
 
 ```sh
-bun tessellation db generate adopt
+pnpm exec tessellation db generate adopt
 ```
 
 This builds the first migration in a scratch database and writes a second one
 with what is left. PGlite has most of the extensions that come with PostgreSQL. If
-the schema needs another, name an empty database with `--url`. Read the file before you apply it. These
-changes are usual:
+the schema needs another, name an empty database with `--url`. Read the file before
+you apply it. These changes are usual:
 
 | In the database               | In the migration                                                                                                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -144,9 +145,9 @@ starts. The first finds the tables and is only recorded; the second changes
 them.
 
 ```sh
-bun tessellation db migrate
-bun tessellation db check
-bun tessellation db check --database postgres://localhost/app_copy
+pnpm exec tessellation db migrate
+pnpm exec tessellation db check
+pnpm exec tessellation db check --database postgres://localhost/app_copy
 ```
 
 The first `check` says whether the migrations make your tables, and the second

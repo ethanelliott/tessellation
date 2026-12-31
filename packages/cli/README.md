@@ -84,8 +84,8 @@ tessellation run [--entry <entry>] [--profile <profile>] <command> [<arguments>]
 
 Runs a command that the application adds with
 [`provideCommand()`](../core#commands), as `node src/main.ts run <command>` does.
-It loads `.env`, selects the config profile and enables source maps like `dev`. Without a command it
-lists them. `tessellation run openapi openapi.json` comes with
+It loads `.env`, selects the config profile and enables source maps like `dev`.
+Without a command it lists them. `tessellation run openapi openapi.json` comes with
 `@tessellation/http`.
 
 ## `tessellation db`

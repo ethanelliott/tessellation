@@ -1,8 +1,8 @@
 # @tessellation/core
 
 Dependency injection, configuration, lifecycle, logging, health probes,
-metrics, tracing, HTTP clients, topics, scheduled jobs and queues. Needs Node.js 26 or
-later.
+metrics, tracing, HTTP clients, caches, topics, scheduled jobs and queues. Needs
+Node.js 26 or later.
 
 ```sh
 pnpm add @tessellation/core
@@ -273,8 +273,13 @@ A change is applied only if every section is valid. Otherwise the log says what 
 wrong, once, and the application goes on as it was. To reload at a moment of your
 choosing, call `inject(ConfigService).reload()`.
 
-Core reads the `application`, `logging`, `otel`, `health`, `metrics`, `tracing`,
-`jobs` and `httpClients` sections.
+Core reads the `application`, `logging`, `otel` and `topics` sections in every
+application. Each of the others, such as `cache`, `jobs` or `httpClients`, comes with
+its `provide*` function; the [configuration reference](../../docs/config-reference.md)
+says which.
+
+`provideConfigOptions()` changes where all of this is read from: another `directory`,
+`profiles` or `env`.
 
 ## Lifecycle
 
@@ -429,6 +434,10 @@ readinessCheck('database', () => inject(Database).ping(), {
 });
 ```
 
+`readinessCheck()` adds a check to `/readyz`, and `livenessCheck()` one to `/livez`.
+An instance that isn't alive is restarted, so don't check a database or another
+service there.
+
 ```yaml
 health:
   port: 9000
@@ -458,8 +467,10 @@ logging:
 Sensitive fields (`authorization`, `password`, `token`, `jwt`, `databaseUrl`,
 `dsn`, ...) are redacted, as are passwords in URLs within any message or value
 (`postgres://app:[Redacted]@db/app`) and JWTs, and all of them within errors
-and their causes. Provide `LOG_SINK` to send records elsewhere. `withLogFields(fields, fn)` adds fields to
-every record logged inside `fn`.
+and their causes. Provide `LOG_SINK` to send records elsewhere.
+
+`withLogFields(fields, fn)` adds fields to every record logged inside `fn`, and
+`addLogFields(fields)` to those that follow in it, once more is known.
 
 JSON lines are the lines [pino](https://getpino.io) writes, so log pipelines,
 dashboards and log-based metrics built for pino read them unchanged:
@@ -839,8 +850,8 @@ await untraced(async () => inject(Outbox).sendPending());
 ```
 
 The `collect` hooks of metrics run like that. In HTTP, `trace: false` does it
-for a [route or a group](../http#tracing), and for a [job](#scheduled-jobs). Logs keep their `traceId`, and the
-development dashboard still shows these spans.
+for a [route or a group](../http#tracing), and for a [job](#scheduled-jobs). Logs
+keep their `traceId`, and the development dashboard still shows these spans.
 
 ## OpenTelemetry export
 
@@ -915,8 +926,9 @@ const events = await inject(Weather).request('/stream');
 
 `get`, `post`, `put`, `patch` and `delete` send `json` and read JSON, checked
 against `schema` (any Standard Schema). To send a form instead, pass
-`body: new URLSearchParams({ ... })`, which sets the content type. `request()` returns the `Response` as
-soon as its headers arrive, for streaming; the timeout stops applying then.
+`body: new URLSearchParams({ ... })`, which sets the content type. `request()`
+returns the `Response` as soon as its headers arrive, for streaming; the timeout
+stops applying then.
 
 - Each attempt has a `timeout` (default 10s) and its own client span, which
   the `traceparent` header continues.
@@ -1091,7 +1103,8 @@ r.get('/reports/yearly', {
 is rejected with the signal's reason:
 
 - queries of `@tessellation/postgres`, and waiting for a connection
-- requests of an `HttpClient`, with their retries, and `sendWebhook()`
+- requests of an `HttpClient`, with their retries, `sendWebhook()` and
+  `inject(WebPush).send()`
 - the pauses of `retry()`, and `concurrently()`, which starts no more items
 - waiting for one of the `Locks`, and the `signal` that locked work gets
 - tasks on `Threads`
@@ -1246,9 +1259,10 @@ If that load fails, a warning is logged and the old value is served until
 `staleFor` has passed. `get()` never returns a stale value.
 
 Values come back as copies, as JSON gives them, whether they were cached or not. So
-a `Date` comes back as a string, and its type says so. `undefined` is never cached; return `null` to cache a missing value. Reads and writes that
-fail in the backend log a warning and fall through to `load`; `delete()` and
-`deleteByTag()` throw instead, so a failed invalidation is not silent.
+a `Date` comes back as a string, and its type says so. `undefined` is never cached;
+return `null` to cache a missing value. Reads and writes that fail in the backend log
+a warning and fall through to `load`; `delete()` and `deleteByTag()` throw instead,
+so a failed invalidation is not silent.
 
 ## Locks
 
@@ -1406,6 +1420,10 @@ jobs:
   disabled: [purge-sessions]
   schedules: { report: '*/10 * * * *', refresh: 1m }
 ```
+
+With `provideMetrics()`: `job_duration_seconds`, by job and outcome,
+`job_runs_skipped_total` for runs left out because the last one was still going, and
+`job_runs_locked_total` for those that another instance had taken.
 
 ## Work on other threads
 
@@ -1679,7 +1697,9 @@ it('reports projects', async () => {
 `@tessellation/core/integration` exports what packages building on core need
 and apps usually don't:
 
-- `provideJobBackend()` and the `JobBackend` interface, for job backends
+- `provideJobBackend()`, `provideQueueBackend()`, `provideTopicBackend()`,
+  `provideCacheBackend()` and `provideLockBackend()`, with an interface for each, to
+  keep jobs, queues, topics, caches and locks somewhere else
 - `parseTraceparent()`, `formatTraceparent()` and `randomHex()`, for trace
   propagation
 - `formatJson()` and `formatPretty()`, for log sinks

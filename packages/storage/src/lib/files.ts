@@ -58,7 +58,6 @@ export class StoredFile implements FileInfo {
   }
 }
 
-/** Puts files somewhere. */
 export interface StorageBackend {
   put: (
     key: string,

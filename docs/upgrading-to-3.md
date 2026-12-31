@@ -117,25 +117,25 @@ framework: `formatJson`, `formatPretty`, `LOG_LEVELS`, `REDACTED`,
 
 ## HTTP
 
-| 2.4                                                                  | 3.0                                                                        |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `provideHttp({ routes: [a, b], prefix })`                            | `provideRoutes(a, b), provideHttp({ prefix })`                             |
-| `provideHttp({ middleware: [m] })`                                   | `provideHttpMiddleware(m)`, listed where it should run                     |
-| `r.include(tree)`                                                    | `tree`                                                                     |
-| `routes.withParams<{ id: string }>()('/tasks', …)`                   | `routes('/tasks', { parentParams: ['id'] }, …)`                            |
-| `requirePrincipal()`                                                 | `principal()`                                                              |
-| `principal()`                                                        | `principal({ optional: true })`                                            |
-| `ok(body)`                                                           | `body`, or `reply(200, body)` to add headers or cookies                    |
-| `accepted(body)`                                                     | `reply(202, body)`                                                         |
-| `redirect(url)`                                                      | `redirect(url, 302)`                                                       |
-| `new Reply(status, body, headers)`                                   | `new Reply(status, body, { headers })`                                     |
-| `problem(status, detail)`, `errorReply(error)`                       | `throw new HttpError(status, detail)`                                      |
-| `replyError(reply)`, `isProblem(reply)`                              | `reply.error`                                                              |
-| `tooManyRequests()`, `serviceUnavailable()` and other rare factories | `new HttpError(429, …)`, `new HttpError(503, …)`                           |
-| `request.query`, the text                                            | `request.queryString`                                                      |
-| `rateLimit({ window: 60_000 })`                                      | Still works, and so does `window: '1m'`. This goes for every time and size |
-| `import { type WebSocket }`                                          | `import { type WebSocketConnection }`                                      |
-| `CorsPolicy`, `securityHeaders()`, `Compressor`                      | The `http` section of the configuration                                    |
+| 2.4                                                                | 3.0                                                                        |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `provideHttp({ routes: [a, b], prefix })`                          | `provideRoutes(a, b), provideHttp({ prefix })`                             |
+| `provideHttp({ middleware: [m] })`                                 | `provideHttpMiddleware(m)`, listed where it should run                     |
+| `r.include(tree)`                                                  | `tree`                                                                     |
+| `routes.withParams<{ id: string }>()('/tasks', …)`                 | `routes('/tasks', { parentParams: ['id'] }, …)`                            |
+| `requirePrincipal()`                                               | `principal()`                                                              |
+| `principal()`                                                      | `principal({ optional: true })`                                            |
+| `ok(body)`                                                         | `body`, or `reply(200, body)` to add headers or cookies                    |
+| `accepted(body)`                                                   | `reply(202, body)`                                                         |
+| `redirect(url)`                                                    | `redirect(url, 302)`                                                       |
+| `new Reply(status, body, headers)`                                 | `new Reply(status, body, { headers })`                                     |
+| `problem(status, detail)`, `errorReply(error)`                     | `throw new HttpError(status, detail)`                                      |
+| `replyError(reply)`, `isProblem(reply)`                            | `reply.error`                                                              |
+| `serviceUnavailable()`, `internalError()` and other rare factories | `new HttpError(503, …)`, `new HttpError(500, …)`                           |
+| `request.query`, the text                                          | `request.queryString`                                                      |
+| `rateLimit({ window: 60_000 })`                                    | Still works, and so does `window: '1m'`. This goes for every time and size |
+| `import { type WebSocket }`                                        | `import { type WebSocketConnection }`                                      |
+| `CorsPolicy`, `securityHeaders()`, `Compressor`                    | The `http` section of the configuration                                    |
 
 A handler can return only the statuses that its route declares. With
 `response: Item`, returning `created(item)` no longer compiles: declare

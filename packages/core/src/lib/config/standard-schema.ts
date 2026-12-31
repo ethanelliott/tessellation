@@ -44,7 +44,6 @@ export type InferSchemaOutput<Schema extends StandardSchemaV1> = NonNullable<
   Schema['~standard']['types']
 >['output'];
 
-/** The type a schema accepts. */
 export type InferSchemaInput<Schema extends StandardSchemaV1> = NonNullable<
   Schema['~standard']['types']
 >['input'];

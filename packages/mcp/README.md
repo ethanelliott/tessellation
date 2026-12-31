@@ -3,10 +3,11 @@
 Offers the routes of a [Tessellation](../../README.md) application to language
 models as tools, over the
 [Model Context Protocol](https://modelcontextprotocol.io). It uses the official
-SDK, and serves clients of the 2026-07-28 revision and of the 2025 ones.
+SDK, and serves clients of the 2026-07-28 revision and of the 2025 ones. Needs
+Node.js 26 or later.
 
 ```sh
-pnpm add @tessellation/mcp
+pnpm add @tessellation/core @tessellation/http @tessellation/mcp
 ```
 
 ```ts

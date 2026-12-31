@@ -1,9 +1,5 @@
 import type { HttpSettings } from './config.js';
 
-/**
- * Headers added to every response that does not already set them. The
- * defaults suit a JSON API: no MIME sniffing, no framing, no referrers.
- */
 export function securityHeaders(
   options: HttpSettings['securityHeaders'],
 ): [string, string][] {
