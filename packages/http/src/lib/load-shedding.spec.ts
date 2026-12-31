@@ -51,10 +51,10 @@ async function start(
 function saturate(block: number, isOver: () => boolean): Promise<void> {
   return new Promise((resolve) => {
     const spin = (): void => {
-      let now = Date.now();
+      let now = performance.now();
       const end = now + block;
       while (now < end) {
-        now = Date.now();
+        now = performance.now();
       }
       if (isOver()) {
         resolve();
