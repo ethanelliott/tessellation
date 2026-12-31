@@ -8,6 +8,7 @@ const signals = new AsyncLocalStorage<AbortSignal | undefined>();
  * it. They are then rejected with the signal's reason. That goes for
  * PostgreSQL queries, requests of an `HttpClient`, `retry()`,
  * `concurrently()`, waiting for `Locks`, and `Threads`.
+ * `Storage` and `Mailer` follow it too.
  *
  * ```ts
  * handler: ({ signal }) =>

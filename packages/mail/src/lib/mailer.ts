@@ -1,5 +1,6 @@
 import {
   type ConfigValues,
+  currentSignal,
   type Histogram,
   inject,
   Logger,
@@ -52,6 +53,8 @@ export class Mailer {
 
   private async timed(message: OutgoingMessage): Promise<MailReceipt> {
     const started = performance.now();
+    const signal = currentSignal();
+    signal?.throwIfAborted();
     let outcome = 'failure';
     try {
       const receipt = await this.transport.send(message);
@@ -64,6 +67,11 @@ export class Mailer {
         });
       }
       return receipt;
+    } catch (error) {
+      if (signal?.aborted === true && error === signal.reason) {
+        outcome = 'interrupted';
+      }
+      throw error;
     } finally {
       this.durations.observe((performance.now() - started) / 1000, { outcome });
     }

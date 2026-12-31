@@ -1,5 +1,7 @@
 import { buffer } from 'node:stream/consumers';
 
+import { arriving } from './arriving.js';
+
 /** What can be stored. Streams are uploaded in parts, without holding them in memory. */
 export type FileContent =
   string | Uint8Array | Blob | AsyncIterable<Uint8Array>;
@@ -86,9 +88,9 @@ export async function* chunksOf(
   } else if (content instanceof Uint8Array) {
     yield content;
   } else if (content instanceof Blob) {
-    yield* content.stream();
+    yield* arriving(content.stream());
   } else {
-    yield* content;
+    yield* arriving(content);
   }
 }
 

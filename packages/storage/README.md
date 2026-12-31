@@ -45,6 +45,11 @@ backslashes or control characters are refused, so that they cannot reach other
 files. The content type is whatever the upload said: before showing users'
 files on your own site, allow only types you expect.
 
+Inside [`interruptible()`](../core/README.md#interrupting-work), these end when
+the signal aborts, and so does reading a file's content. `put()` also stops
+waiting for its content, and deletes the parts that it had uploaded. The old file
+stays, or the new one has replaced it: `put()` never leaves part of one.
+
 ## Send files to browsers
 
 `storedFile()` of [`@tessellation/http`](../http#files-and-static-assets) answers
@@ -115,4 +120,5 @@ Each is configured under its own name.
 ## Observability
 
 With `provideMetrics()`: `storage_operation_duration_seconds`, by storage,
-operation and outcome. With `provideTracing()`: a span per operation.
+operation and `outcome`: `success`, `failure` or `interrupted`. With
+`provideTracing()`: a span per operation.

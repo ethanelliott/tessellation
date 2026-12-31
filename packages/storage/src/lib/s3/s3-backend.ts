@@ -1,3 +1,6 @@
+import { currentSignal, uninterruptible } from '@tessellation/core';
+import { untilAborted } from '@tessellation/core/integration';
+
 import {
   chunksOf,
   type FileContent,
@@ -37,16 +40,20 @@ export class S3Backend implements StorageBackend {
       return;
     }
     const upload = new MultipartUpload(this.client, name);
-    await upload.start(headers);
     try {
+      await upload.start(headers);
       await upload.add(first.done === true ? new Uint8Array() : first.value);
       await upload.add(second.value);
       for await (const part of parts) {
         await upload.add(part);
       }
-      await upload.complete();
+      const tags = await upload.finished();
+      await uninterruptible(() => upload.complete(tags));
     } catch (error) {
-      await upload.abort();
+      const cleaning = uninterruptible(() => upload.abort());
+      if (currentSignal()?.aborted !== true) {
+        await cleaning;
+      }
       throw error;
     }
   }
@@ -140,6 +147,7 @@ export class S3Backend implements StorageBackend {
 class MultipartUpload {
   private readonly tags: Promise<string>[] = [];
   private readonly running = new Set<Promise<string>>();
+  private starting: Promise<void> | undefined;
   private id = '';
 
   constructor(
@@ -148,13 +156,9 @@ class MultipartUpload {
   ) {}
 
   async start(headers: Record<string, string>): Promise<void> {
-    const response = await this.client.send({
-      method: 'POST',
-      key: this.key,
-      query: { uploads: '' },
-      headers,
-    });
-    this.id = textOf(await response.text(), 'UploadId') ?? '';
+    const starting = uninterruptible(() => this.begin(headers));
+    this.starting = starting;
+    await untilAborted(() => starting, currentSignal());
   }
 
   async add(body: Uint8Array): Promise<void> {
@@ -170,8 +174,11 @@ class MultipartUpload {
     }
   }
 
-  async complete(): Promise<void> {
-    const tags = await Promise.all(this.tags);
+  async finished(): Promise<readonly string[]> {
+    return Promise.all(this.tags);
+  }
+
+  async complete(tags: readonly string[]): Promise<void> {
     const parts = tags.map(
       (tag, index) =>
         `<Part><PartNumber>${index + 1}</PartNumber><ETag>${escapeXml(tag)}</ETag></Part>`,
@@ -191,7 +198,10 @@ class MultipartUpload {
   }
 
   async abort(): Promise<void> {
-    await Promise.allSettled(this.tags);
+    await Promise.allSettled([this.starting, ...this.tags]);
+    if (this.id === '') {
+      return;
+    }
     await Promise.allSettled([
       this.client.send({
         method: 'DELETE',
@@ -199,6 +209,16 @@ class MultipartUpload {
         query: { uploadId: this.id },
       }),
     ]);
+  }
+
+  private async begin(headers: Record<string, string>): Promise<void> {
+    const response = await this.client.send({
+      method: 'POST',
+      key: this.key,
+      query: { uploads: '' },
+      headers,
+    });
+    this.id = textOf(await response.text(), 'UploadId') ?? '';
   }
 
   private async sendPart(
