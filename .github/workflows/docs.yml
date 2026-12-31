@@ -2,16 +2,7 @@ name: Docs
 
 on:
   workflow_call:
-    inputs:
-      released:
-        type: boolean
-        default: true
   workflow_dispatch:
-    inputs:
-      released:
-        description: Everything in these docs is released (hides the "next version" banner)
-        type: boolean
-        default: false
 
 concurrency:
   group: docs
@@ -32,33 +23,64 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Find the latest release
+        id: latest
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.latest.outputs.tag }}
+          path: latest
+
       - uses: actions/checkout@v5
         with:
           ref: main
+          path: next
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version-file: package.json
+          bun-version-file: next/package.json
 
       - uses: actions/setup-node@v5
         with:
           node-version: 26
 
-      - run: bun install --frozen-lockfile
-
       - id: pages
         uses: actions/configure-pages@v6
 
-      - name: Build
+      - name: Build the latest release
+        working-directory: latest
         env:
           DOCS_BASE: ${{ steps.pages.outputs.base_path }}/
           DOCS_URL: ${{ steps.pages.outputs.base_url }}/
-          DOCS_RELEASED: ${{ inputs.released }}
-        run: bun nx build docs
+          DOCS_RELEASED: true
+        run: |
+          bun install --frozen-lockfile
+          bun nx build docs
+
+      - name: Build the next version
+        working-directory: next
+        env:
+          DOCS_BASE: ${{ steps.pages.outputs.base_path }}/next/
+          DOCS_URL: ${{ steps.pages.outputs.base_url }}/next/
+          DOCS_RELEASED: false
+        run: |
+          bun install --frozen-lockfile
+          bun nx build docs
+
+      - name: Put both on one site
+        run: |
+          mv latest/apps/docs/dist site
+          mv next/apps/docs/dist site/next
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: apps/docs/dist
+          path: site
 
       - id: deployment
         uses: actions/deploy-pages@v5
