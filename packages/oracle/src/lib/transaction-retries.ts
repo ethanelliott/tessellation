@@ -1,9 +1,11 @@
 import {
   type Counter,
+  currentSignal,
   inject,
   type Logger,
   MetricsRegistry,
 } from '@tessellation/core';
+import { pause } from '@tessellation/core/integration';
 
 import { DEADLOCK, NOT_SERIALIZABLE, oracleCode } from './errors.js';
 
@@ -48,7 +50,7 @@ export class TransactionRetries {
           database: this.database,
           reason: code === DEADLOCK ? 'deadlock' : 'serialization',
         });
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await pause(delay, currentSignal());
       }
     }
   }

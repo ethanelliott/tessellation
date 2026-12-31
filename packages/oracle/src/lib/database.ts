@@ -1,4 +1,11 @@
-import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
+import {
+  AsyncContext,
+  currentSignal,
+  inject,
+  Logger,
+  Tracer,
+  uninterruptible,
+} from '@tessellation/core';
 import {
   connectWithRetries,
   PROVIDED_ENCRYPTION,
@@ -25,12 +32,13 @@ import type oracledb from 'oracledb';
 import { bindOf } from './binds.js';
 import type { OracleSettings } from './config.js';
 import { Connections } from './connections.js';
+import { commit, inTurn, wasInterrupted } from './interruption.js';
 import { oracleMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { oracleQueries } from './orm/query-dialect.js';
 import { oracleSchema } from './orm/schema-dialect.js';
 import { POOLS } from './pools.js';
-import { QueryLog } from './query-log.js';
+import { type FinishedQuery, QueryLog } from './query-log.js';
 import {
   type AnyRow,
   fetchTypeOf,
@@ -45,12 +53,12 @@ import {
   writeMany,
 } from './row-writes.js';
 import { createTables, type SchemaWork } from './schema-lock.js';
+import { Sessions } from './sessions.js';
 import { sql } from './sql.js';
 import { TransactionRetries } from './transaction-retries.js';
 import {
   commitsAnyway,
   type Transaction,
-  transactionMode,
   transactionOn,
   type TransactionOptions,
 } from './transaction.js';
@@ -75,6 +83,7 @@ export class OracleDatabase
   implements AsyncDisposable
 {
   private readonly connections: Connections;
+  private readonly sessions: Sessions;
   private readonly log: Logger;
   private readonly tracer = inject(Tracer);
   private readonly queries: QueryLog;
@@ -95,6 +104,7 @@ export class OracleDatabase
     this.queries = new QueryLog(this.log, settings.slowQuery);
     this.retries = new TransactionRetries(name, this.log);
     this.connections = new Connections(settings);
+    this.sessions = new Sessions(this.connections, this.log);
     inject(POOLS).add({ name, connections: this.connections });
   }
 
@@ -193,11 +203,11 @@ export class OracleDatabase
         span.setAttribute('db.system', 'oracle');
         span.setAttribute('db.operation.name', operation);
         span.setAttribute('db.query.text', text);
-        let outcome: 'success' | 'error' = 'success';
+        let outcome: FinishedQuery['outcome'] = 'success';
         try {
           return await this.connected(statement, run);
         } catch (error) {
-          outcome = 'error';
+          outcome = wasInterrupted(error) ? 'interrupted' : 'error';
           throw error;
         } finally {
           this.queries.finished({
@@ -226,14 +236,10 @@ export class OracleDatabase
           'Oracle commits the transaction at a statement that changes the schema, so run it outside transaction().',
         );
       }
-      return run(transaction.connection, false);
+      const { connection } = transaction;
+      return inTurn(connection, () => run(connection, false));
     }
-    const connection = await this.connections.connect();
-    try {
-      return await run(connection, true);
-    } finally {
-      await connection.close();
-    }
+    return this.sessions.use(run);
   }
 
   /**
@@ -247,11 +253,12 @@ export class OracleDatabase
   ): AsyncGenerator<R[], void, undefined> {
     const ambient = this.ambient();
     const transaction =
-      ambient ?? (await this.begin({ isolation: 'serializable' }));
+      ambient ?? (await this.sessions.begin({ isolation: 'serializable' }));
     try {
       yield* rowBatches(
         {
           connection: transaction.connection,
+          log: this.log,
           inside: (fn) => this.transactions.run(transaction, fn),
         },
         query,
@@ -260,9 +267,15 @@ export class OracleDatabase
     } finally {
       if (ambient === undefined) {
         transaction.done = true;
-        await this.rollbackTest(transaction);
+        await this.sessions.leave(transaction.connection, true);
       }
     }
+  }
+
+  protected override async runAfterCommit(
+    functions: readonly (() => unknown)[],
+  ): Promise<void> {
+    await uninterruptible(() => super.runAfterCommit(functions));
   }
 
   protected afterCommitFailed(error: unknown): void {
@@ -304,54 +317,31 @@ export class OracleDatabase
     fn: () => Promise<R>,
     options: TransactionOptions,
   ): Promise<R> {
-    const transaction = await this.begin(options);
+    const transaction = await this.sessions.begin(options);
     const { connection } = transaction;
     let result: R;
+    let committed = false;
     try {
       result = await this.transactions.run(transaction, fn);
-      await connection.commit();
-    } catch (error) {
-      await this.undo(connection);
-      throw error;
+      await commit(connection);
+      committed = true;
     } finally {
       transaction.done = true;
-      await connection.close();
+      await this.sessions.leave(connection, !committed);
     }
     await this.runAfterCommit(transaction.afterCommit);
     return result;
   }
 
-  private async undo(connection: oracledb.Connection): Promise<void> {
-    try {
-      await connection.rollback();
-    } catch (error) {
-      this.log.warn('Rollback failed', { err: error });
-    }
-  }
-
-  private async begin(options: TransactionOptions): Promise<Transaction> {
-    const mode = transactionMode(options);
-    const connection = await this.connections.connect();
-    try {
-      if (mode !== undefined) {
-        await connection.execute(mode);
-      }
-    } catch (error) {
-      await connection.close();
-      throw error;
-    }
-    return transactionOn(connection);
-  }
-
   protected async beginTest(): Promise<Transaction> {
-    return this.begin({});
+    return this.sessions.begin({});
   }
 
   protected async rollbackTest({ connection }: Transaction): Promise<void> {
     try {
-      await connection.rollback();
+      await inTurn(connection, () => connection.rollback());
     } finally {
-      await connection.close();
+      await inTurn(connection, () => connection.close());
     }
   }
 
@@ -364,10 +354,12 @@ export class OracleDatabase
     name: SqlQuery,
   ): Promise<void> {
     if (step !== 'release') {
-      await this.query(
-        step === 'savepoint'
-          ? sql`savepoint ${name}`
-          : sql`rollback to savepoint ${name}`,
+      await uninterruptible(() =>
+        this.query(
+          step === 'savepoint'
+            ? sql`savepoint ${name}`
+            : sql`rollback to savepoint ${name}`,
+        ),
       );
     }
   }
@@ -410,7 +402,8 @@ export class OracleDatabase
   /** Whether the database answers. */
   async ping(): Promise<boolean> {
     if (this.pinned !== undefined) {
-      await this.pinned.connection.ping();
+      const { connection } = this.pinned;
+      await inTurn(connection, () => connection.ping());
       return true;
     }
     const connection = await this.connections.connect();
@@ -461,7 +454,10 @@ export class OracleDatabase
   }
 
   private migrator(options: MigrateOptions = {}): Migrator {
-    return oracleMigrator({ ...this.schemaWork(), ...options });
+    return oracleMigrator({
+      ...this.schemaWork(),
+      signal: currentSignal(options.signal),
+    });
   }
 
   private schemaWork(): SchemaWork {
