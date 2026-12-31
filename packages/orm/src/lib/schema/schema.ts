@@ -118,7 +118,6 @@ export interface ColumnContext {
   readonly primaryKey: readonly string[];
 }
 
-/** How a database describes columns, for comparing definitions with what it has. */
 export interface ColumnDialect {
   /** A name as SQL has it. Defaults to double quotes around it. */
   quote?: (name: string) => string;
@@ -160,12 +159,10 @@ export function isManagedCheck(name: string): boolean {
   return /_[0-9a-f]{8}_check$/.test(name);
 }
 
-/** A name as the dialect's SQL has it. */
 export function quoted(dialect: ColumnDialect, name: string): string {
   return dialect.quote?.(name) ?? `"${name.replaceAll('"', '""')}"`;
 }
 
-/** The schema that table definitions describe. */
 export function describeTables(
   tables: readonly AnyTable[],
   dialect: ColumnDialect,
@@ -197,7 +194,6 @@ function describeView(table: AnyTable): ViewSchema[] {
       ];
 }
 
-/** Tables among a module's exports, once each by name. */
 export function tablesIn(values: Iterable<unknown>): AnyTable[] {
   return uniqueTables([...values].filter(isTable));
 }

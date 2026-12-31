@@ -517,11 +517,9 @@ describe('Injector', () => {
 
     it('does not create abstract classes', () => {
       abstract class Clock {
-        /** The current time. */
         abstract now(): number;
       }
       abstract class PreciseClock extends Clock {
-        // A clock with sub-millisecond time.
         abstract nanos(): bigint;
       }
       const injector = Injector.create();

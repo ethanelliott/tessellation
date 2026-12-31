@@ -1,21 +1,13 @@
 import { UsageError } from '../usage-error.js';
 
 export interface Names {
-  /** `orderItems` */
   readonly list: string;
-  /** `orderItem` */
   readonly one: string;
-  /** `OrderItem` */
   readonly type: string;
-  /** `order_items` */
   readonly table: string;
-  /** `order-items` */
   readonly path: string;
-  /** `order-item` */
   readonly file: string;
-  /** `order items` */
   readonly listLabel: string;
-  /** `order item` */
   readonly label: string;
 }
 

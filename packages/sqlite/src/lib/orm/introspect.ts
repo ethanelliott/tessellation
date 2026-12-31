@@ -233,7 +233,6 @@ async function viewsOf(executor: Executor<SqlQuery>): Promise<ViewSchema[]> {
   });
 }
 
-/** The database's tables and views, as it has them. */
 export async function introspect(
   executor: Executor<SqlQuery>,
 ): Promise<DatabaseSchema> {

@@ -34,7 +34,6 @@ export async function schemaAt(path: string): Promise<DatabaseSchema> {
   }
 }
 
-/** The tables the migrations make, applied to an in-memory database. */
 export async function migratedSchema(
   directory: string,
 ): Promise<DatabaseSchema> {

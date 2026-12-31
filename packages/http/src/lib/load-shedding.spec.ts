@@ -51,9 +51,10 @@ async function start(
 function saturate(block: number, isOver: () => boolean): Promise<void> {
   return new Promise((resolve) => {
     const spin = (): void => {
-      const end = Date.now() + block;
-      while (Date.now() < end) {
-        // Holds the event loop, as a CPU-bound handler would.
+      let now = Date.now();
+      const end = now + block;
+      while (now < end) {
+        now = Date.now();
       }
       if (isOver()) {
         resolve();

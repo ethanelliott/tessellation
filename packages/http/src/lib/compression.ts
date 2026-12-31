@@ -28,7 +28,6 @@ const COMPRESSORS: Record<Encoding, (data: Buffer) => Promise<Buffer>> = {
 const COMPRESSIBLE =
   /^(?:text\/|application\/(?:[\w.+-]*\+)?(?:json|xml)\b|application\/(?:javascript|x-javascript|ecmascript)\b|image\/svg\+xml\b)/i;
 
-/** Negotiates and applies response compression. */
 export class Compressor {
   private readonly encodings: readonly Encoding[];
   private readonly threshold: number;
@@ -39,7 +38,6 @@ export class Compressor {
     this.threshold = settings.threshold;
   }
 
-  /** Compresses `body` if the client accepts it, updating the headers. Returns the body to send. */
   async apply(
     acceptEncoding: string | undefined,
     headers: Record<string, string>,

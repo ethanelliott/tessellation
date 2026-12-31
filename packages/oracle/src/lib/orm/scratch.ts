@@ -78,7 +78,6 @@ export async function schemaAt(url: string): Promise<DatabaseSchema> {
   }
 }
 
-/** The tables the migrations make, built in the empty schema of the user at `url`. */
 export async function migratedSchema(
   directory: string,
   url: string | undefined,

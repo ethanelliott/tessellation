@@ -8,7 +8,6 @@ export interface EventReaderState {
   onRetry: (milliseconds: number) => void;
 }
 
-/** Reads a `text/event-stream` body as the HTML standard says to. */
 export async function* readEvents(
   body: ReadableStream<Uint8Array>,
   state: EventReaderState,

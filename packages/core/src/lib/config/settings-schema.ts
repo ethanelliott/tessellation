@@ -239,6 +239,7 @@ export function duration(): FieldParser<number, Duration, false> {
   );
 }
 
+/** Text, matching `pattern` when it is given. `description` says in an error what was expected. */
 export function string(
   pattern?: RegExp,
   description = 'a string',
@@ -253,6 +254,7 @@ export function string(
   );
 }
 
+/** Text that is one of `values`. */
 export function oneOf<const T extends string>(
   values: readonly T[],
 ): FieldParser<T, T, false> {
@@ -267,6 +269,7 @@ export function oneOf<const T extends string>(
   );
 }
 
+/** A mapping with keys of any name, whose values `parseValue` reads. */
 export function record<T, In>(
   parseValue: FieldParser<T, In>,
 ): FieldParser<Record<string, T>, Readonly<Record<string, In>>, false> {

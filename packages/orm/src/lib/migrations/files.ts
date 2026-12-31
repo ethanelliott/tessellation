@@ -159,7 +159,6 @@ function givenMigration(
   return moduleMigration(name, UNCHECKED, migration);
 }
 
-/** Whether a migration is the one applied, as far as their checksums tell. */
 export function isUnchanged(checksum: string, applied: string): boolean {
   return (
     checksum === applied || checksum === UNCHECKED || applied === UNCHECKED

@@ -178,7 +178,6 @@ export interface Neighbor<R> {
   readonly distance: number;
 }
 
-/** The columns of a table that hold vectors. */
 export type VectorKeyOf<T extends AnyTable> = {
   [K in KeyOf<T>]: Row<T>[K] extends number[] | null ? K : never;
 }[KeyOf<T>];

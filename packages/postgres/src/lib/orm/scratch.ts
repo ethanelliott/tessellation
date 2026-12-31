@@ -88,7 +88,6 @@ export async function migratedSchemaAt(
   return afterMigrations(url, directory, introspect);
 }
 
-/** The tables the migrations make, built at `url` or, without one, in an in-memory PGlite. */
 export async function migratedSchema(
   directory: string,
   url: string | undefined,

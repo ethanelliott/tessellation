@@ -35,9 +35,7 @@ export interface ProblemDetails {
 }
 
 interface ErrorReplyOptions {
-  /** List causes that are not `HttpError`s (their class name and message). */
   exposeInternal?: boolean;
-  /** Add the stack of this error, the one thrown, to the body. */
   stackOf?: unknown;
 }
 

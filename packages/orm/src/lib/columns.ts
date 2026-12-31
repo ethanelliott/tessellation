@@ -404,10 +404,12 @@ export function oneOf<const Values extends readonly [string, ...string[]]>(
   return column('text', { values, checked: check });
 }
 
+/** A UUID, read as text. */
 export function uuid(): Column<string, false, false, false> {
   return column('uuid');
 }
 
+/** True or false. */
 export function boolean(): Column<boolean, false, false, false> {
   return column('boolean');
 }
@@ -441,6 +443,7 @@ export function json<T>(): Column<T, false, false, false> {
   return column('json');
 }
 
+/** Binary data, read as a `Uint8Array`. */
 export function bytes(): Column<Uint8Array, false, false, false> {
   return column('bytes');
 }

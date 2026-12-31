@@ -55,7 +55,6 @@ export function registerTool(
   );
 }
 
-/** A schema that only describes: the route validates what it is called with. */
 function describedBy(schema: JsonObject): JsonSchemaOnly {
   return {
     '~standard': {

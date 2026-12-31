@@ -69,6 +69,7 @@ export class Reply<Body = unknown, Status extends number = number> {
   }
 }
 
+/** A reply with any status, and headers when given. */
 export function reply<Body, const Status extends number>(
   status: Status,
   body: Body,

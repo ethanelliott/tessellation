@@ -3,7 +3,6 @@ import type { ColumnConfig } from './columns.js';
 /** How two lists compare: the first holds all of the second, or any of it. */
 export type ListOperator = 'contains' | 'overlaps';
 
-/** A parameterized query, as a database package's `sql` builds it. */
 export interface SqlFragment {
   readonly text: string;
   readonly values: readonly unknown[];
@@ -29,7 +28,6 @@ export interface SearchTerms<Q extends SqlFragment> {
   readonly rank: Q;
 }
 
-/** Encrypts the values of `encrypted()` columns: `Encryption` from `@tessellation/core`. */
 export interface TextEncryption {
   encrypt: (text: string, purpose: string) => string;
   decrypt: (encrypted: string, purpose: string) => string;

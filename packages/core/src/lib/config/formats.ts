@@ -11,11 +11,13 @@ export interface ConfigFormat {
   readonly parse: (text: string) => unknown;
 }
 
+/** Reads `.yaml` and `.yml` config files. Built in. */
 export const YAML_FORMAT: ConfigFormat = {
   extensions: ['.yaml', '.yml'],
   parse: (text): unknown => parseYaml(text),
 };
 
+/** Reads `.json` config files. Built in. */
 export const JSON_FORMAT: ConfigFormat = {
   extensions: ['.json'],
   parse: (text) => JSON.parse(text) as unknown,
