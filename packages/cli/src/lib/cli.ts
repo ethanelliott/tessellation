@@ -26,9 +26,9 @@ new  creates an application: routes, tests, config for dev and prod, and a
      with accounts, and --jobs adds work in the background. It installs the
      dependencies with the package manager that ran it, unless --no-install.
 dev  runs the application (src/main.ts by default) with node --watch,
-     restarting it when src/ or config/ changes. It loads .env and selects
-     the dev config profile unless TESSELLATION_PROFILES is set. --typecheck
-     also runs tsc --watch.
+     restarting it when src/, config/ or migrations/ changes. It loads .env
+     and selects the dev config profile unless TESSELLATION_PROFILES is set.
+     --typecheck also runs tsc --watch.
 run  runs a command the application adds with provideCommand(). Without one
      it lists them. It loads .env and selects the profile as dev does.
 db   changes the database with its migrations: generate <name> writes one from

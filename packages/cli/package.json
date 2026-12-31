@@ -1,7 +1,7 @@
 {
   "name": "@tessellation/cli",
   "version": "4.3.0",
-  "description": "The Tessellation command line: scaffold a new application, and run it in development with restarts on change.",
+  "description": "The Tessellation command line: scaffolds an application, runs it in development, generates code and migrations, and checks it before production.",
   "keywords": [
     "tessellation",
     "typescript",

@@ -3,8 +3,8 @@
 Tables defined in TypeScript, with typed rows, queries and relations, and
 migrations generated from the definitions. It runs on
 [`@tessellation/postgres`](../postgres), [`@tessellation/sqlite`](../sqlite) or
-[`@tessellation/oracle`](../oracle) through their `Database`, so its queries join the ambient transaction and are
-traced like any other. Needs Node.js 26 or later.
+[`@tessellation/oracle`](../oracle) through their `Database`, so its queries join the
+ambient transaction and are traced like any other. Needs Node.js 26 or later.
 
 ```sh
 pnpm add @tessellation/core @tessellation/orm @tessellation/postgres
@@ -58,9 +58,10 @@ export type NewRecipe = Insert<typeof recipes>;
 
 `Row` is a row as read, `Insert` leaves out what has a default or may be null,
 and `Update` makes every column optional. A table without
-[relations](#relations-and-foreign-keys) needs only `table()`. `Loaded<typeof recipes, { author: true }>`
-is a row with its relations, as `with: { author: true }` loads it. Keys become `snake_case` column
-names; `.named()` overrides one, and `casing: 'preserve'` a table.
+[relations](#relations-and-foreign-keys) needs only `table()`.
+`Loaded<typeof recipes, { author: true }>` is a row with its relations, as
+`with: { author: true }` loads it. Keys become `snake_case` column names; `.named()`
+overrides one, and `casing: 'preserve'` a table.
 
 | Column                       | PostgreSQL                 | SQLite                   | Oracle                              | TypeScript   |
 | ---------------------------- | -------------------------- | ------------------------ | ----------------------------------- | ------------ |
@@ -251,7 +252,7 @@ from:
   `foreignKey: false` keeps the relation for `with` but adds no constraint.
   `r.one(target, from, to)` names the target column, for a unique column or a
   table without a single primary key.
-- `r.one()` also indexes its `from` column, since neither database does it
+- `r.one()` also indexes its `from` column, since the database doesn't do it
   for a foreign key: without one, deleting a target row scans this table, as
   does `r.many()` loading from the other side. It's skipped when the primary
   key, or a btree index without `where`, already starts with the column.
@@ -404,19 +405,14 @@ A value in `where` matches by equality, `null` by `is null`. The operators are
   character for what it is. Use these for what somebody typed.
 - `like` and `ilike`, which take a pattern: `%` is any text and `_` any character.
 
-`count` and `exists` answer without reading rows, and `insertMany` inserts several.
+`count` and `exists` answer without reading rows.
 
-Writes return the rows as stored, with every column. `select` returns only some, so
-that a large one, such as the content of a photo, isn't read back for nothing:
+PostgreSQL keeps timestamps to the microsecond and a `Date` to the
+millisecond, so a `createdAt` read from a row may not equal the stored one.
+Compare with `gte` and `lt` rather than by equality. `page()` cursors keep the
+full precision.
 
-```ts
-await db.from(photos).update({ id }, { position }, { select: ['id'] });
-const { id, createdAt } = await db
-  .from(photos)
-  .insert(photo, { select: ['id', 'createdAt'] });
-```
-
-Relations take `select` too: `with: { photos: { select: ['id', 'position'] } }`.
+For conditions the operators do not cover, see [conditions in SQL](#conditions-in-sql).
 
 ### Conditions that may be missing
 
@@ -482,22 +478,7 @@ They nest, combine with `and`, `or` and `not`, and work in `update`, `delete`,
 `{ none: {} }` matches only those, and `{ author: {} }` matches rows that have
 an author. Each is an `exists` subquery, so no row comes back twice.
 
-`insertMany` inserts every row or, if one fails, none. `upsert` overwrites the
-columns it is given, or those in `update`, when a row conflicts; `upsertMany`
-does so for many rows, and the later of two rows for one key wins. A column left
-to its `defaultFn`, such as a generated id, keeps its stored value, and
-`updatedAt()` advances. `insertOrIgnore` skips rows that conflict instead, and
-returns those it inserted:
-
-```ts
-await db.from(prices).upsertMany(quotes, { conflict: ['symbol'] });
-const added = await db.from(tags).insertOrIgnore([{ slug: 'soup' }]);
-```
-
-PostgreSQL keeps timestamps to the microsecond and a `Date` to the
-millisecond, so a `createdAt` read from a row may not equal the stored one.
-Compare with `gte` and `lt` rather than by equality. `page()` cursors keep the
-full precision.
+### Loading relations
 
 `with` loads each relation in one more query, or two for `r.manyToMany()`,
 typed in the result: `r.one()` is the row, or null when the key is nullable,
@@ -522,6 +503,105 @@ const found = await db.from(posts).find({
 It nests as deep as you like, also back to where it came from:
 `with: { author: { with: { posts: true } } }`.
 
+### Choosing columns
+
+`select` reads only some columns, and the rows are typed to match:
+
+```ts
+const titles = await db.from(recipes).find({ select: ['id', 'name'] });
+```
+
+`distinct: true` leaves out rows whose selected columns repeat:
+`find({ select: ['course'], distinct: true })`.
+
+Relations take `select` too: `with: { photos: { select: ['id', 'position'] } }`.
+
+Writes return the rows as stored, with every column. `select` returns only some, so
+that a large one, such as the content of a photo, isn't read back for nothing:
+
+```ts
+await db.from(photos).update({ id }, { position }, { select: ['id'] });
+const { id, createdAt } = await db
+  .from(photos)
+  .insert(photo, { select: ['id', 'createdAt'] });
+```
+
+### Writing several rows
+
+`insertMany` inserts every row or, if one fails, none. `upsert` overwrites the
+columns it is given, or those in `update`, when a row conflicts; `upsertMany`
+does so for many rows, and the later of two rows for one key wins. A column left
+to its `defaultFn`, such as a generated id, keeps its stored value, and
+`updatedAt()` advances. `insertOrIgnore` skips rows that conflict instead, and
+returns those it inserted:
+
+```ts
+await db.from(prices).upsertMany(quotes, { conflict: ['symbol'] });
+const added = await db.from(tags).insertOrIgnore([{ slug: 'soup' }]);
+```
+
+`increment()` adds to numeric columns in the database, so concurrent updates
+are not lost: `await db.from(posts).increment({ id }, { views: 1 })`.
+
+### Pages
+
+`page()` pages by keyset rather than offset, so pages stay stable while rows
+are added and deep pages stay fast. Rows are sorted by `orderBy` and then the
+primary key; pass the `next` cursor back as `after` for the next page.
+Cursors are opaque strings, safe to hand to clients, and a cursor that
+cannot be read throws `CursorError`, which HTTP answers with a 400:
+
+```ts
+const page = await db.from(recipes).page({
+  orderBy: { createdAt: 'desc' },
+  limit: 20,
+  after: query.cursor,
+});
+return { items: page.items, next: page.next };
+```
+
+### Large results
+
+`stream()` takes the options of `find()` and yields one row at a time, read
+from the database in batches, for results too large to hold in memory:
+
+```ts
+for await (const recipe of db
+  .from(recipes)
+  .stream({ with: { author: true } })) {
+  await index.add(recipe);
+}
+```
+
+### Totals
+
+`aggregate()` computes `count`, `sum`, `avg`, `min` and `max`, over every
+matching row or per group. Results are typed and converted: counts are
+numbers, sums of `bigint` columns are bigints, and `min` and `max` have the
+column's type.
+
+```ts
+const totals = await db.from(tasks).aggregate({
+  where: { done: false },
+  groupBy: ['projectId'],
+  select: { open: count(), estimate: sum('estimate') },
+  orderBy: { estimate: 'desc' },
+});
+```
+
+`countDistinct()` counts different values, and `having` keeps only the groups
+that match, by their grouped columns or aggregates:
+
+```ts
+const busy = await db.from(tasks).aggregate({
+  groupBy: ['projectId'],
+  select: { open: count(), people: countDistinct('ownerId') },
+  having: { open: gt(10) },
+});
+```
+
+### Locking rows
+
 `forUpdate` locks the rows found until the transaction ends. With
 `'skip locked'`, workers can share a table as a queue without taking the same
 row:
@@ -544,28 +624,15 @@ await db.transaction(async () => {
 SQLite has no row locks, and needs none: its transactions keep every other
 writer out from the start, unless their mode is `deferred`.
 
-`select` reads only some columns, and the rows are typed to match:
+### Conditions in SQL
+
+Where the operators don't reach, `sql` takes a condition written
+with the database's `sql` tag, using the database's column names:
 
 ```ts
-const titles = await db.from(recipes).find({ select: ['id', 'name'] });
-```
-
-`distinct: true` leaves out rows whose selected columns repeat:
-`find({ select: ['course'], distinct: true })`.
-
-`page()` pages by keyset rather than offset, so pages stay stable while rows
-are added and deep pages stay fast. Rows are sorted by `orderBy` and then the
-primary key; pass the `next` cursor back as `after` for the next page.
-Cursors are opaque strings, safe to hand to clients, and a cursor that
-cannot be read throws `CursorError`, which HTTP answers with a 400:
-
-```ts
-const page = await db.from(recipes).page({
-  orderBy: { createdAt: 'desc' },
-  limit: 20,
-  after: query.cursor,
+await db.from(recipes).find({
+  where: { authorId, sql: sql`length(${sql.identifier('name')}) > ${40}` },
 });
-return { items: page.items, next: page.next };
 ```
 
 ### Within JSON
@@ -656,45 +723,6 @@ product.
 - **Oracle** also compares every row, unless a migration of your own makes a
   vector index. `.index()` does nothing.
 
-`stream()` takes the options of `find()` and yields one row at a time, read
-from the database in batches, for results too large to hold in memory:
-
-```ts
-for await (const recipe of db
-  .from(recipes)
-  .stream({ with: { author: true } })) {
-  await index.add(recipe);
-}
-```
-
-`aggregate()` computes `count`, `sum`, `avg`, `min` and `max`, over every
-matching row or per group. Results are typed and converted: counts are
-numbers, sums of `bigint` columns are bigints, and `min` and `max` have the
-column's type.
-
-```ts
-const totals = await db.from(tasks).aggregate({
-  where: { done: false },
-  groupBy: ['projectId'],
-  select: { open: count(), estimate: sum('estimate') },
-  orderBy: { estimate: 'desc' },
-});
-```
-
-`countDistinct()` counts different values, and `having` keeps only the groups
-that match, by their grouped columns or aggregates:
-
-```ts
-const busy = await db.from(tasks).aggregate({
-  groupBy: ['projectId'],
-  select: { open: count(), people: countDistinct('ownerId') },
-  having: { open: gt(10) },
-});
-```
-
-`increment()` adds to numeric columns in the database, so concurrent updates
-are not lost: `await db.from(posts).increment({ id }, { views: 1 })`.
-
 ### Soft delete
 
 On a table with a `deletedAt()` column, `delete` sets it and keeps the row.
@@ -747,15 +775,6 @@ answers with a 409. The row can
 come from a client too, as `{ id: params.id, version: body.version }`. Every
 update through the ORM adds one to the version, but one written with `sql` has
 to do so itself.
-
-For conditions the operators do not cover, `sql` takes a condition written
-with the database's `sql` tag, using the database's column names:
-
-```ts
-await db.from(recipes).find({
-  where: { authorId, sql: sql`length(${sql.identifier('name')}) > ${40}` },
-});
-```
 
 ### Rows in scope
 
@@ -921,12 +940,12 @@ them. It reads the tables that `src/schema.ts` exports, and the migrations direc
 and the database from the application's config files:
 
 ```sh
-bun tessellation db generate add_recipe_tags
-bun tessellation db check
-bun tessellation db migrate
-bun tessellation db status
-bun tessellation db rollback --steps 2
-bun tessellation db migrate --profile prod --config reporting
+pnpm exec tessellation db generate add_recipe_tags
+pnpm exec tessellation db check
+pnpm exec tessellation db migrate
+pnpm exec tessellation db status
+pnpm exec tessellation db rollback --steps 2
+pnpm exec tessellation db migrate --profile prod --config reporting
 ```
 
 - `--schema <module>` names another module with the tables.
@@ -975,7 +994,7 @@ exists, such as the one in production, and lists each difference. It only reads
 the database, and runs no migration:
 
 ```sh
-bun tessellation db check --database "$DATABASE_URL"
+pnpm exec tessellation db check --database "$DATABASE_URL"
 ```
 
 When `check` passes both with and without `--database`, the migrations make what
@@ -1011,10 +1030,9 @@ database. That schema has the functions of an extension installed among other
 tables, but not its types and operators, so for vectors give `--url` an empty
 database. The tables that are already at `--url` are neither read nor changed:
 `check --database` compares those. SQLite migrations are built in memory;
-changes SQLite cannot make in place rebuild the table and keep its rows, its next id, and the checks,
-unique constraints, collations, triggers and indexes on expressions that were
-written by hand. Oracle migrations are built in
-the schema of [a user made for it](../oracle#tables), named with `--url`.
+changes SQLite cannot make in place rebuild the table and keep its rows, its next id,
+and the checks, unique constraints, collations, triggers and indexes on expressions
+that were written by hand. Oracle migrations are built in the schema of [a user made for it](../oracle#tables), named with `--url`.
 
 Pass the tables to `provideDatabase({ tables })` to compare them with the
 database after migrations run on start. Differences are logged at warn, or fail
@@ -1022,8 +1040,8 @@ the start with `checkSchema: fail`.
 
 ## Database packages
 
-`@tessellation/postgres`, `@tessellation/sqlite` and `@tessellation/oracle` share their SQL layer
-through `@tessellation/orm/dialect`: the `sql` tag (`createSqlTag`), the
+`@tessellation/postgres`, `@tessellation/sqlite` and `@tessellation/oracle` share
+their SQL layer through `@tessellation/orm/dialect`: the `sql` tag (`createSqlTag`), the
 migration runner (`Migrator` over a `MigrationStore`), migration files, the
 startup schema check, schema introspection types and the `generate`/`check`
 command. A driver package supplies the connection, its `QueryDialect` and

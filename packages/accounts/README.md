@@ -1,12 +1,12 @@
 # @tessellation/accounts
 
-User accounts for [Tessellation](../../README.md):
-sign-up, sign-in with a password or a mailed link, password reset, changing an
-address, two-factor codes, and API keys for their programs. The users live in your own table, and everything
-runs in your application.
+User accounts for [Tessellation](../../README.md): sign-up, sign-in with a password
+or a mailed link, password reset, changing an address, two-factor codes, and API
+keys for their programs. The users live in your own table, and everything runs in
+your application. Needs Node.js 26 or later.
 
 ```sh
-pnpm add @tessellation/accounts @tessellation/http @tessellation/mail @tessellation/orm zod
+pnpm add @tessellation/core @tessellation/http @tessellation/orm @tessellation/mail @tessellation/accounts zod
 ```
 
 - [Setting up](#setting-up)
@@ -65,8 +65,8 @@ export const app = defineApplication({
   signing up.
 - `principal` says who a user is once signed in, such as with roles or a tenant.
 - `provideEncryption()` protects the links and the two-factor secrets, and
-  `http.publicUrl` says where the links lead. In production, keep sessions and
-  rate limits in Redis, with `provideRedis()`, when you run several instances.
+  `http.publicUrl` says where the links lead. When you run several instances, keep
+  [sessions](../redis#sessions) and [rate limits](../redis#rate-limits) in Redis.
 - `password` is a schema for new passwords, 8 to 256 characters by default. It
   can be asynchronous, to look a password up in a list of leaked ones.
 

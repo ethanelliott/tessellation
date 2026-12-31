@@ -3,20 +3,33 @@
 ## Comments
 
 Write comments only as JSDoc on the public API: what a package exports from
-its `src/index.ts`. Nothing else gets a comment: not internal functions,
+the entry points in its `package.json`, such as `src/index.ts` and
+`src/testing.ts`. Nothing else gets a comment: not internal functions,
 classes, interfaces or their members, not lines of code, not section headers,
 not config files, tests, tools or benchmarks. Make code clear through names
 and small functions instead.
 
-The one exception is an `eslint-disable` directive. Lint requires each one to
-give its reason after `--`; put the reason there, not in a comment above it.
+Members that users see through an export count as public, although what declares
+them isn't exported: those of a base interface, and the settings of a config
+section. `docs/config-reference.md` is made from the JSDoc of the settings. After
+changing one, run `bun nx config-reference`.
+
+Two directives are the exceptions:
+
+- `eslint-disable`. Lint requires each one to give its reason after `--`; put the
+  reason there, not in a comment above it.
+- `@ts-expect-error` in a test of types, followed by what the compiler refuses.
 
 ## Checks
 
-Run these before committing. CI runs the same.
+Run these before committing. CI runs them too.
 
 - `bun fmt`: the formatter. Do not use Prettier.
-- `bun nx run-many -t lint test build typecheck knip`.
+- `bun nx run-many -t lint lint-openapi test build typecheck knip`.
+- `bun nx check-packages`, after changing a `package.json` or an entry point.
+
+Building `docs` fails on a link that leads nowhere, and on a `##` section of a long
+README that is missing from `apps/docs/src/contents.mts`.
 
 Lint is strict. Fix what it reports; don't add a disable unless there is no
 other way.

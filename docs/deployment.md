@@ -8,8 +8,8 @@ run it behind a load balancer with probes, graceful shutdown and telemetry.
 
 ## The image
 
-[`tessellation new`](../packages/cli#tessellation-new) writes a Dockerfile like this one, for
-your package manager.
+[`tessellation new`](../packages/cli#tessellation-new) writes a Dockerfile like this
+one, for your package manager.
 
 Node 26 runs TypeScript directly, so the image holds the sources and the
 production dependencies. There is no build step:
@@ -220,8 +220,8 @@ supervises them:
   the supervising one.
 
 Anything else kept in memory is per process, exactly as with several
-instances, so the list below applies: **rate limits, caches and idempotency
-keys** need a shared store. Each process also has its own database pool, so
+instances, so the list below applies: **rate limits, caches, sessions, locks and
+idempotency keys** need a shared store. Each process also has its own database pool, so
 divide `postgres.max` by the number of processes.
 
 On Kubernetes, more replicas with one CPU each do the same job and restart
@@ -246,8 +246,12 @@ Some things are per process unless you share them:
 - **Idempotency keys** are kept per instance, so a retry that reaches another
   replica runs again. Provide `RedisIdempotencyStore` as the
   `IDEMPOTENCY_STORE`.
-- **Sessions or state in memory** are lost on restart and not seen by other
-  instances. Keep them in the database.
+- **Sessions** of `sessionAuth()` are lost on restart and not seen by other
+  instances. Provide `RedisSessionStore` as the `SESSION_STORE`.
+- **Locks** and `provideLeaderTask()` cover one process. Set `locks.backend` to
+  `redis`, `postgres` or `oracle`: see [locks](../packages/core#locks).
+- **State of your own in memory** is lost and not shared either. Keep it in the
+  database.
 
 Set `RUN_JOBS`-style switches (`jobs.enabled: ${env:RUN_JOBS:-true}`) to keep
 jobs off in some deployments, such as one serving only the API.

@@ -1,7 +1,7 @@
 {
   "name": "@tessellation/core",
   "version": "4.3.0",
-  "description": "Functional dependency injection and application lifecycle for Tessellation.",
+  "description": "The core of Tessellation: dependency injection, configuration, lifecycle, logging, health, metrics, tracing, HTTP clients, caches, topics, jobs and queues.",
   "keywords": [
     "tessellation",
     "typescript",
