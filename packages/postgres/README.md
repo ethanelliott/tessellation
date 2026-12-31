@@ -316,8 +316,8 @@ don't take part in transactions.
 ## Job queues
 
 `provideQueues()` keeps the jobs of core's [`defineQueue()`](../core#job-queues)
-in this database, without Redis, in the tables `tessellation_jobs` and
-`tessellation_job_waits`. It creates them on start:
+in this database, without Redis, in the tables `tessellation_jobs`,
+`tessellation_job_waits` and `tessellation_job_steps`. It creates them on start:
 
 ```ts
 providers: [
@@ -372,7 +372,7 @@ topics:
 with [PGlite](https://pglite.dev), so tests need no server and no Docker:
 
 ```sh
-npm install --save-dev @electric-sql/pglite @electric-sql/pglite-socket
+pnpm add -D @electric-sql/pglite @electric-sql/pglite-socket
 ```
 
 ```ts
@@ -421,13 +421,15 @@ afterEach(() => test.rollback());
 
 `transaction()` calls inside become savepoints, so code that rolls back its
 own work still does. Open the test transaction after the application has
-started, since migrations need their own transactions. Queries share one connection while it is open, so run tests that use it one at a time. Rows for tests
-and seed scripts come from `factory()` in `@tessellation/orm`.
+started, since migrations need their own transactions. Queries share one connection
+while it is open, so run tests that use it one at a time. Rows for tests and seed
+scripts come from `factory()` in `@tessellation/orm`.
 
 ## Observability
 
-With `provideMetrics()`: `db_query_duration_seconds`, `db_pool_connections` and
-`db_listener_up`, labelled with the `database` name. `db_listener_up` is 1 while
+With `provideMetrics()`: `db_query_duration_seconds`, `db_pool_connections`,
+`db_transaction_retries_total` and `db_listener_up`, labelled with the `database`
+name. `db_listener_up` is 1 while
 the connection that listens for [topics](#topics) and queues is up. Alert when
 it stays 0: the application is still ready and answers requests, but topics
 don't reach other instances, and jobs wait for the next poll. The `outcome` of a

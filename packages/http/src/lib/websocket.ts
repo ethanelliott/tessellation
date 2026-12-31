@@ -127,7 +127,6 @@ export interface ErasedHandlers extends WebSocketHandlers<
   readonly codec?: MessageCodec;
 }
 
-/** The reply that accepts an upgrade; the transport completes the handshake. */
 export class UpgradeReply extends Reply<undefined> {
   constructor(
     readonly data: unknown,
@@ -159,7 +158,6 @@ export interface SessionOptions {
   readonly release?: (() => void) | undefined;
 }
 
-/** One accepted WebSocket connection. */
 export class WebSocketSession {
   readonly id = randomHex(8);
   private socket: WebSocketFacade | undefined;

@@ -26,7 +26,6 @@ export interface Token<T> {
 }
 
 export interface TokenSettings {
-  /** Tells the tokens of several kinds of account in one application apart. */
   readonly scope: string;
   readonly links: settings.Duration;
   readonly signInLinks: settings.Duration;

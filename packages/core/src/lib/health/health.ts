@@ -27,9 +27,11 @@ export interface HealthCheck {
   readonly cache?: number;
 }
 
+/** The checks that `/readyz` runs, which `readinessCheck()` adds to. */
 export const READINESS_CHECKS = new InjectionToken<HealthCheck[]>(
   'READINESS_CHECKS',
 );
+/** The checks that `/livez` runs, which `livenessCheck()` adds to. */
 export const LIVENESS_CHECKS = new InjectionToken<HealthCheck[]>(
   'LIVENESS_CHECKS',
 );

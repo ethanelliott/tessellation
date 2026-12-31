@@ -82,16 +82,10 @@ const ORDER: readonly SchemaChange['kind'][] = [
 ];
 
 export interface DiffOptions {
-  /** Tables and views to drop, which are left alone otherwise. */
   readonly drop?: readonly string[];
-  /** Whether views have to be dropped before this change, and created again after it. Without it, only what differs is a change, and not the views that read it. */
   readonly disturbsViews?: ((change: TableChange) => boolean) | undefined;
 }
 
-/**
- * What it takes to bring `current` to `desired`, for the tables `desired`
- * names. What only `current` has is left alone, unless `drop` names it.
- */
 export function diffSchema(
   current: DatabaseSchema,
   desired: DatabaseSchema,
@@ -275,7 +269,6 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
-/** One line saying what a change is. */
 export function describeChange(change: SchemaChange): string {
   switch (change.kind) {
     case 'createView':

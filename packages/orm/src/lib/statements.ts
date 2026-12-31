@@ -13,7 +13,6 @@ import {
 } from './table.js';
 import { inScope, ne, searchRank } from './where.js';
 
-/** A vector column, and the vector to compare it with. */
 export interface Nearest {
   readonly key: string;
   readonly to: readonly number[];
@@ -28,13 +27,10 @@ export interface SelectParts {
   readonly orderBy?: Readonly<Record<string, unknown>> | undefined;
   readonly limit?: number | undefined;
   readonly offset?: number | undefined;
-  /** Columns to read again as `preciseAlias()`, where the dialect can. */
   readonly precise?: readonly string[] | undefined;
   readonly forUpdate?: true | 'skip locked' | 'nowait' | undefined;
   readonly withDeleted?: boolean | undefined;
-  /** Sorts by how well rows match this search, before `orderBy`. */
   readonly rankBy?: string | undefined;
-  /** Reads and sorts by the distance to a vector, as `DISTANCE`. */
   readonly nearest?: Nearest | undefined;
 }
 
@@ -47,11 +43,8 @@ export interface UpdateParts {
 
 export interface UpsertParts {
   readonly conflict: readonly string[];
-  /** Columns to overwrite with the inserted values on a conflict. */
   readonly update: readonly string[];
-  /** Columns to set to other values on a conflict. */
   readonly set: readonly [string, unknown][];
-  /** Columns to add to on a conflict. */
   readonly increments: readonly [string, unknown][];
 }
 

@@ -10,7 +10,6 @@ export type Decoded =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly problem: string };
 
-/** How a WebSocket route with schemas reads and writes its messages. */
 export interface MessageCodec {
   readonly encode: Serializer | undefined;
   readonly decode:

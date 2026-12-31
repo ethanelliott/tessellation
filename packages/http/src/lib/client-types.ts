@@ -16,7 +16,6 @@ type Input<S> = S extends Schema ? Types<S>['input'] : never;
 type Output<S> = S extends Schema ? Types<S>['output'] : never;
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
-/** Headers in any form `new Headers()` accepts. */
 export type HeaderValues = ConstructorParameters<typeof Headers>[0];
 
 type SuccessStatus = 200 | 201 | 202 | 203 | 204 | 206;

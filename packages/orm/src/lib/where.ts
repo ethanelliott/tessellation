@@ -38,9 +38,13 @@ export const eq = <T>(value: T): Condition<T> => new Condition('=', [value]);
 /** Not equal to `value`; `ne(null)` means is not null. */
 export const ne = <T>(value: T): Condition<NonNullable<T>> =>
   new Condition('<>', [value]);
+/** Greater than `value`. */
 export const gt = <T>(value: T): Condition<T> => new Condition('>', [value]);
+/** Greater than or equal to `value`. */
 export const gte = <T>(value: T): Condition<T> => new Condition('>=', [value]);
+/** Less than `value`. */
 export const lt = <T>(value: T): Condition<T> => new Condition('<', [value]);
+/** Less than or equal to `value`. */
 export const lte = <T>(value: T): Condition<T> => new Condition('<=', [value]);
 /** Between `low` and `high`, inclusive. */
 export const between = <T>(low: T, high: T): Condition<T> =>

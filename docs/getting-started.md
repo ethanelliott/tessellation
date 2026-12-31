@@ -450,8 +450,6 @@ export const app = defineApplication({
 - [`@tessellation/accounts`](../packages/accounts) for users who sign up, sign in
   and reset their password.
 - [`@tessellation/admin`](../packages/admin) for an admin site made from your tables.
-- A [development dashboard](../packages/http#development-dashboard) of requests,
-  queries, logs and jobs.
 - [`@tessellation/storage`](../packages/storage) for files, locally or in S3.
 - [`@tessellation/mcp`](../packages/mcp) to offer routes to language models as
   tools.

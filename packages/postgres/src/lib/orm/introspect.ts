@@ -196,7 +196,6 @@ function indexesQuery(schema: string | undefined): SqlQuery {
     order by t.relname, i.relname`;
 }
 
-/** The tables of `schema`, or of the current schema, as the database has them. */
 export async function introspect(
   executor: Executor<SqlQuery>,
   schema?: string,

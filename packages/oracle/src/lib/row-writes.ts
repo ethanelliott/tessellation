@@ -5,7 +5,6 @@ import { manyBinds, returnedIn } from './binds.js';
 import { oracleCode, UNIQUE_BROKEN } from './errors.js';
 import { type AnyRow, type QueryResult, returnedRows } from './results.js';
 
-/** Which rows to leave out: those another row has the values of, in these columns or in any unique ones. */
 export interface Ignoring {
   readonly conflict: readonly string[] | undefined;
 }

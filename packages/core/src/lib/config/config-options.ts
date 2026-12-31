@@ -16,7 +16,6 @@ export interface ConfigOptions {
   env?: Readonly<Record<string, string | undefined>>;
 }
 
-/** Values given in code for one section, merged beneath every config file. */
 export interface ConfigLayer {
   readonly key: string;
   readonly values: Readonly<Record<string, unknown>>;

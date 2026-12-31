@@ -24,11 +24,6 @@ interface BreakerOptions {
   readonly gauge: Gauge | undefined;
 }
 
-/**
- * Counts failed attempts in a row. Past the limit it opens and refuses
- * requests for `resetAfter`, then lets one through to probe: success closes
- * it, failure opens it again.
- */
 export class CircuitBreaker {
   private state: State = { kind: 'closed', failures: 0 };
 
@@ -36,7 +31,6 @@ export class CircuitBreaker {
     options.gauge?.set(0, { client: options.client });
   }
 
-  /** Whether requests are being refused, or held back while a probe is out. */
   get open(): boolean {
     return this.state.kind !== 'closed';
   }

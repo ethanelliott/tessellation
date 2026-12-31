@@ -11,7 +11,6 @@ export interface EventsOptions {
   signal?: AbortSignal;
 }
 
-/** An event with its data still as text, and the last `id` the server sent. */
 interface AnyEvent {
   readonly event: string;
   readonly data: unknown;

@@ -69,10 +69,10 @@ the application runs. The options are BullMQ's per-worker options, such as
 
 Scheduled jobs use core's `provideJob()`. `provideBullMQ()` provides the
 `bullmq` job backend; set `jobs.backend: bullmq` and each occurrence runs once,
-on one instance that runs workers, instead of on every instance. Job
-schedules live in the queue `scheduled-jobs-<application.name>`. An instance that starts removes
-the schedules of jobs it does not schedule, so a job deleted from the code
-stops running after the next deploy.
+on one instance that runs workers, instead of on every instance. Job schedules live
+in the queue `scheduled-jobs-<application.name>`. An instance that starts removes the
+schedules of jobs it does not schedule, so a job deleted from the code stops running
+after the next deploy.
 
 Every instance of one application must share this queue, and no other
 application may, or they take each other's runs:
@@ -107,3 +107,9 @@ under `bullmq.prefix`.
 
 On Redis, set `maxmemory-policy noeviction`. On Dragonfly, run with
 `--cluster_mode=emulated --lock_on_hashtags` and set `hashtags: true`.
+
+## Observability
+
+With `provideMetrics()`: `queue_job_duration_seconds`, by queue and outcome, and
+`queue_jobs`, by queue and state. With `provideTracing()`: a span per job, which continues the trace of the code
+that added it. The readiness check `redis` pings the connection.

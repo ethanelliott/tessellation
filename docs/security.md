@@ -124,8 +124,8 @@ the global limit runs before authentication, so it counts by IP.
 
 ### Authentication and authorization
 
-`provideAuth()` takes strategies, tried in order: `apiKeyAuth()`, `jwtAuth()`,
-or your own `AuthStrategy`. Authentication only identifies the caller.
+`provideAuth()` takes strategies, tried in order: `sessionAuth()`, `apiKeyAuth()`,
+`jwtAuth()`, or your own `AuthStrategy`. Authentication only identifies the caller.
 Routes still have to require it:
 
 ```ts
@@ -263,8 +263,8 @@ settings. See [its checks](../packages/cli#tessellation-doctor).
       provider marks its access tokens.
 - [ ] CORS origins listed exactly; `csrf()` for cookie sessions; other sites
       that open sockets listed in `http.websocket.origins`.
-- [ ] `http.errors.exposeInternal` and `http.errors.stack` off, and `http.docs.enabled` off unless the
-      API is public, in the production profile.
+- [ ] `http.errors.exposeInternal` and `http.errors.stack` off, and
+      `http.docs.enabled` off unless the API is public, in the production profile.
 - [ ] Secrets come from `${file:...}`; extra sensitive fields are in
       `logging.redact.keys`.
 - [ ] The health port is reachable by probes and metrics scrapers only.

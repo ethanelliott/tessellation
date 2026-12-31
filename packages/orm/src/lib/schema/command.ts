@@ -110,7 +110,6 @@ function migrationsDirectory(args: Arguments, options: CommandOptions): string {
   return directory;
 }
 
-/** The tables a module exports, found by importing it. */
 async function loadTables(path: string): Promise<AnyTable[]> {
   if (!existsSync(path)) {
     throw new Error(
