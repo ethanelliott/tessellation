@@ -1,9 +1,11 @@
 import {
   type Counter,
+  currentSignal,
   inject,
   type Logger,
   MetricsRegistry,
 } from '@tessellation/core';
+import { pause } from '@tessellation/core/integration';
 
 import { RETRYABLE, sqlState } from './transaction.js';
 
@@ -49,7 +51,7 @@ export class TransactionRetries {
           database: this.database,
           reason: state === '40001' ? 'serialization' : 'deadlock',
         });
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        await pause(delay, currentSignal());
       }
     }
   }

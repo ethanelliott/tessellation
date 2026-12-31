@@ -1,4 +1,11 @@
-import { AsyncContext, inject, Logger, Tracer } from '@tessellation/core';
+import {
+  AsyncContext,
+  currentSignal,
+  inject,
+  Logger,
+  Tracer,
+  uninterruptible,
+} from '@tessellation/core';
 import {
   connectWithRetries,
   PROVIDED_ENCRYPTION,
@@ -20,18 +27,25 @@ import {
   SqlDatabase,
   transactionEnded,
 } from '@tessellation/orm/dialect';
-import pg from 'pg';
+import type pg from 'pg';
 
 import { poolOptions, type PostgresSettings } from './config.js';
 import { cursorBatches, type CursorConnection } from './cursor-batches.js';
+import {
+  connectTo,
+  queryClient,
+  queryPool,
+  releasing,
+  wasInterrupted,
+} from './interruption.js';
 import { postgresMigrator } from './migrations.js';
 import { introspect } from './orm/introspect.js';
 import { postgresQueries } from './orm/query-dialect.js';
 import { postgresSchema } from './orm/schema-dialect.js';
-import { POOLS } from './pools.js';
+import { openPool } from './pools.js';
 import { isStalePlan, PreparedStatements } from './prepared-statements.js';
-import { QueryLog } from './query-log.js';
-import { type NamedPool, refuseWrite, Replicas } from './replicas.js';
+import { type FinishedQuery, QueryLog } from './query-log.js';
+import { refuseWrite, Replicas } from './replicas.js';
 import { sql } from './sql.js';
 import { TransactionRetries } from './transaction-retries.js';
 import {
@@ -84,12 +98,15 @@ export class PostgresDatabase
     this.prepared = new PreparedStatements(settings.preparedStatements);
     this.queries = new QueryLog(this.log, settings.slowQuery);
     this.reading = new AsyncContext(`${name} replica`);
-    this.pool = this.openPool(name);
+    this.pool = openPool(name, poolOptions(settings), this.log);
     this.replicas = new Replicas(
       this,
       settings.replicas.map((url, index) => {
         const replica = `${name}-replica-${index + 1}`;
-        return { name: replica, pool: this.openPool(replica, url) };
+        return {
+          name: replica,
+          pool: openPool(replica, poolOptions(settings, url), this.log),
+        };
       }),
       this.log,
     );
@@ -136,7 +153,7 @@ export class PostgresDatabase
         span.setAttribute('db.system', 'postgresql');
         span.setAttribute('db.operation.name', operation);
         span.setAttribute('db.query.text', text);
-        let outcome: 'success' | 'error' = 'success';
+        let outcome: FinishedQuery['outcome'] = 'success';
         const transaction = this.ambient();
         let database = transaction?.name ?? this.name;
         try {
@@ -146,14 +163,16 @@ export class PostgresDatabase
           if (this.onReplicas) {
             refuseWrite(operation);
             if (transaction === undefined) {
-              const connection = await this.replicas.connect();
-              database = connection.name;
-              return await this.sendOnce(query, connection.client);
+              const { name, client } = await this.replicas.connect();
+              database = name;
+              return await releasing(client, async () =>
+                this.send(query, client),
+              );
             }
           }
           return await this.send(query, transaction?.client);
         } catch (error) {
-          outcome = 'error';
+          outcome = wasInterrupted(error) ? 'interrupted' : 'error';
           if (transaction !== undefined && sqlState(error) !== ABORTED) {
             transaction.failure = error;
           }
@@ -174,20 +193,6 @@ export class PostgresDatabase
 
   private get onReplicas(): boolean {
     return this.reading.get() === true && this.transactions.get() === undefined;
-  }
-
-  private async sendOnce(
-    query: SqlQuery,
-    client: pg.PoolClient,
-  ): Promise<pg.QueryResult> {
-    let failed = true;
-    try {
-      const result = await this.send(query, client);
-      failed = false;
-      return result;
-    } finally {
-      client.release(failed);
-    }
   }
 
   /**
@@ -222,6 +227,12 @@ export class PostgresDatabase
     };
   }
 
+  protected override async runAfterCommit(
+    functions: readonly (() => unknown)[],
+  ): Promise<void> {
+    await uninterruptible(() => super.runAfterCommit(functions));
+  }
+
   protected afterCommitFailed(error: unknown): void {
     this.log.error('A function given to afterCommit() failed', { err: error });
   }
@@ -236,11 +247,15 @@ export class PostgresDatabase
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- pg reads the values without changing them.
       values: values as unknown[],
     };
+    const run = async (config: pg.QueryConfig): Promise<pg.QueryResult> =>
+      client === undefined
+        ? queryPool(this.pool, config)
+        : queryClient(client, config);
     if (name === undefined) {
-      return (client ?? this.pool).query(statement);
+      return run(statement);
     }
     try {
-      return await (client ?? this.pool).query({ ...statement, name });
+      return await run({ ...statement, name });
     } catch (error) {
       if (!isStalePlan(error)) {
         throw error;
@@ -249,7 +264,7 @@ export class PostgresDatabase
       if (client !== undefined) {
         throw error;
       }
-      return this.pool.query(statement);
+      return run(statement);
     }
   }
 
@@ -304,26 +319,8 @@ export class PostgresDatabase
     return transactionOn(
       readOnly && this.onReplicas
         ? await this.replicas.connect()
-        : { name: this.name, client: await this.pool.connect() },
+        : { name: this.name, client: await connectTo(this.pool) },
     );
-  }
-
-  private openPool(
-    name: string,
-    url?: PostgresSettings['replicas'][number],
-  ): pg.Pool {
-    const pool = new pg.Pool(poolOptions(this.settings, url));
-    pool.on('error', (error) =>
-      this.log.error('Idle connection failed', { database: name, err: error }),
-    );
-    const failed = (error: Error): void => {
-      this.log.warn('Connection in use failed', { database: name, err: error });
-    };
-    pool.on('acquire', (client) => client.on('error', failed));
-    pool.on('release', (_error, client) => client.off('error', failed));
-    const named: NamedPool = { name, pool };
-    inject(POOLS).add(named);
-    return pool;
   }
 
   protected async rollbackTest(transaction: Transaction): Promise<void> {
@@ -367,7 +364,7 @@ export class PostgresDatabase
           return result;
         } catch (error) {
           try {
-            await this.query(sql`rollback`);
+            await uninterruptible(() => this.query(sql`rollback`));
           } catch (rollbackError) {
             this.log.warn('Rollback failed; discarding the connection', {
               err: rollbackError,
@@ -384,7 +381,7 @@ export class PostgresDatabase
   }
 
   private async commit(transaction: Transaction): Promise<void> {
-    const { command } = await this.execute(sql`commit`);
+    const { command } = await uninterruptible(() => this.execute(sql`commit`));
     if (command === 'ROLLBACK') {
       throw new Error(
         'The transaction was rolled back, because a query in it failed and the error was caught. Run a query that may fail in a nested transaction().',
@@ -406,7 +403,7 @@ export class PostgresDatabase
       release: sql`release savepoint ${name}`,
       rollback: sql`rollback to savepoint ${name}`,
     }[step];
-    await this.query(statement);
+    await uninterruptible(() => this.query(statement));
   }
 
   async connect(log: Logger, signal?: AbortSignal): Promise<void> {
@@ -470,7 +467,7 @@ export class PostgresDatabase
 
   private migrator(options: MigrateOptions = {}): Migrator {
     return postgresMigrator({
-      ...options,
+      signal: currentSignal(options.signal),
       pool: this.pool,
       log: this.log,
       lockTimeout: this.settings.migrationLockTimeout,

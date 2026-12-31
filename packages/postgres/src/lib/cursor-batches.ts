@@ -1,3 +1,4 @@
+import { uninterruptible } from '@tessellation/core';
 import type { SqlQuery } from '@tessellation/orm';
 import type { BatchOptions } from '@tessellation/orm/dialect';
 
@@ -34,7 +35,7 @@ export async function* cursorBatches<R>(
     }
   } finally {
     if (usable()) {
-      await inside(() => query(sql`close ${cursor}`));
+      await uninterruptible(() => inside(() => query(sql`close ${cursor}`)));
     }
   }
 }

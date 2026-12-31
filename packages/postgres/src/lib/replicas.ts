@@ -1,6 +1,8 @@
 import type { Logger } from '@tessellation/core';
 import type pg from 'pg';
 
+import { connectTo, wasInterrupted } from './interruption.js';
+
 const REST = 10_000;
 
 const WRITES: ReadonlySet<string> = new Set([
@@ -54,10 +56,13 @@ export class Replicas {
         replica.restUntil = now + REST;
       }
       try {
-        const client = await replica.pool.connect();
+        const client = await connectTo(replica.pool);
         replica.restUntil = 0;
         return { name: replica.name, client };
       } catch (error) {
+        if (wasInterrupted(error)) {
+          throw error;
+        }
         replica.restUntil = Date.now() + REST;
         this.log.warn('Could not connect to a replica; reading elsewhere', {
           replica: replica.name,
@@ -66,7 +71,7 @@ export class Replicas {
       }
     }
     const { name, pool } = this.primary;
-    return { name, client: await pool.connect() };
+    return { name, client: await connectTo(pool) };
   }
 
   async end(): Promise<void> {

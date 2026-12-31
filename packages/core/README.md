@@ -1090,6 +1090,7 @@ r.get('/reports/yearly', {
 `Reports` needs no change. What it calls, however deep, follows the signal and
 is rejected with the signal's reason:
 
+- queries of `@tessellation/postgres`, and waiting for a connection
 - requests of an `HttpClient`, with their retries, and `sendWebhook()`
 - the pauses of `retry()`, and `concurrently()`, which starts no more items
 - waiting for one of the `Locks`, and the `signal` that locked work gets

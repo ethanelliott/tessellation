@@ -1,12 +1,17 @@
-import { inject, InjectionToken, MetricsRegistry } from '@tessellation/core';
-import type pg from 'pg';
+import {
+  inject,
+  InjectionToken,
+  type Logger,
+  MetricsRegistry,
+} from '@tessellation/core';
+import pg from 'pg';
 
 interface PooledDatabase {
   readonly name: string;
   readonly pool: pg.Pool;
 }
 
-export const POOLS = new InjectionToken<Set<PooledDatabase>>('POSTGRES_POOLS', {
+const POOLS = new InjectionToken<Set<PooledDatabase>>('POSTGRES_POOLS', {
   factory: () => {
     const pools = new Set<PooledDatabase>();
     inject(MetricsRegistry).gauge(
@@ -29,3 +34,21 @@ export const POOLS = new InjectionToken<Set<PooledDatabase>>('POSTGRES_POOLS', {
     return pools;
   },
 });
+
+export function openPool(
+  name: string,
+  options: pg.PoolConfig,
+  log: Logger,
+): pg.Pool {
+  const pool = new pg.Pool(options);
+  pool.on('error', (error) => {
+    log.error('Idle connection failed', { database: name, err: error });
+  });
+  const failed = (error: Error): void => {
+    log.warn('Connection in use failed', { database: name, err: error });
+  };
+  pool.on('acquire', (client) => client.on('error', failed));
+  pool.on('release', (_error, client) => client.off('error', failed));
+  inject(POOLS).add({ name, pool });
+  return pool;
+}
