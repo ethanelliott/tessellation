@@ -1,3 +1,18 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- storage and mail follow interruptible() ([#394](https://github.com/ethanelliott/tessellation/pull/394))
+- **core:** stop at once on a signal while starting ([#387](https://github.com/ethanelliott/tessellation/pull/387))
+- **core:** end work early when a signal aborts, with interruptible() ([#389](https://github.com/ethanelliott/tessellation/pull/389))
+- **oracle:** end queries inside interruptible() ([#393](https://github.com/ethanelliott/tessellation/pull/393))
+- **orm:** stop waiting for the migration lock on a signal ([#388](https://github.com/ethanelliott/tessellation/pull/388))
+- **postgres:** end queries inside interruptible() on the server ([#391](https://github.com/ethanelliott/tessellation/pull/391))
+
+### 🩹 Fixes
+
+- **postgres:** survive a connection that drops during a transaction ([#390](https://github.com/ethanelliott/tessellation/pull/390))
+
 ## 4.3.0 (2026-12-30)
 
 ### 🚀 Features

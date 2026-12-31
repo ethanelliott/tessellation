@@ -1,3 +1,9 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- **core:** stop at once on a signal while starting ([#387](https://github.com/ethanelliott/tessellation/pull/387))
+
 ## 4.3.0 (2026-12-30)
 
 This was a version bump only for bullmq to align it with other projects, there were no code changes.

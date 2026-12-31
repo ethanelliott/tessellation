@@ -1,3 +1,15 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- **postgres:** end queries inside interruptible() on the server ([#391](https://github.com/ethanelliott/tessellation/pull/391))
+- **orm:** stop waiting for the migration lock on a signal ([#388](https://github.com/ethanelliott/tessellation/pull/388))
+- **core:** stop at once on a signal while starting ([#387](https://github.com/ethanelliott/tessellation/pull/387))
+
+### 🩹 Fixes
+
+- **postgres:** survive a connection that drops during a transaction ([#390](https://github.com/ethanelliott/tessellation/pull/390))
+
 ## 4.3.0 (2026-12-30)
 
 ### 🚀 Features

@@ -1,6 +1,6 @@
 {
   "name": "@tessellation/core",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "description": "The core of Tessellation: dependency injection, configuration, lifecycle, logging, health, metrics, tracing, HTTP clients, caches, topics, jobs and queues.",
   "keywords": [
     "tessellation",

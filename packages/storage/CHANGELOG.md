@@ -1,3 +1,9 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- storage and mail follow interruptible() ([#394](https://github.com/ethanelliott/tessellation/pull/394))
+
 ## 4.3.0 (2026-12-30)
 
 This was a version bump only for storage to align it with other projects, there were no code changes.

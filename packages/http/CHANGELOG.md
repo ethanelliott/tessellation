@@ -1,3 +1,9 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- **core:** end work early when a signal aborts, with interruptible() ([#389](https://github.com/ethanelliott/tessellation/pull/389))
+
 ## 4.3.0 (2026-12-30)
 
 ### 🚀 Features

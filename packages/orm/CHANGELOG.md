@@ -1,3 +1,9 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- **orm:** stop waiting for the migration lock on a signal ([#388](https://github.com/ethanelliott/tessellation/pull/388))
+
 ## 4.3.0 (2026-12-30)
 
 ### 🚀 Features

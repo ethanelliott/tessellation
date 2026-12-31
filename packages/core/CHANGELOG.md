@@ -1,3 +1,13 @@
+## 4.4.0 (2026-12-31)
+
+### 🚀 Features
+
+- storage and mail follow interruptible() ([#394](https://github.com/ethanelliott/tessellation/pull/394))
+- **oracle:** end queries inside interruptible() ([#393](https://github.com/ethanelliott/tessellation/pull/393))
+- **postgres:** end queries inside interruptible() on the server ([#391](https://github.com/ethanelliott/tessellation/pull/391))
+- **core:** end work early when a signal aborts, with interruptible() ([#389](https://github.com/ethanelliott/tessellation/pull/389))
+- **core:** stop at once on a signal while starting ([#387](https://github.com/ethanelliott/tessellation/pull/387))
+
 ## 4.3.0 (2026-12-30)
 
 This was a version bump only for core to align it with other projects, there were no code changes.
