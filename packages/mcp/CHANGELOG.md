@@ -1,3 +1,7 @@
+## 4.4.1 (2026-12-31)
+
+This was a version bump only for mcp to align it with other projects, there were no code changes.
+
 ## 4.4.0 (2026-12-31)
 
 This was a version bump only for mcp to align it with other projects, there were no code changes.
